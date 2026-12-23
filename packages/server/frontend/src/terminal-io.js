@@ -10,6 +10,10 @@ import { sessionKey } from './session-key';
 export const MIN_COLS = 20;
 export const MIN_ROWS = 5;
 
+// 容器尺寸停止变化多久之后才 fit + 通知 PTY（侧边栏宽度动画、手机键盘与提问区的动画，都等走完）。
+// 每次 fit 都会重排 xterm，每次发出去的 resize 都让程序重新绘制终端再推回一大段输出，不能逐帧来。
+export const RESIZE_SETTLE_MS = 90;
+
 // 页面上别处（文档面板的「把路径给 agent」）往会话里放了字之后，请对应的终端面板拿回键盘焦点。
 // detail: { machineId, sessionId }
 export const FOCUS_TERMINAL_EVENT = 'va:focus-terminal';

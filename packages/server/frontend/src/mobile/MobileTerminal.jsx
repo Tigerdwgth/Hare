@@ -8,7 +8,7 @@ import '@xterm/xterm/css/xterm.css';
 import { getLaunchCommand } from '../launch-config';
 import { openTerminal } from '../open-terminal';
 import {
-  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock,
+  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, RESIZE_SETTLE_MS,
 } from '../terminal-io';
 import { attachTerminalTouchScroll } from '../terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
@@ -48,6 +48,8 @@ import { usePendingInput } from '../pending-input';
 const TAP_MAX_MS = 300;        // 超过这个时长不再算「点一下」
 const TAP_MAX_MOVE_PX = 10;    // 位移超过这个距离算滑动，不是点击
 const LONG_PRESS_MS = 500;     // 长按选中整行的阈值
+
+const pageHidden = () => document.visibilityState === 'hidden';
 
 // memo：会话列表一变 MobileShell 就整体重渲染，而终端面板的 props 那时并没有变
 export default memo(MobileTerminalTab);
@@ -176,7 +178,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     }
   }
 
+  // 整页切到后台时也当量不到：手机的窄尺寸已经撤销了（见下面的 visible 效应），这期间键盘收起、字体到货、
+  // 重连、直连断开都不能再把它报上去，否则电脑上开着的同一个会话又被压窄。回到前台时补报、补开。
   function measureSize() {
+    if (pageHidden()) return null;
     return measureTerminalSize(containerRef.current, termRef.current, fitRef.current);
   }
 
@@ -203,6 +208,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         ...extra,
       }));
       openSentRef.current = true;
+      if (pageHidden()) releaseSize();   // 等直连的那一会儿切到了后台：这个尺寸是之前量的
       pendingInput.flush();
     }, { relayOnly, upgradeOnly });
     if (!started) return;
@@ -388,23 +394,23 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     };
 
     // ── 尺寸 ──
-    // ResizeObserver 在移动端会被极频繁触发（地址栏收放、键盘弹出），必须 RAF 节流 +
+    // ResizeObserver 在移动端会被极频繁触发（地址栏收放、键盘弹出），必须等它停稳 +
     // 变化检测，否则 write→resize→fit→write 会转成死循环，表现为花屏。
-    let resizeRaf = 0;
+    let resizeTimer = 0;
     let lastCols = 0;
     let lastRows = 0;
     const ro = new ResizeObserver(() => {
-      if (resizeRaf) return;
-      resizeRaf = requestAnimationFrame(() => {
-        resizeRaf = 0;
-        if (!openedRef.current) return;   // 还没开 PTY 就没有「本观众的尺寸」可言
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
         const size = measureSize();
         if (!size) return;
+        // 重连那一刻键盘和提问区把终端挤得不足 5 行就没开；现在够了，补开
+        if (!openedRef.current) { sendOpenTerminal(size); return; }
         if (size.cols === lastCols && size.rows === lastRows) return;
         lastCols = size.cols;
         lastRows = size.rows;
         sendResize(size);
-      });
+      }, RESIZE_SETTLE_MS);
     });
     if (containerRef.current) ro.observe(containerRef.current);
 
@@ -442,7 +448,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
 
     return () => {
       cancelLongPress();
-      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      clearTimeout(resizeTimer);
       ro.disconnect();
       disposeTouchScroll();
       disposeFontRefit();
@@ -493,7 +499,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     transport.setVisible(visible);
   }, [machineId, sessionId, ws, visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 显示出来时把尺寸重新宣告一遍（declare 绕过 relay 的「尺寸没变就不下发」去重）
+  // 显示出来时把尺寸重新宣告一遍（declare 绕过 relay 的「尺寸没变就不下发」去重）；
+  // 切走标签、整页切到后台都撤销它。后台要在页面被冻结之前就发出去，所以听 visibilitychange。
   useEffect(() => {
     if (!visible) return undefined;
     let attempts = 0;
@@ -508,8 +515,16 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         timer = setTimeout(settle, 150);
       }
     };
-    timer = setTimeout(settle, 100);
+    const start = () => { attempts = 0; timer = setTimeout(settle, 100); };
+    const onVisibility = () => {
+      clearTimeout(timer);
+      if (pageHidden()) releaseSize();
+      else start();
+    };
+    if (!pageHidden()) start();
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
       clearTimeout(timer);
       releaseSize();
     };

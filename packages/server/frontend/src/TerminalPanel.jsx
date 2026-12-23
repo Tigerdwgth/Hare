@@ -2,9 +2,6 @@ import { memo, useEffect, useRef, useState } from 'react';
 import ReconnectBanner, { SessionEndedBanner } from './ReconnectBanner';
 import { useCommittedCallback } from './useCommittedCallback';
 import MountWhenShown from './MountWhenShown';
-
-// 尺寸停止变化多久之后才 fit + 通知 PTY（侧边栏宽度动画是 200ms，这里等它走完）
-const RESIZE_SETTLE_MS = 90;
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -20,6 +17,7 @@ import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '
 import { openTerminal } from './open-terminal';
 import {
   encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
+  RESIZE_SETTLE_MS,
 } from './terminal-io';
 import { copyTextToClipboard as copyToClipboard } from './clipboard';
 import { selectionAsCommand, selectionText } from './terminal-command-copy';
@@ -448,10 +446,10 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       clearTimeout(_resizeTimer);
       _resizeTimer = setTimeout(() => {
         _resizeTimer = 0;
-        // 还没开过 PTY 就没有「本观众的尺寸」可言，不能拿它去参与协商压别人
-        if (!openedRef.current) return;
         const size = measureSize();
         if (!size) return;
+        // 连上那一刻面板太矮、量不出能用的尺寸就没开；现在够了，补开
+        if (!openedRef.current) { sendOpenTerminal(size); return; }
         // 只在 cols/rows 实际变化时发送
         if (size.cols === _lastCols && size.rows === _lastRows) return;
         _lastCols = size.cols;

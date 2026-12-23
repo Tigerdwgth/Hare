@@ -1,5 +1,5 @@
 // What only a browser's layout and media queries can show: the size of touch fields, dialogs over the narrow sidebar,
-// and full-screen phone pages next to the notch. Real relay, real build, real Chrome.
+// full-screen phone pages next to the notch, and the size a terminal reports. Real relay, real build, real Chrome.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
@@ -15,12 +15,13 @@ type Page = Awaited<ReturnType<Browser['newPage']>>;
 describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
   const cleanup = new FixtureCleanup();
   let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>, browser: Browser;
+  let machine: Awaited<ReturnType<typeof relay.machine>>;
 
   before(async () => {
     relay = await taskRelay.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox'] });
     cleanup.defer(() => relay.stop());
     await serveFrontend(relay.server, relay.dataDir);
-    await relay.machine('workbox', [taskRelay.S('notes')]);
+    machine = await relay.machine('workbox', [taskRelay.S('notes')]);
     relay.owners.setOwner('workbox', 'notes', 'alice');
     browser = await cdp.launch();
     cleanup.defer(() => browser.close());
@@ -127,4 +128,55 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     assert.ok(await covers(page, share));
     await page.close();
   });
+
+  const TERMINAL = '.xterm-rows';
+  /** Width of the session on its machine, as the relay last asked for it */
+  const columns = () => machine.msgs.findLast(m => m.type === 'pty_resize' || m.type === 'pty_open')?.cols;
+
+  test('a phone in the background no longer narrows the same terminal on the computer', async t => {
+    const desktop = await open('/?open=workbox%3A%3Anotes', { width: 1300, height: 900, mobile: false }, t.signal);
+    await desktop.waitForEl(TERMINAL);
+    await t.waitFor(() => assert.ok(columns() > 80), { timeout: 5000 });
+    const phone = await open('/m?open=workbox%3A%3Anotes', PHONE, t.signal);
+    await t.waitFor(() => assert.ok(columns() < 60), { timeout: 5000 });
+    const show = (state: string) => phone.evaluate(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => ${JSON.stringify(state)} });
+      document.dispatchEvent(new Event('visibilitychange')); true`);
+    await show('hidden');
+    await t.waitFor(() => assert.ok(columns() > 80), { timeout: 5000 });
+    // The keyboard closing after the switch, and a reconnect, do not bring the narrow size back
+    await phone.setViewport(PHONE.width, 500);
+    for (const b of relay.relay.browsers.values()) b.ws.terminate();
+    await t.waitFor(() => assert.equal(relay.relay.browsers.size, 2), { timeout: 5000 });
+    await new Promise(resolve => setTimeout(resolve, 600));
+    assert.ok(columns() > 80);
+    await show('visible');
+    await t.waitFor(() => assert.ok(columns() < 60), { timeout: 5000 });
+    await Promise.all([phone.close(), desktop.close()]);
+  });
+
+  for (const [name, pathname, viewport] of [['phone', '/m', PHONE], ['desktop', '/', { width: 1300, height: 900, mobile: false }]] as const) {
+    test(`${name}: a terminal too short to open while reconnecting opens once there is room`, async t => {
+      const before = machine.msgs.length;
+      const opened = () => machine.msgs.slice(before).filter(m => m.type === 'pty_open');
+      const page = await open(pathname + '?open=workbox%3A%3Anotes', viewport, t.signal);
+      await page.waitForEl(TERMINAL);
+      await t.waitFor(() => assert.equal(opened().length, 1), { timeout: 5000 });
+      await page.setViewport(viewport.width, 190);
+      // Shrink the window until the terminal itself is 60px high: four rows at most
+      await t.waitFor(async () => {
+        const [windowHeight, terminal] = await page.evaluate(`[innerHeight, document.querySelector('.xterm').parentElement.offsetHeight]`);
+        if (terminal !== 60) await page.setViewport(viewport.width, windowHeight - terminal + 60);
+        assert.equal(terminal, 60);
+      }, { timeout: 5000, interval: 200 });
+      const old = [...relay.relay.browsers.keys()];
+      for (const b of relay.relay.browsers.values()) b.ws.terminate();
+      await t.waitFor(() => assert.ok([...relay.relay.browsers.keys()].some(id => !old.includes(id))), { timeout: 5000 });
+      await new Promise(resolve => setTimeout(resolve, 600));
+      assert.equal(opened().length, 1);
+      await page.setViewport(viewport.width, viewport.height);
+      await t.waitFor(() => assert.equal(opened().length, 2), { timeout: 5000 });
+      assert.ok(opened()[1].rows > 20);
+      await page.close();
+    });
+  }
 });
