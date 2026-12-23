@@ -123,7 +123,7 @@ jobs:
           mkdir -p build/ipa/Payload
           cp -R build/device/Build/Products/Release-iphoneos/Hare.app build/ipa/Payload/
           (cd build/ipa && zip -qry "$RUNNER_TEMP/Hare-unsigned.ipa" Payload)
-          plutil -p build/ipa/Payload/Hare.app/Info.plist | grep -E 'CFBundleIdentifier|ShortVersion|CFBundleVersion|MinimumOSVersion'
+          plutil -p build/ipa/Payload/Hare.app/Info.plist | grep -E 'CFBundleIdentifier|ShortVersion|CFBundleVersion|MinimumOSVersion|NSCamera'
 
       - uses: actions/upload-artifact@v4
         with:

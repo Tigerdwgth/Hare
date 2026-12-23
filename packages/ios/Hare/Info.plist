@@ -26,6 +26,9 @@
 		<key>NSAllowsArbitraryLoadsInWebContent</key>
 		<true/>
 	</dict>
+	<!-- The page's image button offers the camera. Translated in InfoPlist.xcstrings. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to send to a session.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
