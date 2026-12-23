@@ -28,7 +28,6 @@ export class FeishuStore {
     db.run('CREATE TABLE IF NOT EXISTS feishu_bindings (id TEXT PRIMARY KEY, username TEXT NOT NULL, machine_id TEXT NOT NULL, root TEXT NOT NULL, path TEXT NOT NULL, document_id TEXT UNIQUE NOT NULL, data TEXT NOT NULL, UNIQUE(machine_id, root, path))');
     const stmt = db.prepare('SELECT data FROM feishu_bindings');
     try { while (stmt.step()) { const b = JSON.parse(stmt.get()[0] as string) as Binding; this.bindings.set(b.id, b); } } finally { stmt.free(); }
-    auth.saveDb(db);
   }
   connection(username: string): Tokens | null {
     const s = this.db.prepare('SELECT encrypted, reauthorize FROM feishu_connections WHERE username=?');

@@ -1,7 +1,7 @@
 // packages/server/tests/disk-full.test.mts
 // 磁盘满时 relay 照常服务：终端和列表都不需要写盘。用文件大小上限（ulimit -f 0）让子进程里每一次写文件都真的失败（EFBIG），
 // 走生产入口 `node packages/server/index.js`：
-//   - 起得来（migrations.jsonl 和 tasks.jsonl 的启动压实写不出新文件）；
+//   - 起得来（migrations.jsonl 和 tasks.jsonl 的启动压实写不出新文件；配了飞书同步时启动也不必写盘）；
 //   - 开发机重连（last_seen 写 users.db）、继续回滚（迁移日志）、到点的自动指派（任务日志）都失败，进程不退；
 //   - 整点的流量汇总写不下去只记一行，计数留到下个整点。
 import assert from 'node:assert/strict';
@@ -70,7 +70,7 @@ test('写不进任何文件：relay 起得来，开发机连上、继续回滚�
   const tasksFile = path.join(root, 'data', 'tasks.jsonl');
   const tasksBefore = fs.readFileSync(tasksFile, 'utf8');
   const port = await freePort();
-  relay = spawn('sh', noDisk([path.join(SERVER, 'index.js')]), { env: env({ PORT: String(port) }) });
+  relay = spawn('sh', noDisk([path.join(SERVER, 'index.js')]), { env: env({ PORT: String(port), HARE_FEISHU_APP_ID: 'test-app', HARE_FEISHU_APP_SECRET: 'test-secret' }) });
   let output = '';
   for (const stream of [relay.stdout!, relay.stderr!]) stream.on('data', (d) => { output += d; });
   const until = async (pred: () => boolean, what: string) => {
