@@ -1,0 +1,150 @@
+name: Mobile
+
+# iOS / Android 客户端（docs/mobile-apps.md）。只在相关目录变化、打 tag 或手动时跑；runner 写死版本，不用 -latest。
+# 界面测试连的是本次提交里的真 relay + 真 daemon（packages/mobile-e2e/serve.mts），网页用仓库里提交的 frontend/dist。
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths: &paths
+      - '.github/workflows/mobile.yml'
+      - 'packages/android/**'
+      - 'packages/ios/**'
+      - 'packages/menubar-macos/**'
+      - 'packages/mobile-contract/**'
+      - 'packages/mobile-e2e/**'
+      - 'tests/helpers/**'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22.18.0'
+
+jobs:
+  contract:
+    name: 桥的消息约定
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: node --test packages/mobile-contract/*.test.mts
+
+  apple-core:
+    name: 菜单栏的 Swift 测试
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - run: swift test --package-path packages/menubar-macos
+
+  ios:
+    name: iOS（模拟器测试与安装包）
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      XCODEGEN_VERSION: '2.49.1'
+      XCODEGEN_SHA256: '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b'
+      # 100.64.0.0/10 是 Tailscale 用的网段。127.0.0.1 证明不了 ATS 对这种地址的行为
+      RELAY_HOST: 100.64.0.10
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/server/package-lock.json
+
+      # 版本与校验和同 ci.yml；macOS 的包只有 iOS 任务用
+      - &install-zmx
+        name: 安装 zmx（固定 ZMX_VERSION）
+        env:
+          ZMX_VERSION: '1.0.2'
+          ZMX_SHA256_LINUX_X86_64: '2b749b04da1f09a60d08b296b0cb530408f45673bd1e26d6c004b7d96d36f4dd'
+          ZMX_SHA256_MACOS_AARCH64: '340732b4c4251162487e7865af05b29c45b5ebb667647452916f37253c5e6565'
+        run: |
+          case "$(uname -sm)" in
+            'Linux x86_64') target=linux-x86_64; sum="$ZMX_SHA256_LINUX_X86_64" ;;
+            'Darwin arm64') target=macos-aarch64; sum="$ZMX_SHA256_MACOS_AARCH64" ;;
+            *) echo "没有登记 $(uname -sm) 的 zmx 校验和"; exit 1 ;;
+          esac
+          tarball="zmx-${ZMX_VERSION}-${target}.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://zmx.sh/a/$tarball"
+          echo "$sum  $RUNNER_TEMP/$tarball" | shasum -a 256 -c -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$HOME/.local/bin" zmx
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - &install-deps
+        name: 安装依赖（根 + server）
+        run: |
+          npm ci --omit=dev
+          npm ci --prefix packages/server --omit=dev
+
+      - name: 安装 XcodeGen 并生成工程
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          packages/ios/generate.sh
+
+      - name: 起真 relay（监听加在 lo0 上的 100.64.0.10）
+        run: |
+          sudo ifconfig lo0 alias "$RELAY_HOST/32"
+          packages/mobile-e2e/start.sh "$RUNNER_TEMP/e2e.json" --host "$RELAY_HOST"
+
+      - name: 单元测试与界面测试（模拟器）
+        timeout-minutes: 35
+        working-directory: packages/ios
+        run: |
+          xcodebuild -version
+          TEST_RUNNER_HARE_E2E="$(cat "$RUNNER_TEMP/e2e.json")" xcodebuild test \
+            -project Hare.xcodeproj -scheme Hare \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
+            -parallel-testing-enabled NO \
+            -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/tests.xcresult"
+
+      - name: relay 日志
+        if: failure()
+        run: tail -200 "$RUNNER_TEMP/e2e.json.log"
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-test-results
+          path: ${{ runner.temp }}/tests.xcresult
+
+      # 上传产物会丢掉可执行位，所以先打包
+      - name: 模拟器 .app
+        run: ditto -c -k --keepParent packages/ios/build/derived/Build/Products/Debug-iphonesimulator/Hare.app "$RUNNER_TEMP/Hare-simulator.zip"
+
+      - name: 未签名的 ipa
+        working-directory: packages/ios
+        run: |
+          xcodebuild build -project Hare.xcodeproj -scheme Hare -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO -quiet
+          mkdir -p build/ipa/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/Hare.app build/ipa/Payload/
+          (cd build/ipa && zip -qry "$RUNNER_TEMP/Hare-unsigned.ipa" Payload)
+          plutil -p build/ipa/Payload/Hare.app/Info.plist | grep -E 'CFBundleIdentifier|ShortVersion|CFBundleVersion|MinimumOSVersion'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hare-ios-simulator
+          path: ${{ runner.temp }}/Hare-simulator.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hare-ios-unsigned
+          path: ${{ runner.temp }}/Hare-unsigned.ipa
