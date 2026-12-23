@@ -1,12 +1,16 @@
 package hare.android
 
+import android.app.Activity
+import android.app.Instrumentation
 import android.content.Intent
 import android.net.Uri
 import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
+import com.google.zxing.client.android.Intents
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,6 +103,23 @@ class ServersTest {
     }
 
     @Test
+    fun aScannedCodeOnlyFillsInTheForm() = LivePage.startFresh { live ->
+        // The emulator has no camera, so the scanner's answer is given here; reading a picture is LibrariesTest.
+        val codes = ArrayDeque(listOf("WIFI:S:home;;", "${relay.origin}/m"))
+        val scanner = { _: Intent -> Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().putExtra(Intents.Scan.RESULT, codes.removeFirst())) }
+        Outgoing.capture(Intents.Scan.ACTION, scanner) {
+            live.tapTag("scan")
+            live.assertShown("does not hold a server address")
+            live.tapTag("scan")
+            waitFor("the address in the form") { device.findObject(By.res("server-address"))?.text == relay.origin }
+        }
+        assertNull(live.onActivity { it.page })
+        live.recreate()
+        waitFor("the address after a restart") { device.findObject(By.res("server-address"))?.text == relay.origin }
+        assertEquals(emptyList<Server>(), savedServers())
+    }
+
+    @Test
     fun aServerThatDoesNotKnowTheAppIsExplained() = LivePage.startFresh { live ->
         live.connect(relay.silentOrigin)
         live.assertShown("does not know this app")
@@ -118,17 +139,22 @@ class ServersTest {
         screenshot("sign-in")
         live.signIn(relay)
         assertTrue("signed in, the page has the button itself", device.wait(Until.gone(By.res("switch-server")), TIMEOUT_MS))
+        // The page is dark and the phone is light, so the icons of the status bar change with what is in front.
+        waitFor("light icons over the page") { !darkIcons(live) }
         // Under Profile in the page
         live.evaluate("globalThis.hareSameDocument = true")
         live.tap("document.querySelector('[aria-label=\"Profile\"]')")
         live.tap("[...document.querySelectorAll('button')].find(b => b.textContent === 'Switch server')")
         live.assertShown("Open now")
+        waitFor("dark icons over the list") { darkIcons(live) }
         screenshot("servers")
         waitFor("the page to know it is hidden") { live.evaluate("document.visibilityState") == "\"hidden\"" }
         device.pressBack()
         waitFor("the page to know it is back") { live.evaluate("document.visibilityState") == "\"visible\"" }
         assertEquals("the same page, not a new one", "true", live.evaluate("!!globalThis.hareSameDocument"))
     }
+
+    private fun darkIcons(live: LivePage) = live.onActivity { WindowCompat.getInsetsController(it.window, it.window.decorView).isAppearanceLightStatusBars }
 
     @Test
     fun twoAddressesOfOneServerBecomeOneAndTheOtherHelpsOut() = LivePage.open(relay) { live ->

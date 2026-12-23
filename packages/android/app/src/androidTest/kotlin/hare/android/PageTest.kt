@@ -1,11 +1,13 @@
 package hare.android
 
+import android.Manifest
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,13 +20,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.util.concurrent.LinkedBlockingQueue
+import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 
 /** The relay's page inside the app, used like a person does. */
 @RunWith(AndroidJUnit4::class)
-@SdkSuppress(minSdkVersion = 30)
+@SdkSuppress(minSdkVersion = 33)
 class PageTest {
     private val relay = LiveRelay.fromArguments()
     private val session = SessionRef(relay.machineId, relay.sessionId)
@@ -134,6 +136,17 @@ class PageTest {
         live.waitForPage("the sign-in page", "document.querySelector('form, button[data-locale]')")
     }
 
+    /** What Android does when it restarts the app where the user left it. */
+    @Test
+    fun theSessionComesBackAfterTheActivityWasRecreated() = LivePage.open(relay) { live ->
+        live.signIn(relay)
+        live.openSession(relay)
+        live.recreate()
+        live.waitForPage(relay.origin)
+        live.waitForTerminal()
+        assertEquals(session, live.onPage { it.session })
+    }
+
     @Test
     fun theSessionComesBackAfterTheWebProcessDied() = LivePage.open(relay) { live ->
         live.signIn(relay)
@@ -172,7 +185,7 @@ class PageTest {
     fun linksOpenOutsideAndThePageStays() = LivePage.open(relay) { live ->
         live.signIn(relay)
         live.evaluate("globalThis.hareSameDocument = true")
-        capturing(Intent.ACTION_VIEW, Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)) { opened ->
+        Outgoing.capture(Intent.ACTION_VIEW, { Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null) }) { opened ->
             fun assertOpens(address: String) = assertEquals(address, opened.next().dataString)
 
             live.evaluate(LINK.format("https://example.com/new-window", "_blank"))
@@ -205,12 +218,12 @@ class PageTest {
     @Test
     fun aPickedPhotoIsUploaded() = LivePage.open(relay) { live ->
         val photo = File(app.cacheDir, "camera/hare-picked.png").apply { checkNotNull(parentFile).mkdirs() }
-        photo.outputStream().use { Bitmap.createBitmap(20, 10, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        photo.outputStream().use(::writePicture)
         val picked = Intent().setData(FileProvider.getUriForFile(app, "${app.packageName}.files", photo))
         live.signIn(relay)
         live.openSession(relay)
         // The system's picker is another app; its answer is a file like this one.
-        capturing(MediaStore.ACTION_PICK_IMAGES, Instrumentation.ActivityResult(Activity.RESULT_OK, picked)) { opened ->
+        Outgoing.capture(MediaStore.ACTION_PICK_IMAGES, { Instrumentation.ActivityResult(Activity.RESULT_OK, picked) }) { opened ->
             live.tap(MORE_KEYS)
             live.tap("document.querySelector('[aria-label^=\"Pick a photo\"]')")
             live.assertShown("Add a picture or file")
@@ -224,6 +237,32 @@ class PageTest {
         }
         // The dev machine has the file, and its path is typed into the terminal.
         live.waitForOutput("hare-picked")
+        live.clearPrompt()
+    }
+
+    @Test
+    fun aNewPhotoIsUploaded() = LivePage.open(relay) { live ->
+        instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.CAMERA)
+        live.signIn(relay)
+        live.openSession(relay)
+        // The emulator has no camera; like the camera app, this writes a picture where the request says.
+        val camera = { request: Intent ->
+            val target = checkNotNull(request.getParcelableExtra(MediaStore.EXTRA_OUTPUT, Uri::class.java))
+            checkNotNull(app.contentResolver.openOutputStream(target)).use(::writePicture)
+            Instrumentation.ActivityResult(Activity.RESULT_OK, null)
+        }
+        Outgoing.capture(MediaStore.ACTION_IMAGE_CAPTURE, camera) { opened ->
+            live.tap(MORE_KEYS)
+            live.tap("document.querySelector('[aria-label^=\"Pick a photo\"]')")
+            live.tapText("Take a photo")
+            opened.next()
+        }
+        live.waitForOutput("photo-")
+        live.clearPrompt()
+    }
+
+    private fun writePicture(output: OutputStream) {
+        Bitmap.createBitmap(20, 10, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, output)
     }
 
     @Test
@@ -234,29 +273,6 @@ class PageTest {
             live.waitForPage("the event", "hareEvents.includes('network')")
         } finally {
             device.executeShellCommand("svc wifi enable")
-        }
-    }
-
-    private class Outgoing(private val action: String, private val result: Instrumentation.ActivityResult) : Instrumentation.ActivityMonitor() {
-        val intents = LinkedBlockingQueue<Intent>()
-
-        override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
-            if (intent.action != action) return null
-            intents += intent
-            return result
-        }
-
-        fun next(): Intent = checkNotNull(intents.poll(TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "nothing was opened" }
-    }
-
-    /** Catches what the app asks other apps to do, before they start. */
-    private fun capturing(action: String, result: Instrumentation.ActivityResult, test: (Outgoing) -> Unit) {
-        val outgoing = Outgoing(action, result)
-        instrumentation.addMonitor(outgoing)
-        try {
-            test(outgoing)
-        } finally {
-            instrumentation.removeMonitor(outgoing)
         }
     }
 

@@ -51,10 +51,9 @@ data class LiveRelay(
     }
 }
 
-/** Saves what is on screen next to the test report. */
+/** Saves what is on screen: next to the test report under Gradle, otherwise where device-tests.sh fetches it. */
 fun screenshot(name: String) {
-    val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
-    File(directory).mkdirs()
+    val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: app.getExternalFilesDir("pictures")?.path
     File(directory, "$name.png").outputStream().use { instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
 

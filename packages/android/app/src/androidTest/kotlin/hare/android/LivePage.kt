@@ -23,6 +23,10 @@ import kotlin.math.roundToInt
 /** The app as a person sees it, and the page inside it. */
 class LivePage(private val scenario: ActivityScenario<MainActivity>) {
 
+    fun recreate() {
+        scenario.recreate()
+    }
+
     // The native screens
 
     fun assertShown(text: String) {
@@ -191,6 +195,12 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
         type(command)
         waitForPage("the typed command", "$COMPOSER.value === ${JsonPrimitive(command)}")
         tap("document.querySelector('.mobile-terminal-keys [aria-label^=\"Send the text\"]')")
+    }
+
+    /** Ctrl+C: the session outlives the test, and what is left at its prompt would become part of the next command. */
+    fun clearPrompt() {
+        tap("[...document.querySelectorAll('.mobile-terminal-keys button')].find(b => b.textContent === '^C')")
+        waitForOutput("^C")
     }
 
     fun waitForOutput(text: String) = waitForPage("$text in the terminal", "$TERMINAL?.textContent.includes(${JsonPrimitive(text)})")
