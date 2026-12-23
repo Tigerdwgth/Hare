@@ -4,6 +4,7 @@ import { closeTop, depth, subscribe } from '../back-stack';
 import { getLocale, subscribeLocale } from '../i18n';
 import type { TicketStore } from '../session-ticket';
 import { setNativeApp } from './app';
+import { AppLayer } from './AppLayer';
 import { BridgeFailure } from './BridgeFailure';
 import { BRIDGE_VERSION, connectHost, type PageMessage, type PageToApp } from './host';
 import { createAppTickets } from './ticket';
@@ -11,7 +12,10 @@ import { createAppTickets } from './ticket';
 /** app 这么久没应答 hello，就停在出错页上 */
 export const HANDSHAKE_TIMEOUT_MS = 3000;
 
-type Tell = <M extends PageMessage>(type: M, payload: PageToApp[M]['payload']) => void;
+/** relay 的 whoami；serverId、entries 旧 relay 不带 */
+interface Whoami { username: string; features?: string[]; serverId?: string; entries?: string[] }
+
+export type Tell = <M extends PageMessage>(type: M, payload: PageToApp[M]['payload']) => void;
 
 /** 页面其余部分看到的 app */
 export interface NativeApp {
@@ -22,6 +26,10 @@ export interface NativeApp {
   can(message: PageMessage): boolean;
   /** 告诉 app 一件事，不等结果。早一点的 app 会答「不认识」，页面照常用 */
   tell: Tell;
+  /** relay 认出了登录的人（whoami） */
+  signedIn(whoami: Whoami): void;
+  /** 挂在主界面里：报告正在看哪个会话 */
+  Layer: typeof AppLayer;
   /** 顶栏、状态栏的颜色跟着页面走 */
   appearance(dark: boolean, background: string): void;
 }
@@ -88,6 +96,11 @@ export async function startNative(): Promise<ReactElement | null> {
     },
     can: message => app.capabilities.includes(message),
     tell,
+    // 没有编号的旧 relay 不报：app 靠编号把几个入口认成同一台服务器，不能拿空的凑
+    signedIn({ serverId, username, features = [], entries = [] }) {
+      if (serverId) tell('server.info', { serverId, username, features, entries });
+    },
+    Layer: AppLayer,
     appearance: wireAppearance(tell),
   });
   wireBack(tell);

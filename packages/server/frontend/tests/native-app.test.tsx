@@ -8,6 +8,7 @@ import { closeTop, depth, useBackLayer } from '../src/back-stack';
 import { copyTextToClipboard, systemClipboard } from '../src/clipboard.js';
 import { feishuRequest } from '../src/feishu-client';
 import { chooseLocale } from '../src/i18n';
+import { MOBILE_OPEN_KEY } from '../src/machine-prefs.js';
 import { HANDSHAKE_TIMEOUT_MS, startNative } from '../src/native/start';
 import { LOGIN_ID, readLoginId, readSessionToken, signIn, ticketKey } from '../src/session-ticket';
 import { DARK, LIGHT } from '../src/theme.js';
@@ -251,4 +252,82 @@ test('换网：立刻换掉正在等退避的连接', async () => {
   expect(FakeWebSocket.instances).toHaveLength(1);
   act(() => bridge!.emit(app.event('network')));
   expect(FakeWebSocket.instances).toHaveLength(2);
+});
+
+const connect = async (whoami: object = {}) => {
+  const socket = FakeWebSocket.instances.at(-1) as FakeWebSocket;
+  await act(async () => {
+    socket.open();
+    socket.emit({ type: 'whoami', role: 'user', username: 'alice', features: ['show/1'], ...whoami });
+    socket.emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/work' }] });
+    socket.emit({ type: 'active_sessions', machineId: 'workbox', sessions: ['notes', 'site'].map(sessionId => ({ sessionId, cwd: `/work/${sessionId}`, tool: 'claude', mtime: new Date().toISOString() })) });
+  });
+  await settle();
+  return socket;
+};
+const signedIn = (platform: 'android' | 'ios' = 'android') => {
+  const app = new StandInApp(platform);
+  app.ticket = { token: ticketFor('alice'), username: 'alice' };
+  return app;
+};
+
+test('正在看哪个会话：换标签、打开抽屉、切到后台、退出登录都告诉 app', async () => {
+  const app = signedIn();
+  localStorage.setItem(MOBILE_OPEN_KEY, JSON.stringify([{ machineId: 'workbox', sessionId: 'notes' }]));
+  await boot(app);
+  await connect();
+  const seen = () => app.payloads('session.visible').at(-1);
+  expect(seen()).toEqual({ machineId: 'workbox', sessionId: 'notes' });
+  await click(button('会话列表'));
+  expect(seen()).toBeNull();
+  await click(button('site'));
+  expect(seen()).toEqual({ machineId: 'workbox', sessionId: 'site' });
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(seen()).toBeNull();
+  visibility.mockRestore();
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(seen()).toEqual({ machineId: 'workbox', sessionId: 'site' });
+  act(() => root.unmount());
+  root = createRoot(host);
+  await settle();
+  expect(seen()).toBeNull();
+  expect(app.problems).toEqual([]);
+});
+
+test('服务器信息：relay 带了编号才报；没有入口清单就是空的', async () => {
+  const app = signedIn();
+  await boot(app);
+  const socket = await connect();
+  expect(app.payloads('server.info')).toEqual([]);
+  act(() => socket.emit({ type: 'whoami', role: 'user', username: 'alice', features: ['show/1'], serverId: 'Zm9vYmFyYmF6cXV4' }));
+  act(() => socket.emit({ type: 'whoami', role: 'user', username: 'alice', features: ['show/1'], serverId: 'Zm9vYmFyYmF6cXV4', entries: ['https://hare.example.com'] }));
+  await settle();
+  expect(app.payloads('server.info')).toEqual([
+    { serverId: 'Zm9vYmFyYmF6cXV4', username: 'alice', features: ['show/1'], entries: [] },
+    { serverId: 'Zm9vYmFyYmF6cXV4', username: 'alice', features: ['show/1'], entries: ['https://hare.example.com'] },
+  ]);
+  expect(app.problems).toEqual([]);
+});
+
+async function openProfile() {
+  await click(button('个人信息'));
+  await act(() => vi.dynamicImportSettled());
+  await settle();
+}
+
+test('个人信息里的「切换服务器」：app 会处理才有', async () => {
+  const app = signedIn('ios');
+  await boot(app);
+  await openProfile();
+  await click(button('切换服务器'));
+  expect(app.payloads('servers.open')).toEqual([{}]);
+
+  act(() => root.unmount());
+  root = createRoot(host);
+  bridge!.remove();
+  await boot(Object.assign(signedIn('ios'), { capabilities: ['ticket.set', 'ticket.clear'] }));
+  await openProfile();
+  expect(button('退出登录')).toBeTruthy();
+  expect(button('切换服务器')).toBeUndefined();
 });

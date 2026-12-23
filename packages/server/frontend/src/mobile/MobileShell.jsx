@@ -29,7 +29,6 @@ import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
 import { composerSession } from '../composer-session';
 import { createDraftStore } from '../composer-drafts';
-import { Icon } from '../icons';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../LanguagePicker';
 import { AccountAccentSync } from '../AppearanceSettings';
@@ -44,6 +43,7 @@ import { useDocTabs } from '../docs/doc-tabs';
 import { insertPathIntoSession } from '../docs/insert-path';
 import { useT } from '../i18n/react';
 import { BackLayer } from '../back-stack';
+import { nativeApp } from '../native/app';
 import { DIRECT_FEATURE, directUrlsOf } from '../direct-urls';
 
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
@@ -54,7 +54,7 @@ prefetchChunk(loadMobileTerminal, hasSavedTabs(MOBILE_OPEN_KEY));
 const MobileMessagesPage = lazyPanel(() => import('./MobileMessages'));
 const MobileSessionMessagesSheet = lazyPanel(() => import('./MobileMessages').then(m => ({ default: m.MobileSessionMessagesSheet })));
 // 用量与任务看板均在打开时加载。
-const UsagePanel = lazyPanel(() => import('../UsagePanel'));
+const MobileUsage = lazyPanel(() => import('./MobileUsage'));
 const MobileTasksSheet = lazyPanel(() => import('./MobileTasks'));
 const MigrateDialog = lazyPanel(() => import('../MigrateDialog'));
 // 项目文档（清单 + 查看器，带 markdown 解析与代码高亮）：只在会话 ⋯ 里点开时才用到
@@ -85,13 +85,6 @@ function readActive(openTerminals) {
     ?? openTerminals.find(t => t.sessionId === sessionId)?.machineId;
   return machineId ? { machineId, sessionId } : null;
 }
-
-const TOPBAR_BTN = (T) => ({
-  minWidth: '44px', minHeight: '44px',
-  display: 'flex', alignItems: 'center', justifyContent: 'center',
-  background: 'none', border: 'none', color: T.textSecondary,
-  fontSize: '1.05rem', flexShrink: 0,
-});
 
 export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onToggleTheme }) {
   const T = useTheme();
@@ -433,8 +426,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
 
         {usageOpen && <div style={{ position: 'absolute', inset: 0, zIndex: 46, paddingBottom: 'var(--safe-bottom)', display: 'flex', flexDirection: 'column', background: T.bgBase }}>
           <BackLayer onBack={() => setUsageOpen(false)} />
-          <button onClick={() => setUsageOpen(false)} aria-label={t('common.close')} style={{ ...TOPBAR_BTN(T), alignSelf: 'flex-end' }}><Icon name="close" size={20} /></button>
-          <LazyPanel><UsagePanel token={token} isAdmin={isAdmin} selfUsername={username} onlineMachines={onlineMachines} /></LazyPanel>
+          <LazyPanel><MobileUsage token={token} isAdmin={isAdmin} selfUsername={username} onlineMachines={onlineMachines} onClose={() => setUsageOpen(false)} /></LazyPanel>
         </div>}
 
         {/* 会话间消息整页：盖在列表 / 终端上面（终端保持挂载，不量尺寸、不 resize） */}
@@ -507,6 +499,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
           />
         </LazyPage>
       )}
+
+      {nativeApp && <nativeApp.Layer terminal={readingTerminal ? activeTerminal : null} sessions={activeSessions} onOpen={openTerminal} />}
 
       {/* 界面语言跟着账号走（与桌面版同一个组件，docs/i18n.md） */}
       <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
