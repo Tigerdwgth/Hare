@@ -5,6 +5,8 @@
 //   3. a 重新起来：不抢主，跟随 b，经 a 照样能用。
 //   4. 可接任的开发机（docs/multi-relay.md 第 8 节）：管理员标了 laptop-c → 主让它自检 → 它报能跑 → 主把它写进成员名单、发加入配置
 //      （带密钥）；没标的 laptop-x 报能跑也拿不到。c 用这份配置起 relay 节点：两台固定节点都认它、它同步到数据；固定节点全挂了它接任。
+//   5. 手机 App 的通知连接（docs/notifications.md 第 7 节）：直接连主、经跟随者、经开发机入口都通；主被杀后同一张票在接任的那台上可用，
+//      清单还在、serverId 不变。
 // 全程还挂着一个开发机自带的 Dashboard 入口（lib/relay-entry.mts，docs/multi-relay.md 第 7 节），转给「daemon 此刻连着的那台」
 // （这里用 entryTarget 代替 daemon 的连接）：连着跟随者也好、主也好，经入口登录、开页面、开 WebSocket 都通。
 import { test, before, after } from 'node:test';
@@ -131,6 +133,34 @@ async function entryWebSocket(token: string): Promise<{ type: string }> {
   } finally { ws.close(); }
 }
 
+interface Notice { sessionId: string; kind: string; at: number }
+
+/** 手机 App 的通知连接：票只在请求头里。返回第一份清单和断开的时刻；握手被拒时抛错。 */
+async function notifyStream(origin: string, token: string): Promise<{ ws: WebSocket; items: Notice[]; closed: Promise<unknown> }> {
+  const ws = new WebSocket(`${origin.replace(/^http/, 'ws').replace(/\/$/, '')}/api/notify/ws`, { headers: { authorization: `Bearer ${token}` } });
+  const closed = new Promise(resolve => ws.once('close', resolve));
+  const first = await new Promise<string>((resolve, reject) => {
+    ws.once('message', (m) => resolve(String(m)));
+    ws.once('error', reject);
+  });
+  const msg = JSON.parse(first);
+  assert.equal(msg.type, 'notify_snapshot');
+  return { ws, items: msg.items, closed };
+}
+
+/** 页面连上后第一条消息里报的服务器编号与各入口。 */
+async function server(origin: string, token: string): Promise<{ serverId: string; entries: string[] }> {
+  const ws = new WebSocket(`${origin.replace(/^http/, 'ws').replace(/\/$/, '')}/ws?token=${encodeURIComponent(token)}`);
+  try {
+    const whoami = JSON.parse(await new Promise<string>((resolve, reject) => {
+      ws.once('message', (m) => resolve(String(m)));
+      ws.once('error', reject);
+    }));
+    assert.equal(whoami.type, 'whoami');
+    return { serverId: whoami.serverId, entries: whoami.entries };
+  } finally { ws.close(); }
+}
+
 const sha = (file: string) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
 before(async () => {
@@ -245,6 +275,36 @@ test('a 当主、b 跟随：经 b 登录、调接口、开 WebSocket 都到 a；
   assert.deepEqual(unknown, [], `a 的数据目录里有没登记的文件：${unknown.join(', ')}`);
 });
 
+const origin = (node: Node) => `http://127.0.0.1:${ports[node]}`;
+let known: { serverId: string; entries: string[] };
+let notice: Notice;
+let streams: Array<Awaited<ReturnType<typeof notifyStream>>>;
+
+test('手机 App 的通知连接：直接连主、经跟随者、经开发机入口，清单和 serverId 都一样', async () => {
+  // a 的账号库是先建账号、后启动的：serverId 用的密钥在第一次启动时才生成，b 可能先同步过一份没有它的库
+  known = await server(origin('a'), aliceToken);
+  assert.match(known.serverId, /^[A-Za-z0-9_-]{16}$/);
+  assert.deepEqual(known.entries, [origin('a'), origin('b')]);
+  assert.deepEqual(await server(origin('b'), aliceToken), known);
+  assert.deepEqual(await server(entryUrl, aliceToken), known);
+
+  const workbox = await machine('workbox', await enroll(aliceToken, 'workbox'));
+  assert.equal((await api('b', 'POST', '/api/session-owners', aliceToken, { machineId: 'workbox', sessionId: 'notes', owner: 'alice' })).status, 200);
+  workbox.ws.send(JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'notes', cwd: '/work/notes', agent: 'claude', phase: 'waiting' }] }));
+  notice = await until(async () => {
+    const s = await notifyStream(origin('a'), aliceToken);
+    s.ws.close();
+    return s.items[0];
+  }, '清单里有 notes');
+  assert.deepEqual([notice.sessionId, notice.kind], ['notes', 'permission']);
+
+  streams = await Promise.all([origin('a'), origin('b'), entryUrl].map(o => notifyStream(o, aliceToken)));
+  for (const s of streams) assert.deepEqual(s.items, [notice]);
+  await assert.rejects(notifyStream(origin('b'), 'not-a-ticket'), /Unexpected server response: 401/);
+  await until(() => fs.existsSync(path.join(dirs.b, 'session-status.json'))
+    && ['users.db', 'session-status.json'].every(f => sha(path.join(dirs.b, f)) === sha(path.join(dirs.a, f))), '会话状态同步到 b');
+});
+
 test('a 被杀：b 接任，旧登录照样有效，a 上建的账号能在 b 上登录', async () => {
   await kill('a');
   await until(async () => (await status('b')).role === 'leader', 'b 接任');
@@ -253,6 +313,14 @@ test('a 被杀：b 接任，旧登录照样有效，a 上建的账号能在 b �
   const bobToken = await until(() => login('b', 'bob', 'secret-bob'), 'bob 在 b 上登录');
   assert.equal((await me('b', bobToken)).username, 'bob');
   assert.match(logs.b, /a 失联，本节点接任/);
+  // 通知连接：原来三条都断了；同一张票在 b 上直接可用，经入口也行。workbox 还没重连，它的会话照样在清单里
+  await Promise.all(streams.map(s => s.closed));
+  for (const o of [origin('b'), entryUrl]) {
+    const s = await notifyStream(o, aliceToken);
+    assert.deepEqual(s.items, [notice]);
+    s.ws.close();
+  }
+  assert.deepEqual(await server(origin('b'), aliceToken), known, 'serverId 不变');
   // 入口连着的 b 现在是主：照样能用
   const entryToken = await until(() => viaEntry('bob', 'secret-bob'), '经入口（连着新主 b）登录');
   assert.equal(typeof (await entryWebSocket(entryToken)).type, 'string');
@@ -265,6 +333,10 @@ test('a 重新起来：不抢主，跟随 b，经 a 照样能用', async () => {
   const token = await until(() => login('a', 'bob', 'secret-bob'), '经 a 登录（转给 b）');
   assert.equal((await me('a', token)).username, 'bob');
   assert.equal((await status('a')).term, (await status('b')).term, '跟随者记下的届数和主一致');
+  const stream = await notifyStream(origin('a'), aliceToken);
+  assert.deepEqual(stream.items, [notice]);
+  stream.ws.close();
+  assert.deepEqual(await server(origin('a'), aliceToken), known, '换过主再回来，serverId 不变');
   // daemon 换连到 a（跟随者）：入口跟着转给 a，经 a 再到主 b
   entryTarget = 'a';
   const entryToken = await until(() => viaEntry('alice', 'secret-alice'), '经入口（连着 a）登录');

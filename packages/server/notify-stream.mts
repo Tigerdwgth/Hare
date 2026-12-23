@@ -1,5 +1,5 @@
 // packages/server/notify-stream.mts
-// 只收通知的连接（docs/notifications.md 第 4 节）：手机 App 不打开页面时，靠它知道哪些会话在等人。
+// 只收通知的连接（docs/notifications.md 第 7 节）：手机 App 不打开页面时，靠它知道哪些会话在等人。
 //
 // GET /api/notify/ws，登录票只认 Authorization 头，不认查询串（地址会进日志）。它不是浏览器连接：不进 relay.browsers，
 // 收不到会话列表，不触发开发机重扫，也发不了任何请求。relay 只往下发三种消息：

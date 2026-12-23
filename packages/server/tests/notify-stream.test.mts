@@ -1,9 +1,11 @@
 // packages/server/tests/notify-stream.test.mts
-// 只收通知的连接（packages/server/notify-stream.mts，docs/notifications.md 第 4 节）：真 relay、真登录票、真 ws 客户端，
+// 只收通知的连接（packages/server/notify-stream.mts，docs/notifications.md 第 7 节）：真 relay、真登录票、真 ws 客户端，
 // 开发机一端是带机器 token 的真连接。「没发」的断言都跟着一件之后一定会发的事，不靠干等。
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import WebSocket from 'ws';
 import taskRelay from './helpers/task-relay.js';
@@ -404,6 +406,31 @@ test('发一条试试：这个人连着的每条都收到，用他的语言；�
   await send('bob');
   await waitFor(() => bob.msgs.some(m => m.type === 'notify_test'), 'bob 自己发的');
   assert.equal(bob.msgs.filter(m => m.type === 'notify_test').length, 1, 'alice 发的那条没到 bob');
+});
+
+test('文档第 7 节里的消息样例和真发出来的一样：App 照着它写', async () => {
+  const doc = fs.readFileSync(path.join(import.meta.dirname, '../../../docs/notifications.md'), 'utf8');
+  const samples = [...doc.matchAll(/```json\n([\s\S]*?)```/g)].map(m => JSON.parse(m[1]!) as Message);
+  const sample = (type: string) => samples.find(m => m.type === type)!;
+  own('alice', 'workbox', 'docs', 'notes', 'build');
+  const machine = await h.machine('workbox', ['docs', 'notes', 'build'].map(working));
+  await machine.sessions([S('docs'), waiting('notes'), S('build')]);
+  await machine.call('docs', 'agent_ask', { question: 'Which plan?' });
+  Object.assign(heartbeat(), { notifyPingMs: 1000 });
+  const app = open('alice');
+  await waitFor(() => app.items()?.length === 3, '清单');
+  await api('POST', '/api/notify/test', 'alice', { channel: 'app' });
+  await waitFor(() => app.msgs.length >= 3, '三种消息');
+
+  const { items, ...rest } = sample('notify_snapshot');
+  assert.deepEqual(rest, { type: 'notify_snapshot', heartbeatMs: HEARTBEAT.notifyPingMs });
+  for (const item of items) {
+    const real = app.items()!.find(i => i.sessionId === item.sessionId)!;
+    const sameMachine = { ...real, machineId: item.machineId, body: real.body.replace('workbox', item.machineId), at: item.at };
+    assert.deepEqual(sameMachine, item);
+  }
+  assert.deepEqual(app.msgs.find(m => m.type === 'notify_test'), sample('notify_test'));
+  assert.deepEqual(app.msgs.find(m => m.type === 'notify_alive'), sample('notify_alive'));
 });
 
 test('relay 退出：以 1012 关闭', async () => {
