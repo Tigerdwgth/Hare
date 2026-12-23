@@ -455,6 +455,59 @@ describe('新建会话', () => {
   });
 });
 
+// 通知点进来（Service Worker 发 hare-open）、深链接、消息里点会话名：终端都要真的露出来
+describe('打开会话时收起盖住终端的页面', () => {
+  const profile = () => document.querySelector('[role="dialog"][aria-label="个人信息"]');
+  const visibleSession = () => localStorage.getItem('mobileActiveSession');
+  async function openFromLink(sessionId) {
+    await act(async () => { location.hash = `open=${encodeURIComponent(`workbox::${sessionId}`)}`; window.dispatchEvent(new window.HashChangeEvent('hashchange')); });
+  }
+  async function start() {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    await act(() => vi.dynamicImportSettled());
+  }
+  const openMenuItem = async (label) => {
+    click(byLabel('更多'));
+    click(byText(label));
+    await act(() => vi.dynamicImportSettled());
+  };
+
+  test('用量页开着', async () => {
+    await start();
+    await openMenuItem('用量');
+    expect(host.querySelector('.usage-panel')).not.toBeNull();
+    await openFromLink('cc-two');
+    expect(visibleSession()).toBe('cc-two');
+    expect(host.querySelector('.usage-panel')).toBeNull();
+  });
+
+  test('顶栏的 ⋯ 菜单、个人信息页开着', async () => {
+    await start();
+    click(byLabel('更多'));
+    await openFromLink('cc-two');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await openMenuItem('个人信息');
+    expect(profile()).not.toBeNull();
+    await openFromLink('cc-one');
+    expect(profile()).toBeNull();
+  });
+
+  test('昵称改了还没保存：个人信息页留着，不丢草稿', async () => {
+    await start();
+    await openMenuItem('个人信息');
+    const nickname = profile().querySelector('#profile-nickname');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(nickname, '小明');
+      nickname.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    await openFromLink('cc-two');
+    expect(visibleSession()).toBe('cc-two');
+    expect(profile().querySelector('#profile-nickname').value).toBe('小明');
+  });
+});
+
 describe('会话自己结束', () => {
   const machineList = (...ids) => ({ type: 'machine_list', machines: ids.map(machineId => ({ machineId, defaultWorkDir: '/work' })) });
   /** 当前露面的那个终端上的「已结束」横幅（藏着的标签各有各的） */

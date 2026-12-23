@@ -10,14 +10,15 @@ import { MobileActionSheet } from './MobileSheet';
 type Props = {
   title: string; machineId?: string; session?: ComponentProps<typeof TerminalStatus>['session'];
   connected: boolean; profile: ComponentProps<typeof Avatar>['profile']; isDark: boolean;
+  menuOpen: boolean; onMenu: (open: boolean) => void;
   questions: number; collapsed: boolean; onQuestions: () => void;
   onDrawer: () => void; onProfile: () => void; onUsage: () => void; onBoard?: () => void; onTheme: () => void;
 };
 
-export default function MobileHeader({ title, machineId, session, connected, profile, isDark, questions,
+export default function MobileHeader({ title, machineId, session, connected, profile, isDark, menuOpen, onMenu, questions,
   collapsed, onQuestions, onDrawer, onProfile, onUsage, onBoard, onTheme }: Props) {
   const T = useTheme(), t = useT();
-  const [menu, setMenu] = useState(false), [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const harness = session && sessionHarness(session);
   const button: CSSProperties = {
     minWidth: 44, minHeight: 44, padding: 0, flexShrink: 0, display: 'grid', placeItems: 'center',
@@ -59,10 +60,10 @@ export default function MobileHeader({ title, machineId, session, connected, pro
         style={{ ...button, color: T.accent, fontSize: T.fontCaption }}>
         <span style={{ border: `1px solid ${T.borderAccent}`, borderRadius: T.radiusPill, padding: '2px 8px', background: T.accentDim }}>{questions}</span>
       </button>}
-      <button className="mobile-header-more" type="button" onClick={() => setMenu(true)} aria-label={t('common.more')} style={button}><Icon name="more" size={20}/></button>
+      <button className="mobile-header-more" type="button" onClick={() => onMenu(true)} aria-label={t('common.more')} style={button}><Icon name="more" size={20}/></button>
     </header>
-    {menu && <MobileActionSheet title={t('common.more')} items={items.map(item => ({
-      ...item, onSelect: () => { setMenu(false); item.onSelect(); },
-    }))} onClose={() => setMenu(false)}/>}
+    {menuOpen && <MobileActionSheet title={t('common.more')} items={items.map(item => ({
+      ...item, onSelect: () => { onMenu(false); item.onSelect(); },
+    }))} onClose={() => onMenu(false)}/>}
   </>;
 }

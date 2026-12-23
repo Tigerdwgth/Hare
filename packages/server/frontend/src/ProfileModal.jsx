@@ -3,7 +3,7 @@ import { PAGE_LAYER, SAFE_AREA_PADDING } from './layers';
 import { Icon } from './icons';
 import { DefaultMachineSetting } from './DefaultMachine';
 import FeishuSettings from './FeishuSync';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import Avatar from './Avatar';
 import NotificationSettings from './NotificationSettings';
@@ -30,6 +30,7 @@ import {
  * 现在没动过的字段不留草稿，显示和比较都跟着最新的 profile 走。
  *
  * onClose：整页里给，保存后关掉它。嵌在设置里不给，保存后留在原地。
+ * dirtyRef：整页里给，写着有没有没保存的改动（或正在保存），外面据此决定能不能替用户收起它。
  * onBusyChange：处理图片 / 保存期间为真，整页据此不让关掉。
  *
  * @param {object} props
@@ -38,8 +39,9 @@ import {
  * @param {(profile: import('./profile').Profile) => void} [props.onSaved]
  * @param {() => void} [props.onClose]
  * @param {(busy: boolean) => void} [props.onBusyChange]
+ * @param {import('react').RefObject<boolean>} [props.dirtyRef]
  */
-export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }) {
+export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange, dirtyRef }) {
   const T = useTheme();
   const t = useT();
   const inputBase = makeInputBase(T);
@@ -62,6 +64,11 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
   const nicknameError = checkNickname(nickname);
   const nicknameLength = Array.from(nickname.trim()).length;
   const dirty = (nickname.trim() !== savedNickname) || (avatar !== savedAvatar);
+  useEffect(() => {
+    if (!dirtyRef) return undefined;
+    dirtyRef.current = dirty || busy;
+    return () => { dirtyRef.current = false; };
+  }, [dirtyRef, dirty, busy]);
 
   async function pickImage(file) {
     if (!file) return;
@@ -213,7 +220,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
 }
 
 /** 手机版的个人信息整页：表单 + 界面语言 + 通知设置。标题和关闭按钮固定在顶上，滚到哪儿都能关。 */
-export default function ProfileModal({ token, profile, onClose, onSaved }) {
+export default function ProfileModal({ token, profile, onClose, onSaved, dirtyRef }) {
   const T = useTheme();
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -235,7 +242,7 @@ export default function ProfileModal({ token, profile, onClose, onSaved }) {
         }}><Icon name="close" size={18} /></button>
       </header>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '1.25rem 1.5rem' }}>
-        <ProfileEditor token={token} profile={profile} onSaved={onSaved} onClose={onClose} onBusyChange={setBusy} />
+        <ProfileEditor token={token} profile={profile} onSaved={onSaved} onClose={onClose} onBusyChange={setBusy} dirtyRef={dirtyRef} />
 
         <div style={{ margin: '1.1rem 0', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}` }}>
           <LanguageSetting token={token} profile={profile} onProfileSaved={onSaved} />

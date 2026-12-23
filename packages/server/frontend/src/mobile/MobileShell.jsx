@@ -109,6 +109,25 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const [tasksOpen, setTasksOpen] = useState(false);            // 任务看板底部面板
   const [taskAssignTarget, setTaskAssignTarget] = useState(null);   // 会话 ⋯「派任务给它…」的会话 { machineId, sessionId }
   const [docsSession, setDocsSession] = useState(null);         // 会话 ⋯「项目文档」的会话 { machineId, sessionId, cwd }
+  const [menuOpen, setMenuOpen] = useState(false);              // 顶栏 ⋯
+  // 应用内确认框（与桌面版同一个组件）：{ title, message, confirmLabel, onConfirm }；里面的组件用 useConfirm() 打开它
+  const [confirming, setConfirming] = useState(null);
+  const profileDirtyRef = useRef(false);                        // 个人信息里有没保存的改动
+
+  /** 收起所有盖住终端的页面。个人信息里有没保存的改动时留着它，关掉就丢了。 */
+  function closeOverlays() {
+    setDrawerOpen(false);
+    setUsageOpen(false);
+    setMessagesOpen(false);
+    setMessageSession(null);
+    setTasksOpen(false);
+    setTaskAssignTarget(null);
+    setDocsSession(null);
+    setMigrateTarget(null);
+    setMenuOpen(false);
+    setConfirming(null);
+    if (!profileDirtyRef.current) setProfileOpen(false);
+  }
 
   // 关闭一个标签（不杀进程）。relay 判定归属被拒时（pty_error）也走这里，
   // 而那是个 ws 回调，拿到的是首次渲染的旧闭包 —— 所以读的是 ref 而不是 state。
@@ -205,15 +224,13 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         : [...prev, { machineId, sessionId, cwd, command: launchCommand }]
     ));
     setActive({ machineId, sessionId });
-    setDrawerOpen(false);
+    closeOverlays();   // 通知、深链接、消息里点会话时，正开着的那一页会盖住它
   }
 
   // 消息里点会话名 = 打开那个会话的终端
   function openSessionFromMessage(ref) {
     const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
     if (!found) return;
-    setMessagesOpen(false);
-    setMessageSession(null);
     openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
   }
 
@@ -225,8 +242,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     openTerminal(machineId, sessionId, launchCommand, cwd, folderId);
   }
 
-  // 应用内确认框（与桌面版同一个组件）：{ title, message, confirmLabel, onConfirm }；里面的组件用 useConfirm() 打开它
-  const [confirming, setConfirming] = useState(null);
   function handleStop(machineId, sessionId) {
     if (isStopping(machineId, sessionId)) return;
     if (!wsReady) { showActionError(t('mobile.notConnectedRetry')); return; }
@@ -341,6 +356,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} connected={wsReady}
         profile={profile || { username }} isDark={isDark} questions={messaging.questions.length}
         collapsed={questionDock.collapsed} onQuestions={questionDock.toggle}
+        menuOpen={menuOpen} onMenu={setMenuOpen}
         onDrawer={() => { setUsageOpen(false); setDrawerOpen(v => !v); }}
         onProfile={() => setProfileOpen(true)} onTheme={onToggleTheme}
         onUsage={() => { setDrawerOpen(false); setUsageOpen(true); }}
@@ -444,7 +460,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               rebalance={rebalance}
               tasks={tasks} username={username} activeSessions={activeSessions}
               assignTarget={taskAssignTarget} onAssignTargetDone={() => setTaskAssignTarget(null)}
-              onOpenSession={(ref) => { setTasksOpen(false); setTaskAssignTarget(null); openSessionFromMessage(ref); }}
+              onOpenSession={openSessionFromMessage}
               onClose={() => { setTasksOpen(false); setTaskAssignTarget(null); }}
             />
           </LazyPanel>
@@ -454,7 +470,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       {migrateTarget && <div style={{ position: 'fixed', inset: 0, zIndex: 90, padding: SAFE_AREA_PADDING, display: 'flex', flexDirection: 'column', background: T.bgPanel }}>
         <LazyPanel><MigrateDialog session={tasks.findSession(migrateTarget) ?? migrateTarget}
           migrations={migrations} initialTarget={migrateTarget.to} onClose={() => setMigrateTarget(null)}
-          onOpenSession={ref => { setMigrateTarget(null); setTasksOpen(false); openSessionFromMessage(ref); }} /></LazyPanel>
+          onOpenSession={openSessionFromMessage} /></LazyPanel>
       </div>}
       {docsSession && (
         // 外壳固定定位、铺满全屏：分块加载中的「加载中…」不进页面的 flex 布局
@@ -488,6 +504,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           <ProfileModal
             token={token}
             profile={profile || { username }}
+            dirtyRef={profileDirtyRef}
             onClose={() => setProfileOpen(false)}
             onSaved={setProfile}
           />
