@@ -5,6 +5,8 @@ import ExternalPage from '../src/docs/ExternalPage';
 import { localFramePolicy } from '../src/docs/external-frame';
 import useDocsPanelLayout from '../src/docs/useDocsPanelLayout';
 import FeishuEmbed from '../src/FeishuEmbed';
+import MarkdownPreview from '../src/MarkdownPreview.jsx';
+import { createDocClient } from '../src/docs/doc-client.js';
 import { FeishuEnabled, type FeishuState } from '../src/feishu';
 import { useFeishu } from '../src/feishu-client';
 import type { DocComponent } from '../src/feishu-embed';
@@ -176,4 +178,32 @@ test('the Feishu state is kept when the ticket is renewed', async () => {
     await render('two');
     expect([host.textContent, seen]).toEqual(['connected', []]);
   } finally { observer.disconnect(); restore(); }
+});
+
+test('a Markdown tab asks for the Feishu state only while it can be seen, and at once when it is shown again', async () => {
+  const state: FeishuState = { enabled: true, connection: 'connected', machines: [], bindings: [] };
+  const { asked, restore } = answerRequests({ '/api/feishu': state });
+  const client = createDocClient(null);
+  let page: DocumentVisibilityState = 'visible';
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => page);
+  vi.useFakeTimers();
+  const show = (visible: boolean) => act(async () => root.render(<FeishuEnabled.Provider value>
+    <MarkdownPreview client={client} machineId="workbox" path="/w/notes.md" visible={visible} selectionSeq={0} onInsertPath={undefined} sitePreview={undefined} />
+  </FeishuEnabled.Provider>));
+  const background = (next: DocumentVisibilityState) => act(async () => { page = next; document.dispatchEvent(new Event('visibilitychange')); });
+  /** 这几秒里发了几次。 */
+  const during = async (ms: number) => { const before = asked.length; await act(() => vi.advanceTimersByTimeAsync(ms)); return asked.length - before; };
+  const button = () => [...host.querySelectorAll('button')].some(b => b.textContent === '飞书同步');
+  try {
+    await show(false);
+    expect([asked.length, await during(20_000)]).toEqual([1, 0]);
+    expect(button()).toBe(true);
+    await show(true);
+    expect([asked.length, await during(20_000)]).toEqual([2, 4]);
+    await background('hidden');
+    expect([asked.length, await during(20_000)]).toEqual([6, 0]);
+    expect(button()).toBe(true);
+    await background('visible');
+    expect(asked).toHaveLength(7);
+  } finally { vi.useRealTimers(); vi.restoreAllMocks(); restore(); }
 });

@@ -20,11 +20,11 @@ export function failureOf(error: unknown): Failure {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') return error as Failure;
   return { code: 'sync_failed', params: { detail: error instanceof Error ? error.message : String(error) } };
 }
-/** visible 为假时不再定时刷新，手里的状态留着（清掉会让开着的飞书文档重新加载）。 */
+/** 看不见（visible 为假、浏览器标签页在后台）时不再定时刷新，露出来时立刻补一次；手里的状态一直留着。 */
 export function useFeishu(token?: string, visible = true) {
   // 登录票会续期：发请求时读最新的，换了票手里的状态照旧
   const shown = useRef(visible), ticket = useRef(token);
-  useEffect(() => { shown.current = visible; ticket.current = token; }, [visible, token]);
+  useEffect(() => { ticket.current = token; }, [token]);
   const enabled = useContext(FeishuEnabled);
   const active = useRef(false), latest = useRef(0);
   const [state, setState] = useState<FeishuState | null>(null), [error, setError] = useState<Failure | null>(null);
@@ -42,9 +42,15 @@ export function useFeishu(token?: string, visible = true) {
     if (!enabled) return;
     active.current = true;
     void reload();
-    const interval = setInterval(() => { if (shown.current) void reload(); }, 5000);
-    return () => { active.current = false; invalidate(); clearInterval(interval); };
+    const refresh = () => { if (shown.current && document.visibilityState === 'visible') void reload(); };
+    const interval = setInterval(refresh, 5000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { active.current = false; invalidate(); clearInterval(interval); document.removeEventListener('visibilitychange', refresh); };
   }, [enabled, reload, invalidate]);
+  useEffect(() => {
+    if (visible && !shown.current) void reload();
+    shown.current = visible;
+  }, [visible, reload]);
   return { state, error, reload, invalidate };
 }
 // Reading positions from the end of each list gives the next match in document order.
