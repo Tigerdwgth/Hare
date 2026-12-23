@@ -98,6 +98,7 @@ const en: DomainShape<typeof zh> = {
   clipboardEmpty: 'Clipboard is empty',
   pastedToTerminal: 'Pasted into the terminal',
   uploading: 'Uploading {name}…',
+  uploadWaiting: 'Will upload {name} once connected…',
   uploadFailed: '{name}: {error}',
   inserted: 'Inserted {name}',
   copiedLine: 'Line copied',

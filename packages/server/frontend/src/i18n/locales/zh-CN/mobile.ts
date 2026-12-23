@@ -98,6 +98,7 @@ export default {
   clipboardEmpty: '剪贴板是空的',
   pastedToTerminal: '已粘贴到终端',
   uploading: '上传中 {name}…',
+  uploadWaiting: '连上之后就传 {name}…',
   uploadFailed: '{name}：{error}',
   inserted: '已插入 {name}',
   copiedLine: '已复制该行',

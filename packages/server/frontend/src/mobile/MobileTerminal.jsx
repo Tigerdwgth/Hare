@@ -45,6 +45,7 @@ import PendingInputNotice from '../PendingInputNotice';
 const TAP_MAX_MS = 300;        // 超过这个时长不再算「点一下」
 const TAP_MAX_MOVE_PX = 10;    // 位移超过这个距离算滑动，不是点击
 const LONG_PRESS_MS = 500;     // 长按选中整行的阈值
+const UPLOAD_WAIT_MS = 15_000;     // 选完图回来时没连上：等重连等这么久再报没传
 const HIDDEN_DETACH_MS = 60_000;   // 切走这么久之后不再收这个终端的输出
 
 const pageHidden = () => document.visibilityState === 'hidden';
@@ -72,7 +73,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   // 重连、直连断开都不能再把它报上去，否则电脑上开着的同一个会话又被压窄。回到前台时补报、补开。
   const session = useTerminalSession({
     machineId, sessionId, ws, directUrls, command, cwd, folderId, connected, ended, machineOffline, containerRef, termRef, fitRef,
-    sizeWithheld: pageHidden,
+    sizeWithheld: pageHidden, uploadWaitMs: UPLOAD_WAIT_MS,
   });
   const {
     transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, detach, outputTerm,
@@ -161,6 +162,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       notify(tNow('mobile.uploading', { name }));
       uploadRef.current.upload({
         file, name, machineId, sessionId,
+        onWait: () => notify(tNow('mobile.uploadWaiting', { name })),
         onResult: (result) => {
           // result.error 可能是开发机回执里的原文（file_uploaded.error），也可能是上传通道自己的说明
           if (!result.ok) { notify(tNow('mobile.uploadFailed', { name, error: describeServerMessage(result) }), true); return; }

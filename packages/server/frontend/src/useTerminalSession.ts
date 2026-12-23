@@ -38,13 +38,15 @@ export interface TerminalSessionOptions {
   fitRef: RefObject<FitAddon | null>;
   /** 此刻不该占着尺寸（手机整页切到了后台）：量不到尺寸，刚打开的也马上撤销 */
   sizeWithheld?: () => boolean;
+  /** 上传开始时没连上，最多等多久（默认不等，当场报没连上） */
+  uploadWaitMs?: number;
   /** 文字发出之前调一次；typed = 在终端里敲的，否则来自输入框和按钮 */
   onSend?: (text: string, typed: boolean) => void;
 }
 
 export function useTerminalSession({
   machineId, sessionId, ws, directUrls, command, cwd, folderId, connected, ended, machineOffline,
-  containerRef, termRef, fitRef, sizeWithheld = never, onSend,
+  containerRef, termRef, fitRef, sizeWithheld = never, uploadWaitMs, onSend,
 }: TerminalSessionOptions) {
   const wsRef = useRef(ws);
   useEffect(() => { wsRef.current = ws; }, [ws]);
@@ -90,10 +92,17 @@ export function useTerminalSession({
   // 输入框的附件、自动存的诊断都走它。放在效应里建：StrictMode 下效应会先清理一次再重跑，清理时 dispose 掉的那个不能再用。
   const uploadRef = useRef<UploadTransport | null>(null);
   useEffect(() => {
-    const uploads = createUploadTransport(() => wsRef.current);
+    const uploads = createUploadTransport(() => wsRef.current, { waitMs: uploadWaitMs });
     uploadRef.current = uploads;
     return () => uploads.dispose();
-  }, []);
+  }, [uploadWaitMs]);
+  useEffect(() => {
+    if (!ws) return undefined;
+    const ready = () => uploadRef.current!.connected();
+    if (ws.readyState === WebSocket.OPEN) ready();
+    else ws.addEventListener('open', ready, { once: true });
+    return () => ws.removeEventListener('open', ready);
+  }, [ws]);
 
   function write(text: string, typed: boolean) {
     if (!connected || wsRef.current?.readyState !== WebSocket.OPEN) return false;
