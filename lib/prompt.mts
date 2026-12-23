@@ -2,6 +2,7 @@
 // 读一行不回显的输入（密码）：`hare invite` 与 `hare server init` 共用（原来写在 bin/cli.js 里）。
 // 拿不到 TTY 时退回普通可见输入，而不是直接失败。
 import readline from 'node:readline';
+import { StringDecoder } from 'node:string_decoder';
 
 export function promptHidden(question: string): Promise<string> {
   return new Promise((resolve) => {
@@ -14,22 +15,23 @@ export function promptHidden(question: string): Promise<string> {
     process.stdin.setRawMode(true);
     process.stdin.resume();
     let value = '';
+    // 一个汉字的几个字节可能分在两个输入块里
+    const decoder = new StringDecoder('utf8');
+    const finish = (): void => {
+      process.stdin.setRawMode(false);
+      process.stdin.pause();
+      process.stdin.removeListener('data', onData);
+      process.stdout.write('\n');
+      resolve(value.trim());
+    };
+    // 逐个字符处理：粘贴、按住退格、卡顿的 ssh 都会让好几个按键合在同一个输入块里
     const onData = (chunk: Buffer): void => {
-      const ch = chunk.toString('utf8');
-      // 一次粘贴可能把 Key 和末尾的换行合在同一个输入块里。
-      const end = ch.search(/[\r\n\u0004]/);
-      if (end !== -1) {
-        value += ch.slice(0, end);
-        process.stdin.setRawMode(false);
-        process.stdin.pause();
-        process.stdin.removeListener('data', onData);
-        process.stdout.write('\n');
-        resolve(value.trim());
-        return;
+      for (const c of decoder.write(chunk)) {
+        if (c === '\r' || c === '\n' || c === '\u0004') { finish(); return; }
+        if (c === '\u0003') { process.stdout.write('\n'); process.exit(130); }
+        if (c === '\u007f' || c === '\b') value = Array.from(value).slice(0, -1).join('');
+        else value += c;
       }
-      if (ch === '\u0003') { process.stdout.write('\n'); process.exit(130); }
-      if (ch === '\u007f') { value = value.slice(0, -1); return; }
-      value += ch;
     };
     process.stdin.on('data', onData);
   });
