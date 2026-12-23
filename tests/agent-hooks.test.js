@@ -182,6 +182,32 @@ describe('status.js 真实执行', { skip: zmxSkipReason() }, () => {
     for (const dir of [nested, own]) fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  // OpenCode 的 PATH 里常有一份旧 node（20.x 加载不了 .mts）；这里放一个一跑就退出的顶替它
+  test('OpenCode 插件用安装时写下的 Node 上报，不用 PATH 里的那份', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'va-opencode-'));
+    try {
+      const { file } = installOpencodePlugin({ home, statusScript: STATUS_SCRIPT });
+      const plugin = path.join(home, 'plugin.mjs');
+      fs.copyFileSync(file, plugin);
+      const bin = path.join(home, 'bin');
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, 'node'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      const host = `import * as plugins from ${JSON.stringify(plugin)};
+        for (const load of Object.values(plugins)) {
+          const { event } = await load({ directory: '/w' });
+          await event({ event: { type: 'session.status', properties: { sessionID: 'ses_1', status: { type: 'busy' } } } });
+        }`;
+      const child = spawnSync(process.execPath, ['--input-type=module', '-e', host], {
+        env: { ...process.env, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipc, ...envInSession, PATH: `${bin}:${path.dirname(iso.real)}:/usr/bin:/bin` }, encoding: 'utf8',
+      });
+      assert.strictEqual(child.status, 0, child.stderr);
+      const evt = await waitForEvent();
+      assert.deepStrictEqual([evt.agent, evt.hookEvent, evt.sessionId, evt.tmuxSession], ['opencode', 'UserPromptSubmit', 'ses_1', 'probe']);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test('stdin 不是 JSON 时静默退出', async () => {
     assert.strictEqual(await run('not json'), '');
     await new Promise(r => setTimeout(r, 200));
@@ -264,7 +290,9 @@ describe('安装器', () => {
   test('OpenCode 插件文件指向仓库里的实现，内容不变时不重写', () => {
     const first = installOpencodePlugin({ home, statusScript });
     assert.strictEqual(first.changed, true);
-    assert.ok(fs.readFileSync(first.file, 'utf8').includes('"/repo dir/hooks/opencode-status.mjs"'));
+    const text = fs.readFileSync(first.file, 'utf8');
+    assert.ok(text.includes('from "/repo dir/hooks/opencode-status.mjs"'));
+    assert.deepStrictEqual(text.match(/^export .*$/gm), [`export const HareStatus = createHareStatus({ node: ${JSON.stringify(process.execPath)} });`]);
     assert.strictEqual(installOpencodePlugin({ home, statusScript }).changed, false);
   });
 

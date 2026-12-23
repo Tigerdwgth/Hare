@@ -316,6 +316,7 @@ function checkAgents(home: string): { checks: Check[]; claudeBareNode: boolean }
     if (!present) continue;
     let hooks: string[] = [];
     let mcp = false;
+    let barePathNode = false;   // 从前的 OpenCode 插件不带 Node 路径，用 PATH 里那份
     if (name === 'Claude Code') {
       hooks = statusCommands(readJsonOr(path.join(home, '.claude', 'settings.json'))?.hooks);
       claudeBareNode = hooks.some((c) => /^node\s/.test(c));
@@ -325,11 +326,15 @@ function checkAgents(home: string): { checks: Check[]; claudeBareNode: boolean }
       try { mcp = /^\[mcp_servers\.hare\]/m.test(fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8')); } catch { mcp = false; }
     } else {
       const plugin = path.join(home, '.config', 'opencode', 'plugins', 'hare-status.js');
-      hooks = fs.existsSync(plugin) ? [`"${(/from ("[^"]+")/.exec(fs.readFileSync(plugin, 'utf8'))?.[1] || '""').slice(1, -1)}"`] : [];
+      const text = fs.existsSync(plugin) ? fs.readFileSync(plugin, 'utf8') : '';
+      const node = /createHareStatus\(\{ node: ("[^"]+")/.exec(text)?.[1];
+      hooks = text ? [`${/from ("[^"]+")/.exec(text)?.[1] || ''} ${node || ''}`] : [];
+      barePathNode = !!text && !node;
       mcp = ['opencode.json', 'opencode.jsonc'].some((f) => { try { return /"hare"\s*:/.test(fs.readFileSync(path.join(home, '.config', 'opencode', f), 'utf8')); } catch { return false; } });
     }
     if (!hooks.length) checks.push(bad('warn', g, `hooks.${name}`, `${name} 没装状态上报 hook（Dashboard 上看不到它忙 / 等你）`, hookFix));
     else if (!hooks.every(scriptsExist)) checks.push(bad('fail', g, `hooks.${name}`, `${name} 的状态 hook 指向的脚本不存在（代码挪过位置？）`, hookFix));
+    else if (barePathNode) checks.push(bad('warn', g, `hooks.${name}`, `${name} 的状态插件是旧版写的，用的是 PATH 里的 node；那份低于 ${MIN_NODE} 时状态灯不动`, hookFix));
     else checks.push(ok(g, `hooks.${name}`, `${name} 的状态上报 hook 已装`));
     checks.push(mcp ? ok(g, `mcp.${name}`, `${name} 已注册 hare MCP 工具`) : bad('warn', g, `mcp.${name}`, `${name} 没注册 hare MCP 工具（会话间消息 / 任务看板）`, mcpFix));
   }

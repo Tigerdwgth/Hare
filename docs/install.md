@@ -104,7 +104,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 | relay 传输 | 明文 `ws://` 给 ⚠️（说明什么网络下可以接受）；`wss://` 下关了证书校验（`insecureSkipTlsVerify`）给 ❌；`caFile` 读不出来给 ❌；证书没通过校验时 relay 那一项给 ❌ 并列出两种修法（第 13 节） |
 | daemon | pid 文件里的进程在不在 |
 | 托管 | 单元文件在不在、ExecStart 指向的文件还在不在、systemd 单元有没有 `KillMode=process`、LaunchAgent 有没有 `ProcessType=Interactive`（没有给 ⚠️）、是否在运行 |
-| hook 与 MCP | 本机装了的 agent（Claude Code / Codex / OpenCode）各自的状态上报 hook 与 `hare` MCP 条目是否在、指向的脚本是否存在 |
+| hook 与 MCP | 本机装了的 agent（Claude Code / Codex / OpenCode）各自的状态上报 hook 与 `hare` MCP 条目是否在、指向的脚本是否存在、OpenCode 的插件有没有写明用哪份 Node |
 | 磁盘 | `HARE_HOME` 与安装目录所在分区的剩余空间（< 1 GB 警告，< 200 MB 报错） |
 
 `--daemon status` 照旧只打印 daemon 状态 + 终端后端自检，末尾提示 `hare doctor`。

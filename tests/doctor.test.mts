@@ -127,6 +127,29 @@ test('配置文件不是合法 JSON：报出是哪个文件、坏在哪，不依
   }
 });
 
+test('OpenCode 的状态插件是从前装的（用 PATH 里的 node）：提醒重装；重装过、或指向的 Node 没了，分别报正常和 ❌', { skip }, async () => {
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const plugins = path.join(rig.home, '.config', 'opencode', 'plugins');
+  const plugin = path.join(plugins, 'hare-status.js');
+  const source = path.join(import.meta.dirname, '..', 'hooks', 'opencode-status.mjs');
+  const check = async (): Promise<Check> => byId((await doctor()).result, 'hooks.OpenCode');
+  try {
+    fs.mkdirSync(plugins, { recursive: true });
+    fs.writeFileSync(plugin, `export { HareStatus } from ${JSON.stringify(source)};\n`);
+    const old = await check();
+    assert.equal(old.level, 'warn');
+    assert.match(old.fix || '', /--install-status-hooks/);
+    const { installOpencodePlugin } = require('../lib/agent-hooks.js');
+    installOpencodePlugin({ home: rig.home, statusScript: path.join(path.dirname(source), 'status.js') });
+    assert.equal((await check()).level, 'ok');
+    fs.writeFileSync(plugin, fs.readFileSync(plugin, 'utf8').replace(JSON.stringify(process.execPath), '"/nonexistent/node"'));
+    assert.equal((await check()).level, 'fail');
+  } finally {
+    fs.rmSync(path.join(bin, 'opencode'));
+    fs.rmSync(plugins, { recursive: true });
+  }
+});
+
 test('托管单元坏了：指向不存在的 node、缺 KillMode=process、服务没在跑，逐项报出并给修法', { skip }, async () => {
   writeServiceShims(false);
   const platform = writeUnit((t) => t.split(process.execPath).join('/nonexistent/bin/node').replace(/^KillMode=process\n/m, '')
