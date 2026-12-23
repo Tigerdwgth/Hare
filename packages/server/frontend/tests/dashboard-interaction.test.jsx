@@ -213,10 +213,13 @@ describe('停止与改名的确认和回显', () => {
       ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [SESSION] });
     });
   }
-  async function rename(value) {
+  async function openRename() {
     await act(async () => item('/w/a').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
     await act(async () => { [...document.querySelectorAll('.hare-pop > div')].find(el => el.textContent === '重命名').click(); });
-    const input = item('/w/a').querySelector('input');
+    return item('/w/a').querySelector('input');
+  }
+  async function rename(value) {
+    const input = await openRename();
     input.value = value;
     await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
   }
@@ -266,6 +269,28 @@ describe('停止与改名的确认和回显', () => {
     await act(async () => { ws().emit({ type: 'rename_error', machineId: 'workbox', sessionId: 'main', code: 'rename_name_taken', params: { name: 'fix-login-bug' } }); });
     expect(rowName('/w/a')).toBe('main');
     expect(host.textContent).toContain('重命名失败');
+  });
+
+  test('自动命名的会话：改名框里预填的是目录名，没改就回车或点到别处都不发改名', async () => {
+    await render();
+    await act(async () => { ws().open(); });
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [MACHINE] });
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ ...SESSION, sessionId: 'cc-1' }] });
+    });
+    let input = await openRename();
+    expect(input.value).toBe('a');
+    await act(async () => { input.blur(); });
+    expect(item('/w/a').querySelector('input')).toBeNull();
+    input = await openRename();
+    await act(async () => { fireKey(input, 'keydown', { key: 'Enter' }); });
+    expect(item('/w/a').querySelector('input')).toBeNull();
+    expect(sent('rename_session')).toEqual([]);
+
+    input = await openRename();
+    input.value = 'api';
+    await act(async () => { input.blur(); });
+    expect(sent('rename_session')).toEqual([{ type: 'rename_session', machineId: 'workbox', sessionId: 'cc-1', newName: 'api' }]);
   });
 
   test('改名成功：新名一直显示到新会话出现，旧名不会闪回来', async () => {

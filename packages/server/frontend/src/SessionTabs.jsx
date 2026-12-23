@@ -123,7 +123,7 @@ function activateRow(e) {
 
 // ── 会话 Tab：置顶组 + 跨开发机的项目文件夹 + 未归类列表；重命名 + 拖拽 ──
 
-// inline 文本编辑（重命名会话/文件夹共用）
+// inline 文本编辑（重命名会话/文件夹共用）。onSubmit / onBlur 的第二个参数是预填的文字：没改过就不该发改名。
 function EditableText({ value, onSubmit, onCancel, onBlur = undefined, ariaLabel = undefined, T }) {
   const ref = useRef(null);
   useEffect(() => { if (ref.current) { ref.current.focus(); ref.current.select(); } }, []);
@@ -136,10 +136,10 @@ function EditableText({ value, onSubmit, onCancel, onBlur = undefined, ariaLabel
       onMouseDown={e => e.stopPropagation()}
       onKeyDown={e => {
         if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-        if (e.key === 'Enter') { e.preventDefault(); onSubmit(e.currentTarget.value); }
+        if (e.key === 'Enter') { e.preventDefault(); onSubmit(e.currentTarget.value, e.currentTarget.defaultValue); }
         else if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
       }}
-      onBlur={e => (onBlur || onSubmit)(e.currentTarget.value)}
+      onBlur={e => (onBlur || onSubmit)(e.currentTarget.value, e.currentTarget.defaultValue)}
       style={{
         flex: 1, minWidth: 0, fontSize: '0.78rem',
         background: T.bgBase, color: T.textPrimary,
@@ -286,7 +286,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
       <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
         <SessionLight phase={phase} />
         {editing ? (
-          <EditableText value={getRunningSessionTitle(session)} onSubmit={v => { actions.current.onRenameSession(machineId, session.sessionId, v); setEditingKey(null); }} onCancel={() => setEditingKey(null)} T={T} />
+          <EditableText value={getRunningSessionTitle(session)} onSubmit={(v, prefilled) => { if (v.trim() !== prefilled) actions.current.onRenameSession(machineId, session.sessionId, v); setEditingKey(null); }} onCancel={() => setEditingKey(null)} T={T} />
         ) : (
           <button type="button" className="sess-name" title={getRunningSessionTitle(session)} style={{ background: 'none', padding: 0, border: 0, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', color: T.textPrimary, fontSize: '0.78rem', fontWeight: 500, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <SessionName name={getRunningSessionTitle(session)} />
@@ -585,7 +585,7 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
         {editing ? (
           <EditableText
             value={node.name}
-            onSubmit={(v) => { onRenameFolder(node.id, v); setEditingKey(null); }}
+            onSubmit={(v, prefilled) => { if (v.trim() !== prefilled) onRenameFolder(node.id, v); setEditingKey(null); }}
             onCancel={() => setEditingKey(null)}
             T={T}
           />
