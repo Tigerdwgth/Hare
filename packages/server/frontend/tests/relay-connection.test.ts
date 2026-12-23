@@ -135,17 +135,22 @@ test('waits longer while an upload has not been acknowledged', async () => {
   uploads.dispose();
 });
 
-test('waits longer while a requested file has not arrived, even after its reader gave up; once it is here, no longer', async () => {
+test.each([
+  ['file', 'file_content', c => c.readFile('workbox', '/w/big.md')],
+  ['document list', 'project_docs', c => c.listDocs('workbox', '/w')],
+  ['image', 'project_asset', c => c.request({ type: 'read_project_asset', machineId: 'workbox', cwd: '/w', path: 'a.png' })],
+] as [string, string, (client: ReturnType<typeof createDocClient>) => Promise<unknown>][])(
+'waits longer while a requested %s has not arrived, even after its reader gave up; once it is here, no longer', async (_what, reply, ask) => {
   const s = live();
   const files = createDocClient(s as unknown as WebSocket, { timeoutMs: 1000 });
-  const refused = expect(files.readFile('workbox', '/w/big.md')).rejects.toThrow();
+  const refused = expect(ask(files)).rejects.toThrow();
   const { requestId } = s.sent.at(-1) as unknown as { requestId: string };
   await vi.advanceTimersByTimeAsync(1000);
   await refused;
   wake();
   vi.advanceTimersByTime(BUSY_PROBE_TIMEOUT_MS - 1);
   expect(sockets).toHaveLength(1);
-  s.receive({ type: 'file_content', requestId, content: '' });
+  s.receive({ type: reply, requestId });
   vi.advanceTimersByTime(PROBE_TIMEOUT_MS - 1);
   expect(sockets).toHaveLength(1);
   vi.advanceTimersByTime(1);
