@@ -16,6 +16,11 @@ const chromePath = process.env.CHROME_PATH || '/Applications/Google Chrome.app/C
 const wikiUrl = 'https://workbox.feishu.cn/wiki/WikiExample';
 const docUrl = 'https://workbox.feishu.cn/docx/DocExample';
 const embed = '[data-feishu-embed]';
+// The official component, exactly as browsers load it. Offline machines can point at a saved copy.
+const sdkUrl = /DOC_COMPONENT_SDK = '([^']+)'/.exec(readFileSync(new URL('../packages/server/frontend/src/feishu-embed.ts', import.meta.url), 'utf8'))![1];
+const sdkSource = process.env.FEISHU_DOC_SDK_PATH ? readFileSync(process.env.FEISHU_DOC_SDK_PATH, 'utf8')
+  : await fetch(sdkUrl, { signal: AbortSignal.timeout(20000) }).then(r => r.ok ? r.text() : null).catch(() => null);
+const skipSdk = !sdkSource && `Cannot download ${sdkUrl}; set FEISHU_DOC_SDK_PATH to a saved copy`;
 const alert = '[role=dialog] article [role=alert]';
 let h: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>;
 let chrome: Awaited<ReturnType<typeof launch>>, page: Awaited<ReturnType<typeof chrome.newPage>>;
@@ -102,13 +107,13 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
     } finally { h.server.off('request', observe); }
   });
 
-  // Supply the pinned docComponentSdk script to exercise the vendor's iframe
-  // lifecycle offline. The only HTTP fixtures are the two signature responses.
+  // Run the pinned docComponentSdk script to exercise the vendor's iframe
+  // lifecycle. The only HTTP fixtures are the two signature responses.
   it('passes the underlying document of a wiki link to the SDK and destroys it once after pending startup finishes', {
-    skip: !process.env.FEISHU_DOC_SDK_PATH && 'Set FEISHU_DOC_SDK_PATH to the pinned official SDK',
+    skip: skipSdk,
   }, async () => {
     await page.s('Page.addScriptToEvaluateOnNewDocument', {
-      source: readFileSync(process.env.FEISHU_DOC_SDK_PATH!, 'utf8'),
+      source: sdkSource!,
     });
     await page.s('Fetch.enable', { patterns: [{ urlPattern: origin + '/api/feishu/embed' }, { urlPattern: origin + '/open-apis/*' }] });
     let signatureId: string, verifyId: string;
@@ -138,6 +143,31 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
     await reply(verifyId!, { code: 0, data: {} });
     await until(() => page.evaluate('window.resetStates.length > 0'), 'Detached SDK did not release its iframe');
     assert.deepEqual(await page.evaluate('window.resetStates'), [true]);
+  });
+
+  // The SDK writes visibility: visible on its own iframe about 1.6 s after start, whatever its panel is doing.
+  it('a document leaves the screen when its panel closes and comes back when it reopens', { skip: skipSdk }, async () => {
+    // The SDK rejects document ids shorter than 20 characters.
+    await page.s('Page.addScriptToEvaluateOnNewDocument', { source: sdkSource! });
+    await page.s('Fetch.enable', { patterns: [{ urlPattern: origin + '/api/feishu/embed' }, { urlPattern: origin + '/open-apis/*' }] });
+    page.on('Fetch.requestPaused', ({ requestId, request }: { requestId: string; request: { url: string } }) => {
+      const data = request.url === origin + '/api/feishu/embed' ? { src: docUrl + '0'.repeat(20), auth: { host: origin, appId: 'example', openId: 'alice',
+        url: origin, timestamp: 1, nonceStr: 'test', signature: 'test', jsApiList: ['DocsComponent'] } } : { code: 0, data: {} };
+      void page.s('Fetch.fulfillRequest', { requestId, responseCode: 200,
+        responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify(data)).toString('base64') });
+    });
+    await restoreDocument();
+    const frame = embed + ' iframe[name^=docComponent]';
+    await until(() => page.evaluate(`document.querySelector('${frame}')?.style.visibility === 'visible'`), 'The SDK did not reveal its iframe');
+    const state = () => page.evaluate(`(() => { const f = document.querySelector('${frame}'), r = f.getBoundingClientRect();
+      return { shown: getComputedStyle(f).visibility, hit: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === f }; })()`);
+    assert.deepEqual(await state(), { shown: 'visible', hit: true });
+    await page.clickEl('[data-session-show] button[aria-label=收起右侧面板]');
+    await until(() => page.evaluate('!document.querySelector("[data-docs-shell]")'), 'The panel did not close');
+    assert.deepEqual(await state(), { shown: 'hidden', hit: false });
+    await page.clickEl('button[aria-label=项目面板]');
+    await until(async () => (await state()).hit, 'The document did not come back');
+    assert.equal((await state()).shown, 'visible');
   });
 
   it('a late connection poll cannot undo a completed disconnect', async () => {

@@ -71,6 +71,9 @@
 }
 .project-todo-edit:hover, .project-todo-edit:focus { border-color: var(--hare-border); background: var(--hare-input); }
 .project-todo-check:has(:checked) + .project-todo-edit { color: var(--hare-muted); text-decoration: line-through; }
+/* 飞书组件加载约 1.6 秒后给自己的 iframe 写死 visibility: visible，会盖过收起的面板、切走的标签继承下来的 hidden，
+   文档就一直压在终端上。只改写 visible 这一种：加载期间它自己设的 hidden（防闪白）照旧。 */
+[data-feishu-embed] iframe[style*="visibility: visible"] { visibility: inherit !important; }
 .feishu-embed-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px; background: var(--hare-panel); }
 .feishu-embed-error > span { min-width: min(100%, 15em); }
 .feishu-embed-error :is(a, button) {
