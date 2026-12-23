@@ -59,16 +59,24 @@ test('relay 数据目录与密钥文件：read_file / list_dir 一律 access_den
   link(path.join(disk, 'accounts', 'alice.json'), path.join(rig.home, '.codex', 'auth.json'));
   link(path.join(disk, 'claude'), path.join(rig.home, '.claude'));
   link(path.join(disk, 'relay'), path.join(rig.home, '.hare', 'relay'));
+  // 目录是真的、里面单个文件是软链接（dotfiles 管理器的做法），以及绕一道的软链接
+  put(path.join(disk, 'dotfiles', 'credentials'), 'secret');
+  link(path.join(disk, 'dotfiles', 'credentials'), path.join(rig.home, '.aws', 'credentials'));
+  link(path.join(rig.home, '.aws', 'credentials'), path.join(rig.home, 'work', 'aws'));
+  link(path.join(disk, 'dotfiles'), path.join(rig.home, '.aws', 'more'));
   const linked = [
+    path.join(rig.home, '.aws', 'credentials'), path.join(rig.home, 'work', 'aws'), path.join(rig.home, '.aws', 'more', 'credentials'),
     path.join(rig.home, '.ssh', 'config'), path.join(disk, 'ssh', 'config'),
     path.join(rig.home, '.codex', 'auth.json'), path.join(disk, 'accounts', 'alice.json'),
     path.join(rig.home, '.claude', '.credentials.json'), path.join(disk, 'claude', '.credentials.json'),
     path.join(rig.home, '.hare', 'relay', 'users.db'),
   ];
   const neighbours = [put(path.join(disk, 'accounts', 'notes.txt'), 'plain'), put(path.join(disk, 'claude', 'CLAUDE.md'), 'plain')];
+  link(neighbours[0]!, path.join(rig.home, 'work', 'notes.txt'));
+  neighbours.push(path.join(rig.home, 'work', 'notes.txt'));
   const allowed = put(path.join(rig.hareHome, 'uploads', 'note.txt'), 'hello upload');
   // 用户的 fileAccess.blockedDirs 会整体替换默认黑名单；relay 数据目录照样拦
-  rig.writeConfig({ fileAccess: { blockedDirs: ['.ssh', '.codex/auth.json', '.claude/.credentials.json'] } });
+  rig.writeConfig({ fileAccess: { blockedDirs: ['.ssh', '.aws', '.codex/auth.json', '.claude/.credentials.json'] } });
   await rig.startDaemon();
 
   let seq = 0;
@@ -86,6 +94,7 @@ test('relay 数据目录与密钥文件：read_file / list_dir 一律 access_den
 
   assert.equal((await ask('list_dir', path.join(rig.home, '.ssh'))).code, 'access_denied');
   assert.equal((await ask('list_dir', path.join(disk, 'ssh'))).code, 'access_denied');
+  assert.equal((await ask('list_dir', path.join(rig.home, '.aws', 'more'))).code, 'access_denied');
   for (const file of neighbours) assert.equal((await ask('read_file', file)).content, 'plain', file);
 
   // 账号切换器在 daemon 运行时改了指向：新的目标立即拦
