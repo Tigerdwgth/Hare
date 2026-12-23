@@ -19,6 +19,8 @@ after(() => {
 
 const qwen = { label: 'claude · local model', command: ['claude', '--settings', '/home/kai/.config/claude-local/settings.json'] };
 
+const until = async (ok: () => boolean) => { const end = Date.now() + 5000; while (!ok()) { if (Date.now() > end) throw new Error('超时'); await new Promise(r => setTimeout(r, 20)); } };
+
 test('合法的项原样保留并去掉 label 两端空白；不合法、重名、超出上限的项丢掉并说明是第几项、为什么', () => {
   assert.deepEqual(parseLaunchOptions(undefined), { options: [], rejected: [] });
   assert.deepEqual(parseLaunchOptions({ label: 'x' }), { options: [], rejected: ['launchOptions 要是数组'] });
@@ -61,7 +63,6 @@ test('真 WsClient：每次连上 relay 现读配置文件里的 launchOptions�
   await new Promise(resolve => wss.once('listening', resolve));
   const port = (wss.address() as { port: number }).port;
   const client = new WsClient({ url: `ws://127.0.0.1:${port}`, machineToken: 't', machineId: 'm', ptyManager: new PtyManager(), stats: { intervalMs: 60_000 } });
-  const until = async (ok: () => boolean) => { const end = Date.now() + 5000; while (!ok()) { if (Date.now() > end) throw new Error('超时'); await new Promise(r => setTimeout(r, 20)); } };
   try {
     client.connect();
     await until(() => registers.length === 1);
@@ -71,6 +72,38 @@ test('真 WsClient：每次连上 relay 现读配置文件里的 launchOptions�
     for (const sock of wss.clients) sock.terminate();
     await until(() => registers.length === 2);
     assert.deepEqual(registers[1].launchOptions, []);
+    // 手改到一半的配置读不出来：重连照常，沿用上一次读到的
+    fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ launchOptions: [qwen] }));
+    for (const sock of wss.clients) sock.terminate();
+    await until(() => registers.length === 3);
+    fs.writeFileSync(path.join(home, 'config.json'), '{"launchOptions":[],}');
+    for (const sock of wss.clients) sock.terminate();
+    await until(() => registers.length === 4);
+    assert.deepEqual(registers[3].launchOptions, [qwen]);
+  } finally {
+    client.disconnect();
+    for (const sock of wss.clients) sock.terminate();
+    await new Promise(resolve => wss.close(resolve));
+  }
+});
+
+test('daemon 起来之后、第一次连上之前配置就坏了：照样连上并上报负载', async () => {
+  fs.writeFileSync(path.join(home, 'config.json'), '{"stats":');
+  const { WsClient } = require('../lib/ws-client.js');
+  const { PtyManager } = require('../lib/pty-manager.js');
+  const wss = new WebSocketServer({ port: 0 });
+  await new Promise(resolve => wss.once('listening', resolve));
+  const types: string[] = [];
+  wss.on('connection', (sock) => sock.on('message', (raw) => {
+    const msg = JSON.parse(String(raw));
+    types.push(msg.type);
+    if (msg.type === 'register') assert.deepEqual(msg.launchOptions, []);
+  }));
+  const client = new WsClient({ url: `ws://127.0.0.1:${(wss.address() as { port: number }).port}`, machineToken: 't', machineId: 'm', ptyManager: new PtyManager() });
+  try {
+    client.connect();
+    await until(() => types.includes('machine_stats'));
+    assert.equal(types[0], 'register');
   } finally {
     client.disconnect();
     for (const sock of wss.clients) sock.terminate();

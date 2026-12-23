@@ -5,7 +5,8 @@
 //   1. 装好、连上：没有 ❌，relay 看得到本机在线、上报的版本就是这份代码；
 //   2. 托管单元坏了：指向不存在的 node、systemd 单元缺 KillMode=process、服务没在跑 —— 逐项报出来、带修法；
 //   3. 令牌被撤销：报「不认这台机器的令牌」并给出重新签发的命令；relay 连不上时报连不上；
-//   4. daemon 没在跑时退出码 1。
+//   4. daemon 没在跑时退出码 1；
+//   5. 配置文件写坏了：说清是哪个文件，其余检查照做。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -105,6 +106,50 @@ test('装好、连上：没有 ❌；relay 看得到本机在线，上报的版�
   assert.ok(!result.checks.some((c) => c.id === 'service.processtype' || c.id === 'service.killmode'), '刚生成的单元不缺项');
   // PATH 里没有任何 agent：不报 agent 接入
   assert.ok(!result.checks.some((c) => c.id.startsWith('hooks.') || c.id.startsWith('mcp.')));
+});
+
+test('配置文件不是合法 JSON：报出是哪个文件、坏在哪，不依赖配置的检查照常做', { skip }, async () => {
+  const file = path.join(rig.hareHome, 'config.json');
+  const good = fs.readFileSync(file, 'utf8');
+  try {
+    for (const [text, what] of [[good.replace(/}$/, ',}'), /不是合法的 JSON/], ['[]', /不是一个 JSON 对象/], ['"x"', /不是一个 JSON 对象/], ['null', /不是一个 JSON 对象/]] as const) {
+      fs.writeFileSync(file, text);
+      // 用户的 shell 里没有这几个测试变量；带着它们，zmx 的 socket 目录不从配置里读，看不到配置坏了的后果
+      const { code, result } = await doctor({ HARE_ZMX_DIR: undefined, HARE_ZMX_GUARD: undefined, NODE_TEST_CONTEXT: undefined });
+      assert.equal(code, 1);
+      const config = byId(result, 'config');
+      assert.equal(config.level, 'fail');
+      assert.match(config.title, what);
+      assert.ok(config.title.includes(file));
+      assert.ok(!result.checks.some((c) => c.id === 'backend' || c.id === 'relay'), '要读配置的检查跳过');
+      for (const id of ['node.path', 'node-pty', 'daemon', 'service.running', `disk:${rig.hareHome}`]) byId(result, id);
+    }
+  } finally {
+    fs.writeFileSync(file, good);
+  }
+});
+
+test('OpenCode 的状态插件是从前装的（用 PATH 里的 node）：提醒重装；重装过、或指向的 Node 没了，分别报正常和 ❌', { skip }, async () => {
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const plugins = path.join(rig.home, '.config', 'opencode', 'plugins');
+  const plugin = path.join(plugins, 'hare-status.js');
+  const source = path.join(import.meta.dirname, '..', 'hooks', 'opencode-status.mjs');
+  const check = async (): Promise<Check> => byId((await doctor()).result, 'hooks.OpenCode');
+  try {
+    fs.mkdirSync(plugins, { recursive: true });
+    fs.writeFileSync(plugin, `export { HareStatus } from ${JSON.stringify(source)};\n`);
+    const old = await check();
+    assert.equal(old.level, 'warn');
+    assert.match(old.fix || '', /--install-status-hooks/);
+    const { installOpencodePlugin } = require('../lib/agent-hooks.js');
+    installOpencodePlugin({ home: rig.home, statusScript: path.join(path.dirname(source), 'status.js') });
+    assert.equal((await check()).level, 'ok');
+    fs.writeFileSync(plugin, fs.readFileSync(plugin, 'utf8').replace(JSON.stringify(process.execPath), '"/nonexistent/node"'));
+    assert.equal((await check()).level, 'fail');
+  } finally {
+    fs.rmSync(path.join(bin, 'opencode'));
+    fs.rmSync(plugins, { recursive: true });
+  }
 });
 
 test('托管单元坏了：指向不存在的 node、缺 KillMode=process、服务没在跑，逐项报出并给修法', { skip }, async () => {

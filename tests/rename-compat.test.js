@@ -65,19 +65,6 @@ test('配置根目录与机器名：子进程里只有旧名字时照样生效�
   );
 });
 
-test('notify.js 在改名前启动的会话里：evt 落在旧名字指的配置根目录下，机器名取旧名字的变量', () => {
-  const home = tmpDir('hare-compat-notify-');
-  const res = spawnSync(process.execPath, [path.join(HOOKS_DIR, 'notify.js')], {
-    input: JSON.stringify({ hook_event_name: 'Stop', session_id: 'abcdef1234567890', cwd: '/work/demo' }),
-    encoding: 'utf8',
-    env: oldSessionEnv({ VIBEANYTHING_HOME: home, VIBEANYTHING_MACHINE_ID: 'old-box' }),
-  });
-  assert.equal(res.status, 0, res.stderr);
-  const files = fs.readdirSync(path.join(home, 'ipc')).filter((f) => /^evt-\d+-abcdef12\.json$/.test(f));
-  assert.equal(files.length, 1);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'ipc', files[0]), 'utf8')).machineId, 'old-box');
-});
-
 test('format-python.sh 在改名前启动的会话里：从旧名字指的目录读到配置的格式化工具并执行；新旧都有时读新的', () => {
   const oldHome = tmpDir('hare-compat-fmt-old-');
   const newHome = tmpDir('hare-compat-fmt-new-');

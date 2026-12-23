@@ -127,6 +127,107 @@ test('自动回复只认确实粘给了这个会话的 id；平时的回答不�
   h.d.stop();
 });
 
+test('排队期间 zmx list 失败：不当成会话没了，也不抛到定时器外面，恢复后照常投递', { skip }, async (t) => {
+  const broken = path.join(dir, 'zmx-broken');
+  const stub = path.join(dir, 'zmx-stub.sh');
+  fs.writeFileSync(stub, `#!/bin/sh\n[ "$1" = list ] && [ -e '${broken}' ] && exit 1\nexec '${zx.real}' "$@"\n`, { mode: 0o755 });
+  process.env.HARE_LOCAL_MIGRATION_ZMX = stub;
+  t.after(() => { delete process.env.HARE_LOCAL_MIGRATION_ZMX; });
+  const h = harness();
+  const before = prompts('cc-t3').length;
+  h.state.hooks.set('t3', { phase: 'running', pane: panes['cc-t3'] });
+  h.d.enqueue(msg('m_retry', 't3', '机器忙过之后'));
+  fs.writeFileSync(broken, '');
+  h.d.enqueue(msg('m_retry2', 't3', '忙的时候到的'));
+  h.state.hooks.set('t3', { phase: 'idle', pane: panes['cc-t3'] });
+  await sleep(2300);                     // 2 秒一次的重试在 list 失败时跑过一轮
+  h.d.onHookEvent({ hookEvent: 'Stop', hookState: 'done', tmuxSession: 'cc-t3' });
+  assert.equal(prompts('cc-t3').length, before);
+  assert.deepEqual(h.of('msg_undeliverable'), []);
+  fs.unlinkSync(broken);
+  await until(() => prompts('cc-t3').length === before + 1, 'zmx 恢复后由重试投出去', 6000);
+  assert.match(prompts('cc-t3').at(-1), /机器忙过之后[\s\S]*忙的时候到的/);
+  h.d.stop();
+});
+
+test('排队等忙碌的会话：一轮重试只查一次会话清单、不跑 ps / lsof；agent 在等权限时退回了 shell，半分钟内报 not_agent', { skip }, async (t) => {
+  const calls = path.join(dir, 'calls.log');
+  const shims = path.join(dir, 'shims');
+  fs.mkdirSync(shims);
+  const savedPath = process.env.PATH;
+  const shim = (name, real) => fs.writeFileSync(path.join(shims, name), `#!/bin/sh\necho "${name} $1" >> '${calls}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  shim('zmx', zx.real);
+  for (const name of ['ps', 'lsof']) {
+    const real = ['/bin', '/usr/bin', '/usr/sbin'].map((d) => path.join(d, name)).find((p) => fs.existsSync(p));
+    if (real) shim(name, real);
+  }
+  process.env.PATH = `${shims}:${savedPath}`;
+  t.after(() => { process.env.PATH = savedPath; });
+  const spawned = () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean) : []);
+
+  zx.start('cc-perm', ['/bin/sh', '-c', `'${process.execPath}' -e 'process.stdin.once("data", () => process.exit(0))'; exec /bin/sh`]);
+  const h = harness();
+  h.state.hooks.set('t3', { phase: 'running', pane: panes['cc-t3'] });
+  h.state.hooks.set('perm', { phase: 'waiting', pane: 'zmx:cc-perm' });
+  h.d.enqueue(msg('m_busy', 't3', '忙'));
+  h.d.enqueue(msg('m_perm', 'perm', '等权限'));
+  assert.deepEqual(h.sent.map((m) => m.reason), ['target_running', 'target_waiting']);
+  assert.deepEqual(spawned().filter((c) => c.startsWith('lsof')), [], '投递用不到会话的当前目录');
+  fs.rmSync(calls, { force: true });
+  await sleep(4300);                     // 两轮重试
+  h.d.onHookEvent({ hookEvent: 'PostToolUse', hookState: 'running', tmuxSession: 'cc-t3' });
+  assert.ok(spawned().length >= 1 && spawned().length <= 2 && spawned().every((c) => c === 'zmx list'), JSON.stringify(spawned()));
+
+  zx.type('cc-perm', '');                // agent 退出，窗格退回 shell；没有 hook，phase 停在 waiting
+  await sleep(2300);
+  assert.deepEqual(h.of('msg_undeliverable'), []);
+  h.advance(30_000);
+  await until(() => h.of('msg_undeliverable', 'm_perm').length, '半分钟后重新查窗格', 5000);
+  assert.equal(h.of('msg_undeliverable', 'm_perm')[0].reason, 'not_agent');
+  h.d.stop();
+});
+
+test('排队的会话刚退回 shell：新消息不等下一次检查，马上报 not_agent；会话改名后检查时刻跟着走', { skip }, async () => {
+  const h = harness();
+  h.state.hooks.set('t3', { phase: 'waiting', pane: panes['cc-t3'] });
+  h.d.enqueue(msg('m_first', 't3', 'x'));
+  h.state.hooks.set('sh', { phase: 'waiting', pane: panes['cc-sh'] });
+  h.d.enqueue(msg('m_sh_wait', 'sh', 'x'));
+  assert.equal(h.of('msg_undeliverable', 'm_sh_wait')[0].reason, 'not_agent');
+  // 改名之后仍认得出是同一个队列
+  h.state.hooks.set('t3-new', h.state.hooks.get('t3'));
+  h.d.rename('t3', 't3-new');
+  assert.equal(h.d._queues.get('t3-new').length, 1);
+  h.d.cancel('m_first');
+  assert.equal(h.d._queues.size, 0);
+  h.d.stop();
+});
+
+test('同一轮里前一个会话的粘贴期间，后一个会话没了：粘贴前重新查，报 session_gone，不拿旧清单往里粘', { skip }, async (t) => {
+  for (const name of ['cc-r1', 'cc-r2']) {
+    zx.start(name, [process.execPath, FIXTURE], { env: { LINE_AGENT_LOG: path.join(dir, name + '.log') } });
+    await until(() => zx.screen(name).includes('就绪'), name + ' 就绪');
+  }
+  const stub = path.join(dir, 'zmx-kill-stub.sh');
+  fs.writeFileSync(stub, `#!/bin/sh
+if [ "$1 $2" = "send cc-r1" ]; then '${zx.real}' kill cc-r2 >/dev/null; while [ -e "$ZMX_DIR/cc-r2" ]; do sleep 0.02; done; fi
+exec '${zx.real}' "$@"
+`, { mode: 0o755 });
+  process.env.HARE_LOCAL_MIGRATION_ZMX = stub;
+  t.after(() => { delete process.env.HARE_LOCAL_MIGRATION_ZMX; });
+  const h = harness();
+  for (const id of ['r1', 'r2']) {
+    h.state.hooks.set(id, { phase: 'idle', pane: `zmx:cc-${id}` });
+    h.state.human.set(id, h.now());
+    h.d.enqueue(msg('m_' + id, id, 'x'));
+  }
+  h.advance(10_001);
+  await until(() => h.of('msg_delivered', 'm_r1').length, '第一个会话投出去', 5000);
+  assert.deepEqual(h.of('msg_undeliverable').map((m) => [m.messageId, m.reason]), [['m_r2', 'session_gone']]);
+  assert.deepEqual(h.of('msg_delivering', 'm_r2'), []);
+  h.d.stop();
+});
+
 test('等权限确认（waiting）/ running / 没 hook：一律不投，窗格里什么都没多', { skip }, async () => {
   const h = harness();
   const before = prompts('cc-t3').length;

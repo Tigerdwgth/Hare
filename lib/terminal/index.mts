@@ -8,8 +8,8 @@ import type { ShellSessionOptions, SessionTarget, Outcome } from './types.mts';
 
 export { zmx };
 export { assertUsable } from './zmx-exec.mts';
-export { capturePane, cursorLine, hasSession, isPane as isZmxPane, killSession, listPanes,
-  notify as notifyPane, paneLocation, paneProcess, paste, sendEnter, sendLine, snapshotPanes } from './zmx-backend.mts';
+export { capturePane, cursorLine, hasSession, killSession, listPanes,
+  notify as notifyPane, paneProcess, paste, sendEnter, sendLine, snapshotPanes } from './zmx-backend.mts';
 
 const require = createRequire(import.meta.url);
 let boot: string | undefined;
@@ -21,14 +21,15 @@ export function currentBootId(): string {
 export const zmxActive = (): boolean => zx.socketDirOrNull() !== null;
 export const listSessions = () => zmxActive() ? zmx.listSessions() : [];
 export const zmxAliveSessions = () => zmxActive() ? zmx.aliveRealNames() : null;
-/** 状态轮询用：异步一次 `zmx list` 拿到会话名与还活着的 zmx 名（正在建会话时为 null，跳过这一轮；没有 zmx 后端时 alive 为 null，与 zmxAliveSessions 一样不对账）。 */
-export const zmxListSnapshot = async (): Promise<{ names: string[]; alive: Set<string> | null } | null> =>
-  zmxActive() ? zmx.listSnapshot() : { names: [], alive: null };
-export const zmxActivity = (names?: readonly string[]) => zmxActive() ? zmx.activity(names) : new Map<string, number>();
+/** 状态轮询用：异步一次 `zmx list` 拿到会话清单与还活着的 zmx 名（正在建会话时为 null，跳过这一轮；没有 zmx 后端时 alive 为 null，与 zmxAliveSessions 一样不对账）。 */
+export const zmxListSnapshot = async (): Promise<{ entries: zmx.ZmxEntry[]; alive: Set<string> | null } | null> =>
+  zmxActive() ? zmx.listSnapshot() : { entries: [], alive: null };
 
-export function locate(sessionId: string): SessionTarget {
+/** 现在的会话清单（一次 `zmx list`）。一轮要看好几个会话时取一次，传给 locate / resolvePane。 */
+export const sessionEntries = (): zmx.ZmxEntry[] => zmxActive() ? zmx.list() : [];
+
+export function locate(sessionId: string, entries = sessionEntries()): SessionTarget {
   const dashboard = require('../pty-manager.js').dashboardTmuxName(sessionId);
-  const entries = zmxActive() ? zmx.list() : [];
   const hit = zmx.findByName(sessionId, entries) || zmx.findBySessionId(sessionId, entries) || zmx.findByName(dashboard, entries);
   return hit ? { backend: 'zmx', name: hit.name, real: hit.real, exists: true,
     ...(hit.workerLaunchId && { workerLaunchId: hit.workerLaunchId }) }
@@ -36,8 +37,8 @@ export function locate(sessionId: string): SessionTarget {
 }
 
 export const locateExisting = locate;
-export const resolvePane = (target: SessionTarget) => zmx.resolvePane(target.name,
-  target.workerLaunchId ? { real: target.real!, launchId: target.workerLaunchId } : undefined);
+export const resolvePane = (target: SessionTarget, entries?: zmx.ZmxEntry[]) => zmx.resolvePane(target.name,
+  target.workerLaunchId ? { real: target.real!, launchId: target.workerLaunchId } : undefined, entries);
 
 export async function createShellSession(name: string, opts: ShellSessionOptions = {}): Promise<Outcome & {backend: 'zmx'}> {
   let cwd;

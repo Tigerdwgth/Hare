@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import paths from './paths.js';
 import service from './service.js';
+import { isRunning, readPidFile, stopDaemon } from './daemon-pid.mts';
 import versionCompare from './version-compare.js';
 import { buildInfo, buildInfoOf, describe, sameBuild, versionDirName, BUILD_FILE } from './version-info.mts';
 import type { BuildInfo } from './version-info.mts';
@@ -193,11 +194,10 @@ async function restartAll(layout: Layout, timeoutMs: number, log: (s: string) =>
       ? '托管单元缺 ProcessType=Interactive，补上并重新加载了 daemon'
       : `已重启托管的 daemon（${platform}）`;
   }
-  const daemon = (await import('./daemon.js')).default;
   let stopped = '';
-  if (daemon.isRunning()) {
-    const pid = daemon.readPidFile()?.pid as number;
-    daemon.stopDaemon();
+  if (isRunning()) {
+    const pid = daemonPid() as number;
+    stopDaemon();
     for (let i = 0; i < 100 && alive(pid); i += 1) await sleep(100);
     stopped = `按 PID ${pid} 停掉了手动起的 daemon，`;
   } else if (!startIfStopped) {
@@ -207,6 +207,15 @@ async function restartAll(layout: Layout, timeoutMs: number, log: (s: string) =>
   if (r.code !== 0) throw new UpgradeError(`daemon 启动失败: ${r.output}`);
   return `${stopped}以后台方式起了新的 daemon`;
 }
+
+const daemonPid = (): number | null => readPidFile()?.pid ?? null;
+
+/**
+ * 重启之后，等 relay 上看到本机在线且报的是 build。重装同一版时旧进程报的也是这个版本，它断开之前就会被认成新的：
+ * 还要 pid 文件里已经不是重启前的那个进程。
+ */
+const waitRestarted = (build: BuildInfo, oldPid: number | null, timeoutMs: number) =>
+  waitOnline({ timeoutMs, accept: (b) => sameBuild(b.daemon, build) && daemonPid() !== oldPid });
 
 function logTail(): string {
   try { return fs.readFileSync(paths.getLogPath(), 'utf8').trim().split('\n').slice(-15).join('\n'); } catch { return '（没有日志）'; }
@@ -241,15 +250,16 @@ export async function runUpgrade(opts: UpgradeOptions = {}): Promise<number> {
       return 0;
     }
     checkCompatible(dir, next, layout);
-    const name = versionDirName(next);
+    let name = versionDirName(next);
+    // 重装正在用的这一版：不动正在运行的目录，换到带时间后缀的新目录，没连上还能换回来
+    if (path.basename(fs.realpathSync(path.join(layout.prefix, 'current'))) === name) name += `-r${Date.now()}`;
     const target = path.join(layout.prefix, 'versions', name);
-    if (fs.realpathSync(path.join(layout.prefix, 'current')) !== target) {
-      fs.rmSync(target, { recursive: true, force: true });
-      fs.renameSync(dir, target);
-    }
+    fs.rmSync(target, { recursive: true, force: true });
+    fs.renameSync(dir, target);
     const previous = switchCurrent(layout, path.join('versions', name));
     log(`切换: ${describe(current)} → ${describe(next)}（${layout.prefix}/current → versions/${name}）`);
 
+    const oldPid = daemonPid();
     let what: string | null;
     try {
       what = await restartAll(layout, timeoutMs, log);
@@ -262,7 +272,7 @@ export async function runUpgrade(opts: UpgradeOptions = {}): Promise<number> {
       return 0;
     }
     log(`  ${what}`);
-    const { ok, last } = what.startsWith('重启失败') ? { ok: false, last: null } : await waitOnline({ timeoutMs, accept: (b) => sameBuild(b.daemon, next) });
+    const { ok, last } = what.startsWith('重启失败') ? { ok: false, last: null } : await waitRestarted(next, oldPid, timeoutMs);
     if (ok) {
       log(`✅ 升级完成：relay 上看到本机在线，版本 ${describe(next)}`);
       prune(layout, [name, previous]);
@@ -272,14 +282,15 @@ export async function runUpgrade(opts: UpgradeOptions = {}): Promise<number> {
     log(`daemon 日志最后几行（${paths.getLogPath()}）：\n${logTail()}`);
     log(`回滚到 ${describe(current)} …`);
     switchCurrent(layout, previous);
+    const failedPid = daemonPid();
     try {
       log(`  ${await restartAll(layout, timeoutMs, log, { startIfStopped: true })}`);
     } catch (e) {
       log(`  回滚后重启失败：${(e as Error).message}`);
     }
-    const back = await waitOnline({ timeoutMs, accept: (b) => sameBuild(b.daemon, current) });
+    const back = await waitRestarted(current, failedPid, timeoutMs);
     log(back.ok ? `↩️  已回滚，旧版本 ${describe(current)} 重新连上了` : `⚠️  已换回旧代码，但 ${timeoutMs / 1000} 秒内没确认它连上：${describeSelf(back.last)}；hare doctor 看原因`);
-    if (path.basename(previous) !== name) fs.rmSync(target, { recursive: true, force: true });
+    fs.rmSync(target, { recursive: true, force: true });
     return 1;
   } catch (e) {
     if (!(e instanceof UpgradeError)) throw e;

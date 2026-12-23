@@ -18,18 +18,11 @@ const readline = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { saveConfig, defaultConfig, readRawConfig, getBaseDir, getHooksDir } = require('../lib/config');
+const { saveConfig, defaultConfig, readRawConfig, getBaseDir } = require('../lib/config');
 const { sessionEnv } = require('../lib/legacy-names');
 // 「哪几条 hook 是我们装的」判据单独成模块（lib/claude-hooks.js），带单测
-const { hasHookScript, removeOurHooks } = require('../lib/claude-hooks');
-const { addStatusHandlers, CLAUDE_STATUS_EVENTS, installStatusHooks, removeStatusHooks } = require('../lib/agent-hooks');
-
-// `msg` / `task` / `machines` 子命令走本机 socket（msg 还要从 stdin 读消息正文），不能让交互向导的 readline 先把 stdin 占住；
-// `agents` 可以在后台运行，占着 stdin 的 readline 会让进程不退出
-// `zmx` 把终端原样交给 zmx（attach 要独占 stdin）；`doctor` / `setup` / `upgrade` / `server` 由安装脚本在 `curl | sh` 里调用，
-// 那时 stdin 是脚本本身，不能被 readline 读走（要输入密码时各自开不回显的读取）
-const rl = ['pair', 'quota', 'msg', 'show', 'docs', 'task', 'machines', 'agents', 'annotations', 'zmx', 'doctor', 'setup', 'join', 'upgrade', 'server'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
-const ask = (q) => new Promise((r) => rl.question(q, r));
+const { removeOurHooks } = require('../lib/claude-hooks');
+const { addWizardHooks, installStatusHooks, removeStatusHooks } = require('../lib/agent-hooks');
 
 // ---- crontab 自启动管理（行的生成与增删在 lib/crontab.js，带单测）----
 const {
@@ -87,11 +80,21 @@ function readClaudeSettingsOrExit(file) {
   }
 }
 
+/** 只有向导要逐行提问。stdin 在这里才打开：别的命令要么自己读它（不回显的密码、附着终端、`curl | sh`），要么跑完就该退出。 */
 async function main() {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    await runWizard((q) => new Promise((r) => rl.question(q, r)));
+  } finally {
+    rl.close();
+  }
+}
+
+async function runWizard(ask) {
   console.log('\n🔔 Hare（狡兔）安装向导\n');
   console.log('本工具为 Claude Code 配置 hooks，并接入 Web Dashboard。\n');
 
-  // 先读 settings：读不了就在提问、写配置、复制脚本之前中止，不留半套安装
+  // 先读 settings：读不了就在提问、写配置之前中止，不留半套安装
   const claudeSettingsPath = path.join(os.homedir(), '.claude', 'settings.json');
   const claudeSettings = readClaudeSettingsOrExit(claudeSettingsPath);
 
@@ -99,8 +102,8 @@ async function main() {
 
   // 1. 选择 hooks
   console.log('\n请选择要启用的 hooks (回车默认全部启用):');
-  const h1 = await ask('  会话事件上报 (Stop/Notification → Dashboard 小人状态与提示音) [Y/n]: ');
-  config.hooks.notify = h1.trim().toLowerCase() !== 'n';
+  const h1 = await ask('  会话状态与事件上报 (状态灯、「等你」提醒与提示音) [Y/n]: ');
+  config.hooks.status = h1.trim().toLowerCase() !== 'n';
   const h2 = await ask('  危险命令拦截 [Y/n]: ');
   config.hooks.guard = h2.trim().toLowerCase() !== 'n';
   const h3 = await ask('  Python 代码格式化 [Y/n]: ');
@@ -141,92 +144,9 @@ async function main() {
   console.log(`\n✅ 配置已保存到 ${path.join(getBaseDir(), 'config.json')}`);
   printTerminalBackend();
 
-  // 4. 复制 hooks 脚本到 ~/.hare/
-  const hooksDir = getHooksDir();
-  const libDir = path.join(getBaseDir(), 'lib');
-  fs.mkdirSync(hooksDir, { recursive: true });
-  fs.mkdirSync(libDir, { recursive: true });
-
-  const srcRoot = path.resolve(__dirname, '..');
-  // 复制 hooks
-  for (const f of ['notify.js', 'guard.js', 'status.js', 'opencode-status.mjs', 'format-python.sh', 'code-review.sh', 'fix-write-path.js']) {
-    const src = path.join(srcRoot, 'hooks', f);
-    const dst = path.join(hooksDir, f);
-    if (fs.existsSync(src)) {
-      fs.copyFileSync(src, dst);
-      fs.chmodSync(dst, 0o755);
-    }
-  }
-  // 复制 lib
-  for (const f of ['config.js', 'paths.js', 'legacy-names.js', 'ipc.js', 'daemon.js', 'session-registry.js']) {
-    const src = path.join(srcRoot, 'lib', f);
-    const dst = path.join(libDir, f);
-    if (fs.existsSync(src)) fs.copyFileSync(src, dst);
-  }
-  console.log(`✅ Hook 脚本已安装到 ${hooksDir}`);
-
-  // 5. 注入 hooks 到 ~/.claude/settings.json（开头已读入）
-  if (!claudeSettings.hooks) claudeSettings.hooks = {};
-
-  const hooksBase = getHooksDir();
-  const nodeCmd = (script) => `node ${path.join(hooksBase, script)}`;
-  const shCmd = (script) => path.join(hooksBase, script);
-
-  if (config.hooks.notify) {
-    for (const event of ['Stop', 'Notification']) {
-      if (!claudeSettings.hooks[event]) claudeSettings.hooks[event] = [];
-      if (!hasHookScript(claudeSettings.hooks[event], 'notify.js')) {
-        claudeSettings.hooks[event].push({
-          hooks: [{ type: 'command', command: nodeCmd('notify.js') }]
-        });
-      }
-    }
-  }
-
-  if (config.hooks.guard) {
-    if (!claudeSettings.hooks.PreToolUse) claudeSettings.hooks.PreToolUse = [];
-    if (!hasHookScript(claudeSettings.hooks.PreToolUse, 'guard.js')) {
-      claudeSettings.hooks.PreToolUse.push({
-        matcher: 'Bash',
-        hooks: [{ type: 'command', command: nodeCmd('guard.js') }]
-      });
-    }
-  }
-
-  if (config.hooks.formatPython) {
-    if (!claudeSettings.hooks.PostToolUse) claudeSettings.hooks.PostToolUse = [];
-    if (!hasHookScript(claudeSettings.hooks.PostToolUse, 'format-python.sh')) {
-      claudeSettings.hooks.PostToolUse.push({
-        matcher: 'Edit|Write',
-        hooks: [{ type: 'command', command: shCmd('format-python.sh') }]
-      });
-    }
-  }
-
-  if (config.hooks.codeReview) {
-    if (!claudeSettings.hooks.PreToolUse) claudeSettings.hooks.PreToolUse = [];
-    if (!hasHookScript(claudeSettings.hooks.PreToolUse, 'code-review.sh')) {
-      claudeSettings.hooks.PreToolUse.push({
-        matcher: 'Bash',
-        hooks: [{ type: 'command', command: shCmd('code-review.sh') }]
-      });
-    }
-  }
-
-  if (config.hooks.fixWritePath) {
-    if (!claudeSettings.hooks.PreToolUse) claudeSettings.hooks.PreToolUse = [];
-    if (!hasHookScript(claudeSettings.hooks.PreToolUse, 'fix-write-path.js')) {
-      claudeSettings.hooks.PreToolUse.push({
-        matcher: 'Write',
-        hooks: [{ type: 'command', command: nodeCmd('fix-write-path.js') }]
-      });
-    }
-  }
-
-  // 会话工作状态上报（黄灯/绿灯）。必须带 async:true，否则同步 hook 会拖慢 Claude。
-  if (config.hooks.status) {
-    addStatusHandlers(claudeSettings.hooks, CLAUDE_STATUS_EVENTS, path.join(srcRoot, 'hooks', 'status.js'));
-  }
+  // 3. 注入 hooks 到 ~/.claude/settings.json（开头已读入）
+  claudeSettings.hooks ??= {};
+  addWizardHooks(claudeSettings.hooks, config.hooks);
 
   fs.mkdirSync(path.dirname(claudeSettingsPath), { recursive: true });
   fs.writeFileSync(claudeSettingsPath, JSON.stringify(claudeSettings, null, 2), 'utf-8');
@@ -243,17 +163,13 @@ async function main() {
   console.log('  hare --daemon status# 查看状态');
   console.log('  hare --server start # 启动 Web Dashboard');
   console.log('  hare --server stop  # 停止 Web Dashboard');
-  console.log('  hare --server status# 查看 Dashboard 状态');
-  console.log('  sudo hare --deploy dashboard # 部署为 Dashboard 服务器（systemd 自启动）');
-  console.log('  sudo hare --deploy client    # 部署为客户端（systemd 自启动）\n');
+  console.log('  hare --server status# 查看 Dashboard 状态\n');
 
-  // 6. crontab 自启动（可选）
+  // 4. crontab 自启动（可选）
   const enableCron = await ask('是否配置 crontab 开机自启 + 5分钟看门狗？(y/N): ');
   if (enableCron.trim().toLowerCase() === 'y') {
     installCrontab();
   }
-
-  rl.close();
 }
 
 /**
@@ -426,7 +342,6 @@ if (args[0] === 'msg') {
     console.log('已经装了 hare 的机器：');
     console.log(`  hare join ${joinArgs}`);
     console.log(machineId ? '' : '（机器名默认取新机器的主机名，要换名字在末尾加 --machine-id <名字>）\n');
-    rl.close();
   })().catch((e) => { console.error(`❌ 签发失败: ${e.message}`); process.exit(1); });
 
 // ── hare service：把 daemon 交给系统托管 ──────────────
@@ -451,8 +366,6 @@ if (args[0] === 'msg') {
     console.error(`❌ ${e.message}`);
     process.exit(1);
   }
-  rl.close();
-
 } else if (args.includes('--daemon')) {
   const { loadConfig } = require('../lib/config');
   const cfg = loadConfig();
@@ -469,9 +382,6 @@ if (args[0] === 'msg') {
     const { startDaemon } = require('../lib/daemon');
     // --foreground 由 launchd/systemd 的 unit 用；人和脚本直接敲 start 时默认脱离到后台
     startDaemon({ foreground: args.includes('--foreground') })
-      // 前台模式里 daemon 自己的定时器/连接会把事件循环撑住；后台模式下这里关掉
-      // 顶层那个 readline 之后进程就该退出 —— 不关它会一直挂着等 stdin。
-      .then(() => rl.close())
       .catch(e => {
         console.error('启动失败:', e.message);
         process.exit(1);
@@ -479,7 +389,6 @@ if (args[0] === 'msg') {
   } else if (sub === 'stop') {
     const { stopDaemon } = require('../lib/daemon');
     stopDaemon();
-    rl.close();
   } else {
     const { isRunning, readPidFile, getLogPath } = require('../lib/daemon');
     const running = isRunning();
@@ -488,7 +397,6 @@ if (args[0] === 'msg') {
     console.log(`日志: ${getLogPath()}`);
     printTerminalBackend();
     console.log('完整自检（Node、托管、relay 连通与令牌、hook、磁盘）: hare doctor');
-    rl.close();
   }
 } else if (args.includes('--server')) {
   const { loadConfig, getBaseDir } = require('../lib/config');
@@ -592,7 +500,6 @@ if (args[0] === 'msg') {
   (removing ? removeMessaging() : installMessaging()).then((result) => {
     console.log(removing ? '会话间消息 MCP 已卸载：' : '会话间消息 MCP 已注册：', result);
     if (!removing) console.log('已开的 agent 会话需要重开才能看到 hare_* 工具；命令行入口 `hare msg` 随时可用。');
-    rl.close();
   }).catch((error) => {
     console.error(`${removing ? '卸载' : '注册'}失败:`, error.message);
     process.exit(1);
@@ -601,7 +508,6 @@ if (args[0] === 'msg') {
   installStatusHooks({ statusScript: path.join(require('../lib/paths').repoRoot(), 'hooks', 'status.js') }).then((result) => {
     console.log('工作状态上报：', result);
     console.log('已开的 Claude Code 会话下次工具调用时自动生效；已开的 Codex、OpenCode 会话需要重开。');
-    rl.close();
   }).catch((error) => {
     console.error('安装失败:', error.message);
     process.exit(1);
@@ -628,15 +534,11 @@ if (args[0] === 'msg') {
       process.exit(1);
     });
   } else if (sub === 'client') {
-    deployClient().catch(e => {
-      console.error('部署失败:', e.message);
-      process.exit(1);
-    });
+    deployClient();
   } else {
-    console.error('❌ 请指定部署模式: dashboard 或 client');
+    console.error('❌ 请指定部署模式: dashboard');
     console.log('\n用法:');
     console.log('  sudo node bin/cli.js --deploy dashboard  # 部署为 Dashboard 服务器');
-    console.log('  sudo node bin/cli.js --deploy client     # 部署为客户端（开发机）');
     process.exit(1);
   }
 } else {

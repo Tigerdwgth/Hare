@@ -533,10 +533,9 @@ relay 是纯 JS、没有原生依赖，容器化最容易，但本机没有 Dock
 2026-06-01 全部账号丢失就是改名搬目录时没带它；任何一次 `rsync --delete packages/server/` 还能再丢一次。
 要把**默认**位置也挪出代码树并在启动时自动搬一次，这件事要配数据迁移，所以单独做。
 
-### npm 包与 `pg`
+### npm 包
 
 结论是发 Release 整包、不发 npm（[install.md](install.md) 第 8 节）：`node_modules` 下的 `.mts` 不剥类型，发 npm 得先加编译步骤，而真正难的 Node 版本、zmx、托管 npm 也解决不了。
-另外 daemon 和 relay 都用不到 `pg`（只有 `lib/token-storage.js` 引用它），可以降成可选依赖，整包能再小一点。
 
 ### 前端产物由 CI 发布
 
@@ -576,7 +575,6 @@ jsdom 没有真实布局，xterm 的坐标换算在那里算不出结果。要�
 - **登录票放在 WebSocket 地址的查询串里**（`?token=`），会进反向代理的访问日志。要改成连上后第一条消息再交票，前后端协议一起改。
 - **WebSocket 不校验 Origin**；单条消息上限是 `ws` 默认的 100MB，应按上传上限收紧。
 - **用量上报不限制写哪个用户名和机器**：见上文[会话列表之外的隔离面](#会话列表之外的隔离面)。
-- **`lib/deploy.js`（`--deploy dashboard`）把 `MACHINE_TOKENS` 写进 `/etc/systemd/system/claude-dashboard.service`**（所有用户可读），应改用 0600 的 `EnvironmentFile`。
 - **桌面版界面字体从 Google Fonts 加载**（见上文[等宽字体自托管](#等宽字体自托管)）、Markdown 预览会加载文件里的外链图片：都会把访问暴露给第三方。
 
 ### 稳定性

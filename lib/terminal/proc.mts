@@ -116,12 +116,6 @@ export function foregroundCommands(leaders: readonly number[], rows: readonly Pr
   return out;
 }
 
-/** 某个进程所在终端的前台在跑的命令（见 foregroundCommands）；进程已经不在时为空串。 */
-export function foregroundCommandOf(pid: number): string {
-  const tpgid = foregroundOf([pid]).get(pid)?.tpgid || pid;
-  return foregroundCommands([tpgid]).get(tpgid) || '';
-}
-
 /** pid → 完整命令行。 */
 export function argsOf(pids: readonly number[]): Map<number, string> {
   return psColumn('args', pids);

@@ -179,7 +179,7 @@ hare upgrade --ref main     # 换到新版本并重启 daemon（会话不受影�
 hare        # 交互式向导
 ```
 
-向导会把 hook 脚本复制到 `~/.hare/hooks/`，并写进 `~/.claude/settings.json`：危险命令拦截、Python 格式化、commit 前检查、Write 路径修正、会话事件上报。用 `join` 装过机的机器不跑向导也能用 Dashboard。
+向导会把 Hare 的 hook 脚本注册进 `~/.claude/settings.json`：会话状态与事件上报、危险命令拦截、Python 格式化、commit 前检查、Write 路径修正。命令直接指向 Hare 的安装目录，升级后 hook 跟着更新。用 `join` 装过机的机器不跑向导也能用 Dashboard。
 
 注意：向导会整份重写 `config.json`。在已经 `join` 过的机器上跑，要在「Web Dashboard 配置」那一步重新填 relay 地址和 token，否则原来的连接配置会被清掉。
 
@@ -223,7 +223,7 @@ hare --usage-schedule install     # macOS：没跑 daemon 的机器用 launchd �
 hare --crontab install            # Linux：每小时上报一次，同时装 daemon 的开机自启和每 5 分钟的看门狗；status / remove 查看、卸载
 ```
 
-`sudo hare --deploy client` 也还在：它写的是系统级的 systemd 服务 `claude-hooks-daemon`，要 root，macOS 上用不了。新装的机器用 `service install`。
+`hare --deploy client` 不再安装任何东西：改用 `hare service install`，不加 `sudo`。机器上还留着旧的系统级服务时，用 `sudo systemctl disable --now claude-hooks-daemon` 停掉。
 
 ## 用量统计
 
@@ -309,7 +309,7 @@ node bin/cli.js server init --admin alice     # 同上；或者 node packages/se
 ```
 
 没设 `DB_PATH` 时账号库在代码目录里，更新代码时不要用 `rsync --delete` 覆盖 `packages/server/`。仓库里带着构建好的前端 `packages/server/frontend/dist/`，改了前端才需要 `cd packages/server/frontend && npm install && npm run build`。
-`sudo hare --deploy dashboard` 仍然可用：它写系统级的 systemd 服务 `claude-dashboard`，要求 `config.json` 里先填好 `server.machineTokens`。
+`sudo hare --deploy dashboard` 仍然可用：它写系统级的 systemd 服务 `claude-dashboard`，要求 `config.json` 里先填好 `server.machineTokens`。令牌写在只有 root 可读的 `/etc/claude-dashboard.env` 里。旧版本把令牌写进 unit 文件，本机所有用户都读得到：重跑一次这条命令就会挪走；机器上还有别人的账号时，把令牌也换掉。这条命令会重启 relay，新的令牌名单立即生效。
 
 **（可选）反向代理。** 要把 WebSocket 的升级头转过去：
 ```nginx

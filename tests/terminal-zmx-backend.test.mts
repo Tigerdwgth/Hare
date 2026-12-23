@@ -275,21 +275,22 @@ test('抓屏 / 提示 / 活跃度：capturePane 取最后 N 行，notify 只进�
   assert.equal(all?.text.split('\n')[0], 'line-1', '回滚里的历史也取得到');
   assert.equal(zmx.capturePane('zmx:gone', 5), null);
 
-  // 活跃度：第一次见到记创建时间；屏幕没变不动；变了记成这次看到的时刻
-  const first = zmx.activity(['screen']).get('screen');
+  // 活跃度：全量扫描第一次见到记创建时间；屏幕没变不动；变了记成这次看到的时刻。状态轮询的异步取样与它共用一份记录
+  const sample = async (): Promise<number | undefined> => (await zmx.activity(zmx.list(), ['screen'])).get('screen');
+  const first = zmx.listSessions().find((s) => s.tmuxName === 'screen')?.activityMs;
   assert.equal(first, zmx.findByName('screen')?.createdMs);
-  assert.equal(zmx.activity(['screen']).get('screen'), first, '屏幕没变，时间不动');
+  assert.equal(await sample(), first, '屏幕没变，时间不动');
   const t0 = Date.now();
   zmx.notify({ id: 'zmx:screen' }, '这个对话正在迁移');
   await until(() => iso.screen('screen').includes('[hare] 这个对话正在迁移'), '提示出现在屏幕上');
-  const changed = zmx.activity(['screen']).get('screen');
+  const changed = await sample();
   assert.ok(changed !== undefined && changed >= t0, '屏幕变了，活跃时间更新');
   assert.equal(zmx.listSessions().find((s) => s.tmuxName === 'screen')?.activityMs, changed);
   assert.equal(received(log), '', 'notify 的文字程序收不到');
 
   zmx.killSession('screen');
   await until(() => !zmx.hasSession('screen'), '会话结束');
-  zmx.activity();
+  await zmx.activity(zmx.list(), []);
   assert.equal(zmx._seen.has('screen'), false, '结束的会话不留记录');
 });
 
@@ -330,14 +331,14 @@ test('命令里带换行的会话：zmx list 把一条记录折成几行，改�
   assert.deepEqual(zmx.killSession('release'), { ok: true });
 });
 
-test('listSnapshot（状态轮询用的异步 zmx list）：和 listNames / aliveRealNames 结果一样；zmx 慢的时候不卡事件循环；失败抛错', { skip }, async () => {
+test('listSnapshot（状态轮询用的异步 zmx list）：和 list / aliveRealNames 结果一样；zmx 慢的时候不卡事件循环；失败抛错', { skip }, async () => {
   iso.start('cc-snap', ['sleep', '600']);
   iso.start('草稿二', ['/bin/sh', '-c', 'sleep 600\nexec sleep 600']);
   assert.deepEqual(zmx.renameSession('草稿二', 'release'), { ok: true });
   const snap = (await zmx.listSnapshot())!;
-  assert.deepEqual([...snap.names].sort(), [...zmx.listNames()].sort());
+  assert.deepEqual(snap.entries, zmx.list());
   assert.deepEqual([...snap.alive].sort(), [...(zmx.aliveRealNames() || [])].sort());
-  assert.deepEqual([...snap.names].sort(), ['cc-snap', 'release']);
+  assert.deepEqual(snap.entries.map((e) => e.name).sort(), ['cc-snap', 'release']);
 
   // 真 zmx 前面垫一个 sleep 0.4：同步部分立刻返回，等它的这段时间里定时器照常跑
   const slow = path.join(work, 'slow-zmx.sh');
@@ -352,7 +353,7 @@ test('listSnapshot（状态轮询用的异步 zmx list）：和 listNames / aliv
     await new Promise<void>((resolve) => { setTimeout(() => { timerAt = Date.now(); resolve(); }, 50); });
     assert.equal(settledAt, 0, '定时器先于 list 回来');
     assert.ok(timerAt - t0 < 300, `50ms 的定时器 ${timerAt - t0}ms 后就跑了`);
-    assert.deepEqual([...(await pending)!.names].sort(), ['cc-snap', 'release']);
+    assert.deepEqual((await pending)!.entries.map((e) => e.name).sort(), ['cc-snap', 'release']);
     assert.ok(settledAt - t0 >= 400);
     // zmx 跑不起来：抛错，不当成「一个会话都没有」
     process.env.HARE_LOCAL_MIGRATION_ZMX = path.join(work, 'no-such-zmx');
@@ -408,7 +409,7 @@ test('listSnapshot 不和建会话重叠：建之前掐掉进行中的 zmx list�
     assert.deepEqual(await creating, { ok: true });
     await new Promise((resolve) => setTimeout(resolve, 700));
     assert.equal(fs.existsSync(reached), false, '被掐掉的那一次没有真的跑到 zmx list');
-    assert.ok((await zmx.listSnapshot())!.names.includes('cc-overlap'), '建完恢复');
+    assert.ok((await zmx.listSnapshot())!.entries.some((e) => e.name === 'cc-overlap'), '建完恢复');
   } finally {
     delete process.env.HARE_LOCAL_MIGRATION_ZMX;
   }

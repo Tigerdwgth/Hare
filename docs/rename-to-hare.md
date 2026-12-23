@@ -31,7 +31,6 @@
 | 浏览器存储键 | `vibeanything:*`、`va-docs-*` | `hare:*`、`hare-docs-*` |
 | 前端样式前缀 | `va-fade` `va-pop` `--va-dur` … | `hare-fade` `hare-pop` `--hare-dur` … |
 | Service Worker 消息 | `vibe-open` | `hare-open` |
-| Postgres 默认库名 / 用户名（`lib/token-storage.js`） | `vibeanything` | `hare` |
 
 **没有改的**：relay 的 systemd 服务名 `claude-dashboard`、`claude-hooks-daemon`（名字里没有旧产品名）；
 邀请码与机器 token 的前缀 `vai_` / `vamt_`（已经签发出去的码和各机器配置里的 token 都带着它）；
@@ -165,8 +164,8 @@ hare --install-status-hooks     # 补齐缺的事件；Codex 的 hook 命令变�
 ```
 
 - OpenCode 的 MCP：打开 `~/.config/opencode/opencode.json(c)`，从 `mcp` 里删掉 `"vibeanything"` 那一项。
-- 用安装向导复制过 hook 的机器（`~/.hare/hooks/` 里那几份）：那是旧代码的拷贝，靠软链接还能用。要换成新的就手工复制
-  `hooks/*` 到 `~/.hare/hooks/`、`lib/{config,paths,legacy-names,ipc,daemon,session-registry}.js` 到 `~/.hare/lib/`。
+- 用安装向导复制过 hook 的机器（`~/.hare/hooks/` 里那几份）：那是旧代码的拷贝，不随升级更新。把 `~/.claude/settings.json`
+  里指向 `~/.hare/hooks/` 的命令改成 `~/Hare/hooks/` 下的同名脚本，并删掉 `notify.js` 那几条（事件由 `status.js` 上报）。
   **不要为此重跑向导**：向导会按默认值重写 `config.json`。
 - 已经开着的 agent：Claude 的 hook 下次工具调用就用新路径；MCP 工具要重开 agent 才变成 `hare_*`，重开之前旧的 `vibe_*` 照常能用
   （那是改名前起的进程）。提示文字、`<hare-message>` 标记从 daemon 重启后生效。
@@ -197,8 +196,6 @@ cd ~/Hare/packages/menubar-macos && ./install.sh
 
 ### 3.7 其它
 
-- **Postgres**（只有 `lib/token-storage.js` 用，daemon 和 relay 都不依赖它）：默认库名 / 用户名从 `vibeanything` 变成 `hare`。
-  继续用旧库就在 `config.json` 的 `database` 段写明 `database` / `user`，或设 `DB_NAME` / `DB_USER`。
 - **跨机迁移留下的分支和工作树**：改名前迁过的对话，目标机上的分支 `vibe/migrate/<id>`、目录 `<仓库>.vibe-<id>` 保持原名，
   之后新迁的才用 `hare/…`。
 - **CI**：`.github/workflows/ci.yml` 里 Postgres 的库名 / 用户名已改，没有要手工做的。

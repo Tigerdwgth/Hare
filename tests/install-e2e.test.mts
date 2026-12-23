@@ -69,6 +69,8 @@ before(async () => {
   await deriveRelease(a, path.join(releases, 'b'), B_COMMIT);
   // 坏版本：daemon 起得来，但永远不连 relay（「升级后没连上」最难发现的那种）
   await deriveRelease(a, path.join(releases, 'c'), C_COMMIT, { 'lib/daemon.js': (t) => t.replace('    wsClientDash.connect();\n', '    // 坏版本：不连 relay\n') });
+  // 与 b 同一个版本的坏包
+  await deriveRelease(a, path.join(releases, 'b-bad'), B_COMMIT, { 'lib/daemon.js': (t) => t.replace('    wsClientDash.connect();\n', '    // 坏包：不连 relay\n') });
   files = await serveDir(releases);
 });
 
@@ -137,6 +139,37 @@ test('升级到起来却连不上 relay 的坏包：限定时间内没确认就�
   assert.ok(!fs.readdirSync(path.join(prefix, 'versions')).some((n) => n.endsWith(C_COMMIT.slice(0, 12))), '坏版本的目录删掉了');
   assert.ok(zmxIso.names().includes('cc-keep'));
   assert.equal(await ask('keep', 'echo "x[$((50-8))]"', /x\[(\d+)\]/), '42');
+});
+
+test('--force 重装同一版：损坏的文件（含 daemon.js 本身）换成包里的，daemon 换了进程；再跑安装脚本不切回坏的那份；重装的包连不上时回到原目录', { skip }, async () => {
+  // 损坏的是 daemon.js 时，upgrade 自己也不能加载它，还要能停掉在跑的 daemon
+  const damaged = ['hooks/status.js', 'lib/daemon.js'].map((f) => path.join(prefix, 'current', f));
+  const read = () => damaged.map((f) => fs.readFileSync(f, 'utf8'));
+  const good = read();
+  for (const f of damaged) fs.writeFileSync(f, '}{');
+  const before = daemonPid();
+  const r = await hare('upgrade', '--force', '--bundle-url', `${files.url}/b/hare.tar.gz`, '--timeout', '30');
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /✅ 升级完成/);
+  assert.deepEqual(read(), good);
+  assert.notEqual(daemonPid(), before);
+  assert.equal(daemonInfo()?.commit, B_COMMIT);
+  assert.equal(fs.readdirSync(path.join(prefix, 'versions')).length, 2);
+
+  const reinstalled = currentTarget();
+  const again = await runAsync('/bin/sh', [INSTALL_SH, '--no-service'], { env: { ...env(), HARE_BUNDLE_URL: `${files.url}/b/hare.tar.gz` } });
+  assert.equal(again.code, 0, again.out);
+  assert.match(again.out, /当前就是 .*不用换/);
+  assert.equal(currentTarget(), reinstalled, '没有切回换下来的那份');
+  assert.deepEqual(read(), good);
+  assert.ok(!fs.readdirSync(path.join(prefix, 'versions')).some((n) => n.startsWith('.incoming-')));
+
+  const bad = await hare('upgrade', '--force', '--bundle-url', `${files.url}/b-bad/hare.tar.gz`, '--timeout', '8');
+  assert.equal(bad.code, 1, bad.out);
+  assert.match(bad.out, /已回滚，旧版本 .*重新连上了/);
+  assert.equal(currentTarget(), reinstalled);
+  assert.deepEqual(fs.readdirSync(path.join(prefix, 'versions')), [path.basename(reinstalled)], '重装失败的那一份删掉了');
+  assert.ok(zmxIso.names().includes('cc-keep'));
 });
 
 test('已是最新时不动；hare doctor 没有 ❌', { skip }, async () => {
