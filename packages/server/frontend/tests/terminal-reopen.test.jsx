@@ -179,6 +179,31 @@ describe('手机：隐藏的终端', () => {
     expect(types(ws).at(-1)).toBe('close_terminal');
   });
 
+  test('等连接的上传在切走之后才传完：路径留到终端重新打开才敲进去', async () => {
+    const first = new FakeWebSocket('ws://relay');
+    await render(MobileTerminal, { ws: first });
+    await advance(200);
+    first.close();
+    await render(MobileTerminal, { connected: false });
+    const input = host.querySelector('input[type="file"]');
+    Object.defineProperty(input, 'files', { value: [new File(['x'], 'shot.png', { type: 'image/png' })], configurable: true });
+    await act(async () => { input.dispatchEvent(new window.Event('change', { bubbles: true })); });
+    await render(MobileTerminal, { visible: false });
+
+    const second = new FakeWebSocket('ws://relay');
+    await render(MobileTerminal, { ws: second, connected: true });
+    await advance(100);
+    const { uploadId } = second.sent.find(m => m.type === 'upload_file');
+    await act(async () => { second.emit({ type: 'file_uploaded', uploadId, path: '/work/shot.png' }); });
+    // 这条连接上还没打开过终端：开发机那边没有 PTY，现在发过去过几秒就丢了
+    await advance(30_000);
+    expect(types(second)).toEqual(['upload_file']);
+    await render(MobileTerminal, { visible: true });
+    await advance(200);
+    expect(types(second).filter(type => type !== 'terminal_resize')).toEqual(['upload_file', 'open_terminal', 'terminal_input']);
+    expect(second.sent.find(m => m.type === 'terminal_input').data).toBe(b64('/work/shot.png '));
+  });
+
   test('整页切到后台：正在看的终端只撤销尺寸，不断开', async () => {
     const ws = new FakeWebSocket('ws://relay');
     await render(MobileTerminal, { ws });

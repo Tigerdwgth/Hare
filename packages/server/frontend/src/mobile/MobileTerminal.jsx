@@ -178,7 +178,9 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         onResult: (result) => {
           // result.error 可能是开发机回执里的原文（file_uploaded.error），也可能是上传通道自己的说明
           if (!result.ok) { notify(tNow('mobile.uploadFailed', { name, error: describeServerMessage(result) }), true); return; }
-          sendToProgram(`${quotePath(result.path)} `);
+          // 等连接时切走了：这条连接上还没打开过它，开发机那边没有 PTY 可写。先存着，打开后再敲进去
+          scrollToBottom();
+          pendingInput.input(`${quotePath(result.path)} `);
           notify(tNow('mobile.inserted', { name }));
         },
       });

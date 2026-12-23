@@ -10,6 +10,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
 import { closeTop, depth } from '../src/back-stack';
+import { installDashboardHost } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -55,6 +56,13 @@ function mount(props = {}) {
 const inputs = () => ws.sent.filter(m => m.type === 'terminal_input');
 const byText = (t) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === t);
 const click = (t) => act(() => { byText(t).dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+
+/** 路径要等终端打开后才敲进去，而量不到尺寸就不打开：给容器一个尺寸 */
+function withLayout() {
+  let restore;
+  beforeEach(() => { restore = installDashboardHost(); });
+  afterEach(() => restore());
+}
 
 describe('基本构件都在', () => {
   test('等待权限时从终端显示的编号选项提取原文，点击只发送对应数字', async () => {
@@ -231,6 +239,7 @@ describe('输出链路', () => {
 });
 
 describe('相册选图 → 上传 → 路径敲进终端', () => {
+  withLayout();
   test('选中的图片走 upload_file，回执里的路径被敲进终端', async () => {
     mount();
     const picker = host.querySelector('input[type="file"]');
@@ -560,6 +569,7 @@ describe('复制命令', () => {
 // 每次调用都现造新 File，剪贴板图片的 lastModified 取造对象那一刻的时间，
 // 于是「按 name|size|lastModified 去重」挡不住。这里从组件这一端把症状钉死。
 describe('粘贴图片', () => {
+  withLayout();
   /** 按真实浏览器的样子造剪贴板：items 与 files 各给一个**不同的** File 对象。 */
   function clipboardWithImage() {
     const make = (lastModified) => new File(
