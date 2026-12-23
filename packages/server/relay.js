@@ -34,6 +34,9 @@ const { rejectUpgrade } = require('../../lib/http-proxy.mts');
 /** WebSocket 单帧上限（attachToHttpServer 里说明怎么定的）。 */
 const MAX_WS_PAYLOAD = 32 * 1024 * 1024;
 
+/** 一个浏览器积着没发出去的字节超过这么多就断开：它不读、又一直回 pong 时，relay 的内存会被占满。大于最大的单条回执。 */
+const MAX_BROWSER_BACKLOG = 64 * 1024 * 1024;
+
 const DAEMON_INFO_FIELDS = ['version', 'commit', 'source', 'node', 'platform', 'arch', 'backend'];
 
 /**
@@ -655,6 +658,11 @@ class RelayServer {
    */
   _sendTo(browser, msg, raw = null, projected = null) {
     if (!browser || browser.ws.readyState !== 1) return false;
+    if (browser.ws.bufferedAmount > MAX_BROWSER_BACKLOG) {
+      console.warn(`[relay] 浏览器（${browser.user.username}）积压超过上限，断开连接`);
+      browser.ws.terminate();   // 页面重连后重新拿整屏
+      return false;
+    }
     const gate = VISIBILITY[msg.type];
     if (gate && !gate(this, browser, msg)) return false;
     const project = PROJECTIONS[msg.type];

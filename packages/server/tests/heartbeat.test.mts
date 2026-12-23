@@ -1,6 +1,7 @@
 // packages/server/tests/heartbeat.test.mts
 // relay 的心跳（relay.js 的 _startHeartbeat）：真 relay、真 ws 客户端，中间隔一个限速的 TCP 转发，时长按比例缩短。
 //   - 大文件上传 / 大文档下载把 pong / ping 堵在后面：连接不断，数据收全；
+//   - 不读数据、一直主动发 pong 的浏览器：积压到上限就断开，心跳拦不住它；
 //   - 对端真的不动了：没有积压的很快断开，有积压的最多等到 busyMs。
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -17,7 +18,7 @@ const PAYLOAD = 8_000_000;
 let h: Awaited<ReturnType<typeof startTaskRelay>>;
 let proxy: net.Server;
 before(async () => {
-  h = await startTaskRelay({ users: [['alice', 'alice-pass']], machines: [] });
+  h = await startTaskRelay({ users: [['alice', 'alice-pass']], machines: ['workbox'] });
   Object.assign((h.relay as unknown as { _heartbeat: object })._heartbeat, { pingMs: 200, pongMs: 100, drainBytesPerSec: 1_000_000, busyMs: 6_000 });
   proxy = net.createServer((client) => {
     const relay = net.connect(h.port, '127.0.0.1');
@@ -81,4 +82,27 @@ test('对端不动了：没有积压的很快断开；有积压的按积压多�
   await once(stalled.browser.ws, 'close');
   const took = Date.now() - t1;
   assert.ok(took > 700 && took < 3_000, `${took}ms`);
+});
+
+test('不读数据、一直主动发 pong 的浏览器：终端输出积到上限就断开', async () => {
+  h.owners.setOwner('workbox', 'main', 'alice');
+  Object.assign((h.relay as unknown as { _heartbeat: object })._heartbeat, { pongMs: 2_000, busyMs: 4_000 });
+  const machine = await h.machine('workbox', [{ sessionId: 'main' }]);
+  const { ws, browser } = await connect();
+  ws.send(JSON.stringify({ type: 'open_terminal', machineId: 'workbox', sessionId: 'main', cols: 80, rows: 24 }));
+  await waitFor(() => machine.msgs.find(m => m.type === 'pty_open'), 'pty_open');
+  ws.pause();
+  const alive = setInterval(() => ws.pong(), 20);
+  try {
+    let gone = false;
+    browser.ws.once('close', () => { gone = true; });
+    const frame = JSON.stringify({ type: 'pty_data', sessionId: 'main', data: randomBytes(6_000_000).toString('base64') });
+    let sent = 0;
+    for (; sent < 20 && !gone; sent++) {
+      await new Promise<void>((resolve, reject) => machine.send(frame, e => { if (e) reject(e); else resolve(); }));
+      await new Promise(resolve => setTimeout(resolve, 60));
+    }
+    await waitFor(() => gone, '积压超过上限的连接被断开');
+    assert.ok(sent > 5, `发了 ${sent} 段就断开，正常的大回执也会被断`);
+  } finally { clearInterval(alive); }
 });
