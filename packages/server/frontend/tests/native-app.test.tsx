@@ -11,6 +11,8 @@ import { chooseLocale } from '../src/i18n';
 import { MOBILE_OPEN_KEY } from '../src/machine-prefs.js';
 import { HIDDEN_PAUSE_MS } from '../src/native/power';
 import { HANDSHAKE_TIMEOUT_MS, startNative } from '../src/native/start';
+import type { Request } from '../src/native/host';
+import { createAppTickets } from '../src/native/ticket';
 import { LOGIN_ID, readLoginId, readSessionToken, signIn, ticketKey } from '../src/session-ticket';
 import { DARK, LIGHT } from '../src/theme.js';
 import { FakeWebSocket, confirmDialogButton, installDashboardHost } from './support/dashboard-harness.js';
@@ -171,6 +173,49 @@ test('续期的票没存进去就退出：app 还留着的上一张也清掉', a
   await expect(tickets.renew(tickets.loginId()!, fresh)).rejects.toThrow('下次打开要重新登录');
   await tickets.signOut(tickets.loginId());
   expect(app.ticket).toBeNull();
+});
+
+test('app 从没存下过票（现在的 app 一律答「不认识」）：退出后不说 app 里还留着', async () => {
+  const app = new StandInApp('android');
+  app.capabilities = [];
+  answers['/api/login'] = () => Response.json({ token: ticketFor('alice') });
+  await boot(app);
+  await signInAs('alice');
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('下次打开要重新登录');
+  await openProfile();
+  await click(button('退出登录'));
+  await click(confirmDialogButton('confirm'));
+  await settle();
+  expect(loginShown()).toBe(true);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+});
+
+test('退出时票还在往 app 里写：之后没写成也不再提，写成了就删掉', async () => {
+  const replies: (() => void)[] = [];
+  const app = new StandInApp('ios');
+  const request = ((type: string, payload: object) => new Promise((resolve, reject) => {
+    replies.push(() => {
+      const reply = JSON.parse(app.answer(JSON.stringify({ v: 1, id: '1', type, payload })));
+      if (reply.ok) resolve(reply.result);
+      else reject(new Error(reply.error.code));
+    });
+  })) as Request;
+  const tickets = createAppTickets(request, null);
+  const answerAll = () => { for (const reply of replies.splice(0)) reply(); };
+
+  const { capabilities } = app;
+  app.capabilities = [];   // 写和删都答「不认识」
+  const lost = Promise.all([tickets.signIn(ticketFor('alice', 'lost')), tickets.signOut(tickets.loginId())]);
+  answerAll();
+  await expect(lost).resolves.toBeTruthy();
+
+  app.capabilities = capabilities;
+  const kept = Promise.all([tickets.signIn(ticketFor('alice', 'kept')), tickets.signOut(tickets.loginId())]);
+  answerAll();
+  await kept;
+  expect(app.payloads('ticket.set')).toHaveLength(2);
+  expect(app.ticket).toBeNull();
+  expect(app.problems).toEqual([]);
 });
 
 test('接桥之前的 app 在网页里存过票：打开就清掉，要重新登录', async () => {

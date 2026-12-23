@@ -61,7 +61,7 @@ app 现在只回答 `hello`（平台、版本、支持的能力），别的消�
   和「打开 app 的通知设置」（`notifications.open`）两个按钮出不出现；没有后者时说明可以改用飞书群机器人。其余消息照发，回 `unsupported` 不影响使用。
   请求里的 `capabilities` 是页面会处理的事件：`back`、`network`、`share`。
 - **登录票**：登录和每次续期发 `ticket.set`，退出或登录被撤销发 `ticket.clear`。`clear` 只删与存着的那张相同的票；
-  页面拿不准 app 存的是哪张时会连发两条。app 要按收到的先后处理消息。页面内存里的票随页面消失，重新加载后从 `hello` 的 `ticket` 拿回来。
+  只清 app 可能存着的票：都没存成就不发，有一张还在写就可能连发两条。app 要按收到的先后处理消息。页面内存里的票随页面消失，重新加载后从 `hello` 的 `ticket` 拿回来。
 - **app 发来的事件**：Android 从 `hareNative.onmessage` 来；iOS 由 app 在主框架的 `window` 上派发 `CustomEvent('hare-native', { detail })`，
   `detail` 是事件的 JSON 文本。事件要等页面发过 `hello` 再发，之前没有人听。
 - **返回**：`back.state` 在握手后先报一次，之后层数一变就报。`depth` 大于 0 时 app 拦下返回、发 `back`。
