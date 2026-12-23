@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTheme } from './theme';
 import {
   LOCALES, LOCALE_NAMES, chooseLocale, applyAccountLocale, markLocalePushed, getLocaleState, type Locale,
@@ -7,7 +7,7 @@ import { useLocaleState, useT } from './i18n/react';
 import { accountSupportsLanguage, resolveAccountLocale, saveAccountLanguage } from './i18n/account';
 import type { Profile } from './profile';
 import { Icon } from './icons';
-import { useEscape } from './useDialogFocus';
+import { useDialogFocus } from './useDialogFocus';
 
 // 界面语言的三处入口（docs/i18n.md 第 4 节）：
 //   FirstRunLanguage —— 登录页上第一次打开时的选择（谁都没选过才出现）；
@@ -16,8 +16,8 @@ import { useEscape } from './useDialogFocus';
 
 const OTHER: Readonly<Record<Locale, Locale>> = { 'zh-CN': 'en', en: 'zh-CN' };
 
-/** 两个大按钮，每个用它自己的语言写；preselected 那个高亮并获得焦点（回车即确认）。 */
-export function LanguageChoice({ preselected, onChoose }: { preselected: Locale; onChoose: (locale: Locale) => void }) {
+/** 两个大按钮，每个用它自己的语言写；preselected 那个高亮，autoFocus 时获得焦点（回车即确认）。 */
+export function LanguageChoice({ preselected, autoFocus, onChoose }: { preselected: Locale; autoFocus?: boolean; onChoose: (locale: Locale) => void }) {
   const T = useTheme();
   return (
     <div role="group" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -26,7 +26,7 @@ export function LanguageChoice({ preselected, onChoose }: { preselected: Locale;
         return (
           <button
             key={locale} type="button" lang={locale} data-locale={locale} aria-pressed={on}
-            autoFocus={on}
+            autoFocus={autoFocus && on}
             onClick={() => onChoose(locale)}
             style={{
               width: '100%', minHeight: '44px', padding: '0.55rem 0.9rem', textAlign: 'left',
@@ -56,7 +56,7 @@ export function FirstRunLanguage() {
         {t('language.chooseTitle')}
       </div>
       <div style={{ color: T.textMuted, fontSize: '0.75rem', marginBottom: '0.9rem' }}>{t('language.chooseHint')}</div>
-      <LanguageChoice preselected={locale} onChoose={chooseLocale} />
+      <LanguageChoice autoFocus preselected={locale} onChoose={chooseLocale} />
     </section>
   );
 }
@@ -99,8 +99,6 @@ async function pushToAccount(token: string, locale: Locale, onProfileSaved: (pro
  * 弹出的选择框点遮罩或按 Esc 等于确认当前高亮的那个：不让人卡在这一步。
  */
 export function AccountLanguageSync({ token, profile, onProfileSaved }: AccountProps) {
-  const T = useTheme();
-  const t = useT();
   const localeState = useLocaleState();
   const { locale } = localeState;
   const supported = accountSupportsLanguage(profile);
@@ -123,14 +121,21 @@ export function AccountLanguageSync({ token, profile, onProfileSaved }: AccountP
     if (supported) pushToAccount(token, next, latest.current).catch(() => { /* 同上 */ });
   }, [token, supported]);
 
-  useEscape(asking ? () => choose(getLocaleState().locale) : undefined);
+  return asking ? <LanguageDialog locale={locale} onChoose={choose} /> : null;
+}
 
-  if (!asking) return null;
+function LanguageDialog({ locale, onChoose }: { locale: Locale; onChoose: (locale: Locale) => void }) {
+  const T = useTheme();
+  const t = useT();
+  const confirm = () => onChoose(locale);
+  const ref = useDialogFocus(confirm);
+  // 不用 autoFocus：它比 useDialogFocus 早，关掉后焦点就回不到原来的地方
+  useLayoutEffect(() => { ref.current!.querySelector<HTMLElement>('[aria-pressed=true]')!.focus(); }, [ref]);
   return (
     <div
-      className="hare-fade" role="dialog" aria-modal="true" aria-labelledby="hare-account-language"
+      ref={ref} className="hare-fade" role="dialog" aria-modal="true" aria-labelledby="hare-account-language"
       data-testid="first-run-language"
-      onClick={(e) => e.target === e.currentTarget && choose(locale)}
+      onClick={(e) => e.target === e.currentTarget && confirm()}
       style={{
         position: 'fixed', inset: 0, zIndex: 1100, background: T.scrim,
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
@@ -144,7 +149,7 @@ export function AccountLanguageSync({ token, profile, onProfileSaved }: AccountP
           {t('language.chooseTitle')}
         </div>
         <div style={{ color: T.textMuted, fontSize: '0.75rem', marginBottom: '0.9rem' }}>{t('language.chooseHint')}</div>
-        <LanguageChoice preselected={locale} onChoose={choose} />
+        <LanguageChoice preselected={locale} onChoose={onChoose} />
       </div>
     </div>
   );

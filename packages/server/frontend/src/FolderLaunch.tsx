@@ -53,6 +53,7 @@ export default function FolderLaunch({ folderId, defaultFolder, machines, sessio
   const title = folderId ? t('sessions.launchInFolder') : t('mobile.newSessionButton');
   // 从文件夹的 + 起的会话一定归到那个文件夹；一般的新建会话按勾选归到默认文件夹
   const target = folderId ?? defaultTarget;
+  // 点遮罩不关：填到一半的目录会跟着没了
   return <div ref={ref} role="dialog" aria-modal="true" aria-label={title} style={{ position: 'fixed', inset: 0, zIndex: 1200, background: T.scrim, display: 'grid', placeItems: 'center' }}>
     <div className="hare-pop" style={{ width: 'min(460px, calc(100% - 32px))', maxHeight: '90dvh', overflowY: 'auto',
       background: T.material, backdropFilter: 'blur(16px)', color: T.textPrimary,
