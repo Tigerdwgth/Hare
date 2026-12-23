@@ -177,7 +177,7 @@ const until = async (cond, ms = 15000) => {
   }
 };
 
-test('真 zmx cat 大文件：pty_data 条数远少于 PTY 回调次数，字节流逐字节一致，结束标记在最后', { skip: hasZmx ? false : 'zmx 不可用' }, async () => {
+test('真 zmx cat 大文件：每 8ms 至多一条 pty_data，字节流逐字节一致，结束标记在最后', { skip: hasZmx ? false : 'zmx 不可用' }, async () => {
   const file = path.join(root, 'big.txt');
   const N = 20000;
   fs.writeFileSync(file, Array.from({ length: N }, (_, i) => `line-${String(i).padStart(6, '0')} \x1b[32mok\x1b[0m 中文\n`).join(''));
@@ -185,10 +185,14 @@ test('真 zmx cat 大文件：pty_data 条数远少于 PTY 回调次数，字节
   const id = `hare-ptyb-${process.pid}`;
   // 统计 PTY 回调次数：在 PtyManager 交给 WsClient 的回调外面数一次（不改变数据）
   // 同时原样留一份，用来核对合批后的字节流与 PTY 吐出来的逐字节一致
-  let onDataCalls = 0;
+  let onDataCalls = 0, firstAt = 0, lastAt = 0;
   const raw = [];
   const origCreate = relay.pty.create.bind(relay.pty);
-  relay.pty.create = (sid, opts) => origCreate(sid, { ...opts, onData: (d) => { onDataCalls++; raw.push(d); opts.onData(d); } });
+  relay.pty.create = (sid, opts) => origCreate(sid, { ...opts, onData: (d) => {
+    lastAt = performance.now();
+    firstAt ||= lastAt;
+    onDataCalls++; raw.push(d); opts.onData(d);
+  } });
   try {
     relay.send({ type: 'pty_open', sessionId: id, cols: 120, rows: 40, command: ['sh', '-c', `sleep 0.3; cat ${file}; echo __DONE__; sleep 600`] });
     const text = () => relay.received.filter(m => m.type === 'pty_data' && m.sessionId === id)
@@ -196,7 +200,11 @@ test('真 zmx cat 大文件：pty_data 条数远少于 PTY 回调次数，字节
     await until(() => text().includes('__DONE__'));
     const dataMsgs = relay.received.filter(m => m.type === 'pty_data' && m.sessionId === id && m.data);
     assert.ok(onDataCalls > 50, `PTY 回调 ${onDataCalls} 次`);
-    assert.ok(dataMsgs.length * 5 < onDataCalls, `合批后 ${dataMsgs.length} 条，PTY 回调 ${onDataCalls} 次`);
+    // 上限按「每 8ms 至多一条，攒满 64KB 另发一条」算，不写死倍数：机器慢时同样的输出摊在更多个窗口里。
+    // 定时器可能早到不足 1ms，所以除以 7；加的 2 是第一条和收尾那条
+    const most = (lastAt - firstAt) / 7 + Buffer.byteLength(raw.join('')) / (64 * 1024) + 2;
+    assert.ok(dataMsgs.length <= most && dataMsgs.length < onDataCalls,
+      `合批后 ${dataMsgs.length} 条，最多 ${most.toFixed(1)} 条，PTY 回调 ${onDataCalls} 次`);
     // 等最后一个节流窗口发完，再逐字节对比
     await new Promise((r) => setTimeout(r, 50));
     assert.strictEqual(text(), raw.join(''), '合批后的字节流与 PTY 原始输出逐字节一致');
