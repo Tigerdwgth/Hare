@@ -101,7 +101,7 @@ const IME_ENTER_ECHO_MS = 300;
  * @param {(text: string) => string|null} [props.composeLine] 回车时把框里的字变成真正要发的一行；null = 这次不发
  * @param {() => void} [props.onLineSent] 一行非空内容发出去之后
  * @param {React.ReactNode} [props.tray] 画在输入框正上方的内容（附件条）
- * @param {React.Ref} ref 暴露 { sendLine, insertNewline, focus, clear }，供外部「⏎」按钮调用
+ * @param {React.Ref} ref 暴露 { sendLine, insertNewline, insertText, focus, clear }，供外部「⏎」按钮调用
  */
 const TerminalComposer = forwardRef(function TerminalComposer({
   draft,
@@ -248,6 +248,8 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   useImperativeHandle(ref, () => ({
     sendLine,
     focus: () => inputRef.current?.focus(),
+    // 从别处带进来的文字：放在光标处，不弹键盘、不弹菜单，也不发送
+    insertText: (text) => { insertAtCursor(text); setMenuToken(null); },
     clear: () => setValue(''),
     // 工具条的换行键：在光标处插一个换行，焦点留在框里（键盘不收起）
     insertNewline: () => {

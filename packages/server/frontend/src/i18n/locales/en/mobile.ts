@@ -20,6 +20,9 @@ const en: DomainShape<typeof zh> = {
   appNoReply: 'The Hare app did not respond',
   appNoReplyHint: 'The app keeps your sign-in, so Hare cannot continue without it. Try again; if that does not help, close the app and open it again. ({reason})',
   appTicketNotSaved: 'The app could not save your sign-in. You will need to sign in again next time. ({error})',
+  shareTitle: 'Send to which session?',
+  shareHint: 'Text goes into the input box, files to the dev machine. Nothing is sent for you.',
+  shareReadFailed: 'Could not read the shared content. Pick the session again. ({error})',
   appTicketNotCleared: 'You are signed out, but the app still holds your sign-in. Open the app again and sign out once more. ({error})',
 
   // ── session list ──

@@ -20,6 +20,7 @@ import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-uplo
 import { useTerminalSession } from '../useTerminalSession';
 import TerminalComposer from '../TerminalComposer';
 import { createDraftStore } from '../composer-drafts';
+import { useDelivery } from '../native/share';
 import MobileKeyBar from './MobileKeyBar';
 import { CopySheet, PasteSheet } from './ClipboardSheets';
 import { createTouchSelection } from './terminal-touch-select';
@@ -189,6 +190,12 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       });
     }
   }
+
+  // 从别的 app 分享进来的内容。断线时输入框是只读的，等连上再放
+  useDelivery(machineId, sessionId, visible && connected, ({ text, files }) => {
+    if (text) composerRef.current.insertText(text);
+    uploadFiles(files);
+  });
 
   // ── 创建 xterm 与全部手势接线（只在首次挂载时做一次）──
   useEffect(() => {

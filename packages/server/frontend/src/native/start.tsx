@@ -6,8 +6,9 @@ import type { TicketStore } from '../session-ticket';
 import { setNativeApp } from './app';
 import { AppLayer } from './AppLayer';
 import { BridgeFailure } from './BridgeFailure';
-import { BRIDGE_VERSION, connectHost, type PageMessage, type PageToApp } from './host';
+import { BRIDGE_VERSION, connectHost, type PageMessage, type PageToApp, type Request } from './host';
 import { savePower } from './power';
+import { offerShare } from './share';
 import { createAppTickets } from './ticket';
 
 /** app 这么久没应答 hello，就停在出错页上 */
@@ -25,13 +26,14 @@ export interface NativeApp {
   clipboard: Pick<Clipboard, 'readText' | 'writeText'>;
   /** app 在 hello 里报了会处理这条消息 */
   can(message: PageMessage): boolean;
+  request: Request;
   /** 告诉 app 一件事，不等结果。早一点的 app 会答「不认识」，页面照常用 */
   tell: Tell;
   /** relay 认出了登录的人（whoami） */
   signedIn(whoami: Whoami): void;
   /** 切到后台一阵之后断开 relay 连接，回来马上连。返回停止照看的函数 */
   savePower: typeof savePower;
-  /** 挂在主界面里：报告正在看哪个会话 */
+  /** 挂在主界面里：报告正在看哪个会话，接收分享进来的内容 */
   Layer: typeof AppLayer;
   /** 顶栏、状态栏的颜色跟着页面走 */
   appearance(dark: boolean, background: string): void;
@@ -74,7 +76,7 @@ export async function startNative(): Promise<ReactElement | null> {
     back: () => { closeTop(); },
     // 换网：与浏览器自己的 online 事件同一个意思，relay-reconnect.ts 会探一次连接
     network: () => { window.dispatchEvent(new Event('online')); },
-    share: () => {},
+    share: offerShare,
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let app: PageToApp['hello']['result'];
@@ -98,6 +100,7 @@ export async function startNative(): Promise<ReactElement | null> {
       readText: async () => (await request('clipboard.read', {})).text,
     },
     can: message => app.capabilities.includes(message),
+    request,
     tell,
     // 没有编号的旧 relay 不报：app 靠编号把几个入口认成同一台服务器，不能拿空的凑
     signedIn({ serverId, username, features = [], entries = [] }) {

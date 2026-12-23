@@ -1,7 +1,14 @@
 // 手机版主界面里只有 app 才需要的那一层（MobileShell 挂一次）。
 import { useEffect } from 'react';
+import { LazyPanel } from '../LazyPanel';
+import { lazyPanel } from '../lazy-chunk';
+import type { OpenSession, ShareSession } from '../mobile/MobileShareSheet';
+import { DIALOG_LAYER } from '../layers';
 import { nativeApp } from './app';
 import type { SessionRef } from './host';
+import { useOfferedShare } from './share';
+
+const MobileShareSheet = lazyPanel(() => import('../mobile/MobileShareSheet'));
 
 /** 屏幕上是哪个会话的终端：app 不为正在看的会话弹通知。页面切到后台、被别的页面盖住、退出登录都算没在看。 */
 function useVisibleSession(terminal: SessionRef | null) {
@@ -16,7 +23,8 @@ function useVisibleSession(terminal: SessionRef | null) {
   useEffect(() => () => nativeApp!.tell('session.visible', null), []);
 }
 
-export function AppLayer({ terminal }: { terminal: SessionRef | null }) {
+export function AppLayer({ terminal, sessions, onOpen }: { terminal: SessionRef | null; sessions: ShareSession[]; onOpen: OpenSession }) {
   useVisibleSession(terminal);
-  return null;
+  const share = useOfferedShare();
+  return share && <LazyPanel overlayZIndex={DIALOG_LAYER}><MobileShareSheet key={share.id} share={share} sessions={sessions} onOpen={onOpen} /></LazyPanel>;
 }
