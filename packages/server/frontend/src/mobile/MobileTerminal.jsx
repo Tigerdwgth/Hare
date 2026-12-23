@@ -118,7 +118,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   });
 
   // 「⌨ 直连」模式下终端里的按键：没连上时先暂存，连回来、终端重新打开后按原顺序补发（pending-input.ts）
-  const pendingInput = usePendingInput(sendText, () => connected && openSentRef.current);
+  const pendingInput = usePendingInput(sendText, () => connected && openSentRef.current, ended);
   const flushPendingInput = pendingInput.flush;
   useEffect(() => { if (connected) flushPendingInput(); }, [connected, flushPendingInput]);
 

@@ -211,6 +211,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   const pendingInput = usePendingInput(
     text => sendText(text, t('terminal.traceSourceTerminal')),
     () => connected && openSentRef.current,
+    ended,
   );
   const flushPendingInput = pendingInput.flush;
   useEffect(() => { if (connected) flushPendingInput(); }, [connected, flushPendingInput]);

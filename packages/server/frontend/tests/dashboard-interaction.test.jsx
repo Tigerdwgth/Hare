@@ -167,6 +167,26 @@ describe('断线期间的输入', () => {
     expect(sent('terminal_input', first)).toEqual([]);
   });
 
+  test('会话结束后：横幅写明，掉线时存下的和之后敲的字都不留，同名会话回来也不补发', async () => {
+    await openSession();
+    const list = async sessions => act(async () => {
+      ws().emit({ type: 'machine_list', machines: [MACHINE] });
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions });
+    });
+    await act(async () => { ws().emit({ type: 'machine_list', machines: [] }); });
+    typeInTerminal('ls');
+    expect(host.querySelector('.pending-input-notice')).not.toBeNull();
+    await list([]);
+    expect(host.querySelector('.session-ended-banner').textContent).toContain('会话已结束或不可见');
+    expect(host.querySelector('.pending-input-notice')).toBeNull();
+    typeInTerminal('rm');
+    expect(host.querySelector('.pending-input-notice')).toBeNull();
+    await list([SESSION]);
+    expect(host.querySelector('.session-ended-banner')).toBeNull();
+    typeInTerminal('x');
+    expect(sent('terminal_input').map(decode)).toEqual(['x']);
+  });
+
   test('暂存超过上限：提示已满，之后的字不保存', async () => {
     await openSession();
     await act(async () => { ws().emit({ type: 'machine_list', machines: [] }); });

@@ -51,10 +51,10 @@ const decode = (m) => new TextDecoder().decode(Uint8Array.from(atob(m.data), c =
 const click = (el) => act(() => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
 const button = (text) => [...host.querySelectorAll('button')].find(b => b.textContent === text);
 
-async function feed(machines = [MACHINE]) {
+async function feed(machines = [MACHINE], sessions = [SESSION]) {
   await act(async () => {
     ws().emit({ type: 'machine_list', machines });
-    if (machines.length) ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [SESSION] });
+    if (machines.length) ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions });
   });
 }
 
@@ -110,6 +110,24 @@ describe('断线期间的输入', () => {
     await feed();
     expect(sent('terminal_input').map(decode)).toEqual(['l', 's']);
     expect(host.querySelector('.pending-input-notice')).toBeNull();
+  });
+
+  test('⌨ 直连时会话结束：存下的和之后敲的字都不留，同名会话回来也不补发', async () => {
+    await openSession();
+    click(button('直连'));
+    const ta = host.querySelector('.xterm-helper-textarea');
+    const type = text => act(() => { for (const key of text) fireKey(ta, 'keydown', { key, keyCode: key.toUpperCase().charCodeAt(0) }); });
+    await feed([]);
+    type('ls');
+    expect(host.querySelector('.pending-input-notice')).not.toBeNull();
+    await feed([MACHINE], []);
+    expect(host.querySelector('.session-ended-banner')).not.toBeNull();
+    expect(host.querySelector('.pending-input-notice')).toBeNull();
+    type('rm');
+    expect(host.querySelector('.pending-input-notice')).toBeNull();
+    await feed();
+    type('x');
+    expect(sent('terminal_input').map(decode)).toEqual(['x']);
   });
 
   test('输入框断线时只读但不失焦', async () => {
