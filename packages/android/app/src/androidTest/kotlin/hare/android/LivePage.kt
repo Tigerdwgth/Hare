@@ -186,6 +186,8 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
     fun enter(command: String) {
         tap(COMPOSER)
         waitForPage("the focus", "document.activeElement === $COMPOSER")
+        // It comes up some time after the focus, and everything the test touches next moves.
+        waitFor("the keyboard") { keyboardHeight() > 0 }
         type(command)
         waitForPage("the typed command", "$COMPOSER.value === ${JsonPrimitive(command)}")
         tap("document.querySelector('.mobile-terminal-keys [aria-label^=\"Send the text\"]')")

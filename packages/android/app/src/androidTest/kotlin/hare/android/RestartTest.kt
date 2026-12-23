@@ -37,6 +37,7 @@ class RestartTest {
         live.waitForTerminal()
         live.enter("echo relay-$((20+4))")
         live.waitForOutput("relay-24")
+        screenshot("after-restart")
         assertEquals("the page recovered by itself", "true", live.evaluate("!!globalThis.hareSameDocument"))
 
         // A WebSocket that fails is reported by Chromium with its address, which holds the ticket.

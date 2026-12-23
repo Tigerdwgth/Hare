@@ -54,6 +54,7 @@ data class LiveRelay(
 /** Saves what is on screen next to the test report. */
 fun screenshot(name: String) {
     val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+    File(directory).mkdirs()
     File(directory, "$name.png").outputStream().use { instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
 
