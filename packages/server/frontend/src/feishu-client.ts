@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { readSessionToken } from './session-ticket';
 import { FeishuEnabled, returnKey, type FeishuProject, type FeishuState, type Failure } from './feishu';
 
@@ -21,29 +21,30 @@ export function failureOf(error: unknown): Failure {
   return { code: 'sync_failed', params: { detail: error instanceof Error ? error.message : String(error) } };
 }
 /** visible 为假时不再定时刷新，手里的状态留着（清掉会让开着的飞书文档重新加载）。 */
-export function useFeishu(token = readSessionToken(), visible = true) {
-  const shown = useRef(visible);
-  useEffect(() => { shown.current = visible; }, [visible]);
+export function useFeishu(token?: string, visible = true) {
+  // 登录票会续期：发请求时读最新的，换了票手里的状态照旧
+  const shown = useRef(visible), ticket = useRef(token);
+  useEffect(() => { shown.current = visible; ticket.current = token; }, [visible, token]);
   const enabled = useContext(FeishuEnabled);
-  const reads = useMemo(() => ({ active: false, latest: 0 }), [enabled, token]);
+  const active = useRef(false), latest = useRef(0);
   const [state, setState] = useState<FeishuState | null>(null), [error, setError] = useState<Failure | null>(null);
-  const invalidate = useCallback(() => { reads.latest++; }, [reads]);
+  const invalidate = useCallback(() => { latest.current++; }, []);
   const reload = useCallback(async () => {
-    if (!reads.active) return;
-    const id = ++reads.latest;
+    if (!active.current) return;
+    const id = ++latest.current;
     try {
-      const next = await feishuRequest<FeishuState>('', 'GET', undefined, token);
-      if (id === reads.latest) { setState(next); setError(null); }
-    } catch (error) { if (id === reads.latest) setError(failureOf(error)); }
-  }, [reads, token]);
+      const next = await feishuRequest<FeishuState>('', 'GET', undefined, ticket.current);
+      if (id === latest.current) { setState(next); setError(null); }
+    } catch (error) { if (id === latest.current) setError(failureOf(error)); }
+  }, []);
   useEffect(() => {
     setState(null); setError(null);
     if (!enabled) return;
-    reads.active = true;
+    active.current = true;
     void reload();
     const interval = setInterval(() => { if (shown.current) void reload(); }, 5000);
-    return () => { reads.active = false; invalidate(); clearInterval(interval); };
-  }, [enabled, reads, reload, invalidate]);
+    return () => { active.current = false; invalidate(); clearInterval(interval); };
+  }, [enabled, reload, invalidate]);
   return { state, error, reload, invalidate };
 }
 // Reading positions from the end of each list gives the next match in document order.
