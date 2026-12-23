@@ -45,10 +45,11 @@ export function backendPrerequisite() {
  *   write: (rel: string, content: string | Buffer) => string, git: (...args: string[]) => void,
  *   touchLater: (rel: string, ms: number) => void,
  *   httpGet: (urlPath: string, headers?: Record<string, string>) => Promise<{ status: number, body: string, headers: Record<string, string | string[] | undefined> }>,
- *   openBrowser: () => Promise<WebSocket>, close: () => Promise<void>, relay: any }>}
+ *   openBrowser: () => Promise<WebSocket>, close: () => Promise<void>, relay: any, stopDaemon: () => Promise<void>, startDaemon: () => Promise<void> }>}
  *   repo 是一个已经 git init 的空仓库；openBrowser 返回已连上、以管理员登录的浏览器 WebSocket；
  *   touchLater 把文件的修改时间往后拨（文件系统的 mtime 精度不一，显式拨开才能保证 etag 变了）；
- *   httpGet 对那个真 relay 发一次真 HTTP GET（直接浏览的测试用它代替 iframe 里的页面去取文件）；relay 是那个 RelayServer 实例
+ *   httpGet 对那个真 relay 发一次真 HTTP GET（直接浏览的测试用它代替 iframe 里的页面去取文件）；relay 是那个 RelayServer 实例；
+ *   stopDaemon / startDaemon 断开、重新连上那个 daemon，回来时 relay 已经看到变化
  */
 export async function startDocsBackend({ machineId }) {
   const savedEnv = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]));
@@ -95,8 +96,15 @@ export async function startDocsBackend({ machineId }) {
   const relayEnv = await startRealRelay({ dataDir: tmp, machineId, admin });
   const pty = new PtyManager();
   const client = new WsClient({ url: relayEnv.wsUrl, machineToken: relayEnv.machineToken, machineId, ptyManager: pty });
-  client.connect();
-  await waitFor(() => relayEnv.relay.machines.has(machineId), 'daemon 连上 relay');
+  const startDaemon = async () => {
+    client.connect();
+    await waitFor(() => relayEnv.relay.machines.get(machineId)?.capabilities.length, 'daemon 连上 relay');
+  };
+  const stopDaemon = async () => {
+    client.disconnect();
+    await waitFor(() => !relayEnv.relay.machines.has(machineId), 'daemon 断开');
+  };
+  await startDaemon();
   const { token } = (await relayEnv.request('POST', '/api/login', { body: { username: admin[0], password: admin[1] } })).body;
 
   const sockets = [];
@@ -134,5 +142,5 @@ export async function startDocsBackend({ machineId }) {
     }
   }
 
-  return { machineId, repo, tmp, iso, write, git, touchLater, httpGet, openBrowser, close, relay: relayEnv.relay };
+  return { machineId, repo, tmp, iso, write, git, touchLater, httpGet, openBrowser, close, relay: relayEnv.relay, stopDaemon, startDaemon };
 }

@@ -30,6 +30,7 @@ interface Props {
   cwd?: string;            // 会话所在目录：开发机按它定项目根（不在那个项目里就按文件所在目录）
   sessionId?: string;      // 从会话打开时带上，relay 按会话归属校验
   visible: boolean;        // 看不见时不轮询
+  online: boolean;         // 开发机连着。不在时页面留着不动：这时重新载入只会换来一页报错
   reloadSeq: number;       // 每次「刷新」按钮加一
   onOpenDoc: (path: string, hash: string, search?: string) => void;
   onUpdated: () => void;
@@ -37,7 +38,7 @@ interface Props {
   onUrl: (url: string | null) => void;
 }
 
-function SiteFrame({ annotated, client, machineId, path, hash = '', search = '', cwd, sessionId, visible, reloadSeq, onOpenDoc, onUpdated, onRefreshError, onUrl }: Props) {
+function SiteFrame({ annotated, client, machineId, path, hash = '', search = '', cwd, sessionId, visible, online, reloadSeq, onOpenDoc, onUpdated, onRefreshError, onUrl }: Props) {
   const T = useTheme();
   const t = useT();
   const [grant, setGrant] = useState<Grant | null>(null);
@@ -62,6 +63,11 @@ function SiteFrame({ annotated, client, machineId, path, hash = '', search = '',
     reconnected.current = true;
     if (waiting.current) setGrantAttempt(n => n + 1);
   }, [client]);
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (online && !wasOnline.current && waiting.current) setGrantAttempt(n => n + 1);
+    wasOnline.current = online;
+  }, [online]);
   const request = useCallback(() => grantSite(clientRef.current, machineId, { path, cwd, sessionId, annotated }), [machineId, path, cwd, sessionId, annotated]);
 
   /** 换一张新凭据并重新载入（页面停在哪一页就载入哪一页）。失败时旧页面留着，标题栏提示。 */
@@ -99,19 +105,19 @@ function SiteFrame({ annotated, client, machineId, path, hash = '', search = '',
     return () => { cancelled = true; };
   }, [request, grantAttempt]);
 
-  // 标题栏的「刷新」：重新载入当前那一页（凭据快到期就顺手换一张）
+  // 标题栏的「刷新」：重新载入当前那一页（凭据快到期就顺手换一张）。开发机不在时点的，等它回来再做
   useEffect(() => {
-    if (handledReloadRef.current === reloadSeq) return;
+    if (!online || handledReloadRef.current === reloadSeq) return;
     handledReloadRef.current = reloadSeq;
     const g = grantRef.current;
     if (!g) setGrantAttempt(n => n + 1);
     else if (g.expiresAt - Date.now() < RENEW_BEFORE_MS) renew();
     else setLoad(l => ({ seq: l.seq + 1, page: pageRef.current }));
-  }, [reloadSeq, renew]);
+  }, [reloadSeq, renew, online]);
 
   // 自动刷新与续期：面板看得见、标签页在前台时才问
   useEffect(() => {
-    if (!visible || !grant) return undefined;
+    if (!visible || !online || !grant) return undefined;
     let cancelled = false;
     let busy = false;
     const tick = async () => {
@@ -142,7 +148,7 @@ function SiteFrame({ annotated, client, machineId, path, hash = '', search = '',
     };
     const timer = setInterval(tick, CHECK_INTERVAL_MS);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [client, machineId, visible, grant, renew, onUpdated, onRefreshError]);
+  }, [client, machineId, visible, online, grant, renew, onUpdated, onRefreshError]);
 
   // 页面里点了指向 markdown 的链接：relay 的中转页请父页面打开。只认这个 iframe 发来的
   useEffect(() => {

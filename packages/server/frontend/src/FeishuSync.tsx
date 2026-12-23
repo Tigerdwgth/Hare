@@ -3,7 +3,8 @@ import { useDialogFocus } from './useDialogFocus';
 import { createPortal } from 'react-dom';
 import { makeInputBase, useTheme } from './theme';
 import { useT } from './i18n/react';
-import { connectFeishu, feishuRequest, useFeishu, failureOf, diffLines, type Binding, type Conflict, type Failure, type FeishuState } from './feishu';
+import type { Binding, Conflict, Failure, FeishuState } from './feishu';
+import { connectFeishu, feishuRequest, useFeishu, failureOf, diffLines } from './feishu-client';
 import { translate, type Locale } from './i18n';
 import { lookup } from './i18n/catalog';
 const button: CSSProperties = { padding: '7px 10px', border: '1px solid currentColor', borderRadius: 6, background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit' };
@@ -113,8 +114,8 @@ export default function FeishuSettings({ token }: { token: string }) {
     {!state.bindings.length && <p>{t('feishu.empty')}</p>}{state.bindings.map(binding => <FeishuBindingRow key={binding.id} binding={binding} onChanged={reload} />)}
   </section>;
 }
-export function FeishuToolbar({ machineId, path, canonicalPath, root, assetCwd, client }: { machineId: string; path: string; canonicalPath?: string; root?: string; assetCwd: string; client: { listDocs(machineId: string, cwd: string): Promise<{ root: string }> } }) {
-  const t = useT(), { state, error, reload } = useFeishu(), [open, setOpen] = useState(false), [target, setTarget] = useState<Target | null>(null), [actionError, setActionError] = useState<Failure | null>(null);
+export function FeishuToolbar({ visible, machineId, path, canonicalPath, root, assetCwd, client }: { visible: boolean; machineId: string; path: string; canonicalPath?: string; root?: string; assetCwd: string; client: { listDocs(machineId: string, cwd: string): Promise<{ root: string }> } }) {
+  const t = useT(), { state, error, reload } = useFeishu(undefined, visible), [open, setOpen] = useState(false), [target, setTarget] = useState<Target | null>(null), [actionError, setActionError] = useState<Failure | null>(null);
   if (!state || !state.enabled) return error ? <FeishuError error={error} /> : null;
   const binding = state.bindings.find(b => b.machineId === machineId && `${b.root}/${b.path}` === (canonicalPath || path));
   async function show() {

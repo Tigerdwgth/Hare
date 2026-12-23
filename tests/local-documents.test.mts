@@ -264,3 +264,71 @@ test('批注跟着文档的访问权：看不到会话的人订阅不到线程�
   await new Promise(r => setTimeout(r, 100));
   assert.equal(bob.msgs.filter((m: any) => m.type === 'doc_annotations').length, pushesBefore, '取消共享后不再推给 bob');
 });
+
+test('同一个浏览器里两个视图看同一篇文档：后一个订阅没核对成，前一个照样收到推送；退订和没有权限仍然作数', async (t) => {
+  const h = await helper.startTaskRelay({ users: [['bob3', 'demo-password', 'admin'], ['alice3', 'demo-password']], machines: ['workbox'] });
+  t.after(() => h.stop());
+  h.relay.localDocs.store.init(h.dataDir);
+  const docPath = '/srv/proj/plan.md';
+  h.owners.setOwner('workbox', 'proj', 'bob3');
+  h.owners.addShare('workbox', 'proj', 'alice3');
+  const machine = await h.machine('workbox', [helper.S('proj', { cwd: '/srv/proj' })], { capabilities: ['local-docs/1'] });
+  // 扮演开发机的文件检查。hold：先不回，由用例决定怎么回
+  let hold = false;
+  const held: string[] = [];
+  const answer = (requestId: string, fields: object = { path: docPath, real: docPath }) => machine.send(JSON.stringify({ type: 'local_doc_checked', requestId, ...fields }));
+  machine.on('message', (raw: Buffer) => {
+    const m = JSON.parse(raw.toString());
+    if (m.type !== 'local_doc_check') return;
+    if (hold) held.push(m.requestId);
+    else answer(m.requestId);
+  });
+  const alice3 = await h.browser('alice3');
+  const act = (ws: typeof alice3, body: object) => ws.req('doc_annotation', { machineId: 'workbox', path: docPath, ...body }, ['doc_annotation_result']);
+  const pushes = () => alice3.msgs.filter((m: any) => m.type === 'doc_annotations').length;
+  let notes = 0;
+  const write = () => h.relay.localDocs.store.change('workbox', docPath, { kind: 'human', username: 'bob3', name: 'bob3', machineId: '', sessionId: '', agent: '' },
+    { action: 'create', quote: { exact: 'plan', prefix: '', suffix: '', start: 0 }, text: `note ${++notes}` });
+  /** 写一条批注推出去；回来时 alice3 若订阅着，已经收到。 */
+  const receives = async () => {
+    const before = pushes();
+    write();
+    h.relay.localDocs.push('workbox', docPath);
+    // 同一条连接上消息按顺序到：这条回话到了，前面的推送也到了
+    await alice3.req('doc_annotation', { machineId: 'workbox', path: '/srv/proj/other.md', action: 'unsubscribe' }, ['doc_annotation_result']);
+    return pushes() > before;
+  };
+  const again = () => act(alice3, { action: 'subscribe' });
+
+  await act(alice3, { action: 'subscribe' });
+  assert.equal(await receives(), true);
+  hold = true;
+  let second = again();
+  await helper.waitFor(() => held.length === 1, 'second check');
+  assert.equal(await receives(), true, '核对期间照样推');
+  answer(held[0]!, { error: 'offline', code: 'annotation_offline' });
+  assert.equal((await second).code, 'annotation_offline');
+  assert.equal(await receives(), true, '没核对成也不掐断前一个');
+
+  second = again();
+  await helper.waitFor(() => held.length === 2, 'third check');
+  await act(alice3, { action: 'unsubscribe' });
+  answer(held[1]!);
+  await second;
+  assert.equal(await receives(), false, '核对期间退订了，不再登记回去');
+
+  // 两个一起订阅，先回来的失败、后回来的成功：算订阅上了
+  const both = [again(), again()];
+  await helper.waitFor(() => held.length === 4, 'both checks');
+  answer(held[2]!, { error: 'offline', code: 'annotation_offline' });
+  await helper.waitFor(() => h.relay.localDocs.pending.size === 1, 'first of the two failed');
+  answer(held[3]!);
+  await Promise.all(both);
+  assert.equal(await receives(), true);
+
+  hold = false;
+  h.owners.removeShare('workbox', 'proj', 'alice3');
+  assert.equal((await act(alice3, { action: 'subscribe' })).code, 'annotation_forbidden');
+  h.owners.addShare('workbox', 'proj', 'alice3');
+  assert.equal(await receives(), false, '没有权限的那次把订阅去掉了');
+});

@@ -5,6 +5,8 @@ import { AnnotationStore, AnnotationError, documentRef, type Author } from './do
 import { localDocumentPaths } from './session-folders.mts';
 const shellArg = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
 const within = (file: string, dir: string) => file === dir || file.startsWith(dir.endsWith('/') ? dir : dir + '/');
+/** file 为 null：还没核对过。checks：正在核对它的订阅请求数。 */
+type Subscription = { machineId: string; requested: string; file: string | null; real?: string; checks: number };
 type CallerRequest = { machineId: string; requestId: string };
 
 /** Documents use the existing authenticated file-browser permission, with daemon filesystem checks. */
@@ -15,7 +17,7 @@ export class LocalDocs {
     string,
     { machineId: string; caller?: CallerRequest; resolve: (v: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
   >();
-  subscriptions = new WeakMap<object, Map<string, { machineId: string; requested: string; file: string | null; real?: string }>>();
+  subscriptions = new WeakMap<object, Map<string, Subscription>>();
   constructor(relay: any) {
     this.relay = relay;
   }
@@ -122,8 +124,10 @@ export class LocalDocs {
           keys = new Map();
           this.subscriptions.set(browser, keys);
         }
-        const subscription: { machineId: string; requested: string; file: string | null; real?: string } = { machineId: msg.machineId, requested: msg.path, file: null };
+        // 同一个浏览器里另一个视图可能已经订阅着：核对期间照样推给它，这次没核对成（开发机刚好离线）也不掐断它
+        const subscription: Subscription = keys.get(key) ?? { machineId: msg.machineId, requested: msg.path, file: null, checks: 0 };
         keys.set(key, subscription);
+        subscription.checks++;
         try {
           const { path: file, real } = await this.check(msg.machineId, msg.path);
           if (!this.canAccess(browser, msg.machineId, file, real)) throw new AnnotationError('annotation_forbidden');
@@ -131,8 +135,12 @@ export class LocalDocs {
           subscription.real = real;
           reply({ threads: this.store.list(msg.machineId, file), username: browser.user.username });
         } catch (error) {
-          if (keys.get(key) === subscription) keys.delete(key);
+          const useless = !subscription.file && subscription.checks === 1;
+          const forbidden = error instanceof AnnotationError && error.code === 'annotation_forbidden';
+          if ((useless || forbidden) && keys.get(key) === subscription) keys.delete(key);
           throw error;
+        } finally {
+          subscription.checks--;
         }
         return;
       }

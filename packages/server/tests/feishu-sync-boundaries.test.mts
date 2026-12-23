@@ -158,6 +158,22 @@ test('Feishu synchronization boundaries', async t => {
     assert.equal(baseline.markdown, published.content);
     assert.equal(baseline.sha256, published.sha256);
     assert.notEqual(published.content, markdown + '\n\nCloud edit');
+
+    // Both sides changed only the picture: the texts are equal, and the stored conflict still needs no second read.
+    fs.writeFileSync(path.join(root, /\((.+?)\)/.exec(published.content)![1]!), 'a third local figure');
+    const first = sync.sync(b.id);
+    await revision(5);
+    await read(5, published.content, [{ ...image, data: Buffer.from('new cloud figure').toString('base64') }]);
+    const stored = (await first).conflict!;
+    assert.equal(stored.local, stored.remote);
+    let done = false;
+    const again = sync.sync(b.id).then(binding => { done = true; return binding; });
+    await revision(5);
+    await waitFor(() => done || sync.documents.queued.length > 0, 'the next poll');
+    const reads = sync.documents.queued.length;
+    if (reads) await read(5, published.content);
+    assert.equal((await again).status, 'conflict');
+    assert.equal(reads, 0, 'an unchanged image conflict is not read again');
   });
 
   await t.test('unchanged online and offline polls preserve the persisted database file', async () => {

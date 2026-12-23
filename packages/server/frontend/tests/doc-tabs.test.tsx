@@ -1,17 +1,26 @@
 // 右侧面板的标签（src/docs/doc-tabs.ts、SessionDocuments.tsx）在整页里的行为：什么开新标签、什么在标签内跳转、
 // 切会话 / 收起 / 刷新之后还在不在。App 及以下全是真组件；替身只有宿主 API（support/dashboard-harness.js），由用例替 relay 回话。
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App.jsx';
+import { signIn } from '../src/session-ticket';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
 import { $, $$, must } from './support/dom';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+// 项目面板每画一次调一次 useFeishu：照常用真的，只数次数
+const projectPaints = vi.hoisted(() => ({ count: 0 }));
+vi.mock('../src/feishu-client', async (original) => {
+  const real = await original<typeof import('../src/feishu-client')>();
+  return { ...real, useFeishu: (...args: Parameters<typeof real.useFeishu>) => { projectPaints.count++; return real.useFeishu(...args); } };
+});
+
 interface Message { type: string; requestId: string; [field: string]: unknown }
 let host: HTMLDivElement, root: Root, restoreHost: () => void;
 let answered: number;
+let machineUp: boolean;
 
 beforeEach(() => {
   host = document.createElement('div');
@@ -35,16 +44,22 @@ const FILES: Record<string, string> = {
   '/proj/a/README.md': '# 说明\n\n[设计](docs/design.md)',
   '/proj/a/docs/design.md': '# 设计',
   '/proj/a/plan.md': '# 计划',
+  '/proj/a/docs/guide.md': '# 指南\n\n[安装说明](guide.md#安装) [开头](guide.md)\n\n## 安装',
 };
 /** 替 relay 和开发机回答页面发来的请求。 */
 async function answer() {
   for (; answered < ws().sent.length; answered++) {
     const m = ws().sent[answered] as Message;
     if (m.type === 'list_project_docs') await emit({ ...m, type: 'project_docs', root: '/proj/a', git: true, capsHit: [], limits: {},
-      docs: ['README.md', 'docs/design.md'].map(path => ({ path, kind: 'md', group: 'core', pinned: false, size: 9, mtime: 1, git: 'clean' })) });
-    if (m.type === 'read_file') await emit({ ...m, type: 'file_content', content: FILES[m.path as string], mtime: 1, size: 9 });
+      docs: ['README.md', 'docs/design.md', 'docs/guide.md'].map(path => ({ path, kind: 'md', group: 'core', pinned: false, size: 9, mtime: 1, git: 'clean' })) });
+    if (m.type === 'read_file') await emit({ ...m, type: 'file_content',
+      ...(machineUp ? { content: FILES[m.path as string], mtime: 1, size: 9 } : { code: 'machine_unavailable', error: 'Machine unavailable' }) });
     if (m.type === 'show_open') await emit({ type: 'show_result', requestId: m.requestId, presentationId: null,
-      item: { target: m.target, title: String(m.target).split('/').at(-1), kind: 'md', at: 1, pinned: false } });
+      item: { target: m.target, title: String(m.target).split('/').at(-1), kind: String(m.target).endsWith('.html') ? 'html' : 'md', at: 1, pinned: false } });
+    if (m.type === 'site_grant') await emit({ type: 'site_granted', requestId: m.requestId, token: 't1', base: '/preview/t1/', url: '/preview/t1/board.html',
+      root: '/proj/a', rel: 'board.html', expiresAt: Date.now() + 3_600_000 });
+    if (m.type === 'doc_annotation') await emit({ type: 'doc_annotation_result', requestId: m.requestId,
+      ...(machineUp ? { threads: [], username: 'kai' } : { code: 'annotation_offline', error: 'offline' }) });
   }
 }
 async function until<T>(fn: () => T, what: string): Promise<NonNullable<T>> {
@@ -68,19 +83,26 @@ const openFromList = async (path: string) => {
   await click(await until(() => panel()!.querySelector(`[data-doc-path="${path}"]`), path));
 };
 
-async function boot() {
+const workbox = (capabilities?: string[]) => ({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/proj', capabilities }] });
+const SESSIONS = { type: 'active_sessions', machineId: 'workbox', sessions: [
+  { sessionId: 'alpha', cwd: '/proj/a', tool: 'claude' }, { sessionId: 'beta', cwd: '/proj/b', tool: 'claude' },
+] };
+interface Boot { features?: string[]; capabilities?: string[]; panel?: object }
+async function connected({ features = ['show/1'], panel }: Boot = {}) {
   answered = 0;
-  await act(async () => { root.render(<App />); });
   await act(async () => { ws().open(); });
-  await emit({ type: 'whoami', role: 'user', username: 'kai', features: ['show/1'] });
-  await emit({ type: 'project_folders', folders: [{ id: 'arm', name: '机械臂', parentId: null }] });
-  await emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/proj' }] });
-  await emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
-    { sessionId: 'alpha', cwd: '/proj/a', tool: 'claude' }, { sessionId: 'beta', cwd: '/proj/b', tool: 'claude' },
-  ] });
+  await emit({ type: 'whoami', role: 'user', username: 'kai', features });
+  await emit({ type: 'project_folders', folders: [{ id: 'arm', name: '机械臂', parentId: null, panel }] });
 }
-async function openPanel() {
-  await boot();
+async function boot(options: Boot = {}) {
+  machineUp = true;
+  await act(async () => { root.render(<App />); });
+  await connected(options);
+  await emit(workbox(options.capabilities));
+  await emit(SESSIONS);
+}
+async function openPanel(options?: Boot) {
+  await boot(options);
   await click(row('/proj/a'));
   await click(button('文档'));
   await until(() => panel()?.querySelector('[data-doc-path]'), '清单');
@@ -196,6 +218,27 @@ describe('标签', () => {
     expect(tabs()).toEqual(['清单']);
   });
 
+  test('别的会话、开发机负载有变化时，开着的项目面板不重画；关闭按钮照样关掉自己', async () => {
+    await openPanel({ panel: { todos: [], documents: [] } });
+    await click(must($$(host, 'button').find(b => b.getAttribute('aria-label') === '项目面板'), '侧栏的项目按钮'));
+    await until(() => panel()!.querySelector('[data-folder-project-panel]'), '项目面板');
+    const noise = async () => {
+      const before = projectPaints.count;
+      for (let i = 1; i <= 3; i++) {
+        await emit({ type: 'machine_stats', machineId: 'workbox', stats: { cpu: i * 10, mem: 40, load1: i, cores: 8, at: Date.now() } });
+        await emit({ ...SESSIONS, sessions: SESSIONS.sessions.map(s => s.sessionId === 'beta' ? { ...s, title: `beta ${i}`, mtime: i } : s) });
+      }
+      return projectPaints.count - before;
+    };
+    expect(projectPaints.count).toBeGreaterThan(0);
+    expect(await noise()).toBe(0);
+    await click(tab('清单'));
+    expect(await noise()).toBe(0);
+    await click(tab('机械臂'));
+    await click($(panel()!, '[data-folder-project-panel] header button[aria-label="关闭项目面板"]'));
+    expect(tabs()).toEqual(['清单']);
+  });
+
   test('方向键在标签间走；展开时 Esc 回到并排', async () => {
     await openPanel();
     await openFromList('README.md');
@@ -232,6 +275,29 @@ describe('标签', () => {
     expect(new Set(reads())).toEqual(new Set(['/proj/a/docs/design.md', '/proj/a/README.md']));
   });
 
+  test('在另一个浏览器标签页里换了人登录：上一个人的标签不留给他；刷新页面还是同一次登录，标签都在', async () => {
+    await openPanel();
+    await openFromList('README.md');
+    await heading('说明');
+    act(() => root.unmount());
+    root = createRoot(host);
+    // 退出和登录都发生在别的标签页：这一页的 sessionStorage 没人动过
+    signIn('tok-bob');
+    await boot();
+    await click(row('/proj/a'));
+    if (!panel()) await click(button('文档'));
+    await until(() => panel()?.querySelector('[data-doc-path]'), '清单');
+    expect(tabs()).toEqual(['清单']);
+    await openFromList('docs/design.md');
+    await heading('设计');
+    act(() => root.unmount());
+    root = createRoot(host);
+    await boot();
+    await click(row('/proj/a'));
+    await heading('设计');
+    expect(tabs()).toEqual(['清单', 'design.md']);
+  });
+
   test('会话改名：标签跟着走', async () => {
     await openPanel();
     await openFromList('README.md');
@@ -241,6 +307,157 @@ describe('标签', () => {
     if (!panel()) await click(button('文档'));
     await heading('说明');
     expect(tabs()).toEqual(['清单', 'README.md']);
+  });
+});
+
+const type = (field: HTMLInputElement | HTMLTextAreaElement, text: string) => act(async () => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, text);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+describe('再打开一次同一个锚点', () => {
+  /** jsdom 没有布局：「安装」这个标题摆在正文第 300 像素处，正文滚了多少它就上移多少。 */
+  function layOut() {
+    const box = $(panel()!, '.doc-tab-panel[data-active="true"] [data-doc-scroll]');
+    const install = must(box.querySelector('h2'), '「安装」标题');
+    install.getBoundingClientRect = () => new DOMRect(0, 300 - box.scrollTop, 100, 20);
+    return box;
+  }
+  /** 用户自己滚开：滚轮一动，刚才那次跳转就不再守着位置。 */
+  function scrollAway(box: HTMLElement) {
+    box.dispatchEvent(new Event('wheel'));
+    box.scrollTop = 900;
+  }
+  const install = () => must(body()!.querySelector('a'), '「安装说明」链接');
+
+  test('标签里：同一个链接再点一次又滚过去；从清单再点开没带锚点的，留在正在看的地方', async () => {
+    await openPanel();
+    await openFromList('docs/guide.md');
+    await heading('指南');
+    const box = layOut();
+    for (const time of ['第一次', '第二次']) {
+      scrollAway(box);
+      await click(install());
+      await until(() => box.scrollTop === 300, `${time}滚到「安装」`);
+    }
+    // 正文里点不带锚点的链接：回到开头
+    await click(must(body()!.querySelectorAll('a')[1], '「开头」链接'));
+    await until(() => box.scrollTop === 0, '回到开头');
+    await click(install());
+    await until(() => box.scrollTop === 300, '又滚到「安装」');
+    // 上次是带着锚点来的，从清单再点开也一样留着
+    scrollAway(box);
+    await click(tab('清单'));
+    await openFromList('docs/guide.md');
+    await until(() => selected() === 'guide.md', '切回来');
+    expect(panel()!.contains(box)).toBe(true);
+    expect(box.scrollTop).toBe(900);
+    await openFromList('docs/design.md');
+    await heading('设计');
+    const other = $(panel()!, '.doc-tab-panel[data-active="true"] [data-doc-scroll]');
+    other.scrollTop = 500;
+    await openFromList('docs/design.md');
+    await until(() => selected() === 'design.md', '切回来');
+    expect(panel()!.contains(other)).toBe(true);
+    expect(other.scrollTop).toBe(500);
+  });
+
+  test('项目面板里：同一个链接再点一次又滚过去，查看器不重新挂', async () => {
+    await openPanel({ features: ['show/1'], capabilities: ['local-docs/1'],
+      panel: { todos: [], documents: [{ kind: 'local', id: 'guide', machineId: 'workbox', path: '/proj/a/docs/guide.md', name: '指南' }] } });
+    await click(must($$(host, 'button').find(b => b.getAttribute('aria-label') === '项目面板'), '侧栏的项目按钮'));
+    await click(await until(() => panel()!.querySelector('button[title="/proj/a/docs/guide.md"]'), '项目里的文档'));
+    await heading('指南');
+    await click(install());
+    await heading('指南');
+    const box = layOut();
+    scrollAway(box);
+    await click(install());
+    await until(() => box.scrollTop === 300, '又滚到「安装」');
+    expect(panel()!.contains(box)).toBe(true);
+  });
+});
+
+// 顺序照 relay.js：机器断开时先发一份没有它的名单；连回来时先报机器、能力还是空的，收到 register 才补上。
+describe('daemon 或 relay 重启的那几秒', () => {
+  const capabilities = ['local-docs/1', 'site/1'];
+  const options: Boot = { features: ['show/1', 'site/1'], capabilities,
+    panel: { todos: [], documents: [{ kind: 'local', id: 'readme', machineId: 'workbox', path: '/proj/a/README.md', name: '说明' }] } };
+  const subscribes = () => (ws().sent as Message[]).filter(m => m.type === 'doc_annotation' && m.action === 'subscribe').length;
+  async function daemonLeaves() {
+    machineUp = false;
+    await emit({ type: 'machine_list', machines: [] });
+  }
+  async function relayRestarts() {
+    machineUp = false;
+    const before = ws();
+    await act(async () => { before.close(); });
+    await until(() => ws() !== before, '重新建连');
+    await connected(options);
+    await emit({ type: 'machine_list', machines: [] });
+  }
+  async function daemonReturns() {
+    await emit(workbox([]));
+    await answer();
+    machineUp = true;
+    await emit(workbox(capabilities));
+    await emit(SESSIONS);
+  }
+  const restarts = [['daemon 重启', daemonLeaves], ['relay 重启', relayRestarts]] as const;
+
+  test.each(restarts)('%s：正在写的批注、选中的原文和正文都还在，机器回来后重新订阅', async (_, leaves) => {
+    await openPanel(options);
+    await click(must($$(host, 'button').find(b => b.getAttribute('aria-label') === '项目面板'), '侧栏的项目按钮'));
+    await click(await until(() => panel()!.querySelector('button[title="/proj/a/README.md"]'), '项目里的文档'));
+    await heading('说明');
+    // 刚画出来的正文可能马上重画一次，选中的那段就没了：选到「批注」出来为止
+    await until(() => {
+      const text = body()!.querySelector('h1')!.firstChild!;
+      act(() => {
+        getSelection()!.setBaseAndExtent(text, 0, text, 2);
+        document.dispatchEvent(new Event('selectionchange'));
+      });
+      return $$(host, 'button').some(b => b.textContent === '批注');
+    }, '「批注」按钮');
+    await click(button('批注'));
+    const field = $(panel()!, '.annotation-list textarea', HTMLTextAreaElement);
+    await type(field, '这里写错了');
+    const shown = body();
+    const offline = () => panel()?.querySelector('.folder-doc-viewer > [role="status"]')?.textContent;
+    await leaves();
+    await until(() => offline() === '开发机离线', '离线提示');
+    expect(panel()!.contains(field)).toBe(true);
+    const before = subscribes();
+    await daemonReturns();
+    await until(() => subscribes() > before, '重新订阅');
+    await until(() => !panel()!.querySelector('.annotation-list [role="alert"]'), '订阅上了');
+    expect(offline()).toBeUndefined();
+    expect(panel()!.contains(field)).toBe(true);
+    expect(field.value).toBe('这里写错了');
+    expect($(panel()!, '.annotation-list blockquote').textContent).toBe('说明');
+    expect(body()).toBe(shown);
+  });
+
+  test.each(restarts)('%s：会话里打开的 HTML 看板还是同一个 iframe，不闪旧版本说明', async (_, leaves) => {
+    await openPanel(options);
+    const path = $(panel()!, '.show-open input', HTMLInputElement);
+    await type(path, '/proj/a/board.html');
+    await act(async () => { path.form!.requestSubmit(); });
+    const frame = await until(() => panel()!.querySelector('iframe[data-site-frame]'), '看板');
+    const intact = () => {
+      expect(panel()!.querySelector('iframe[data-site-frame]')).toBe(frame);
+      expect(panel()!.querySelector('[data-site-legacy]')).toBeNull();
+    };
+    await leaves();
+    intact();
+    await emit(workbox([]));
+    intact();
+    await daemonReturns();
+    intact();
+    // 真的换成了旧 daemon：退回单文件方式
+    await emit(workbox(['stats/1']));
+    expect(panel()!.querySelector('iframe[data-site-frame]')).toBeNull();
+    expect(panel()!.querySelector('[data-site-legacy]')).not.toBeNull();
   });
 });
 

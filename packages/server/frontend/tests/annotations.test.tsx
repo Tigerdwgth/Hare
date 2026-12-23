@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { AnnotationPanel } from '../src/docs/AnnotationPanel';
 import { locateQuote, quoteOf, quoteRange, quoteRanges } from '../../annotation-dom.mts';
 import { requireServer } from './support/server-source';
+import { FakeWebSocket } from './support/dashboard-harness.js';
 
 const { startAnnotationDemo } = requireServer('../../tests/helpers/annotation-demo.mts');
 let demo: Awaited<ReturnType<typeof startAnnotationDemo>>;
@@ -31,6 +32,7 @@ test('select, annotate, reply, edit, delete, resolve, locate after edits and sen
     act(async () =>
       root.render(
         <AnnotationPanel
+          online
           ws={ws}
           machineId="workbox"
           path={demo.md}
@@ -80,6 +82,17 @@ test('select, annotate, reply, edit, delete, resolve, locate after edits and sen
     ws.resume();
     await until(() => host.querySelectorAll('.annotation-comment').length === 2);
     expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="回复"]')!.value).toBe('Next reply');
+    // 正在写的回复不被「编辑」冲掉：取消、保存之后都还在
+    const box = (label: string) => host.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`)!;
+    await click('编辑批注');
+    expect(box('编辑批注').value).toBe('Check this date');
+    await click('取消');
+    expect(box('回复').value).toBe('Next reply');
+    await click('编辑批注');
+    await fill('编辑批注', 'Check the date');
+    await click('保存');
+    await until(() => host.querySelector('.annotation-comment p')?.textContent === 'Check the date' && !!box('回复'));
+    expect(box('回复').value).toBe('Next reply');
     await click('编辑批注');
     await fill('编辑批注', 'Confirmed');
     ws.pause();
@@ -127,7 +140,7 @@ test('AnnotationPanel mounts listeners once, skips redundant missing re-renders,
     await act(async () =>
       root.render(
         <Profiler id="ann" onRender={() => { renders++; }}>
-          <AnnotationPanel ws={ws} machineId="workbox" path={demo.md} folderId={demo.folder.id} sessions={[]}>
+          <AnnotationPanel online ws={ws} machineId="workbox" path={demo.md} folderId={demo.folder.id} sessions={[]}>
             <div className="md-body"><p>Release on Friday.</p></div>
           </AnnotationPanel>
         </Profiler>,
@@ -175,6 +188,81 @@ test('AnnotationPanel mounts listeners once, skips redundant missing re-renders,
   }
 });
 
+test('同一篇文档开在两个面板里：关掉一个，另一个照样收到新批注', async () => {
+  const ws = await demo.h.browser('alice');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const render = (panels: string[]) => act(async () => root.render(panels.map(id => (
+    <section key={id} id={id}>
+      <AnnotationPanel online ws={ws} machineId="workbox" path={demo.html} folderId={null} sessions={[]}><p>Verification</p></AnnotationPanel>
+    </section>
+  ))));
+  const change = (fields: object) => ws.req('doc_annotation', { machineId: 'workbox', path: demo.html, ...fields }, ['doc_annotation_result']);
+  const shown = (id: string, text: string) => !!host.querySelector(`#${id}`)?.textContent?.includes(text);
+  const quote = { exact: 'Verification', prefix: '', suffix: '', start: 0 };
+  try {
+    await render(['first', 'second']);
+    await act(async () => { await change({ action: 'create', quote, text: 'Both open' }); });
+    await until(() => shown('first', 'Both open') && shown('second', 'Both open'));
+    await render(['second']);
+    await act(async () => { await change({ action: 'create', quote, text: 'One left' }); });
+    await until(() => shown('second', 'One left'));
+    await render([]);
+    await act(async () => { await change({ action: 'create', quote, text: 'None left' }); });
+    expect(ws.msgs.some((m: { type: string; threads?: unknown }) => m.type === 'doc_annotations' && JSON.stringify(m.threads).includes('None left'))).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    ws.close();
+  }
+});
+
+test('换过来的连接还在握手（手机版重连）：连上了才订阅，不报断线', async () => {
+  const ws = new FakeWebSocket('ws://relay.example.com/ws');
+  ws.readyState = FakeWebSocket.CONNECTING;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(
+      <AnnotationPanel online ws={ws as unknown as WebSocket} machineId="workbox" path="/w/notes.md" folderId={null} sessions={[]}><p>Notes</p></AnnotationPanel>,
+    ));
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => ws.open());
+    expect(ws.sent).toMatchObject([{ type: 'doc_annotation', action: 'subscribe', machineId: 'workbox', path: '/w/notes.md' }]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test('派给谁：名字和侧栏一样，带上机器；自动起的编号放在提示里', async () => {
+  const ws = await demo.h.browser('alice');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await ws.req('doc_annotation', { machineId: 'workbox', path: demo.html, action: 'create', quote: { exact: 'Verification', prefix: '', suffix: '', start: 0 }, text: 'Who takes this?' },
+      ['doc_annotation_result']);
+    await act(async () => root.render(
+      <AnnotationPanel online ws={ws} machineId="workbox" path={demo.html} folderId={null} sessions={[
+        { machineId: 'workbox', sessionId: 'cc-1a2b3c', cwd: '/home/alice/shop', agent: 'claude', mtime: 3 },
+        { machineId: 'laptop-a.example.com', sessionId: 'cc-4d5e6f', cwd: '/home/alice/shop', agent: 'claude', mtime: 2 },
+        { machineId: 'workbox', sessionId: 'review', cwd: '/home/alice/shop', agent: 'codex', mtime: 1 },
+      ]}><p>Verification</p></AnnotationPanel>,
+    ));
+    await until(() => host.querySelectorAll('[data-thread]').length > 0);
+    expect([...host.querySelector('[data-thread] select')!.querySelectorAll('option')].map((o) => [o.textContent, o.title])).toEqual([
+      ['shop · workbox · claude', 'cc-1a2b3c'], ['shop · laptop-a · claude', 'cc-4d5e6f'], ['review · workbox · codex', 'review'],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    ws.close();
+  }
+});
+
 test('拖着选字时不遍历正文；点「批注」才取原文，点之前选区没了也照样用刚才那一段', async () => {
   const ws = await demo.h.browser('alice');
   const host = document.createElement('div');
@@ -183,7 +271,7 @@ test('拖着选字时不遍历正文；点「批注」才取原文，点之前�
   const walks = vi.spyOn(document, 'createTreeWalker');
   try {
     await act(async () => root.render(
-      <AnnotationPanel ws={ws} machineId="workbox" path={demo.md} folderId={null} sessions={[]}>
+      <AnnotationPanel online ws={ws} machineId="workbox" path={demo.md} folderId={null} sessions={[]}>
         <div className="md-body">{Array.from({ length: 50 }, (_, i) => <p key={i}>Paragraph {i} text.</p>)}</div>
       </AnnotationPanel>,
     ));
