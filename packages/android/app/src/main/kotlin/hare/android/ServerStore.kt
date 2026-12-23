@@ -12,14 +12,9 @@ class ServerStore(private val store: DataStore<ServerBook>) {
 
     suspend fun opened(server: Server, origin: ServerOrigin) = store.updateData { it.opened(server, origin) }
 
-    /** @return the ids of the records that became part of [id] */
-    suspend fun identified(id: String, info: ServerInfo): Set<String> {
-        var before = emptySet<String>()
-        val after = store.updateData { book ->
-            before = book.ids()
-            book.identified(id, info)
-        }
-        return before - after.ids()
+    /** [forget] gets the ids of the records that become part of [id], while they still exist: a ticket must not outlive its record. */
+    suspend fun identified(id: String, info: ServerInfo, forget: suspend (Set<String>) -> Unit) = store.updateData { book ->
+        book.identified(id, info).also { forget(book.ids() - it.ids()) }
     }
 
     suspend fun rename(id: String, label: String) = store.updateData { it.renamed(id, label) }

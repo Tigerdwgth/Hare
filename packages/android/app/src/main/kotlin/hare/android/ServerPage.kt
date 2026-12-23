@@ -224,7 +224,7 @@ class ServerPage(
         // Any server can claim any serverId. Records become one only around a sign-in of this user at this address, and the
         // tickets of the other records are dropped, never handed to this page.
         if (app.tickets.read(server.id)?.username != info.username) return
-        app.tickets.forget(app.servers.identified(server.id, info))
+        app.servers.identified(server.id, info, app.tickets::forget)
     }
 
     override fun show(appearance: Appearance) {
@@ -267,6 +267,8 @@ class ServerPage(
         silence = scope.launch {
             delay(HELLO_TIMEOUT)
             silent = !greeted
+            // It has been up for a while, so the next crash is a first one again.
+            recovering = false
         }
     }
 
