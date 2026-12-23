@@ -340,6 +340,13 @@ describe('再打开一次同一个锚点', () => {
       await click(install());
       await until(() => box.scrollTop === 300, `${time}滚到「安装」`);
     }
+    // 上次是带着锚点来的，也一样留着
+    scrollAway(box);
+    await click(tab('清单'));
+    await openFromList('docs/guide.md');
+    await until(() => selected() === 'guide.md', '切回来');
+    expect(panel()!.contains(box)).toBe(true);
+    expect(box.scrollTop).toBe(900);
     await openFromList('docs/design.md');
     await heading('设计');
     const other = $(panel()!, '.doc-tab-panel[data-active="true"] [data-doc-scroll]');

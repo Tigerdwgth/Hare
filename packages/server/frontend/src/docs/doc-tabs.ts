@@ -45,8 +45,15 @@ function opening(group: TabGroup, tab: DocTab): TabGroup {
   return { tabs: group.tabs.map(other => other === existing ? updated : other), active: existing.id };
 }
 
-/** 替掉 replaced 的这次打开：带锚点的要滚过去；没带的（清单里再点一次、agent 再展示一次）留在正在看的地方。 */
-const jump = (visit: Visit, at: number, replaced?: Visit): Visit => ({ ...visit, seq: visit.hash ? at : replaced?.seq });
+/**
+ * 替掉 replaced 的这次打开：带锚点的要滚过去；没带的（清单里再点一次、agent 再展示一次）留在正在看的地方，
+ * 所以上次的锚点也接着用（换了锚点就算一次跳转）。查询串不同是 HTML 的另一页，从头看。
+ */
+function jump(visit: Visit, at: number, replaced?: Visit): Visit {
+  if (visit.hash) return { ...visit, seq: at };
+  const samePage = (visit.search || '') === (replaced?.search || '');
+  return { ...visit, hash: samePage ? replaced?.hash : undefined, seq: replaced?.seq };
+}
 
 function following(tab: ShowTab, visit: Visit, at: number): ShowTab {
   // 还在同一篇（只换了锚点）：替换当前这一步
