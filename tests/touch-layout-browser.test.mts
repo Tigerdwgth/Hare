@@ -1,0 +1,56 @@
+// What only a browser's layout and media queries can show: the size of touch fields, dialogs over the narrow sidebar,
+// and full-screen phone pages next to the notch. Real relay, real build, real Chrome.
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { after, before, describe, test } from 'node:test';
+import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
+import { serveFrontend } from './helpers/serve-frontend.mts';
+
+const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+type Browser = Awaited<ReturnType<typeof cdp.launch>>;
+type Page = Awaited<ReturnType<Browser['newPage']>>;
+
+describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
+  const cleanup = new FixtureCleanup();
+  let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>, browser: Browser;
+
+  before(async () => {
+    relay = await taskRelay.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox'] });
+    cleanup.defer(() => relay.stop());
+    await serveFrontend(relay.server, relay.dataDir);
+    await relay.machine('workbox', [taskRelay.S('notes')]);
+    relay.owners.setOwner('workbox', 'notes', 'alice');
+    browser = await cdp.launch();
+    cleanup.defer(() => browser.close());
+  });
+  after(() => cleanup.close());
+
+  async function open(pathname: string, viewport: { width: number; height: number; mobile: boolean }, signal: AbortSignal, storage: Record<string, string> = {}): Promise<Page> {
+    const page = await browser.newPage({ ...viewport, scale: 1, isolated: true, signal });
+    const origin = `http://127.0.0.1:${relay.port}`;
+    await page.goto(origin + '/favicon-32.png', 0);
+    await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: relay.jwts.alice, 'hare:locale': 'en', ...storage })}); true`);
+    await page.goto(origin + pathname, 0);
+    return page;
+  }
+  const PHONE = { width: 390, height: 844, mobile: true };
+  const fontSize = (page: Page, selector: string) => page.evaluate(`parseFloat(getComputedStyle(document.querySelector(${JSON.stringify(selector)})).fontSize)`);
+
+  test('text fields are at least 16px on touch, unchanged with a mouse', async t => {
+    const search = 'input[type=search]';
+    const phone = await open('/m', PHONE, t.signal);
+    await phone.waitForEl(search);
+    assert.equal(await fontSize(phone, search), 16);
+    await phone.clickEl('button[aria-label="Profile"]');
+    await phone.waitForEl('[role=dialog] input[type=text], [role=dialog] input:not([type])');
+    const small = await phone.evaluate(`[...document.querySelectorAll('input, select, textarea')]
+      .filter(e => !['checkbox', 'radio', 'range', 'color', 'file'].includes(e.type) && parseFloat(getComputedStyle(e).fontSize) < 16).map(e => e.outerHTML)`);
+    assert.deepEqual(small, []);
+    const desktop = await open('/', { width: 1300, height: 900, mobile: false }, t.signal);
+    await desktop.waitForEl(search);
+    assert.equal(await fontSize(desktop, search), 14);
+    await Promise.all([phone.close(), desktop.close()]);
+  });
+});

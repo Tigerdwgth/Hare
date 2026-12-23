@@ -13,6 +13,13 @@
 @media (pointer: coarse), (max-width: 600px) {
   :root { --hare-control-size: 44px; }
 }
+/* iOS zooms the whole page when a field under 16px takes the focus, and leaves it zoomed. !important: most sizes are inline.
+ * Outside the @scope below, so that browsers without @scope get it too. */
+@media (pointer: coarse) {
+  :is(input:not([type=checkbox], [type=radio], [type=range], [type=color]), select, textarea):not(.xterm *, .pixel-town-scope *) {
+    font-size: max(16px, 1em) !important;
+  }
+}
 body { font-family: var(--hare-font); }
 @scope (body) to (.pixel-town-scope, .xterm) {
   :where(button, select, summary, [role="button"], [role="menuitem"], [role="tab"], input:not([type=checkbox], [type=radio], [type=hidden]), label:has(input[type=checkbox],input[type=radio])) {
@@ -47,7 +54,7 @@ body { font-family: var(--hare-font); }
 .hare-segment { display: inline-flex; align-items: stretch; padding: 2px; gap: 2px; background: var(--hare-hover); border-radius: var(--hare-radius); }
 .hare-segment button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 4px 12px; border: 0; border-radius: var(--hare-radius-sm); background: transparent; color: var(--hare-muted); font-size: var(--hare-caption); cursor: pointer; }
 .hare-segment button[aria-checked=true] { font-weight: 600; }
-@media (pointer: coarse) { .auth-fields input { min-height: 44px; font-size: 16px; } }
+@media (pointer: coarse) { .auth-fields input { min-height: 44px; } }
 
 /* 连接状态点呼吸（桌面版与手机版共用；手机版之前引用了它却没定义） */
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
