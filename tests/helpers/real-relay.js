@@ -23,6 +23,7 @@ async function startRealRelay({ dataDir, machineId, admin = ['admin', 'admin-pas
   await owners.init();
   await machineTokens.init();
   await pins.init();
+  await require('../../packages/server/notify-store.js').init();
   const { machineToken } = machineTokens.redeemInvite(machineTokens.createInvite({ machineId }).code);
 
   const server = tls ? https.createServer({ key: tls.key, cert: tls.cert }, app) : http.createServer(app);

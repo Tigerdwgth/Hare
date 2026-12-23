@@ -144,4 +144,4 @@ async function deliver(username, event, { channel, endpoint, now } = {}) {
   return results;
 }
 
-module.exports = { deliver, describe, openUrl, feishuSign, feishuCard, sendFeishu, topicOf };
+module.exports = { deliver, describe, userLocale, openUrl, feishuSign, feishuCard, sendFeishu, topicOf };
