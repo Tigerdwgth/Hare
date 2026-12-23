@@ -270,8 +270,9 @@ export class FeishuSync {
       if (decision === 'missing') throw new SyncError('sync_file_missing');
       if (decision === 'conflict') {
         // Reading the document means every block and every image. Nothing moved since this conflict was stored,
-        // unless its two sides are equal: a stale choice can leave that behind, and the read below completes it.
-        if (!choice && !expected && b.status === 'conflict' && !b.error && b.conflict && b.conflict.local !== b.conflict.remote
+        // unless a stale choice left a first sync with two equal sides behind: the read below completes that one.
+        if (!choice && !expected && b.status === 'conflict' && !b.error && b.conflict
+          && (b.baseline !== null || b.conflict.local !== b.conflict.remote)
           && b.conflict.sha256 === local.sha256 && b.conflict.revision === revision) return b;
         const remote = await api.read(b.documentId, b.path);
         signal.throwIfAborted();
