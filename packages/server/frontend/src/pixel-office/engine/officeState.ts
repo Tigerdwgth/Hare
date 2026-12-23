@@ -24,6 +24,7 @@ import {
   layoutToSeats,
   getBlockedTiles,
 } from '../layout/layoutSerializer.js'
+import { isPlannedSeat } from '../layout/townLayout.js'
 import { getCatalogEntry, getOnStateType } from '../layout/furnitureCatalog.js'
 
 export class OfficeState {
@@ -357,6 +358,15 @@ export class OfficeState {
       if (seat.seatCol === col && seat.seatRow === row) return uid
     }
     return null
+  }
+
+  /** 能不能让这个人改坐这里：空着、在他自己那间房里，而且楼层计划认得 —— 别的座位下一轮就会被计划挪回去 */
+  canMoveToSeat(agentId: number, seatId: string): boolean {
+    const ch = this.characters.get(agentId)
+    const seat = this.seats.get(seatId)
+    if (!ch || !seat || seat.assigned) return false
+    const room = this.roomOfSeat.get(seatId)
+    return room === (ch.seatId ? this.roomOfSeat.get(ch.seatId) : undefined) && (!room || isPlannedSeat(room, seatId))
   }
 
   /** Reassign an agent from their current seat to a new seat */

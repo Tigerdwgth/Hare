@@ -49,15 +49,14 @@ const session = (over = {}) => ({
   machineId: 'workbox', sessionId: 'a', cwd: '/work/alpha', tool: 'claude', isRunning: false, statusPhase: over.isRunning ? 'working' : 'idle', ...over,
 });
 
-function render(activeSessions, machines = [{ machineId: 'workbox' }], activeSession = null) {
+function render(activeSessions, machines = [{ machineId: 'workbox' }], folders = {}) {
   act(() => {
     root.render(
       <ThemeContext.Provider value={DARK}>
         <PixelView
           activeSessions={activeSessions}
           machines={machines}
-          foldersByMachine={{}}
-          activeSession={activeSession}
+          foldersByMachine={folders}
           onFocusSession={(sessionId, machineId) => focused.push([sessionId, machineId])}
         />
       </ThemeContext.Provider>,
@@ -214,6 +213,60 @@ describe('外观与座位的存档', () => {
     expect(stored()['bbb::bbb-0']).toMatchObject({ palette: 4, hueShift: 30 });
     expect(keys).toContain('aaa::gone-599');
     expect(keys).not.toContain('aaa::gone-0');
+  });
+});
+
+describe('手动换座位', () => {
+  const canvas = () => host.querySelector('canvas');
+  const mouse = (type, x, y) => act(() => {
+    canvas().dispatchEvent(new window.MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
+  });
+  /** 鼠标移到某个座位上，返回当时的坐标（从画布自己报的「悬停在哪一格」反查，不重算它的换算公式） */
+  function moveTo(seatId) {
+    const seat = os().seats.get(seatId);
+    const tileAt = (x, y) => { mouse('mousemove', x, y); return os().hoveredTile; };
+    let x = 0;
+    while (tileAt(x, 4)?.col !== seat.seatCol && x < STAGE.width) x += 4;
+    let y = 0;
+    while (tileAt(x, y)?.row !== seat.seatRow && y < STAGE.height) y += 4;
+    expect(os().hoveredTile).toEqual({ col: seat.seatCol, row: seat.seatRow });
+    return [x, y];
+  }
+  const pick = (ch, seatId) => {
+    os().selectedAgentId = ch.id;
+    const at = moveTo(seatId);
+    const cursor = canvas().style.cursor;
+    mouse('click', ...at);
+    return cursor;
+  };
+  const team = ['a', 'b'].map((sessionId) => session({ sessionId }));
+  const stored = () => JSON.parse(localStorage.getItem('hare:pixelSeats'));
+
+  test('换过的座位不会被后来的会话或重新打开视图挪回去；外观一起存下来', () => {
+    render(team);
+    const ch = characterOf('a');
+    ch.hueShift = 77;
+    const target = ch.seatId.replace(/.$/, 'e');
+    expect(os().seats.get(target).assigned).toBe(false);
+    expect(pick(ch, target)).toBe('pointer');
+    expect(ch.seatId).toBe(target);
+    expect(stored()['workbox::a']).toEqual({ palette: ch.palette, hueShift: 77, seatId: target });
+
+    render([...team, session({ sessionId: 'c' })]);
+    expect(characterOf('a').seatId).toBe(target);
+    remount();
+    render([...team, session({ sessionId: 'c' })]);
+    expect(characterOf('a').seatId).toBe(target);
+    expect(stored()['workbox::a'].seatId).toBe(target);
+  });
+
+  test('只能换到自己那间房的座位：别的房间下一轮就会被挪回来，不假装可以', () => {
+    const folders = { workbox: [{ id: 'one', name: '甲', parentId: null }, { id: 'two', name: '乙', parentId: null }] };
+    render([session({ sessionId: 'a', folderId: 'one' }), session({ sessionId: 'b', folderId: 'two' })], undefined, folders);
+    const [a, b] = [characterOf('a'), characterOf('b')];
+    const before = a.seatId;
+    expect(pick(a, b.seatId.replace(/.$/, 'e'))).toBe('default');
+    expect(a.seatId).toBe(before);
   });
 });
 

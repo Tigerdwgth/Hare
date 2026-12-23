@@ -524,6 +524,12 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
         return;
       }
 
+      // 用户亲手给他换了座位：楼层计划以 sentSeats 为准，不改它下一轮就把人挪回去
+      if (msg.type === 'seatPicked') {
+        sentSeats.set(msg.id, msg.seatId);
+        return;
+      }
+
       if (msg.type === 'closeAgent') {
         const target = idToSession.get(msg.id);
         if (target && onCloseSession) onCloseSession(target.machineId, target.sessionId);

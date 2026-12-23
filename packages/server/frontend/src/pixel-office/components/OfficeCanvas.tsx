@@ -12,6 +12,7 @@ import { getCatalogEntry, isRotatable } from '../layout/furnitureCatalog.js'
 import { fitZoom } from '../toolUtils.js'
 import { canPlaceFurniture, getWallPlacementRow } from '../editor/editorActions.js'
 import { vscode } from '../../pixel-vscodeApi.js'
+import { saveAgentSeats } from '../../pixel-hooks/useExtensionMessages.js'
 import { watchDevicePixelRatio } from '../engine/dprWatch.js'
 import { unlockAudio } from '../../pixel-notificationSound.js'
 
@@ -450,12 +451,9 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
           // Check if hovering over a clickable seat (available or own)
           const seatId = officeState.getSeatAtTile(tile.col, tile.row)
           if (seatId) {
-            const seat = officeState.seats.get(seatId)
-            if (seat) {
-              const selectedCh = officeState.characters.get(officeState.selectedAgentId)
-              if (!seat.assigned || (selectedCh && selectedCh.seatId === seatId)) {
-                cursor = 'pointer'
-              }
+            const selectedCh = officeState.characters.get(officeState.selectedAgentId)
+            if (selectedCh?.seatId === seatId || officeState.canMoveToSeat(officeState.selectedAgentId, seatId)) {
+              cursor = 'pointer'
             }
           }
         }
@@ -639,28 +637,22 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
           if (tile) {
             const seatId = officeState.getSeatAtTile(tile.col, tile.row)
             if (seatId) {
-              const seat = officeState.seats.get(seatId)
-              if (seat && selectedCh) {
-                if (selectedCh.seatId === seatId) {
-                  // Clicked own seat — send agent back to it
-                  officeState.sendToSeat(officeState.selectedAgentId)
-                  officeState.selectedAgentId = null
-                  officeState.cameraFollowId = null
-                  return
-                } else if (!seat.assigned) {
-                  // Clicked available seat — reassign
-                  officeState.reassignSeat(officeState.selectedAgentId, seatId)
-                  officeState.selectedAgentId = null
-                  officeState.cameraFollowId = null
-                  // Persist seat assignments (exclude sub-agents)
-                  const seats: Record<number, { palette: number; seatId: string | null }> = {}
-                  for (const ch of officeState.characters.values()) {
-                    if (ch.isSubagent) continue
-                    seats[ch.id] = { palette: ch.palette, seatId: ch.seatId }
-                  }
-                  vscode.postMessage({ type: 'saveAgentSeats', seats })
-                  return
-                }
+              const id = officeState.selectedAgentId
+              if (selectedCh.seatId === seatId) {
+                // Clicked own seat — send agent back to it
+                officeState.sendToSeat(id)
+                officeState.selectedAgentId = null
+                officeState.cameraFollowId = null
+                return
+              } else if (officeState.canMoveToSeat(id, seatId)) {
+                // Clicked available seat — reassign
+                officeState.reassignSeat(id, seatId)
+                officeState.selectedAgentId = null
+                officeState.cameraFollowId = null
+                // 单独一条消息：集成层要改的是「下次还安排他坐这」，而 saveAgentSeats 每次整体落座也发
+                vscode.postMessage({ type: 'seatPicked', id, seatId })
+                saveAgentSeats(officeState)
+                return
               }
             }
           }
