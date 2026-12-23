@@ -150,7 +150,6 @@ export default {
   showHeader: '展开顶栏',
 
   // ── 会话间消息（MobileMessages） ──
-  readOnly: '只读',
   threadAria: '消息线程',
   backToMessages: '返回消息列表',
   closeMessages: '关闭消息',

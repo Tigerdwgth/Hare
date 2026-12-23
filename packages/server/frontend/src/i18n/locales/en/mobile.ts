@@ -150,7 +150,6 @@ const en: DomainShape<typeof zh> = {
   showHeader: 'Expand header',
 
   // ── session messages ──
-  readOnly: 'Read-only',
   threadAria: 'Message thread',
   backToMessages: 'Back to messages',
   closeMessages: 'Close messages',

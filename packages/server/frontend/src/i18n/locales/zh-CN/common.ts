@@ -23,8 +23,6 @@ export default {
   delete: '删除',
   edit: '编辑',
   rename: '重命名',
-  create: '新建',
-  confirm: '确认',
   retry: '重试',
   refresh: '刷新',
   loading: '加载中…',
@@ -36,7 +34,6 @@ export default {
   none: '无',
   unknown: '未知',
   networkError: '连接服务器失败',
-  requestFailed: '请求失败',
   /** 列表项之间的分隔（中文用顿号，英文用逗号） */
   listSeparator: '、',
 } as const satisfies Domain;

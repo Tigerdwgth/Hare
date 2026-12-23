@@ -16,7 +16,7 @@ const BASE = {
   fontCaption:  '0.75rem',
   fontBody:     '0.875rem',
   fontTitle:    '1.0625rem',
-  space1: 4, space2: 8, space3: 12, space4: 16, space5: 20, space6: 24,
+  space1: 4, space2: 8, space4: 16,
   controlSize:  'var(--hare-control-size, 28px)',
   radiusSm:     '6px',
   radiusMd:     '8px',

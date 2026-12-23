@@ -3,7 +3,6 @@ import type { Domain } from '../../types';
 
 export default {
   justNow: '刚刚',
-  never: '从未',
   minutesAgo: { other: '{count} 分钟前' },
   hoursAgo: { other: '{count} 小时前' },
   daysAgo: { other: '{count} 天前' },

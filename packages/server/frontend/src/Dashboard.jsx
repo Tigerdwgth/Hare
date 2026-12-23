@@ -705,10 +705,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         .view-pill:not(:disabled):hover { background: ${T.bgHover} !important; }
         .sidebar-btn:not(:disabled):active, .view-pill:not(:disabled):active { background: ${T.border} !important; }
         .sidebar-btn:focus-visible, .view-pill:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 1px; }
-        .topbar-btn:hover { background: ${T.bgHover} !important; }
         @media (max-width: 768px) {
           button:not(:where(.sidebar-compact *)), [role="button"]:not(:where(.sidebar-compact *)), a:not(:where(.sidebar-compact *)) { min-height: 44px; min-width: 44px; }
-          .sess-item button, .folder-add-btn { min-width: 0; min-height: 0; }
+          .sess-item button { min-width: 0; min-height: 0; }
           .sess-item { padding: 0.5rem 0.6rem !important; }
         }
       `}</style>
