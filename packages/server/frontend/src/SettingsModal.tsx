@@ -10,13 +10,14 @@ import { MachineLoadRow } from './MachineLoad';
 import { useMachineLoad, type MachineLoadStore } from './machine-load-store';
 import { ProfileEditor } from './ProfileModal';
 import NotificationSettings from './NotificationSettings';
+import PhoneSetting from './PhoneSetting';
 import { LanguageSetting } from './LanguagePicker';
 import { AccentSetting, ThemeModeSetting } from './AppearanceSettings';
 import { useT } from './i18n/react';
 import type { PlainMessageKey } from './i18n';
 import type { Profile } from './profile';
 
-// 「设置」面板（侧栏的齿轮按钮）。四个页签：
+// 「设置」面板（侧栏的齿轮按钮）。页签：
 //
 // 账号 —— 头像、昵称（ProfileEditor，和手机版个人信息弹窗同一张表单）、登录账号、修改密码入口。
 //   原来是侧栏顶部常驻的头像行 + 一个单独的「个人信息」弹窗，2026-11-29 用户要求都收进设置。
@@ -31,9 +32,12 @@ import type { Profile } from './profile';
 //   原来常驻在侧栏顶部、机器下拉的上面，机器一多就占掉半屏会话列表（2026-11-29 用户要求挪进设置）。
 //   同时展示所有在线机器的负载。
 //   loads：负载的存放处，自己订阅。旧 relay 不带负载字段（available 为假）时给一句说明，不画空行。
-type SettingsTab = 'account' | 'appearance' | 'notify' | 'load' | 'feishu';
+//
+// 手机 —— 手机版地址的二维码（PhoneSetting）。
+type SettingsTab = 'account' | 'appearance' | 'notify' | 'load' | 'phone' | 'feishu';
 const TABS: ReadonlyArray<readonly [SettingsTab, PlainMessageKey]> = [
   ['account', 'settings.tabAccount'], ['appearance', 'settings.tabAppearance'], ['notify', 'settings.tabNotify'], ['load', 'settings.tabLoad'],
+  ['phone', 'settings.tabPhone'],
 ];
 
 interface SettingsModalProps {
@@ -50,12 +54,14 @@ interface SettingsModalProps {
   /** 当前是不是深色主题，以及切换它（和顶栏的主题按钮同一份状态） */
   isDark: boolean;
   onToggleTheme: () => void;
+  /** relay 配的 https 入口；没配是 null */
+  publicHttpsOrigin?: string | null;
   onClose: () => void;
 }
 
 export default function SettingsModal({
   token, profile, onProfileSaved, onChangePassword,
-  machines, loads, isDark, onToggleTheme, onClose, rebalance,
+  machines, loads, isDark, onToggleTheme, onClose, rebalance, publicHttpsOrigin,
 }: SettingsModalProps) {
   const feishu = useContext(FeishuEnabled);
   const dialogRef = useDialogFocus(onClose);
@@ -143,6 +149,12 @@ export default function SettingsModal({
           {tab === 'notify' && (
             <section aria-label={t('settings.tabNotify')} style={{ maxWidth: '380px', margin: '0 auto' }}>
               <NotificationSettings token={token} />
+            </section>
+          )}
+
+          {tab === 'phone' && (
+            <section aria-label={t('settings.tabPhone')} style={{ maxWidth: '380px', margin: '0 auto' }}>
+              <PhoneSetting httpsOrigin={publicHttpsOrigin} />
             </section>
           )}
 

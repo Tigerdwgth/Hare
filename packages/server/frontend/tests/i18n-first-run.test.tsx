@@ -325,7 +325,7 @@ describe('设置里随时切换', () => {
 
     await click(radio('en'));
     expect(dialog.getAttribute('aria-label')).toBe('Settings');
-    expect($$(dialog, '[role="tab"]').map((b) => b.textContent)).toEqual(['Account', 'Appearance', 'Notifications', 'Machine load']);
+    expect($$(dialog, '[role="tab"]').map((b) => b.textContent)).toEqual(['Account', 'Appearance', 'Notifications', 'Machine load', 'Phone']);
     expect(radio('en').getAttribute('aria-checked')).toBe('true');
     expect(document.documentElement.lang).toBe('en');
     await waitFor(() => dialog.textContent?.includes('Saved to your account'), '保存到账号的说明');
