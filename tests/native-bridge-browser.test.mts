@@ -119,6 +119,14 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     assert.equal((await p.stored()).includes(first), false, 'the ticket is not in the page storage');
     await p.eventually(async () => assert.deepEqual((await p.sessions()).sort(), ['notes', 'site']));
 
+    // The app learns which server this is from the relay's own greeting
+    await p.eventually(() => assert.ok(last(app, 'server.info')));
+    const server = last(app, 'server.info')!;
+    assert.match(server.serverId, /^[\w-]{16}$/);
+    assert.equal(server.username, 'alice');
+    assert.ok(server.features.includes('notify-stream/1'));
+    assert.deepEqual(server.entries, []);
+
     // The page forgets everything; the app hands the ticket back, and the page renews it at once
     const renewals = p.refreshes(), writes = app.payloads('ticket.set').length;
     await p.load();
@@ -127,6 +135,8 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     await p.eventually(() => assert.ok(p.refreshes() > renewals && app.payloads('ticket.set').length > writes));
     assert.ok(await works(app.ticket.token));
     for (const token of [first, app.ticket.token]) assert.equal((await p.stored()).includes(token), false);
+    await p.eventually(() => assert.equal(app.payloads('server.info').length, 2));
+    assert.equal(last(app, 'server.info')!.serverId, server.serverId);
 
     await p.tap('notes');
     await p.eventually(() => assert.deepEqual(last(app, 'session.visible'), { machineId: 'workbox', sessionId: 'notes' }));
