@@ -110,6 +110,10 @@ test('Chromium reconnects its saved terminal to the original conversation and la
   await mobile.s('Input.insertText', { text: '暗号是什么' });
   await mobile.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await mobile.s('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-  await until(() => fs.readFileSync(env.LINE_AGENT_LOG, 'utf8').includes('"answer":"暗号是 amber"'), 'restored conversation remembers its previous turn');
+  const answered = () => fs.readFileSync(env.LINE_AGENT_LOG, 'utf8').includes('"answer":"暗号是 amber"');
+  await until(answered, 'restored conversation remembers its previous turn').catch(async error => {
+    const composer = await mobile.evaluate(`(() => { const el = document.querySelector('${editor}'); return { value: el?.value, readOnly: el?.readOnly, focused: el === document.activeElement }; })()`);
+    throw new Error(`${error.message}\n${JSON.stringify({ composer, screen: zmx.screen(real).slice(-600), turns: fs.readFileSync(env.LINE_AGENT_LOG, 'utf8').slice(-600) }, null, 2)}\n${rig.logSince()}`);
+  });
   await until(() => page.evaluate("document.querySelector('[role=dialog]') === null"), 'browser accepted the new session');
 });
