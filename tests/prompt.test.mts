@@ -20,7 +20,7 @@ function ask(...chunks: (string | Buffer)[]): Promise<string | number> {
       if (sent || !out.includes('? ')) return;
       sent = true;
       for (const chunk of chunks) {
-        await new Promise((r) => { setTimeout(r, 100); });   // 第一块也等：提示印出来之后才切到 raw 模式
+        await new Promise((r) => { setTimeout(r, 100); });
         child.write(chunk);
       }
     });
@@ -43,4 +43,27 @@ test('多字节字符：分在两个输入块里也读得对，退格一次删�
   const bytes = Buffer.from('密码');
   assert.equal(await ask(bytes.subarray(0, 4), bytes.subarray(4), '\r'), '密码');
   assert.equal(await ask('兔🐇\x7f\r'), '兔');
+});
+
+test('提示一出现就输入：机器再忙也不回显', async () => {
+  // 提示写出去之后让进程停住半秒，等于机器忙时正好在这里被挂起
+  const script = `import { promptHidden } from ${JSON.stringify(PROMPT)};
+    const write = process.stdout.write.bind(process.stdout);
+    process.stdout.write = (text) => {
+      const done = write(text);
+      if (text === '? ') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+      return done;
+    };
+    const value = await promptHidden('? ');
+    console.log('length ' + value.length);`;
+  const child = pty.spawn(process.execPath, ['--input-type=module', '-e', script], { cols: 200, rows: 10 });
+  let out = '';
+  let sent = false;
+  child.onData((data) => {
+    out += data;
+    if (!sent && out.includes('? ')) { sent = true; child.write('sekret\r'); }
+  });
+  await new Promise((resolve) => { child.onExit(resolve); });
+  assert.match(out, /length 6/);
+  assert.doesNotMatch(out, /sekret/);
 });
