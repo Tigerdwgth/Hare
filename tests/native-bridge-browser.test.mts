@@ -12,7 +12,9 @@ import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const signInScript = readFileSync(path.resolve(import.meta.dirname, '../packages/mobile-e2e/page/sign-in.js'), 'utf8');
+/** The scripts the app's own UI tests put into the page */
+const [signInScript, probeScript] = ['sign-in', 'bridge-probe'].map(name =>
+  readFileSync(path.resolve(import.meta.dirname, `../packages/mobile-e2e/page/${name}.js`), 'utf8'));
 
 /** What the app puts into the page before the page's own scripts: hareNative on Android, a message handler on iOS. toApp is a CDP binding. */
 const BRIDGE = {
@@ -72,7 +74,7 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
       page.s('Runtime.evaluate', { expression, contextId: executionContextId }).catch(() => {});
     });
     await page.s('Runtime.addBinding', { name: 'toApp' });
-    for (const source of [BRIDGE[app.platform], signInScript, `localStorage.setItem('hare:locale', 'en')`]) await page.s('Page.addScriptToEvaluateOnNewDocument', { source });
+    for (const source of [BRIDGE[app.platform], signInScript, probeScript, `localStorage.setItem('hare:locale', 'en')`]) await page.s('Page.addScriptToEvaluateOnNewDocument', { source });
     const eventually = (check: () => void | Promise<void>) => t.waitFor(check, { timeout: 15_000, interval: 50 });
     return {
       page, eventually, urls,
@@ -107,6 +109,9 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     const app = new StandInApp('android');
     const p = await openApp(t, app);
     await p.load();
+    // The app's tests try the bridge on the page while the page uses it: each gets its own answers
+    const probe = await p.page.evaluate('hareBridgeProbe()');
+    assert.equal(JSON.parse(probe.reply).id, 'probe');
     await p.signIn('alice');
     assert.equal(app.ticket?.username, 'alice');
     const first = app.ticket.token;
