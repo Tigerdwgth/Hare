@@ -1,5 +1,5 @@
 // A page whose relay connection died without a word (a phone that slept, a changed network), and one that is only busy
-// sending a file. Real relay, real build, real Chrome; a TCP proxy in between stops or slows single connections.
+// sending or receiving a file. Real relay, real build, real Chrome; a TCP proxy in between stops or slows single connections.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -15,24 +15,27 @@ import { serveFrontend } from './helpers/serve-frontend.mts';
 
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const UPLOAD_BYTES = 4 * 1024 * 1024;
+const DOCUMENT_BYTES = 1_500_000;
 const TICK_MS = 50;
 
-/** Forwards to the relay. freeze() leaves the open connections standing but carries nothing more on them; uploadRate slows what browsers send. */
+/** Forwards to the relay. freeze() leaves the open connections standing but carries nothing more on them; the rates slow what browsers send and receive. */
 async function startProxy(relayPort: number) {
   const pairs = new Set<{ browser: net.Socket; relay: net.Socket }>();
-  let uploadRate = Infinity;   // bytes per second and connection
-  let fromBrowsers = 0;
+  let uploadRate = Infinity, downloadRate = Infinity;   // bytes per second and connection
+  let fromBrowsers = 0, toBrowsers = 0;
+  /** One direction of a pair; the source rests after each chunk for as long as the chunk takes at that rate */
+  const forward = (from: net.Socket, to: net.Socket, rate: () => number, count: (bytes: number) => void) => from.on('data', chunk => {
+    to.write(chunk);
+    count(chunk.length);
+    if (rate() === Infinity) return;
+    from.pause();
+    setTimeout(() => from.resume(), Math.max(TICK_MS, chunk.length / rate() * 1000));
+  });
   const server = net.createServer({ highWaterMark: 16 * 1024 }, browser => {
     const pair = { browser, relay: net.connect(relayPort, '127.0.0.1') };
     pairs.add(pair);
-    pair.relay.on('data', chunk => browser.write(chunk));
-    browser.on('data', chunk => {
-      pair.relay.write(chunk);
-      fromBrowsers += chunk.length;
-      if (uploadRate === Infinity) return;
-      browser.pause();
-      setTimeout(() => browser.resume(), Math.max(TICK_MS, chunk.length / uploadRate * 1000));
-    });
+    forward(pair.relay, browser, () => downloadRate, bytes => { toBrowsers += bytes; });
+    forward(browser, pair.relay, () => uploadRate, bytes => { fromBrowsers += bytes; });
     for (const socket of [browser, pair.relay]) {
       socket.on('error', () => {});   // the other end went away: close follows
       socket.on('close', () => { browser.destroy(); pair.relay.destroy(); pairs.delete(pair); });
@@ -43,7 +46,8 @@ async function startProxy(relayPort: number) {
   return {
     port: (server.address() as net.AddressInfo).port,
     fromBrowsers: () => fromBrowsers,
-    setUploadRate(rate: number) { uploadRate = rate; },
+    toBrowsers: () => toBrowsers,
+    setRates({ upload = Infinity, download = Infinity } = {}) { uploadRate = upload; downloadRate = download; },
     freeze() {
       for (const { browser, relay } of pairs) for (const socket of [browser, relay]) { socket.removeAllListeners('data'); socket.pause(); }
     },
@@ -102,6 +106,38 @@ describe('the page notices a dead relay connection', { skip: !existsSync(chrome)
     });
   }
 
+  test('a connection still receiving a large document is left alone', async t => {
+    // The page asks for the document itself; the machine answers as a daemon does
+    const answer = (raw: Buffer) => {
+      const request = JSON.parse(raw.toString());
+      if (request.type === 'list_dir') {
+        machine.send(JSON.stringify({ type: 'dir_entries', requestId: request.requestId, path: request.path, directory: '/w',
+          entries: [{ name: 'big.md', path: '/w/big.md', type: 'file' }] }));
+      } else if (request.type === 'read_file') {
+        proxy.setRates({ download: 150 * 1024 });
+        requested = Date.now();
+        before = proxy.toBrowsers();
+        machine.send(JSON.stringify({ type: 'file_content', requestId: request.requestId, path: request.path, mtime: 1, size: DOCUMENT_BYTES,
+          content: `# Arrived\n\n<!-- ${randomBytes(DOCUMENT_BYTES).toString('base64')} -->\n` }));
+      }
+    };
+    let requested = 0, before = 0;
+    const { page, connections } = await open('/', false, t.signal);
+    machine.on('message', answer);
+    t.after(() => { machine.off('message', answer); proxy.setRates(); });
+    await page.waitForEl('.sess-item');
+    await page.clickEl('button', 'Files');
+    await page.waitForEl('.dir-row button.dir-name');
+    await page.clickEl('.dir-row button.dir-name');
+    await t.waitFor(() => assert.ok(requested && proxy.toBrowsers() - before > 100_000), { timeout: 10_000 });
+    await page.evaluate(`window.dispatchEvent(new Event('online')); true`);
+    const woken = Date.now();
+    await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelector('.md-body h1')?.textContent`), 'Arrived'), { timeout: 20_000, interval: 200 });
+    assert.ok(Date.now() - woken > 7500, 'the download outlasted the probe');
+    assert.equal(connections(), 1);
+    await page.close();
+  });
+
   test('a connection still sending a large file is left alone', async t => {
     const { page, connections } = await open('/m', true, t.signal, {
       mobileOpenTerminals: JSON.stringify([{ machineId: 'workbox', sessionId: 'notes' }]),
@@ -109,7 +145,8 @@ describe('the page notices a dead relay connection', { skip: !existsSync(chrome)
     await page.waitForEl('textarea[aria-label="Terminal input box"]:not([readonly])');
     const photo = path.join(relay.dataDir, 'photo.png');
     writeFileSync(photo, randomBytes(UPLOAD_BYTES));
-    proxy.setUploadRate(350 * 1024);
+    proxy.setRates({ upload: 350 * 1024 });
+    t.after(() => proxy.setRates());
     const started = Date.now(), before = proxy.fromBrowsers();
     const { root } = await page.s('DOM.getDocument');
     const { nodeId } = await page.s('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' });

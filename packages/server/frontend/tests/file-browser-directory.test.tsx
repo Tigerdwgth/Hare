@@ -93,7 +93,7 @@ test('an offline machine answers at once: the error is shown with a retry button
   const send = socket.send.bind(socket);
   socket.send = ((raw: string) => { sent.push(JSON.parse(raw)); send(raw); }) as typeof socket.send;
   await act(async () => retry!.click());
-  expect(sent).toEqual([{ type: 'list_dir', machineId: 'gpubox1', path: '/srv/app' }]);
+  expect(sent).toEqual([{ type: 'list_dir', machineId: 'gpubox1', path: '/srv/app', requestId: expect.any(String) }]);
   await act(async () => {
     await vi.waitFor(() => expect(socket.msgs.length).toBeGreaterThan(before));
   });

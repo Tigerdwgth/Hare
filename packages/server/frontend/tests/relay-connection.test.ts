@@ -2,8 +2,9 @@
 // The socket stands in for the browser's: closing it gives no event, as when the network is gone.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
-  openRelayConnection, CONNECT_TIMEOUT_MS, PROBE_TIMEOUT_MS, QUIET_PROBE_MS, UPLOAD_PROBE_TIMEOUT_MS, type RelayConnection,
+  openRelayConnection, CONNECT_TIMEOUT_MS, PROBE_TIMEOUT_MS, QUIET_PROBE_MS, BUSY_PROBE_TIMEOUT_MS, type RelayConnection,
 } from '../src/relay-reconnect';
+import { createDocClient } from '../src/docs/doc-client.js';
 import { createUploadTransport } from '../src/upload-transport';
 
 class Socket extends EventTarget {
@@ -127,11 +128,36 @@ test('waits longer while an upload has not been acknowledged', async () => {
   await vi.waitFor(() => expect(s.sent.map(m => m.type)).toEqual(['upload_file']));
   vi.useFakeTimers();
   wake();
-  vi.advanceTimersByTime(UPLOAD_PROBE_TIMEOUT_MS - 1);
+  vi.advanceTimersByTime(BUSY_PROBE_TIMEOUT_MS - 1);
   expect(sockets).toHaveLength(1);
   vi.advanceTimersByTime(1);
   expect(sockets).toHaveLength(2);
   uploads.dispose();
+});
+
+test('waits longer while a requested file has not arrived, even after its reader gave up; once it is here, no longer', async () => {
+  const s = live();
+  const files = createDocClient(s as unknown as WebSocket, { timeoutMs: 1000 });
+  const refused = expect(files.readFile('workbox', '/w/big.md')).rejects.toThrow();
+  const { requestId } = s.sent.at(-1) as unknown as { requestId: string };
+  await vi.advanceTimersByTimeAsync(1000);
+  await refused;
+  wake();
+  vi.advanceTimersByTime(BUSY_PROBE_TIMEOUT_MS - 1);
+  expect(sockets).toHaveLength(1);
+  s.receive({ type: 'file_content', requestId, content: '' });
+  vi.advanceTimersByTime(PROBE_TIMEOUT_MS - 1);
+  expect(sockets).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  expect(sockets).toHaveLength(2);
+});
+
+test('small questions an old relay may never answer do not lengthen the wait', () => {
+  const s = live();
+  void createDocClient(s as unknown as WebSocket).request({ type: 'show_history' }).catch(() => {});
+  wake();
+  vi.advanceTimersByTime(PROBE_TIMEOUT_MS);
+  expect(sockets).toHaveLength(2);
 });
 
 test('going to the background ends the probe; coming back starts a new one', () => {

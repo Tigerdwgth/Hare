@@ -3,6 +3,7 @@
 //   readFile  → read_file / file_content
 //   request   → 其余的：show_*、read_project_asset、site_grant、site_changes。只有面板用的写在 doc-store.ts，不进首屏
 import { useMemo, useState } from 'react';
+import { expectReply } from '../awaited-replies';
 import { parseWsMessage } from '../ws-message';
 import { t } from '../i18n';
 import { describeServerMessage } from '../i18n/server-errors';
@@ -14,7 +15,7 @@ const serverError = (msg) => describeServerMessage(msg, msg.error);
 
 let nextRequest = 0;
 /** 浏览器内唯一、别人猜不到的请求号（relay 按它把回执配对回来）。 */
-function newRequestId() {
+export function newRequestId() {
   const random = crypto.getRandomValues(new Uint32Array(2));
   return `doc-${++nextRequest}-${random[0].toString(36)}${random[1].toString(36)}`;
 }
@@ -71,6 +72,8 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS, owner = {}
         reject(new Error(t('docs.noResponse')));
       }, timeoutMs);
       byRequestId.set(requestId, { resolve, reject, timer });
+      // read_file / read_project_asset / list_project_docs：回来的可能有好几 MB。show_*、site_* 都很小，旧 relay 还不回
+      if (/^(read|list)_/.test(payload.type)) expectReply(ws, requestId);
       ws.send(JSON.stringify({ ...payload, requestId }));
     });
   }

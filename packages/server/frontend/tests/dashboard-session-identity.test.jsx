@@ -192,7 +192,7 @@ describe('文件预览与目录树只认本页的请求', () => {
       ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }] });
     });
     await click(tabBtn('目录'));
-    expect(sent('list_dir')).toEqual([{ type: 'list_dir', machineId: 'mA', path: '/w' }]);
+    expect(sent('list_dir')).toEqual([{ type: 'list_dir', machineId: 'mA', path: '/w', requestId: expect.any(String) }]);
   }
   const ENTRIES = [{ name: 'README.md', path: '/w/README.md', type: 'file' }];
   const previewShown = () => Array.from(host.querySelectorAll('[role="tab"]')).some(b => b.textContent === 'README.md');

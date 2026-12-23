@@ -6,16 +6,17 @@
 // readyState 仍是 OPEN，画面不动，敲的字发进去就没了。relay 的心跳是协议层 ping，页面里看不到，所以这里自己探：
 // - 回到前台、网络恢复时发一条一定有回话的消息（list_session_questions），PROBE_TIMEOUT_MS 内没回就判死；
 //   停在前台而连接安静超过 QUIET_PROBE_MS 时也探一次（换网不一定有事件）。
-// - 探测排在没发完的上传后面：还在往外发就继续等，不能把上传掐断。上传还在等回执时等得更久，
-//   交给系统的那几百 KB 页面看不见。
+// - 探测排在没发完的上传后面：还在往外发就继续等，不能把上传掐断。
+// - 上传还在等回执、要来的文件还没到时等得更久（awaited-replies.ts）：交给系统的那几百 KB、正收到一半的消息，
+//   页面都看不见。
 // - 旧 relay 不认这条消息，静默丢掉：只有这条连接回过一次，才探它。
 // - 别的消息只说明刚才还通着（切后台前就收在缓冲里的也会这时送到），重新计时，不算回话。
 // - 判死不等 close 事件（网断着时它几分钟后才来）：按断开收拾，马上建新的，旧连接迟到的事件一律不理。
 //
 // 切回前台时，在等退避就立刻重连，卡在握手里的换一条重连。4001 续期还在路上时什么也不做，不抢着拿旧票重连。
 
+import { awaitsReply, replyArrived } from './awaited-replies';
 import { loadHideOthers } from './machine-prefs';
-import { hasPendingUpload } from './upload-transport';
 import { parseWsMessage } from './ws-message';
 
 export const INITIAL_RECONNECT_DELAY = 1000;
@@ -25,7 +26,7 @@ export const CONNECT_TIMEOUT_MS = 8000;
 /** 切回前台时，握手已经卡了这么久就不等了 */
 const STALE_CONNECTING_MS = 2000;
 export const PROBE_TIMEOUT_MS = 7000;
-export const UPLOAD_PROBE_TIMEOUT_MS = 30_000;
+export const BUSY_PROBE_TIMEOUT_MS = 30_000;
 export const QUIET_PROBE_MS = 15_000;
 
 /** relay 判登录票失效时的关闭码 */
@@ -115,6 +116,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
       if (socket !== mine) return;
       lastMessageAt = Date.now();
       const msg = parseWsMessage(event);
+      if (msg) replyArrived(mine, msg);
       if (msg?.type === 'session_questions') {
         const repeated = probe !== null && event.data === answer;
         answer = event.data;
@@ -182,7 +184,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   /** @param unsent 这一轮开始时还有多少字节没发出去 */
   function waitForAnswer(unsent: number) {
     stopProbe();
-    const limit = hasPendingUpload(socket!) ? UPLOAD_PROBE_TIMEOUT_MS : PROBE_TIMEOUT_MS;
+    const limit = awaitsReply(socket!) ? BUSY_PROBE_TIMEOUT_MS : PROBE_TIMEOUT_MS;
     probe = { timer: setTimeout(judge, limit), since: Date.now(), limit, unsent };
   }
 

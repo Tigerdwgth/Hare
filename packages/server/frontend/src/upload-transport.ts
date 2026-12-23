@@ -14,6 +14,7 @@
 //  · **一次只读一个文件**。一批 20MB 的图同时读，几份 base64 会同时摞在内存里；
 //    排队读完一份、发出去，那份字符串就可以回收了。
 
+import { expectReply } from './awaited-replies';
 import { parseWsMessage } from './ws-message';
 import { fileToBase64, DEFAULT_MAX_UPLOAD_MB } from './terminal-upload';
 import { t } from './i18n';
@@ -73,18 +74,6 @@ function isFileUploaded(msg: unknown): msg is FileUploadedMessage {
     && typeof (msg as { uploadId?: unknown }).uploadId === 'string';
 }
 
-/** 每条连接上发出去、还没等到回执的上传个数（所有终端、输入框合在一起） */
-const awaitingReceipt = new WeakMap<UploadSocket, number>();
-
-/** 这条连接上有没有还没等到回执的上传。探测死连接时要等得更久（relay-reconnect.ts）。 */
-export function hasPendingUpload(socket: UploadSocket): boolean {
-  return (awaitingReceipt.get(socket) ?? 0) > 0;
-}
-
-function countReceipt(socket: UploadSocket, change: 1 | -1): void {
-  awaitingReceipt.set(socket, (awaitingReceipt.get(socket) ?? 0) + change);
-}
-
 function newUploadId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -119,7 +108,6 @@ export function createUploadTransport(getSocket: () => UploadSocket | null | und
     const entry = pending.get(uploadId);
     if (!entry) return;
     pending.delete(uploadId);
-    countReceipt(entry.socket, -1);
     if (![...pending.values()].some(p => p.socket === entry.socket)) unwatch(entry.socket);
     entry.onResult(result);
   }
@@ -162,7 +150,7 @@ export function createUploadTransport(getSocket: () => UploadSocket | null | und
     const uploadId = newUploadId();
     watch(socket);
     pending.set(uploadId, { socket, onResult: job.onResult });
-    countReceipt(socket, 1);
+    expectReply(socket, uploadId);
     socket.send(JSON.stringify({
       type: 'upload_file', machineId: job.machineId, sessionId: job.sessionId, uploadId, name: job.name, data,
     }));
@@ -181,7 +169,6 @@ export function createUploadTransport(getSocket: () => UploadSocket | null | und
     dispose() {
       disposed = true;
       for (const socket of [...watched.keys()]) unwatch(socket);
-      for (const { socket } of pending.values()) countReceipt(socket, -1);
       pending.clear();
     },
   };
