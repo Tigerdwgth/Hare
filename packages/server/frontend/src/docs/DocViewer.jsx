@@ -90,6 +90,7 @@ function Document({
   const site = sitePreview.mode === 'site' || (wasSite && !!sitePreview.waiting);
   if (site !== wasSite) setWasSite(site);
   const direct = kind === 'html' && site;
+  const online = sitePreview.mode === 'site';
   const legacyNote = kind === 'html' && !site && sitePreview.mode === 'legacy' ? sitePreview.reason : null;
   const [siteUrl, setSiteUrl] = useState(null);
   useEffect(() => { if (siteUrl && onSiteUrl) onSiteUrl(siteUrl); }, [siteUrl, onSiteUrl]);
@@ -162,6 +163,7 @@ function Document({
   const shown = displayPath(path, root);
   const tools = <>
         {updated && <span role="status" style={{ color: T.success, background: T.successDim, borderRadius: T.radiusPill, padding: '1px 8px', fontSize: '0.7rem', flexShrink: 0 }}>{t('docs.updated')}</span>}
+        {direct && !online && !annotated && <span role="status" style={{ color: T.warning, fontSize: '0.7rem', flexShrink: 0 }}>{t('errors.annotation_offline')}</span>}
         {refreshError && <span role="alert" title={refreshError} style={{ color: T.warning, fontSize: '0.7rem', flexShrink: 0 }}>{t('docs.refreshFailed', { error: refreshError })}</span>}
         {kind === 'md' && toc.length > 0 && (
           <button type="button" onClick={toggleToc} aria-pressed={tocOpen} title={t('docs.tocTitle')} style={headerBtn(T, touch, tocOpen)}>{t('docs.toc')}</button>
@@ -233,7 +235,7 @@ function Document({
         {!error && direct && (
           <SiteFrame
             annotated={annotated} client={client} machineId={machineId} path={path} hash={hash} search={search} cwd={assetCwd} sessionId={sessionId}
-            visible={visible} reloadSeq={reloadSeq} onOpenDoc={onOpenDoc} onUpdated={markUpdated}
+            visible={visible} online={online} reloadSeq={reloadSeq} onOpenDoc={onOpenDoc} onUpdated={markUpdated}
             onRefreshError={setRefreshError} onUrl={setSiteUrl}
           />
         )}
