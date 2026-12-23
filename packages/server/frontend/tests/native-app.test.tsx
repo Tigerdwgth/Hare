@@ -275,11 +275,39 @@ test('剪贴板经 app 读写；app 不会时走浏览器原来的办法', async
   copyTextToClipboard('npm test', { onSuccess: copied });
   await vi.waitFor(() => expect(copied).toHaveBeenCalledOnce());
   expect(app.clipboard).toBe('npm test');
-  expect(await systemClipboard().readText()).toBe('npm test');
+  expect(await systemClipboard().readText!()).toBe('npm test');
   app.capabilities = [];
   const failed = vi.fn();
   copyTextToClipboard('by hand', { onFailure: failed });   // jsdom 的 execCommand 不会复制
   await vi.waitFor(() => expect(failed).toHaveBeenCalledWith('by hand'));
+});
+
+test('app 没报会处理剪贴板：当场走浏览器原来的办法，不先问 app 一趟', async () => {
+  const app = new StandInApp('android');
+  app.capabilities = ['clipboard.read'];
+  bridge = await openInApp(app);
+  const execCommand = vi.fn(() => true);   // jsdom 没有它
+  Object.assign(document, { execCommand });
+  const copied = vi.fn();
+  copyTextToClipboard('npm test', { onSuccess: copied });
+  expect(execCommand).toHaveBeenCalledWith('copy');   // 只在点按的那一刻有效
+  expect(copied).toHaveBeenCalledOnce();
+  delete (document as { execCommand?: unknown }).execCommand;
+  expect(app.payloads('clipboard.write')).toEqual([]);
+  app.clipboard = 'from the app';
+  expect(await systemClipboard().readText!()).toBe('from the app');
+  bridge.remove();
+
+  // https 页面上浏览器自己的剪贴板还在
+  const writeText = vi.fn(async () => {}), readText = vi.fn(async () => 'from the browser');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText, readText } });
+  app.capabilities = [];
+  bridge = await openInApp(app);
+  copyTextToClipboard('npm test');
+  const read = await systemClipboard().readText!();
+  delete (navigator as { clipboard?: unknown }).clipboard;
+  expect(writeText).toHaveBeenCalledWith('npm test');
+  expect(read).toBe('from the browser');
 });
 
 function Layer({ open, onClose }: { open: boolean; onClose: () => void }) {

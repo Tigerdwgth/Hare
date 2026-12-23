@@ -57,8 +57,9 @@ app 现在只回答 `hello`（平台、版本、支持的能力），别的消�
 ### 页面怎么用桥
 
 - **握手**：页面渲染前先发 `hello`，等 3 秒。没有应答或被拒绝就停在出错页，不会退回 localStorage。
-- **能力**：`hello` 的应答里 `capabilities` 列出 app 会处理的消息名，如 `["ticket.set","servers.open"]`。页面只用它决定「切换服务器」（`servers.open`）
-  和「打开 app 的通知设置」（`notifications.open`）两个按钮出不出现；没有后者时说明可以改用飞书群机器人。其余消息照发，回 `unsupported` 不影响使用。
+- **能力**：`hello` 的应答里 `capabilities` 列出 app 会处理的消息名，如 `["ticket.set","servers.open"]`。页面用它决定「切换服务器」（`servers.open`）
+  和「打开 app 的通知设置」（`notifications.open`）两个按钮出不出现，没有后者时说明可以改用飞书群机器人。`clipboard.write`、`clipboard.read` 也要写进来：
+  没写的那一样页面用浏览器自己的办法，因为浏览器只在点按的那一刻允许复制，不能先问 app 再退回来。其余消息照发，回 `unsupported` 不影响使用。
   请求里的 `capabilities` 是页面会处理的事件：`back`、`network`、`share`。
 - **登录票**：登录和每次续期发 `ticket.set`，退出或登录被撤销发 `ticket.clear`。`clear` 只删与存着的那张相同的票；
   只清 app 可能存着的票：都没存成就不发，有一张还在写就可能连发两条。app 要按收到的先后处理消息。页面内存里的票随页面消失，重新加载后从 `hello` 的 `ticket` 拿回来。

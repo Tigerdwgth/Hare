@@ -22,8 +22,8 @@ export type Tell = <M extends PageMessage>(type: M, payload: PageToApp[M]['paylo
 /** 页面其余部分看到的 app */
 export interface NativeApp {
   tickets: TicketStore;
-  /** 与 navigator.clipboard 同一个形状：http 页面上没有后者 */
-  clipboard: Pick<Clipboard, 'readText' | 'writeText'>;
+  /** 与 navigator.clipboard 同一个形状。app 没报会处理的那一半是浏览器自己的，http 页面上没有 */
+  clipboard: Partial<Pick<Clipboard, 'readText' | 'writeText'>>;
   /** app 在 hello 里报了会处理这条消息 */
   can(message: PageMessage): boolean;
   request: Request;
@@ -93,13 +93,16 @@ export async function startNative(): Promise<ReactElement | null> {
   const tell: Tell = (type, payload) => {
     request(type, payload).catch((error: Error) => console.warn(`[app] ${type}: ${error.message}`));
   };
+  const can: NativeApp['can'] = message => app.capabilities.includes(message);
+  const browser: Clipboard | undefined = navigator.clipboard;
   setNativeApp({
     tickets: createAppTickets(request, app.ticket),
     clipboard: {
-      writeText: async text => { await request('clipboard.write', { text }); },
-      readText: async () => (await request('clipboard.read', {})).text,
+      // 不能先问 app、被拒了再用浏览器的：那时已经不在点按的调用栈里，浏览器不让复制（clipboard.js）
+      writeText: can('clipboard.write') ? async text => { await request('clipboard.write', { text }); } : browser?.writeText.bind(browser),
+      readText: can('clipboard.read') ? async () => (await request('clipboard.read', {})).text : browser?.readText.bind(browser),
     },
-    can: message => app.capabilities.includes(message),
+    can,
     request,
     tell,
     // 没有编号的旧 relay 不报：app 靠编号把几个入口认成同一台服务器，不能拿空的凑
