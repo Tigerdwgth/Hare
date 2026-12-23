@@ -23,6 +23,7 @@ const HEARTBEAT = { notifyPingMs: 240_000, notifyPongMs: 60_000 };
 const heartbeat = () => (h.relay as unknown as { _heartbeat: typeof HEARTBEAT })._heartbeat;
 
 before(async () => {
+  process.env.MACHINE_TOKENS = 'shared-token';   // 旧全局 token：relay.js 载入时读一次
   h = await startTaskRelay({
     users: [['root', 'root-pass', 'admin'], ['alice', 'alice-pass'], ['bob', 'bob-pass']], machines: ['workbox', 'gpubox1', 'laptop-a'],
   });
@@ -63,6 +64,8 @@ async function attempt(path: string, headers: Record<string, string> = {}): Prom
   });
 }
 
+/** 等前面那些改动排的合并定时器走完（与 relay 同一进程，后排的定时器后到）：不等的话，被测的那一步没触发重算也会被它们顺带算进去。 */
+const settled = () => new Promise(resolve => setTimeout(resolve, 300));
 const working = (id: string) => S(id, { phase: 'running', isRunning: true });
 const waiting = (id: string) => S(id, { phase: 'waiting' });
 const own = (username: string, machineId: string, ...ids: string[]) => { for (const id of ids) h.owners.setOwner(machineId, id, username); };
@@ -131,7 +134,7 @@ test('清单：三种状态的字段；同一会话只有一条；内容没变�
   await machine.sessions([S('build', { mtime: 2 }), waiting('notes'), S('docs'), S('idle')]);
   const tab = await h.browser('alice');
   const row = tab.msgs.filter(m => m.type === 'active_sessions').at(-1).sessions.find((s: { sessionId: string }) => s.sessionId === 'build');
-  await new Promise(resolve => setTimeout(resolve, 400));   // 让第一处改动自己的合并窗口过去
+  await settled();
   tab.send(JSON.stringify({ type: 'read_session_completion', machineId: 'workbox', sessionId: 'build', completionId: row.completionId }));
   await app.until(['docs:ask', 'notes:permission']);
   assert.equal(app.snapshots().length, sent + 1);
@@ -223,6 +226,14 @@ test('种类开关、「不上浮」、语言改了立刻反映；关掉提问�
   await app.until([]);
   await kinds({ ask: true, done: true });
   await app.until(['notes:ask']);
+  await machine.sessions([waiting('notes')]);
+  await app.until(['notes:permission']);
+  await kinds({ permission: false });
+  await app.until(['notes:ask']);
+  await kinds({ permission: true });
+  await app.until(['notes:permission']);
+  await machine.sessions([S('notes')]);
+  await app.until(['notes:ask']);
 
   const tab = await h.browser('alice');
   const hide = (hidden: boolean) => tab.send(JSON.stringify({ type: 'set_needs_you_hidden', machineId: 'workbox', sessionId: 'notes', hidden }));
@@ -243,6 +254,7 @@ test('会话改名：换成新名字，时间不变', async () => {
   const app = open('alice');
   await app.until(['draft:permission']);
   const { at } = app.items()![0]!;
+  await settled();
   machine.send(JSON.stringify({ type: 'session_renamed', oldSessionId: 'draft', newSessionId: 'final' }));
   await app.until(['final:permission']);
   assert.deepEqual([app.items()![0]!.title, app.items()![0]!.at], ['final 等你确认', at]);
@@ -264,6 +276,33 @@ test('开发机离线时保留它的；从 relay 移除后就没有了', async (
   await app.until(['build:permission']);
 });
 
+test('仍在用旧全局 token 的机器：连着时算，离线就不算', async () => {
+  own('alice', 'oldbox', 'notes');
+  h.tokens.oldbox = 'shared-token';
+  const machine = await h.machine('oldbox', [waiting('notes')]);
+  const app = open('alice');
+  await app.until(['notes:permission']);
+  await settled();
+  machine.close();
+  await app.until([]);
+});
+
+test('状态事件先到、会话列表还没重发：清单马上跟着变', async () => {
+  own('alice', 'workbox', 'review');
+  const machine = await h.machine('workbox', [working('review')]);
+  const app = open('alice');
+  await app.until([]);
+  await settled();
+  const timestamp = Date.now();
+  machine.send(JSON.stringify({ type: 'hook_event', hookEvent: 'PermissionRequest', hookState: 'done', sessionId: 'review', tmuxSession: 'review', timestamp }));
+  await app.until(['review:permission']);
+  assert.equal(app.items()![0]!.at, timestamp);
+  // agent 自带的提问工具（不是 hare_ask）：没有登记过的问题，时间就是事件的时间
+  machine.send(JSON.stringify({ type: 'hook_event', hookEvent: 'PreToolUse', notificationType: 'ask_user', hookState: 'done', sessionId: 'review', tmuxSession: 'review', timestamp: timestamp + 1 }));
+  await app.until(['review:ask']);
+  assert.equal(app.items()![0]!.at, timestamp + 1);
+});
+
 test('断线期间的变化不丢：重连后第一条就是现状；relay 重启同样', async () => {
   own('alice', 'workbox', 'a', 'b');
   const machine = await h.machine('workbox', [waiting('a'), S('b')]);
@@ -281,6 +320,23 @@ test('断线期间的变化不丢：重连后第一条就是现状；relay 重�
   await third.until(['b:permission', 'a:permission']);
   assert.equal(third.msgs.length, 1);
   assert.equal(third.items()![1]!.at, at, '时间不变，App 靠它认出已经提醒过');
+});
+
+test('relay 重启后没回答的 hare_ask 就没了：换成没看过的「已完成」；自带提问工具的还在', async () => {
+  own('alice', 'workbox', 'docs', 'review');
+  const machine = await h.machine('workbox', [S('docs'), S('review')]);
+  await finish(machine, 'docs', 'review');
+  await machine.call('docs', 'agent_ask', { question: 'Which plan?' });
+  const timestamp = Date.now() + 1000;   // 晚于上面的提问：清单新的在前
+  machine.send(JSON.stringify({ type: 'hook_event', hookEvent: 'PreToolUse', notificationType: 'ask_user', hookState: 'done', sessionId: 'review', tmuxSession: 'review', timestamp }));
+  const app = open('alice');
+  await app.until(['review:ask', 'docs:ask']);
+  const { at } = app.items()![1]!;
+  await h.restart();
+  const next = open('alice');
+  await next.until(['review:ask', 'docs:done']);
+  assert.equal(next.items()![0]!.at, timestamp);
+  assert.ok(next.items()![1]!.at < at);
 });
 
 test('改密码：这个人的连接当场断开（4001），对端不理会也一样；别人的不受影响', async () => {
