@@ -5,7 +5,8 @@
 //   1. 装好、连上：没有 ❌，relay 看得到本机在线、上报的版本就是这份代码；
 //   2. 托管单元坏了：指向不存在的 node、systemd 单元缺 KillMode=process、服务没在跑 —— 逐项报出来、带修法；
 //   3. 令牌被撤销：报「不认这台机器的令牌」并给出重新签发的命令；relay 连不上时报连不上；
-//   4. daemon 没在跑时退出码 1。
+//   4. daemon 没在跑时退出码 1；
+//   5. 配置文件写坏了：说清是哪个文件，其余检查照做。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -105,6 +106,25 @@ test('装好、连上：没有 ❌；relay 看得到本机在线，上报的版�
   assert.ok(!result.checks.some((c) => c.id === 'service.processtype' || c.id === 'service.killmode'), '刚生成的单元不缺项');
   // PATH 里没有任何 agent：不报 agent 接入
   assert.ok(!result.checks.some((c) => c.id.startsWith('hooks.') || c.id.startsWith('mcp.')));
+});
+
+test('配置文件不是合法 JSON：报出是哪个文件、坏在哪，不依赖配置的检查照常做', { skip }, async () => {
+  const file = path.join(rig.hareHome, 'config.json');
+  const good = fs.readFileSync(file, 'utf8');
+  try {
+    for (const [text, what] of [[good.replace(/}$/, ',}'), /不是合法的 JSON/], ['[]', /不是一个 JSON 对象/], ['null', /不是一个 JSON 对象/]] as const) {
+      fs.writeFileSync(file, text);
+      const { code, result } = await doctor();
+      assert.equal(code, 1);
+      const config = byId(result, 'config');
+      assert.equal(config.level, 'fail');
+      assert.match(config.title, what);
+      assert.ok(config.title.includes(file));
+      for (const id of ['node.path', 'node-pty', 'daemon', 'service.running', `disk:${rig.hareHome}`]) byId(result, id);
+    }
+  } finally {
+    fs.writeFileSync(file, good);
+  }
 });
 
 test('托管单元坏了：指向不存在的 node、缺 KillMode=process、服务没在跑，逐项报出并给修法', { skip }, async () => {

@@ -179,14 +179,25 @@ function checkTerminal(unit: InstalledUnit | null): Check[] {
   return out;
 }
 
+const BROKEN_CONFIG_FIX = '修好这个文件（或删掉它后重新 hare join）；终端后端与 relay 两组检查要读它，修好后再跑一次 hare doctor';
+
+function configReadable(): boolean {
+  try {
+    return !!configLib.loadConfig();
+  } catch {
+    return false;
+  }
+}
+
 function checkConfig(): Check[] {
   const g = '配置';
   const file = paths.getConfigPath();
   if (!fs.existsSync(file)) return [bad('fail', g, 'config', `没有配置文件 ${file}`, '用管理员给的邀请码执行 hare join --server <relay> --code <邀请码>')];
   let raw: Record<string, any>;
   try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
-    return [bad('fail', g, 'config', `${file} 不是合法的 JSON（${(e as Error).message}）`, '修好这个文件（或删掉它后重新 hare join）')];
+    return [bad('fail', g, 'config', `${file} 不是合法的 JSON（${(e as Error).message}）`, BROKEN_CONFIG_FIX)];
   }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [bad('fail', g, 'config', `${file} 的内容不是一个 JSON 对象`, BROKEN_CONFIG_FIX)];
   const out: Check[] = [];
   const cs = raw.centralServer || {};
   out.push(cs.enabled && cs.url && cs.machineToken ? ok(g, 'config', `配置 ${file}：machineId=${configLib.getMachineId()}，relay=${cs.url}`)
@@ -344,13 +355,15 @@ export async function runDoctor({ home = os.homedir() }: { home?: string } = {})
   const unit = readInstalledUnit();
   const agents = checkAgents(home);
   const daemon = require('./daemon.js') as { isRunning(): boolean };
+  // 配置坏了的话，读配置的检查项只会抛一串堆栈：跳过它们，由「配置」那一项说清楚
+  const readable = configReadable();
   const checks = [
     ok('版本', 'version', `本机代码 ${describe(buildInfo())}（${paths.repoRoot()}）；终端 zmx`),
     ...checkNode(unit, agents.claudeBareNode),
     await checkNodePty(),
-    ...checkTerminal(unit),
+    ...(readable ? checkTerminal(unit) : []),
     ...checkConfig(),
-    ...await checkRelay(daemon.isRunning()),
+    ...(readable ? await checkRelay(daemon.isRunning()) : []),
     ...checkDaemonAndService(unit),
     ...agents.checks,
     ...checkDisk(),
