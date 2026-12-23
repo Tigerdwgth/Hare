@@ -6,10 +6,11 @@ const https = require('node:https');
 const path = require('node:path');
 
 /**
- * @param {{ dataDir: string, machineId: string, admin?: [string, string], tls?: { key: string, cert: string } }} opts
+ * @param {{ dataDir: string, machineId: string, admin?: [string, string], host?: string, tls?: { key: string, cert: string } }} opts
+ *   host：监听地址，默认 127.0.0.1；手机模拟器的测试给它一个别名地址（packages/mobile-e2e/serve.mts）
  *   tls：给了就起 https + wss（证书由测试现生成；本助手自己的请求信任这张证书）
  */
-async function startRealRelay({ dataDir, machineId, admin = ['admin', 'admin-pass'], tls = null }) {
+async function startRealRelay({ dataDir, machineId, admin = ['admin', 'admin-pass'], host = '127.0.0.1', tls = null }) {
   process.env.DB_PATH = path.join(dataDir, 'users.db');
   process.env.JWT_SECRET = process.env.JWT_SECRET || 'real-relay-test-secret';
   const auth = require('../../packages/server/auth.js');
@@ -30,8 +31,9 @@ async function startRealRelay({ dataDir, machineId, admin = ['admin', 'admin-pas
   const relay = new RelayServer();
   global.relayServer = relay;
   relay.attachToHttpServer(server);
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  await new Promise((r) => server.listen(0, host, r));
   const { port } = server.address();
+  const authority = `${host}:${port}`;
 
   function request(method, pathname, { token, body } = {}) {
     return new Promise((resolve, reject) => {
@@ -39,7 +41,7 @@ async function startRealRelay({ dataDir, machineId, admin = ['admin', 'admin-pas
       const headers = {};
       if (payload) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = payload.length; }
       if (token) headers.Authorization = `Bearer ${token}`;
-      const r = web.request({ host: '127.0.0.1', port, path: pathname, method, headers, ...trust }, (res) => {
+      const r = web.request({ host, port, path: pathname, method, headers, ...trust }, (res) => {
         let text = '';
         res.on('data', (c) => { text += c; });
         res.on('end', () => resolve({ status: res.statusCode, body: text ? JSON.parse(text) : null }));
@@ -58,7 +60,7 @@ async function startRealRelay({ dataDir, machineId, admin = ['admin', 'admin-pas
   async function openAdminBrowser() {
     const WebSocket = require('ws');
     const token = (await request('POST', '/api/login', { body: { username: admin[0], password: admin[1] } })).body.token;
-    const ws = new WebSocket(`${tls ? 'wss' : 'ws'}://127.0.0.1:${port}/ws?token=${encodeURIComponent(token)}`, trust);
+    const ws = new WebSocket(`${tls ? 'wss' : 'ws'}://${authority}/ws?token=${encodeURIComponent(token)}`, trust);
     ws.msgs = [];
     ws.on('message', (d) => ws.msgs.push(JSON.parse(d)));
     await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
@@ -71,7 +73,7 @@ async function startRealRelay({ dataDir, machineId, admin = ['admin', 'admin-pas
     await new Promise((r) => server.close(r));
   }
 
-  return { relay, server, port, machineToken, wsUrl: `${tls ? 'wss' : 'ws'}://127.0.0.1:${port}/ws`, httpBase: `${tls ? 'https' : 'http'}://127.0.0.1:${port}`, request, openAdminBrowser, close };
+  return { relay, server, port, machineToken, wsUrl: `${tls ? 'wss' : 'ws'}://${authority}/ws`, httpBase: `${tls ? 'https' : 'http'}://${authority}`, request, openAdminBrowser, close };
 }
 
 module.exports = { startRealRelay };

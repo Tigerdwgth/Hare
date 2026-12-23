@@ -68,7 +68,7 @@ export interface RealRelay {
 }
 
 /** 本进程里起真 relay（调用前不要加载服务端模块：DB_PATH 要先设好，real-relay.js 自己设）。 */
-export function startRealRelay(opts: { dataDir: string; machineId: string; tls?: { key: string; cert: string } }): Promise<RealRelay> {
+export function startRealRelay(opts: { dataDir: string; machineId: string; host?: string; tls?: { key: string; cert: string } }): Promise<RealRelay> {
   return require('./real-relay.js').startRealRelay(opts);
 }
 
