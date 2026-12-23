@@ -269,6 +269,10 @@ export class FeishuSync {
       const decision = staleChoice ? 'conflict' : importing ? (local.sha256 === null ? 'pull' : 'conflict') : decideSync(b.baseline, local, revision, true, choice);
       if (decision === 'missing') throw new SyncError('sync_file_missing');
       if (decision === 'conflict') {
+        // Reading the document means every block and every image. Nothing moved since this conflict was stored,
+        // unless its two sides are equal: a stale choice can leave that behind, and the read below completes it.
+        if (!choice && !expected && b.status === 'conflict' && !b.error && b.conflict && b.conflict.local !== b.conflict.remote
+          && b.conflict.sha256 === local.sha256 && b.conflict.revision === revision) return b;
         const remote = await api.read(b.documentId, b.path);
         signal.throwIfAborted();
         if (!b.importPending && !expected && b.baseline === null && local.sha256 === snapshotSha256(remote.markdown,
