@@ -30,6 +30,12 @@
 `../folder-tree.js`（建树 / 路径拍平 / 防环）、`../useFolderCollapse.js`（文件夹折叠状态，存 localStorage）、
 `../session-pins.js`（置顶组的切分与本地先改）、`../useStoredCollapse.js`（分组折叠状态）。
 
+## 返回键
+
+每个盖住下面内容的页面都要能被返回键 / 返回手势关掉（`../back-stack.ts`）：底部面板、确认框这类用
+`useDialogFocus` 的自动登记；`MobileShell.jsx` 里的整页在内容前面放一个 `<BackLayer onBack>`；整页里的二级页用
+`useBackLayer(open, close)`。新加一层时别漏了登记。它不写浏览器历史，浏览器自己的返回键照旧离开页面；原生壳按键时调 `closeTop()`。
+
 ## 文件夹交互为什么长这样
 
 桌面版靠**拖拽**把会话拖进文件夹、靠**右键菜单**改名删除。这两样在手机上都不能照搬：

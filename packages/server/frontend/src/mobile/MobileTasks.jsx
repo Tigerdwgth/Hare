@@ -12,6 +12,7 @@ import FanoutForm from '../FanoutForm';
 import { RelationEditor } from '../TaskRelations';
 import MobileTaskEdit from './MobileTaskEdit';
 import { MobileSheetShell } from './MobileSheet';
+import { useBackLayer } from '../back-stack';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 
@@ -197,6 +198,12 @@ export default function MobileTasksSheet({ tasks, username, activeSessions, onCl
   // 任务被 relay 清理掉了就回到列表，不留一个空页
   const task = openId ? tasks.list.find(item => item.id === openId) || null : null;
   const openTask = (id) => { setEditing(false); setOpenId(id); };
+  // 正在显示的二级页（判断顺序同下面的 content）怎么退回上一级；列表页没有
+  const leavePage = creating ? () => setCreating(null)
+    : assignTarget ? onAssignTargetDone
+      : task && editing ? () => setEditing(false)
+        : task ? () => setOpenId(null) : null;
+  useBackLayer(leavePage !== null, leavePage);
 
   let content;
   if (creating?.fanout) {

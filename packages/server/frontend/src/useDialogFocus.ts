@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useBackLayer } from './back-stack';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
 const dialogStack: HTMLElement[] = [];
@@ -60,6 +61,7 @@ export function useEscape(onEscape: (() => void) | undefined) {
 /** Keep keyboard interaction in the top modal and return focus to its opener on dismissal. */
 export function useDialogFocus<E extends HTMLElement = HTMLDivElement>(onClose: () => void) {
   const ref = useRef<E>(null);
+  useBackLayer(true, onClose);
   const close = useRef(onClose);
   useLayoutEffect(() => { close.current = onClose; }, [onClose]);
   useLayoutEffect(() => {

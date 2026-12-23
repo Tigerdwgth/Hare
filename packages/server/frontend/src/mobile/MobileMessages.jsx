@@ -6,6 +6,7 @@ import {
 } from '../MessageThreads';
 import { MobileSheetShell } from './MobileSheet';
 import { useT } from '../i18n/react';
+import { useBackLayer } from '../back-stack';
 import GroupMessageForm from '../GroupMessageForm';
 
 // 手机版的会话间消息（docs/session-messaging.md 6.2），第一期只读。懒加载，不进首屏块。
@@ -50,6 +51,7 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
   const [openId, setOpenId] = useState(null);
   // 线程被 relay 删掉了（终态且已取走）就回到列表，不留一个空页
   const thread = openId ? threads.find(item => item.threadId === openId) || null : null;
+  useBackLayer(thread !== null, () => setOpenId(null));
 
   if (thread) {
     return (

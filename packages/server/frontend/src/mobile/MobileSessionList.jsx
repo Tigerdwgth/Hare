@@ -41,6 +41,7 @@ import {
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { useConfirm } from '../useConfirm';
+import { BackLayer } from '../back-stack';
 import { DIALOG_LAYER, PAGE_LAYER, SAFE_AREA_PADDING } from '../layers';
 import { useSessionAgeClock } from '../useSessionAgeClock';
 
@@ -736,6 +737,7 @@ export default function MobileSessionList({
         position: 'fixed', inset: 0, zIndex: PAGE_LAYER, display: 'flex', height: 'var(--app-height, 100dvh)',
         padding: SAFE_AREA_PADDING, background: T.bgBase,
       }}>
+        <BackLayer onBack={() => setProjectId(null)} />
         <LazyPanel>
           <FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
         </LazyPanel>
