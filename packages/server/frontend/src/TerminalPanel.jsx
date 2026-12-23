@@ -5,7 +5,6 @@ import MountWhenShown from './MountWhenShown';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { getLaunchCommand } from './launch-config';
 import { attachTerminalTouchScroll } from './terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from './terminal-mouse-click';
 import { attachTerminalPointer } from './terminal-pointer';
@@ -16,8 +15,7 @@ import { loadSessionDocuments, prefetchChunk } from './lazy-chunk';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from './terminal-ime';
 import { openTerminal } from './open-terminal';
 import {
-  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
-  RESIZE_SETTLE_MS,
+  encodeInput, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT, RESIZE_SETTLE_MS,
 } from './terminal-io';
 import { copyTextToClipboard as copyToClipboard } from './clipboard';
 import { selectionAsCommand, selectionText } from './terminal-command-copy';
@@ -26,12 +24,10 @@ import TerminalToolbar from './TerminalToolbar';
 import TerminalComposer from './TerminalComposer';
 import { imeTrace, buildDiagnosticReport } from './ime-trace';
 import { attachUploadHandlers, inferFileName, quotePath } from './terminal-upload';
-import { createUploadTransport } from './upload-transport';
-import { createTerminalTransport } from './terminal-transport';
+import { useTerminalSession } from './useTerminalSession';
 import ComposerAttachments from './ComposerAttachments';
 import PendingInputNotice from './PendingInputNotice';
 import { matchSessionShortcut } from './session-shortcuts';
-import { usePendingInput } from './pending-input';
 import { Icon } from './icons/Icon';
 import { ICON_BUTTON_BOX } from './icons/icon-button';
 import { useTheme, xtermTheme } from './theme';
@@ -68,40 +64,19 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // 换了强调色：已经建好的 xterm 换光标与选区色（建的时候用的是当时的主题）
   useEffect(() => { if (termRef.current) termRef.current.options.theme = xtermTheme(T); }, [T]);
   const fitRef = useRef(null);
-  const wsRef = useRef(ws);
-  useEffect(() => { wsRef.current = ws; }, [ws]);
-  // 本连接是否已经为该会话开过 PTY。ws 重连后 relay 侧的观众身份随连接销毁，需要重开。
-  const openedRef = useRef(false);
-  // open_terminal 是否真的已经在本连接上发出（有直连地址时要等直连握手，比 openedRef 晚两三秒）。
-  // 断线期间暂存的按键要等它发出之后才能补发，否则开发机还没重新附着，字就丢了
-  const openSentRef = useRef(false);
-  // relay 手里这个观众的尺寸（open / resize 报上去的，release 之后没有）。容器变化后量出来还是它就不必再发
-  const sentSizeRef = useRef(null);
-  // 字节通道（terminal-transport.ts）：开发机开了直连就走直连，否则走 relay；直连断了经 relay 重开
-  const directUrlsRef = useRef(directUrls);
-  useEffect(() => { directUrlsRef.current = directUrls; }, [directUrls]);
-  const directLostRef = useRef(() => {});
-  const retryDirectRef = useRef(() => {});
-  const [transport] = useState(() => createTerminalTransport({
-    machineId, sessionId,
-    getRelayWs: () => wsRef.current,
-    getTerm: () => termRef.current,
-    getDirectUrls: () => directUrlsRef.current,
-    onDirectLost: () => directLostRef.current(),
-    retryDirect: () => retryDirectRef.current(),
-  }));
+  // 打开 / 尺寸 / 输入 / 上传 / 直连的接线，与手机版共用
+  const session = useTerminalSession({
+    machineId, sessionId, ws, directUrls, command, cwd, folderId, connected, ended, containerRef, termRef, fitRef,
+    onSend: (text, typed) => imeTrace.recordSend(t(typed ? 'terminal.traceSourceTerminal' : 'terminal.traceSourceComposer'), text),
+  });
+  const {
+    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen,
+    measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
+  } = session;
 
   // 终端操作共用一条提示，拖入文件时另外高亮落点。
   const [uploadNotice, setUploadNotice] = useState(null);
   const [dragActive, setDragActive] = useState(false);
-  // 上传通道（读文件、发送、回执配对、断线处理，见 upload-transport.ts）。终端里粘贴 / 拖入、输入框的附件、
-  // 自动存的诊断都走它。放在效应里建：StrictMode 下效应会先清理一次再重跑，清理时 dispose 掉的那个不能再用。
-  const uploadRef = useRef(null);
-  useEffect(() => {
-    const transport = createUploadTransport(() => wsRef.current);
-    uploadRef.current = transport;
-    return () => transport.dispose();
-  }, []);
   // 贴 / 拖进输入框、还没发出去的附件（结构见 composer-attachments.ts）
   const [attachments, setAttachments] = useState([]);
   const noticeTimerRef = useRef(null);
@@ -114,107 +89,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
   /** 选中的文字，屏幕折开的行拼回去（terminal-command-copy.js）。 */
   const readSelection = useCommittedCallback(() => selectionText(termRef.current, harness));
-
-  // 量一次当前容器能容纳的尺寸（判据与下限见 terminal-io.js）
-  function measureSize() {
-    return measureTerminalSize(containerRef.current, termRef.current, fitRef.current);
-  }
-
-  // declare = 「本观众重新宣告尺寸」，relay 收到会绕过「尺寸没变就不下发」的去重强制下发。
-  function sendResize(size, { declare = false } = {}) {
-    const currentWs = wsRef.current;
-    if (currentWs?.readyState !== WebSocket.OPEN) return;
-    sentSizeRef.current = size;
-    currentWs.send(JSON.stringify({
-      type: 'terminal_resize', machineId, sessionId, ...size,
-      ...(declare ? { declare: true } : {}),
-    }));
-  }
-
-  // Open the PTY after the terminal has measured its grid.
-  // 开发机开了直连就先建直连订阅（几毫秒；不成就退回 relay，最多多等两三秒），再带着订阅号经 relay 打开。
-  const launchFolderRef = useRef(folderId);
-  function sendOpenTerminal(size, { relayOnly = false, upgradeOnly = false } = {}) {
-    const folder = launchFolderRef.current;
-    const started = transport.open(extra => {
-      wsRef.current.send(JSON.stringify({
-        type: 'open_terminal',
-        create: false,
-        machineId,
-        sessionId,
-        cols: size.cols,
-        rows: size.rows,
-        command: getLaunchCommand(command),
-        cwd: cwd || undefined,
-        ...(folder ? { folderId: folder } : {}),
-        ...extra,
-      }));
-      openSentRef.current = true;
-      sentSizeRef.current = size;
-      pendingInput.flush();
-    }, { relayOnly, upgradeOnly });
-    if (!started) return;
-    launchFolderRef.current = undefined;
-    openedRef.current = true;
-  }
-  // 直连断了：经 relay 再开一次；量不到尺寸（后台标签）就等下次显示时再开
-  useEffect(() => {
-    directLostRef.current = () => {
-      if (!openedRef.current) return;
-      const size = measureSize();
-      if (size) sendOpenTerminal(size, { relayOnly: true });
-      else openedRef.current = false;
-    };
-  });
-  // 走着 relay、开发机有直连地址：隔一阵升回直连（试不成什么也不发）；量不到尺寸（隐藏）就等下一轮
-  useEffect(() => {
-    retryDirectRef.current = () => {
-      if (!openedRef.current) return;
-      const size = measureSize();
-      if (size) sendOpenTerminal(size, { upgradeOnly: true });
-    };
-  });
-  // 开发机换了直连地址（daemon 重启后端口会变）：走着 relay 的终端马上再试
-  // （按内容比：machine_list 每推一次都是新数组，按引用比会每次渲染都重试）
-  const directUrlsKey = directUrls?.join(' ') ?? '';
-  useEffect(() => { transport.kick(); }, [directUrlsKey, transport]);
-
-  // 切到后台：撤销本连接对该会话的尺寸声明（不等于关闭，观众身份保留）。
-  // 权威尺寸 = 所有观众的最小值，隐藏面板留着的旧尺寸会变成一个降不下来的天花板：
-  // 另开一个 dashboard 页签之后，当前页签怎么放大都顶不过它。
-  function releaseSize() {
-    const currentWs = wsRef.current;
-    sentSizeRef.current = null;
-    if (currentWs?.readyState !== WebSocket.OPEN) return;
-    currentWs.send(JSON.stringify({ type: 'release_size', machineId, sessionId }));
-  }
-
-  // 关 tab：退掉本连接的观众身份。最后一个观众走了 relay 才断 PTY，zmx 会话继续运行。
-  // 没开过（后台挂载从没显示过）就没有观众身份可退。
-  function closeViewer() {
-    const currentWs = wsRef.current;
-    if (!openedRef.current || currentWs?.readyState !== WebSocket.OPEN) return;
-    openedRef.current = false;
-    currentWs.send(JSON.stringify({ type: 'close_terminal', machineId, sessionId }));
-  }
-
-  // 键盘输入（base64）：有直连就走直连，没有或刚断就走 relay
-  const sendInputData = (data) => transport.sendInput(data);
-
-  const sendText = useCommittedCallback((text, source = t('terminal.traceSourceComposer')) => {
-    if (!connected || wsRef.current?.readyState !== WebSocket.OPEN) return false;
-    imeTrace.recordSend(source, text);
-    return sendInputData(encodeInput(text));
-  });
-
-  // 终端里的按键：没连上时先暂存，连回来、终端重新打开后按原顺序补发（pending-input.ts）
-  const pendingInput = usePendingInput(
-    text => sendText(text, t('terminal.traceSourceTerminal')),
-    () => connected && openSentRef.current,
-    ended,
-  );
-  const flushPendingInput = pendingInput.flush;
-  useEffect(() => { if (connected) flushPendingInput(); }, [connected, flushPendingInput]);
 
   // 发送文字前将浏览器终端滚动到底部。
   function sendToProgram(text) {
@@ -412,7 +286,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           dim?.width || 0, dim?.height || 0,
           term.cols, term.rows
         );
-        sendInputData(encodeInput(buildClickSequence(col, row)));
+        transport.sendInput(encodeInput(buildClickSequence(col, row)));
         // 手机端不 focus —— 避免弹出输入法
         return;
       }
@@ -438,7 +312,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       if (diff === 0) return;
       const arrow = diff > 0 ? '\x1b[C' : '\x1b[D';
       const count = Math.min(Math.abs(diff), 200);
-      sendInputData(encodeInput(arrow.repeat(count)));
+      transport.sendInput(encodeInput(arrow.repeat(count)));
     };
 
     // resize：display:none / 尚未布局的容器 fit 出来的尺寸一律不发（见 measureSize）
@@ -453,10 +327,9 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         const size = measureSize();
         if (!size) return;
         // 连上那一刻面板太矮、量不出能用的尺寸就没开；现在够了，补开
-        if (!openedRef.current) { sendOpenTerminal(size); return; }
+        if (!isOpened()) { sendOpenTerminal(size); return; }
         // 只在 cols/rows 实际变化时发送
-        if (size.cols === sentSizeRef.current?.cols && size.rows === sentSizeRef.current.rows) return;
-        sendResize(size);
+        if (!isSizeSent(size)) sendResize(size);
       }, RESIZE_SETTLE_MS);
     });
     if (containerRef.current) ro.observe(containerRef.current);
@@ -467,7 +340,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     const disposeFontRefit = installWebFontRefit(term, () => {
       const grid = `${term.cols}x${term.rows}`;
       const size = measureSize();                        // 按新格子重新 fit 一次
-      if (!size || !openedRef.current) return;           // 后台面板量不到，等它显示出来再说
+      if (!size || !isOpened()) return;           // 后台面板量不到，等它显示出来再说
       if (`${size.cols}x${size.rows}` === grid) return;  // 格子没变就不去打扰 PTY
       sendResize(size, { declare: true });
     });
@@ -497,7 +370,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       if (diff === 0) return;
       const arrow = diff > 0 ? '\x1b[C' : '\x1b[D';
       const count = Math.min(Math.abs(diff), 200);
-      sendInputData(encodeInput(arrow.repeat(count)));
+      transport.sendInput(encodeInput(arrow.repeat(count)));
     };
 
     // ── 应用内点击、拖选复制与可点链接 ──
@@ -579,8 +452,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
     // listener 注册完成后再请求 PTY（避免 pty_data 在 listener 注册前到达丢失）。
     // 新连接上的 relay 不认识旧连接的观众身份，重连必须重新 open。
-    openedRef.current = false;
-    openSentRef.current = false;
+    forgetOpen();
     // 重连时已挂载的后台 tab 仍然量不到尺寸，等下一次显示再开。
     function tryOpen() {
       const size = measureSize();
@@ -626,7 +498,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       if (size) {
         // 第一次真正显示出来才开 PTY（后台挂载时故意没开，见 ws 效应）；
         // 已经开过的就重新宣告尺寸，declare 保证即使 relay 认为尺寸没变也强制拉正。
-        if (!openedRef.current) sendOpenTerminal(size);
+        if (!isOpened()) sendOpenTerminal(size);
         else sendResize(size, { declare: true });
       } else if (++attempts < 3) {
         timer = setTimeout(settle, 150);

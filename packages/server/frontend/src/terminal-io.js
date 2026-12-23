@@ -75,9 +75,9 @@ export const decodePtyData = typeof Uint8Array.fromBase64 === 'function'
  * 容器还没布局好（display:none / 宽高为 0）、或算出荒唐的小尺寸时返回 null
  * —— 宁可这一轮不报尺寸，也不能把假尺寸发出去（原因见 MIN_COLS 的注释）。
  *
- * @param {HTMLElement} container term.open() 的宿主
- * @param {import('@xterm/xterm').Terminal} term
- * @param {{fit: () => void}} fitAddon
+ * @param {HTMLElement | null} container term.open() 的宿主
+ * @param {import('@xterm/xterm').Terminal | null} term
+ * @param {{fit: () => void} | null} fitAddon
  */
 export function measureTerminalSize(container, term, fitAddon) {
   if (!container || !term || container.offsetWidth === 0 || container.offsetHeight === 0) return null;

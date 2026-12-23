@@ -5,10 +5,9 @@ import MountWhenShown from '../MountWhenShown';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { getLaunchCommand } from '../launch-config';
 import { openTerminal } from '../open-terminal';
 import {
-  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, RESIZE_SETTLE_MS,
+  subscribePtyOutput, installWebFontRefit, formatTextBlock, RESIZE_SETTLE_MS,
 } from '../terminal-io';
 import { attachTerminalTouchScroll } from '../terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
@@ -18,8 +17,7 @@ import { copyTextToClipboard } from '../clipboard';
 import { selectionAsCommand, selectionText } from '../terminal-command-copy';
 import { sendSlashCommand } from '../slash-commands';
 import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-upload';
-import { createUploadTransport } from '../upload-transport';
-import { createTerminalTransport } from '../terminal-transport';
+import { useTerminalSession } from '../useTerminalSession';
 import TerminalComposer from '../TerminalComposer';
 import MobileKeyBar from './MobileKeyBar';
 import { readPermissionOptions } from './permission-options';
@@ -28,7 +26,6 @@ import { t as tNow } from '../i18n';
 import { describeServerMessage } from '../i18n/server-errors';
 import { useTheme, xtermTheme } from '../theme';
 import PendingInputNotice from '../PendingInputNotice';
-import { usePendingInput } from '../pending-input';
 
 // 手机版终端。协议部分（open/resize/release、写入合批、字节编码）与桌面版共用
 // src/terminal-io.js；手势部分复用 terminal-touch-scroll / terminal-mouse-click；
@@ -69,37 +66,19 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   useEffect(() => { if (termRef.current) termRef.current.options.theme = xtermTheme(T); }, [T]);
   const fitRef = useRef(null);
   const outputRef = useRef(null);
-  const wsRef = useRef(ws);
-  useEffect(() => { wsRef.current = ws; }, [ws]);
-  // 字节通道（terminal-transport.ts，与桌面版同一份）：开发机开了直连就走直连，否则走 relay
-  const directUrlsRef = useRef(directUrls);
-  useEffect(() => { directUrlsRef.current = directUrls; }, [directUrls]);
-  const directLostRef = useRef(() => {});
-  const retryDirectRef = useRef(() => {});
-  const [transport] = useState(() => createTerminalTransport({
-    machineId, sessionId,
-    getRelayWs: () => wsRef.current,
-    getTerm: () => termRef.current,
-    getDirectUrls: () => directUrlsRef.current,
-    onDirectLost: () => directLostRef.current(),
-    retryDirect: () => retryDirectRef.current(),
-  }));
-  // 本连接是否已经为该会话开过 PTY。ws 重连后 relay 侧的观众身份随连接销毁，需要重开。
-  const openedRef = useRef(false);
-  // open_terminal 是否真的已经在本连接上发出（与桌面版 TerminalPanel 同理）：断线期间暂存的按键等它发出后才补发
-  const openSentRef = useRef(false);
-  // relay 手里这个观众的尺寸（open / resize 报上去的，release 之后没有）。容器变化后量出来还是它就不必再发
-  const sentSizeRef = useRef(null);
+  // 打开 / 尺寸 / 输入 / 上传 / 直连的接线，与桌面版共用。
+  // 整页切到后台时也当量不到尺寸：手机的窄尺寸已经撤销了（见下面的 visible 效应），这期间键盘收起、字体到货、
+  // 重连、直连断开都不能再把它报上去，否则电脑上开着的同一个会话又被压窄。回到前台时补报、补开。
+  const session = useTerminalSession({
+    machineId, sessionId, ws, directUrls, command, cwd, folderId, connected, ended, containerRef, termRef, fitRef,
+    sizeWithheld: pageHidden,
+  });
+  const {
+    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen,
+    measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
+  } = session;
   const composerRef = useRef(null);
   const fileInputRef = useRef(null);
-  // 上传通道（读文件、发送、回执配对、断线处理，与桌面版共用，见 upload-transport.ts）。
-  // 在效应里建：StrictMode 下效应会先清理一次再重跑，清理时 dispose 掉的那个不能再用。
-  const uploadRef = useRef(null);
-  useEffect(() => {
-    const transport = createUploadTransport(() => wsRef.current);
-    uploadRef.current = transport;
-    return () => transport.dispose();
-  }, []);
   const noticeTimerRef = useRef(null);
 
   const [notice, setNotice] = useState(null);                  // { text, error }
@@ -112,15 +91,6 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
 
   /** 选中的文字，屏幕折开的行拼回去（terminal-command-copy.js）。 */
   const readSelection = useCommittedCallback(() => selectionText(termRef.current, harness));
-  const sendText = useCommittedCallback(text => {
-    if (!connected || wsRef.current?.readyState !== WebSocket.OPEN) return false;
-    return transport.sendInput(encodeInput(text));
-  });
-
-  // 「⌨ 直连」模式下终端里的按键：没连上时先暂存，连回来、终端重新打开后按原顺序补发（pending-input.ts）
-  const pendingInput = usePendingInput(sendText, () => connected && openSentRef.current, ended);
-  const flushPendingInput = pendingInput.flush;
-  useEffect(() => { if (connected) flushPendingInput(); }, [connected, flushPendingInput]);
 
   // 发送文字前将浏览器终端滚动到底部。
   function sendToProgram(text) {
@@ -178,84 +148,6 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       setPasteFallback(text);
       notify(tNow('mobile.notConnectedRetry'), true);
     }
-  }
-
-  // 整页切到后台时也当量不到：手机的窄尺寸已经撤销了（见下面的 visible 效应），这期间键盘收起、字体到货、
-  // 重连、直连断开都不能再把它报上去，否则电脑上开着的同一个会话又被压窄。回到前台时补报、补开。
-  function measureSize() {
-    if (pageHidden()) return null;
-    return measureTerminalSize(containerRef.current, termRef.current, fitRef.current);
-  }
-
-  function sendResize(size, { declare = false } = {}) {
-    const socket = wsRef.current;
-    if (socket?.readyState !== WebSocket.OPEN) return;
-    sentSizeRef.current = size;
-    socket.send(JSON.stringify({
-      type: 'terminal_resize', machineId, sessionId, ...size,
-      ...(declare ? { declare: true } : {}),
-    }));
-  }
-
-  // Open the PTY after the terminal has measured its grid.
-  const launchFolderRef = useRef(folderId);
-  function sendOpenTerminal(size, { relayOnly = false, upgradeOnly = false } = {}) {
-    const folder = launchFolderRef.current;
-    const started = transport.open(extra => {
-      wsRef.current.send(JSON.stringify({
-        type: 'open_terminal', machineId, sessionId, create: false,
-        cols: size.cols, rows: size.rows,
-        command: getLaunchCommand(command),
-        cwd: cwd || undefined,
-        ...(folder ? { folderId: folder } : {}),
-        ...extra,
-      }));
-      openSentRef.current = true;
-      sentSizeRef.current = size;
-      if (pageHidden()) releaseSize();   // 等直连的那一会儿切到了后台：这个尺寸是之前量的
-      pendingInput.flush();
-    }, { relayOnly, upgradeOnly });
-    if (!started) return;
-    launchFolderRef.current = undefined;
-    openedRef.current = true;
-  }
-  // 直连断了：经 relay 再开一次；量不到尺寸（隐藏的面板）就等下次显示时再开
-  useEffect(() => {
-    directLostRef.current = () => {
-      if (!openedRef.current) return;
-      const size = measureSize();
-      if (size) sendOpenTerminal(size, { relayOnly: true });
-      else openedRef.current = false;
-    };
-  });
-  // 走着 relay、开发机有直连地址：隔一阵升回直连（试不成什么也不发）；量不到尺寸（隐藏）就等下一轮
-  useEffect(() => {
-    retryDirectRef.current = () => {
-      if (!openedRef.current) return;
-      const size = measureSize();
-      if (size) sendOpenTerminal(size, { upgradeOnly: true });
-    };
-  });
-  // 开发机换了直连地址（daemon 重启后端口会变）：走着 relay 的终端马上再试
-  // （按内容比：machine_list 每推一次都是新数组，按引用比会每次渲染都重试）
-  const directUrlsKey = directUrls?.join(' ') ?? '';
-  useEffect(() => { transport.kick(); }, [directUrlsKey, transport]);
-
-  // 切走时撤销本连接的尺寸声明：权威尺寸取所有观众的最小值，
-  // 隐藏面板留着的旧尺寸会变成一个降不下来的天花板。
-  function releaseSize() {
-    const socket = wsRef.current;
-    sentSizeRef.current = null;
-    if (socket?.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify({ type: 'release_size', machineId, sessionId }));
-  }
-
-  // 关标签：退掉观众身份，relay 不再推这个会话的输出（同桌面版 TerminalPanel）
-  function closeViewer() {
-    const socket = wsRef.current;
-    if (!openedRef.current || socket?.readyState !== WebSocket.OPEN) return;
-    openedRef.current = false;
-    socket.send(JSON.stringify({ type: 'close_terminal', machineId, sessionId }));
   }
 
   // 粘贴/拖入/相册选出的文件 → 开发机落盘 → 回执里的路径敲进终端（尾随空格，方便接着打字）。
@@ -408,9 +300,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         const size = measureSize();
         if (!size) return;
         // 重连那一刻键盘和提问区把终端挤得不足 5 行就没开；现在够了，补开
-        if (!openedRef.current) { sendOpenTerminal(size); return; }
-        if (size.cols === sentSizeRef.current?.cols && size.rows === sentSizeRef.current.rows) return;
-        sendResize(size);
+        if (!isOpened()) { sendOpenTerminal(size); return; }
+        if (!isSizeSent(size)) sendResize(size);
       }, RESIZE_SETTLE_MS);
     });
     if (containerRef.current) ro.observe(containerRef.current);
@@ -420,7 +311,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     const disposeFontRefit = installWebFontRefit(term, () => {
       const grid = `${term.cols}x${term.rows}`;
       const size = measureSize();
-      if (!size || !openedRef.current) return;
+      if (!size || !isOpened()) return;
       if (`${size.cols}x${size.rows}` === grid) return;
       sendResize(size, { declare: true });
     });
@@ -474,8 +365,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     const output = subscribePtyOutput(ws, machineId, sessionId, () => termRef.current);
     outputRef.current = output;
 
-    openedRef.current = false;
-    openSentRef.current = false;
+    forgetOpen();
     // 隐藏的面板量不到尺寸就**不开**，绝不拿猜的默认值去开 —— visible 效应会在它
     // 真正显示出来时带真实尺寸开。
     function tryOpen() {
@@ -507,7 +397,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     const settle = () => {
       const size = measureSize();
       if (size) {
-        if (!openedRef.current) sendOpenTerminal(size);
+        if (!isOpened()) sendOpenTerminal(size);
         else sendResize(size, { declare: true });
       } else if (++attempts < 3) {
         // 手机渲染慢，这一刻还量不到就再等两轮，绝不退而求其次发一个假尺寸

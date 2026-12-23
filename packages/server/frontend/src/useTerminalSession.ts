@@ -1,0 +1,188 @@
+// 一个终端面板与 relay / 开发机之间的接线：打开、尺寸、输入、上传、直连。
+// 桌面版 TerminalPanel 与手机版 MobileTerminal 共用；xterm 的创建、手势、提示条和布局留在各自的组件里。
+//
+// 组件要在创建 xterm 的效应**之前**调用它：卸载时效应按声明顺序清理，上传通道、直连先收，xterm 最后收。
+// 订阅输出与第一次打开留在组件里：它们要排在创建 xterm 的效应之后，量尺寸时 xterm 才在。
+
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import type { Terminal } from '@xterm/xterm';
+import type { FitAddon } from '@xterm/addon-fit';
+import { getLaunchCommand } from './launch-config';
+import { usePendingInput } from './pending-input';
+import { encodeInput, measureTerminalSize } from './terminal-io';
+import { createTerminalTransport, type OpenOptions } from './terminal-transport';
+import { createUploadTransport, type UploadTransport } from './upload-transport';
+import { useCommittedCallback } from './useCommittedCallback';
+
+export interface TerminalSize { cols: number; rows: number }
+
+const never = () => false;
+
+export interface TerminalSessionOptions {
+  machineId: string;
+  sessionId: string;
+  ws: WebSocket | null | undefined;
+  /** 开发机的直连地址；没开直连时是 undefined */
+  directUrls?: string[];
+  command?: string[];
+  cwd?: string;
+  /** 新建的会话归入的项目文件夹，只随第一次打开发出 */
+  folderId?: string;
+  /** 连接开着、开发机在线、会话还在 */
+  connected: boolean;
+  ended: boolean;
+  containerRef: RefObject<HTMLElement | null>;
+  termRef: RefObject<Terminal | null>;
+  fitRef: RefObject<FitAddon | null>;
+  /** 此刻不该占着尺寸（手机整页切到了后台）：量不到尺寸，刚打开的也马上撤销 */
+  sizeWithheld?: () => boolean;
+  /** 文字发出之前调一次；typed = 在终端里敲的，否则来自输入框和按钮 */
+  onSend?: (text: string, typed: boolean) => void;
+}
+
+export function useTerminalSession({
+  machineId, sessionId, ws, directUrls, command, cwd, folderId, connected, ended,
+  containerRef, termRef, fitRef, sizeWithheld = never, onSend,
+}: TerminalSessionOptions) {
+  const wsRef = useRef(ws);
+  useEffect(() => { wsRef.current = ws; }, [ws]);
+  // 本连接是否已经为该会话开过 PTY。ws 重连后 relay 侧的观众身份随连接销毁，需要重开。
+  const openedRef = useRef(false);
+  // open_terminal 是否真的已经在本连接上发出（有直连地址时要等直连握手，比 openedRef 晚两三秒）。
+  // 断线期间暂存的按键要等它发出之后才能补发，否则开发机还没重新附着，字就丢了
+  const openSentRef = useRef(false);
+  // relay 手里这个观众的尺寸（open / resize 报上去的，release 之后没有）。容器变化后量出来还是它就不必再发
+  const sentSizeRef = useRef<TerminalSize | null>(null);
+
+  // 字节通道（terminal-transport.ts）：开发机开了直连就走直连，否则走 relay；直连断了经 relay 重开
+  const directUrlsRef = useRef(directUrls);
+  useEffect(() => { directUrlsRef.current = directUrls; }, [directUrls]);
+  const directLostRef = useRef(() => {});
+  const retryDirectRef = useRef(() => {});
+  // eslint-disable-next-line react-hooks/refs -- 这些 ref 只在回调里读，不在渲染时读
+  const [transport] = useState(() => createTerminalTransport({
+    machineId, sessionId,
+    getRelayWs: () => wsRef.current,
+    getTerm: () => termRef.current,
+    getDirectUrls: () => directUrlsRef.current,
+    onDirectLost: () => directLostRef.current(),
+    retryDirect: () => retryDirectRef.current(),
+  }));
+
+  // 上传通道（读文件、发送、回执配对、断线处理，见 upload-transport.ts）。终端里粘贴 / 拖入、相册选图、
+  // 输入框的附件、自动存的诊断都走它。放在效应里建：StrictMode 下效应会先清理一次再重跑，清理时 dispose 掉的那个不能再用。
+  const uploadRef = useRef<UploadTransport | null>(null);
+  useEffect(() => {
+    const uploads = createUploadTransport(() => wsRef.current);
+    uploadRef.current = uploads;
+    return () => uploads.dispose();
+  }, []);
+
+  function write(text: string, typed: boolean) {
+    if (!connected || wsRef.current?.readyState !== WebSocket.OPEN) return false;
+    onSend?.(text, typed);
+    return transport.sendInput(encodeInput(text));
+  }
+  const sendText = useCommittedCallback((text: string) => write(text, false));
+
+  // 终端里的按键：没连上时先暂存，连回来、终端重新打开后按原顺序补发（pending-input.ts）
+  const pendingInput = usePendingInput(text => write(text, true), () => connected && openSentRef.current, ended);
+  const flushPendingInput = pendingInput.flush;
+  useEffect(() => { if (connected) flushPendingInput(); }, [connected, flushPendingInput]);
+
+  // 量一次当前容器能容纳的尺寸（判据与下限见 terminal-io.js）
+  function measureSize(): TerminalSize | null {
+    if (sizeWithheld()) return null;
+    return measureTerminalSize(containerRef.current, termRef.current, fitRef.current);
+  }
+
+  // declare = 「本观众重新宣告尺寸」，relay 收到会绕过「尺寸没变就不下发」的去重强制下发。
+  function sendResize(size: TerminalSize, { declare = false } = {}) {
+    const socket = wsRef.current;
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    sentSizeRef.current = size;
+    socket.send(JSON.stringify({
+      type: 'terminal_resize', machineId, sessionId, ...size,
+      ...(declare ? { declare: true } : {}),
+    }));
+  }
+
+  // 切到后台：撤销本连接对该会话的尺寸声明（不等于关闭，观众身份保留）。
+  // 权威尺寸 = 所有观众的最小值，隐藏面板留着的旧尺寸会变成一个降不下来的天花板：
+  // 另开一个 dashboard 页签之后，当前页签怎么放大都顶不过它。
+  function releaseSize() {
+    const socket = wsRef.current;
+    sentSizeRef.current = null;
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ type: 'release_size', machineId, sessionId }));
+  }
+
+  // Open the PTY after the terminal has measured its grid.
+  // 开发机开了直连就先建直连订阅（几毫秒；不成就退回 relay，最多多等两三秒），再带着订阅号经 relay 打开。
+  const launchFolderRef = useRef(folderId);
+  function sendOpenTerminal(size: TerminalSize, options: OpenOptions = {}) {
+    const folder = launchFolderRef.current;
+    const started = transport.open(extra => {
+      wsRef.current!.send(JSON.stringify({
+        type: 'open_terminal', create: false, machineId, sessionId, ...size,
+        command: getLaunchCommand(command),
+        cwd: cwd || undefined,
+        ...(folder ? { folderId: folder } : {}),
+        ...extra,
+      }));
+      openSentRef.current = true;
+      sentSizeRef.current = size;
+      if (sizeWithheld()) releaseSize();   // 等直连的那一会儿切到了后台：这个尺寸是之前量的
+      pendingInput.flush();
+    }, options);
+    if (!started) return;
+    launchFolderRef.current = undefined;
+    openedRef.current = true;
+  }
+
+  // 直连断了：经 relay 再开一次；量不到尺寸（后台标签）就等下次显示时再开
+  useEffect(() => {
+    directLostRef.current = () => {
+      if (!openedRef.current) return;
+      const size = measureSize();
+      if (size) sendOpenTerminal(size, { relayOnly: true });
+      else openedRef.current = false;
+    };
+  });
+  // 走着 relay、开发机有直连地址：隔一阵升回直连（试不成什么也不发）；量不到尺寸（隐藏）就等下一轮
+  useEffect(() => {
+    retryDirectRef.current = () => {
+      if (!openedRef.current) return;
+      const size = measureSize();
+      if (size) sendOpenTerminal(size, { upgradeOnly: true });
+    };
+  });
+  // 开发机换了直连地址（daemon 重启后端口会变）：走着 relay 的终端马上再试
+  // （按内容比：machine_list 每推一次都是新数组，按引用比会每次渲染都重试）
+  const directUrlsKey = directUrls?.join(' ') ?? '';
+  useEffect(() => { transport.kick(); }, [directUrlsKey, transport]);
+
+  // 关 tab：退掉本连接的观众身份，relay 不再推这个会话的输出。最后一个观众走了 relay 才断 PTY，zmx 会话继续运行。
+  // 没开过（后台挂载从没显示过）就没有观众身份可退。
+  function closeViewer() {
+    const socket = wsRef.current;
+    if (!openedRef.current || socket?.readyState !== WebSocket.OPEN) return;
+    openedRef.current = false;
+    socket.send(JSON.stringify({ type: 'close_terminal', machineId, sessionId }));
+  }
+
+  // 新连接上的 relay 不认识旧连接的观众身份：下次量到尺寸时要重新打开
+  function forgetOpen() {
+    openedRef.current = false;
+    openSentRef.current = false;
+  }
+
+  const isOpened = () => openedRef.current;
+  // 尺寸和已经报上去的一样就不必再发
+  const isSizeSent = (size: TerminalSize) => size.cols === sentSizeRef.current?.cols && size.rows === sentSizeRef.current.rows;
+
+  return {
+    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen,
+    measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
+  };
+}
