@@ -15,6 +15,7 @@
 | `MobileSessionList.jsx` | 机器胶囊、置顶组、项目文件夹（跨开发机，不跟机器胶囊切换）、选中机器上没归类的会话、新建会话面板 |
 | `MobileSheet.jsx` | 底部动作面板 / 输入面板（触屏上替代右键菜单） |
 | `MobileTerminal.jsx` | xterm + 手势 + 上传 + composer + 工具条 |
+| `terminal-touch-select.ts` | 长按选一行，按住接着拖选几行或一行里的一段 |
 | `MobileKeyBar.jsx` | 常用按键工具条 |
 | `key-sequences.js` | 工具条每个键发给 PTY 的字节（单独成文件，供单测直接断言） |
 

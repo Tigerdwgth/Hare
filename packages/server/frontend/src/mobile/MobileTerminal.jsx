@@ -20,6 +20,7 @@ import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-uplo
 import { useTerminalSession } from '../useTerminalSession';
 import TerminalComposer from '../TerminalComposer';
 import MobileKeyBar from './MobileKeyBar';
+import { createTouchSelection } from './terminal-touch-select';
 import { readPermissionOptions } from './permission-options';
 import { useT } from '../i18n/react';
 import { t as tNow } from '../i18n';
@@ -36,7 +37,7 @@ import PendingInputNotice from '../PendingInputNotice';
 //    （不压的话它一获焦就弹键盘且收不回去）；需要逐键交互（y/n、vim）时用「⌨ 直连」打开它。
 //  · 直连模式下中文输入法的候选框要跟着光标走 —— 见 terminal-ime.js（全屏 TUI 光标不动，
 //    xterm 自己不会同步 textarea 位置，候选框会被画到屏幕外）。
-//  · 触屏没有「拖选」，长按整行选中并复制代替它。
+//  · 触屏没有「拖选」：长按选中一行，按住接着拖选几行或一行里的一段，松手复制（terminal-touch-select.ts）。
 //  · 相册选图走 <input type="file">：手机上没有拖拽，粘贴也不顺手。
 //
 // 界面文字：渲染里用 useT() 的 t；提示条（notify）的文字用 tNow —— 它们多半在首次挂载时
@@ -44,7 +45,7 @@ import PendingInputNotice from '../PendingInputNotice';
 
 const TAP_MAX_MS = 300;        // 超过这个时长不再算「点一下」
 const TAP_MAX_MOVE_PX = 10;    // 位移超过这个距离算滑动，不是点击
-const LONG_PRESS_MS = 500;     // 长按选中整行的阈值
+const LONG_PRESS_MS = 500;     // 长按多久开始选文字
 const UPLOAD_WAIT_MS = 15_000;     // 选完图回来时没连上：等重连等这么久再报没传
 const HIDDEN_DETACH_MS = 60_000;   // 切走这么久之后不再收这个终端的输出
 
@@ -205,63 +206,50 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       return { w: dim?.width || 8, h: dim?.height || 18 };
     };
 
-    const disposeTouchScroll = attachTerminalTouchScroll(term, containerRef.current, sendText);
+    const selection = createTouchSelection(term, containerRef.current, cellSize);
+    const disposeTouchScroll = attachTerminalTouchScroll(term, containerRef.current, sendText, selection.isActive);
     let tapStartTime = 0;
     let tapStartX = 0;
     let tapStartY = 0;
     let longPressTimer = 0;
-    let longPressFired = false;
 
     const cancelLongPress = () => {
       if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = 0; }
     };
 
-    // 长按整行 = 选中，松手复制。触屏没有拖选（xterm 的选区服务只接鼠标事件，
-    // 且鼠标上报一开就被 disable），selectLines 是手机上唯一能选中文本的公开入口。
+    // 长按选中、按住接着拖着选（terminal-touch-select.ts），松手复制。
     //
     // 为什么「选中」在定时器里、「复制」留到 touchend：HTTP 页面拿不到
     // navigator.clipboard，复制要回退 document.execCommand，而它**必须在用户手势的
     // 调用栈里**才生效。touchend 是真手势，定时器不是。
-    const selectLineAt = (clientY) => {
-      const rect = containerRef.current.querySelector('.xterm-rows').getBoundingClientRect();
-      const { h } = cellSize();
-      const viewportRow = Math.max(0, Math.min(term.buffer.active.length - term.buffer.active.viewportY - 1, Math.floor((clientY - rect.top) / h)));
-      const absolute = term.buffer.active.viewportY + viewportRow;
-      term.selectLines(absolute, absolute);
-    };
 
     const onTouchStart = (e) => {
       tapStartTime = Date.now();
       tapStartX = e.touches[0].clientX;
       tapStartY = e.touches[0].clientY;
-      longPressFired = false;
+      selection.stop();
       cancelLongPress();
-      const y = e.touches[0].clientY;
       longPressTimer = setTimeout(() => {
         longPressTimer = 0;
-        longPressFired = true;
-        selectLineAt(y);
+        selection.start({ x: tapStartX, y: tapStartY });
       }, LONG_PRESS_MS);
     };
 
     const onTouchMove = (e) => {
       const cur = e.touches[0];
-      // 手指挪开了就不是长按了：还没触发的取消掉，已经触发的也放弃复制
-      //（用户改主意去滚动了，松手时不该弹「已复制」）
+      if (selection.isActive()) { selection.move({ x: cur.clientX, y: cur.clientY }); return; }
+      // 长按到点之前手指就挪开了：是滚动
       if (Math.abs(cur.clientX - tapStartX) > TAP_MAX_MOVE_PX
-        || Math.abs(cur.clientY - tapStartY) > TAP_MAX_MOVE_PX) {
-        cancelLongPress();
-        longPressFired = false;
-      }
+        || Math.abs(cur.clientY - tapStartY) > TAP_MAX_MOVE_PX) cancelLongPress();
     };
 
     const onTouchEnd = (e) => {
       cancelLongPress();
-      if (longPressFired) {
-        // 长按已经把整行选中了，松手这一下（真用户手势）负责复制
+      if (selection.isActive()) {
+        selection.stop();
         const text = readSelection();
-        if (text && text.trim()) copy(text, tNow('mobile.copiedLine'));
-        else notify(tNow('mobile.emptyLine'));
+        if (text.trim()) copy(text, tNow('mobile.copiedSelection'));
+        else notify(tNow('mobile.emptySelection'));
         return;
       }
       if (Date.now() - tapStartTime > TAP_MAX_MS) return;
@@ -331,7 +319,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       onDragState: setDragActive,
     });
 
-    const onTouchCancel = () => { cancelLongPress(); longPressFired = false; };
+    const onTouchCancel = () => { cancelLongPress(); selection.stop(); };
 
     const el = containerRef.current;
     el.addEventListener('touchstart', onTouchStart, { passive: true });
@@ -341,6 +329,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
 
     return () => {
       cancelLongPress();
+      selection.stop();
       clearTimeout(resizeTimer);
       ro.disconnect();
       disposeTouchScroll();
@@ -486,7 +475,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
             // 加上 xterm 的 .xterm-viewport 本身是 overflow-y:scroll，iOS 还会在
             // 它身上做回弹。两者叠起来就是滑动起步发涩、中途被打断。
             touchAction: 'none',
-            // 长按时不要弹 iOS 的系统放大镜/菜单，长按已被我们用来选中整行
+            // 长按时不要弹 iOS 的系统放大镜/菜单，长按已被我们用来选文字
             WebkitTouchCallout: 'none',
           }}
         />
@@ -665,7 +654,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         onCopyAll={() => {
           const term = termRef.current;
           if (!term) return;
-          // 有选区（长按选的那一行）就复制它，否则复制整个终端缓冲区，与桌面版「复制」一致
+          // 有选区（长按选的）就复制它，否则复制整个终端缓冲区，与桌面版「复制」一致
           const sel = readSelection();
           if (sel) { copy(sel, tNow('mobile.copiedSelection')); term.clearSelection(); return; }
           term.selectAll();
@@ -676,7 +665,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         onCopyCommand={() => {
           const term = termRef.current;
           if (!term) return;
-          // 长按只能选一行，selectionAsCommand 会把这一行所在的整条命令找全再拼成一行
+          // 长按选中其中一行就够，selectionAsCommand 会把它所在的整条命令找全再拼成一行
           const command = selectionAsCommand(term, harness);
           if (!command) { notify(tNow('mobile.selectCommandFirst'), true); return; }
           copy(command, tNow('mobile.copiedCommand'));

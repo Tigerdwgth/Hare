@@ -180,6 +180,54 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await Promise.all([phone.close(), desktop.close()]);
   });
 
+  test('phone: a held finger selects text, scrolls at the edge and leaves the program alone', async t => {
+    const page = await open('/m?open=workbox%3A%3Anotes', PHONE, t.signal);
+    await page.waitForEl(TERMINAL);
+    await settledRows();
+    const output = async (text: string, shown: string) => {
+      machine.send(JSON.stringify({ type: 'pty_data', sessionId: 'notes', data: Buffer.from(text).toString('base64') }));
+      await t.waitFor(async () => assert.ok((await page.evaluate(`document.querySelector('${TERMINAL}').textContent`)).includes(shown)), { timeout: 5000 });
+    };
+    await page.evaluate('navigator.clipboard.writeText = async text => { window.copiedText = text; }; true');
+    const copied = async () => (await page.evaluate('window.copiedText')).split('\n') as string[];
+    /** Rows on the screen with the centre of each, top to bottom */
+    const rows = () => page.evaluate(`[...document.querySelectorAll('${TERMINAL} > div')].map(e => { const r = e.getBoundingClientRect(); return { text: e.textContent.trim(), y: r.y + r.height / 2, h: r.height }; })`) as Promise<{ text: string; y: number; h: number }[]>;
+    const touch = (type: string, points: { x: number; y: number }[]) => page.s('Input.dispatchTouchEvent', { type, touchPoints: points });
+    const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+    async function hold(point: { x: number; y: number }) {
+      await touch('touchStart', [point]);
+      await wait(650);
+    }
+
+    await output(Array.from({ length: 300 }, (_, i) => `row ${i}`).join('\r\n'), 'row 299');
+    let screen = await rows();
+    await hold({ x: 60, y: screen[10].y });
+    // Held above the first row the terminal keeps scrolling up, although the finger does not move any more
+    await touch('touchMove', [{ x: 60, y: screen[0].y }]);
+    await wait(700);
+    await touch('touchEnd', []);
+    const lines = await copied();
+    assert.equal(lines.at(-1), screen[10].text);
+    assert.ok(lines.length > 15, `${lines.length} lines`);
+    const last = Number(lines.at(-1)!.slice(4));
+    assert.deepEqual(lines, lines.map((_, i) => `row ${last - lines.length + 1 + i}`));
+
+    // A full-screen program without mouse reports gets arrow keys for a swipe, but none while text is being selected
+    const typed = () => machine.msgs.filter(m => m.type === 'pty_input').map(m => Buffer.from(m.data, 'base64').toString()).join('');
+    await output('\x1b[?1049h\x1b[2J\x1b[H' + ['alpha', 'beta', 'gamma', 'delta'].join('\r\n'), 'delta');
+    screen = await rows();
+    await hold({ x: 60, y: screen[1].y });
+    await touch('touchMove', [{ x: 60, y: screen[3].y }]);
+    await touch('touchEnd', []);
+    assert.deepEqual(await copied(), ['beta', 'gamma', 'delta']);
+    assert.equal(typed(), '');
+    await touch('touchStart', [{ x: 60, y: screen[3].y }]);
+    await touch('touchMove', [{ x: 60, y: screen[0].y }]);
+    await touch('touchEnd', []);
+    await t.waitFor(() => assert.match(typed(), /^(\x1b\[B)+$/));
+    await page.close();
+  });
+
   for (const [name, pathname, viewport] of [['phone', '/m', PHONE], ['desktop', '/', { width: 1300, height: 900, mobile: false }]] as const) {
     test(`${name}: a terminal too short to open while reconnecting opens once there is room`, async t => {
       const before = machine.msgs.length;
