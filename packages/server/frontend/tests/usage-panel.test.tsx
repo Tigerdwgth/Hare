@@ -50,12 +50,13 @@ test('sparse trend draws only visible daily segments in legend order', async () 
   await act(async () => root.render(<UsageTrend rows={rows} keys={['first', 'second', 'third']}
     label={key => key} since="2026-01-01" until="2026-01-03" />));
   const bars = [...host.querySelectorAll('rect')];
+  expect(host.querySelector('[tabindex]')).toBeNull();   // a month of bars must not be a month of Tab presses
   expect(bars.map(r => r.getAttribute('fill'))).toEqual([usageColor(0), usageColor(2), usageColor(1)]);
   expect(host.querySelectorAll('svg g')).toHaveLength(3);
   expect(host.querySelectorAll('.usage-legend span')).toHaveLength(3);
 });
 async function click(el:HTMLElement) { expect(el).toBeTruthy();await act(async()=>el.click()); }
-async function ready() { await waitFor(()=>!!host.querySelector('.usage-overview')); }
+async function ready() { await waitFor(()=>!!host.querySelector('.usage-results[aria-busy=false]')); }
 async function render(admin=true, token=h.jwts.alice) {
   await act(async()=>root.render(<ThemeContext.Provider value={DARK}><UsagePanel token={token} isAdmin={admin} selfUsername={admin?'alice':'bob'} onlineMachines={[{machineId:'workbox'}]} /></ThemeContext.Provider>));await ready();
 }
@@ -73,6 +74,30 @@ test('real API: English overview, expanded machine detail, all groupings and mul
   await click(host.querySelectorAll<HTMLInputElement>('.usage-filter input')[1]);await ready();expect(host.querySelectorAll('.usage-row').length).toBe(2);
   await click(button('Everyone'));await ready();expect(host.textContent).toContain('USD 12.50');expect(host.textContent).not.toContain('USD 42.50');
   await act(async()=>chooseLocale('zh-CN'));expect(host.textContent).toContain('按开发机');expect(host.textContent).toContain('仅我');
+});
+test('a filter change keeps the previous result, its labels and the machine list until the new one arrives', async () => {
+  await render();
+  const answer = globalThis.fetch;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  globalThis.fetch = async (url, init) => { await held; return answer(url, init); };
+  try {
+    const first = host.querySelector<HTMLInputElement>('.usage-filter input')!;
+    first.focus();
+    await click(first);
+    expect(host.querySelector('.usage-results')!.getAttribute('aria-busy')).toBe('true');
+    expect(document.activeElement).toBe(first);
+    expect(first.checked).toBe(true);
+    await click(host.querySelectorAll<HTMLInputElement>('.usage-filter input')[1]);
+    await click(button('By harness'));
+    expect(button('By harness').getAttribute('aria-pressed')).toBe('true');
+    const rows = () => [...host.querySelectorAll('.usage-row-name')].map(row => row.textContent);
+    expect(rows()).toEqual([expect.stringContaining('laptop-a'), expect.stringContaining('workbox')]);
+    release();
+    await ready();
+    expect(rows()).toEqual(['Codex', 'Claude Code']);
+    expect(document.activeElement).not.toBe(document.body);
+  } finally { globalThis.fetch = answer; }
 });
 test('ordinary-user scope, date presets/custom, empty state and visible real authentication error',async()=>{
   await render(false,h.jwts.bob);expect(button('Everyone')).toBeUndefined();expect(host.textContent).toContain('USD 30.00');expect(host.textContent).not.toContain('workbox');

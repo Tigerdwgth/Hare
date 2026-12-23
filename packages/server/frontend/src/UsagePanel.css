@@ -20,6 +20,8 @@
 .usage-custom { display: flex; flex-wrap: wrap; gap: 8px; }
 .usage-custom label { display: flex; align-items: center; gap: 6px; }
 .usage-custom input { min-width: 0; background: var(--usage-card); border: 1px solid var(--usage-border); border-radius: 6px; padding: 6px; }
+.usage-results { transition: opacity .15s; }
+.usage-results[aria-busy="true"] { opacity: .55; }
 .usage-overview { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin-bottom: 18px; }
 .usage-overview article, .usage-chart, .usage-row { background: var(--usage-card); border-radius: var(--hare-radius); }
 .usage-overview article { padding: 16px; overflow-wrap: anywhere; }
