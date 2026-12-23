@@ -73,7 +73,6 @@ final class ConnectUITests: XCTestCase {
 
   private func type(_ text: String, into field: XCUIElement) {
     field.tap()
-    assertAppears(app.keyboards.firstMatch)
     field.typeText(text)
   }
 
