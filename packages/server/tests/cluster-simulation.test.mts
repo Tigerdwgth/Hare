@@ -426,6 +426,49 @@ test('没有来历的数据按最旧的算：刚升级、还没同步过就接�
   assert.ok(saved(unmarked.nodes[1]!, b));
 });
 
+test('等着更新的新版节点接任时，照样替它挡住排在它前面的旧版节点', { skip: !!REPLAY }, () => {
+  // a 新、b 旧，都拿着半小时前的数据；c 一直跟着主 d。d 再也不回来，a、b 启动：b 只看排在前面的 a 有没有数据
+  for (let seed = 1; seed <= 5; seed++) {
+    const sim = cluster({ oldNodes: [false, true, false, false], seed }, 3);
+    const [a, b, c, d] = sim.nodes as [Node, Node, Node, Node];
+    sim.down(a, Infinity, '关机');
+    sim.down(b, Infinity, '关机');
+    sim.run(30 * MINUTE);
+    const had = d.disk.data!;
+    sim.down(d, Infinity, '断电');
+    a.bootAt = b.bootAt = sim.now;
+    sim.run(MINUTE);
+    assert.deepEqual(sim.serving().map((n) => n.id), ['c'], `种子 ${seed}`);
+    assert.ok(exclusive(had, c.disk.data!) < 5 * POLL);
+    assert.deepEqual(sim.problems, []);
+  }
+});
+
+test('没人作证当上的主被别的节点接过班，之后又自己启动：另记一任，盖不掉接班的那台写的', { skip: !!REPLAY }, () => {
+  const sim = cluster({ oldNodes: [false, false, false], seed: 81 });
+  const [a, b, c] = sim.nodes as [Node, Node, Node];
+  // b 一直不在，a 就一直没和每台核对过
+  sim.down(b, Infinity, '关机');
+  sim.down(a, MINUTE, '断电');
+  sim.down(c, MINUTE, '断电');
+  sim.run(10 * MINUTE);
+  assert.deepEqual(sim.serving().map((n) => n.id), ['a']);
+  sim.down(a, Infinity, '关机');
+  sim.run(10 * MINUTE);
+  assert.deepEqual(sim.serving().map((n) => n.id), ['c']);
+  sim.net = [1, 0, 0];
+  a.bootAt = sim.now;
+  sim.run(120 * MINUTE);
+  assert.equal(sim.serving().length, 2);
+  const had = c.disk.data!;
+  sim.heal();
+  sim.run(MINUTE);
+  assert.deepEqual(sim.serving().map((n) => n.id), ['c']);
+  assert.equal(a.run?.following, 'c');
+  assert.ok(exclusive(had, c.disk.data!) === 0);
+  assert.deepEqual(sim.problems, []);
+});
+
 test('一直没和每台核对过的主：换过主、重启过也不当成核对过；碰到旧版的主还是先让（代价写在文档里），碰到新版的照常比', { skip: !!REPLAY }, () => {
   // b 是主，a 和 c 拿着 b 当主之前的数据一起隔开启动；a 当了主、又换到 c：连通后 b 写的还在
   for (const bOld of [false, true]) {
