@@ -5,6 +5,7 @@ import XCTest
 final class ConnectUITests: XCTestCase {
   private struct Relay: Decodable {
     let origin: String
+    let otherOrigin: String
     let username: String
     let password: String
     let sessionId: String
@@ -15,8 +16,7 @@ final class ConnectUITests: XCTestCase {
   private let app = XCUIApplication()
 
   func testConnectAndSignIn() throws {
-    let text = try XCTUnwrap(ProcessInfo.processInfo.environment["HARE_E2E"], "start packages/mobile-e2e/serve.mts and pass its state file")
-    let relay = try JSONDecoder().decode(Relay.self, from: Data(text.utf8))
+    let relay = try relay()
     launch(language: "en", locale: "en_US")
 
     submit(address: "workbox")
@@ -54,6 +54,33 @@ final class ConnectUITests: XCTestCase {
     assertAppears(app.buttons["换一个地址"])
     app.buttons["换一个地址"].tap()
     assertAppears(app.textFields["server-address"])
+  }
+
+  /// packages/mobile-e2e/page/dialogs.html: each button asks one question and writes down the answer.
+  func testThePageCanAsk() throws {
+    launch(language: "en", locale: "en_US")
+    submit(address: try relay().otherOrigin)
+    let web = app.webViews.firstMatch
+    let dialog = app.alerts.firstMatch
+    let questions = [
+      ("alert", "Saved", "OK", "undefined"),
+      ("confirm", "Delete the folder?", "OK", "true"),
+      ("confirm", "Delete the folder?", "Cancel", "false"),
+      ("prompt", "New name", "OK", "notes"),
+      ("prompt", "New name", "Cancel", "null"),
+    ]
+    for (kind, message, button, answer) in questions {
+      assertAppears(web.buttons["Run \(kind)"])
+      web.buttons["Run \(kind)"].tap()
+      assertAppears(dialog.staticTexts[message])
+      dialog.buttons[button].tap()
+      assertAppears(web.staticTexts["\(kind) answered \(answer)"])
+    }
+  }
+
+  private func relay() throws -> Relay {
+    let text = try XCTUnwrap(ProcessInfo.processInfo.environment["HARE_E2E"], "start packages/mobile-e2e/serve.mts and pass its state file")
+    return try JSONDecoder().decode(Relay.self, from: Data(text.utf8))
   }
 
   private func launch(language: String, locale: String) {

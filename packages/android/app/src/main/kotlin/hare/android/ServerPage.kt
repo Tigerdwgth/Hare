@@ -6,6 +6,7 @@ import android.net.Uri
 import android.net.http.SslError
 import android.view.ViewGroup.LayoutParams
 import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -44,6 +45,8 @@ class ServerPage(private val context: Context, val origin: ServerOrigin) {
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.webViewClient = Client()
+        // Its defaults show the page's alert(), confirm() and prompt(). Without a client they are all answered "cancelled".
+        webView.webChromeClient = WebChromeClient()
         PageBridge(origin, checkNotNull(context.packageManager.getPackageInfo(context.packageName, 0).versionName)).attach(webView)
 
         container.addView(webView, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
