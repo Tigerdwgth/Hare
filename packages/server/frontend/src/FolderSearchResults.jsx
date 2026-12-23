@@ -6,7 +6,7 @@ import { Icon } from './icons';
 export function SearchHeading({ children }) {
   const T = useTheme();
   return <div role="heading" aria-level={3} style={{
-    padding: '6px 10px 2px', fontSize: '0.7rem', fontWeight: 600, color: T.textMuted,
+    padding: '6px 10px 2px', fontSize: T.fontCaption, fontWeight: 600, color: T.textMuted,
     textTransform: 'uppercase', letterSpacing: '0.04em',
   }}>{children}</div>;
 }

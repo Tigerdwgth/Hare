@@ -80,7 +80,7 @@ const pillStyle = (T, active) => ({
   color: active ? T.accent : T.textMuted,
   borderRadius: T.radiusPill,
   cursor: 'pointer', padding: '3px 12px',
-  fontSize: '0.72rem', fontWeight: 500,
+  fontSize: T.fontCaption, fontWeight: 500,
   fontFamily: T.fontSans,
   transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
 });
@@ -803,7 +803,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 {messaging.unreadTotal > 0 && <span style={{
                   position: 'absolute', top: '-4px', right: '-4px', padding: '0 3px',
                   borderRadius: T.radiusPill, background: T.accentFill, color: T.onAccent,
-                  fontSize: '0.6rem', lineHeight: '14px',
+                  fontSize: T.fontBadge, lineHeight: '14px',
                 }}>{messaging.unreadTotal > 99 ? '99+' : messaging.unreadTotal}</span>}
               </button>
             )}
@@ -970,7 +970,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   style={{
                     ...pillStyle(T, hideOthers),
                     padding: isMobile ? '3px 8px' : '3px 12px',
-                    fontSize: isMobile ? '0.68rem' : '0.72rem',
+                    fontSize: T.fontCaption,
                     whiteSpace: 'nowrap',
                     flexShrink: 0,
                     display: 'inline-flex', alignItems: 'center', gap: '5px',

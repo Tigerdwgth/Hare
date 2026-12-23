@@ -34,7 +34,7 @@ export function LoadCounts({ load }) {
   const c = loadCounts(load);
   if (!c) return null;
   return (
-    <span className="load-counts" title={t('machines.countsTitle')} style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0, whiteSpace: 'nowrap' }}>
+    <span className="load-counts" title={t('machines.countsTitle')} style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0, whiteSpace: 'nowrap' }}>
       <span style={{ color: c.running ? T.warning : T.textMuted }}>{t('machines.countRunning', { n: c.running })}</span>
       {' · '}{t('machines.countIdle', { n: c.idle })}{' · '}
       <span style={{ color: c.waiting ? T.warning : T.textMuted }}>{t('machines.countWaiting', { n: c.waiting })}</span>
@@ -72,11 +72,11 @@ export function MachineLoadRow({ machineId, entry }) {
         padding: '5px 6px', marginBottom: '3px', textAlign: 'left',
         background: 'transparent',
         border: `1px solid ${T.border}`, borderRadius: T.radiusSm,
-        color: T.textSecondary, fontFamily: T.fontSans, fontSize: '0.62rem',
+        color: T.textSecondary, fontFamily: T.fontSans, fontSize: T.fontCaption,
       }}
     >
       <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-        <span style={{ flex: 1, minWidth: 0, fontSize: '0.72rem', fontWeight: 600, color: T.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span style={{ flex: 1, minWidth: 0, fontSize: T.fontCaption, fontWeight: 600, color: T.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {shortMachineId(machineId)}
         </span>
         <LoadCounts load={entry?.load} />

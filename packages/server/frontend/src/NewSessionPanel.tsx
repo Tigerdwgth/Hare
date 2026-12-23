@@ -48,7 +48,7 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
   return (
     <form style={{ padding: '12px 0 0' }} onSubmit={e => { e.preventDefault(); if (canCreate) submit(); }}>
       {!choices.some(c => sameCommand(c.cmd, command)) && <div>{command.join(' ')}</div>}
-      <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>{t('mobile.launchCommand')}</div>
+      <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '6px' }}>{t('mobile.launchCommand')}</div>
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
         {choices.map(({ label, cmd }) => {
           const chosen = sameCommand(command, cmd);
@@ -69,7 +69,7 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
         })}
       </div>
 
-      <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>{t('mobile.workDirLabel')}</div>
+      <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '6px' }}>{t('mobile.workDirLabel')}</div>
       <input
         ref={directoryInput}
         name="cwd"
@@ -96,7 +96,7 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
                 minHeight: T.controlSize, maxWidth: '100%', padding: '4px 10px',
                 borderRadius: T.radiusPill, border: `1px solid ${T.border}`,
                 background: 'transparent', color: T.textSecondary,
-                fontSize: '0.72rem', fontFamily: T.fontMono,
+                fontSize: T.fontCaption, fontFamily: T.fontMono,
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}
             >{dir}</button>

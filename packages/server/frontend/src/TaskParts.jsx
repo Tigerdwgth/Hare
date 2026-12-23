@@ -23,7 +23,7 @@ export function PriorityTag({ priority }) {
   return (
     <span className="task-priority" style={{
       color, border: `1px solid ${color}`, borderRadius: '3px', padding: '0 3px',
-      fontSize: '0.6rem', fontWeight: 600, flexShrink: 0, lineHeight: 1.4,
+      fontSize: T.fontCaption, fontWeight: 600, flexShrink: 0, lineHeight: 1.4,
     }}>{priority || 'P2'}</span>
   );
 }
@@ -71,18 +71,18 @@ function EventRow({ ev, now }) {
   const shown = long && !open ? `${text.slice(0, REPORT_PREVIEW_CHARS).split('\n')[0]}…` : text;
   return (
     <li data-event-kind={ev.kind} style={{ listStyle: 'none', padding: '6px 0', borderBottom: `1px solid ${T.border}` }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', fontSize: '0.7rem' }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', fontSize: T.fontCaption }}>
         <span style={{ color: T.textMuted, fontFamily: T.fontMono, flexShrink: 0 }}>{formatEventTime(ev.at, now)}</span>
         <span style={{ color: T.textSecondary, fontWeight: 600, flexShrink: 0 }}>{EVENT_KIND_LABEL[ev.kind] || ev.kind}</span>
         <span style={{ color: T.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{actorLabel(ev.actor)}</span>
       </div>
       {text && (
-        <div className="task-event-text" style={{ marginTop: '3px', fontSize: '0.74rem', color: T.textPrimary, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+        <div className="task-event-text" style={{ marginTop: '3px', fontSize: T.fontCaption, color: T.textPrimary, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
           {shown}
           {long && (
             <button
               type="button" onClick={() => setOpen(v => !v)}
-              style={{ marginLeft: '6px', background: 'none', border: 'none', color: T.accent, cursor: 'pointer', fontSize: '0.7rem', padding: 0 }}
+              style={{ marginLeft: '6px', background: 'none', border: 'none', color: T.accent, cursor: 'pointer', fontSize: T.fontCaption, padding: 0 }}
             >{open ? t('tasks.showLess') : t('tasks.showMore')}</button>
           )}
         </div>
@@ -96,7 +96,7 @@ export function TaskTimeline({ task, now }) {
   const T = useTheme();
   const t = useT();
   const events = task.events || (task.lastEvent ? [task.lastEvent] : []);
-  if (!events.length) return <div style={{ color: T.textMuted, fontSize: '0.74rem' }}>{t('tasks.noEvents')}</div>;
+  if (!events.length) return <div style={{ color: T.textMuted, fontSize: T.fontCaption }}>{t('tasks.noEvents')}</div>;
   return (
     <ul aria-label={t('tasks.timelineLabel')} style={{ margin: 0, padding: 0 }}>
       {events.map((ev, i) => <EventRow key={`${ev.at}-${i}`} ev={ev} now={now} />)}
@@ -168,7 +168,7 @@ export function TaskStatusActions({ task, tasks, showReopen = false, large = fal
 
 const smallBtn = (T, tone) => ({
   minHeight: '28px', padding: '3px 10px', borderRadius: T.radiusSm, cursor: 'pointer',
-  fontSize: '0.74rem', fontWeight: 600, fontFamily: T.fontSans,
+  fontSize: T.fontCaption, fontWeight: 600, fontFamily: T.fontSans,
   background: tone === 'accent' ? T.accentDim : 'transparent',
   color: tone === 'accent' ? T.accent : T.textSecondary,
   border: `1px solid ${tone === 'accent' ? T.borderAccent : T.border}`,
@@ -194,12 +194,12 @@ function CandidateRow({ candidate, label, onPick, large }) {
         ...(large ? { minHeight: '44px', justifyContent: 'center' } : {}),
       }}
     >
-      <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: large ? '0.84rem' : '0.74rem', color: T.textPrimary }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: large ? '0.84rem' : T.fontCaption, color: T.textPrimary }}>
         <span style={{ flex: 1, minWidth: 0, fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
-        <span style={{ color: T.textMuted, fontSize: large ? '0.72rem' : '0.66rem' }}>{t('tasks.score', { score: Math.round(candidate.score ?? 0) })}</span>
+        <span style={{ color: T.textMuted, fontSize: T.fontCaption }}>{t('tasks.score', { score: Math.round(candidate.score ?? 0) })}</span>
       </span>
-      {candidate.reasons?.length > 0 && <span className="task-candidate-reasons" style={{ fontSize: large ? '0.74rem' : '0.66rem', color: T.textSecondary }}>{candidate.reasons.join(' · ')}</span>}
-      {blocked && <span className="task-candidate-blockers" style={{ fontSize: large ? '0.74rem' : '0.66rem', color: T.textMuted }}>{candidate.blockers.join(' · ')}</span>}
+      {candidate.reasons?.length > 0 && <span className="task-candidate-reasons" style={{ fontSize: T.fontCaption, color: T.textSecondary }}>{candidate.reasons.join(' · ')}</span>}
+      {blocked && <span className="task-candidate-blockers" style={{ fontSize: T.fontCaption, color: T.textMuted }}>{candidate.blockers.join(' · ')}</span>}
     </button>
   );
 }
@@ -212,7 +212,7 @@ function AssignMenu({ task, tasks, activeSessions, onDone, large }) {
   const suggestion = tasks.suggestions[task.id];
   const pick = (target) => { tasks.assign(task, target); onDone(); };
   const sessions = assignableSessions(activeSessions);
-  const hint = { padding: '4px 8px', fontSize: large ? '0.78rem' : '0.7rem', color: T.textMuted };
+  const hint = { padding: '4px 8px', fontSize: large ? '0.78rem' : T.fontCaption, color: T.textMuted };
   const rowSize = large ? { minHeight: '44px', padding: '8px 10px', fontSize: '0.84rem' } : {};
   return (
     <div role="listbox" aria-label={t('tasks.assignMenuLabel')} style={{ marginTop: '6px', border: `1px solid ${T.border}`, borderRadius: T.radiusSm, background: T.bgCard, maxHeight: large ? undefined : '320px', overflowY: 'auto' }}>
@@ -234,7 +234,7 @@ function AssignMenu({ task, tasks, activeSessions, onDone, large }) {
             />
           ))}
           {suggestion && !suggestion.loading && suggestion.machines.length > 0 && (
-            <div style={{ padding: '4px 8px 0', fontSize: large ? '0.72rem' : '0.64rem', color: T.textMuted }}>{t('tasks.machinesForNewSession')}</div>
+            <div style={{ padding: '4px 8px 0', fontSize: T.fontCaption, color: T.textMuted }}>{t('tasks.machinesForNewSession')}</div>
           )}
           {suggestion && !suggestion.loading && orderCandidates(suggestion.machines).map(c => (
             <CandidateRow key={`m:${c.machineId}`} candidate={c} label={shortMachineId(c.machineId)} large={large} />
@@ -247,7 +247,7 @@ function AssignMenu({ task, tasks, activeSessions, onDone, large }) {
           onClick={() => pick({ machineId: s.machineId, sessionId: s.sessionId })}
           style={{
             display: 'block', width: '100%', textAlign: 'left', padding: '5px 8px', background: 'none', border: 'none',
-            borderTop: `1px solid ${T.border}`, cursor: 'pointer', color: T.textSecondary, fontSize: '0.74rem', fontFamily: T.fontMono,
+            borderTop: `1px solid ${T.border}`, cursor: 'pointer', color: T.textSecondary, fontSize: T.fontCaption, fontFamily: T.fontMono,
             ...rowSize,
           }}
         >{tasks.sessionLabel(s)}</button>

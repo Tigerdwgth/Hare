@@ -580,7 +580,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
 
   const tabBase = {
     display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0,
-    padding: '3px 9px', fontSize: '0.72rem', lineHeight: 1.6,
+    padding: '3px 9px', fontSize: T.fontCaption, lineHeight: 1.6,
     border: `1px solid ${T.border}`, borderRadius: 5, cursor: 'pointer',
     background: 'transparent', color: T.textSecondary, whiteSpace: 'nowrap',
   };
@@ -622,7 +622,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
                 background: online ? '#22c55e' : T.textMuted,
               }} />
               {h.label}
-              <span style={{ color: T.textMuted, fontSize: '0.66rem' }}>{count}</span>
+              <span style={{ color: T.textMuted, fontSize: T.fontCaption }}>{count}</span>
             </button>
           );
         })}
@@ -650,7 +650,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
       </div>
 
       <div style={{
-        position: 'absolute', bottom: 0, left: 0, right: 0, fontSize: '0.6rem',
+        position: 'absolute', bottom: 0, left: 0, right: 0, fontSize: T.fontCaption,
         color: T.textMuted, textAlign: 'center', padding: '2px', background: 'rgba(0,0,0,0.5)',
       }}>
         Pixel art inspired by{' '}

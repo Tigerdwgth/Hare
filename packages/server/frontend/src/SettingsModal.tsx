@@ -162,7 +162,7 @@ export default function SettingsModal({
           {tab === 'load' && (
             <section aria-label={t('settings.tabLoad')}>
               {rebalance}
-              <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '0.6rem' }}>
+              <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '0.6rem' }}>
                 {hasLoad ? t('settings.loadHint') : t('settings.noLoad')}
               </div>
               {hasLoad && machines.map(m => (

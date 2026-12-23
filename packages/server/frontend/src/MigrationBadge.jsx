@@ -24,7 +24,7 @@ export default function MigrationBadge({ badge, size = 'sm', onClick }) {
       style={{
         display: 'inline-flex', alignItems: 'center', gap: '3px',
         color, border: `1px solid ${color}`, borderRadius: '3px', padding: '0 3px',
-        fontSize: size === 'md' ? '0.66rem' : '0.58rem', flexShrink: 0, whiteSpace: 'nowrap',
+        fontSize: T.fontCaption, flexShrink: 0, whiteSpace: 'nowrap',
         maxWidth: size === 'md' ? '9rem' : '7rem', overflow: 'hidden', textOverflow: 'ellipsis',
         cursor: onClick ? 'pointer' : 'default',
         animation: badge.tone === 'accent' ? 'pulse 1.5s infinite' : undefined,

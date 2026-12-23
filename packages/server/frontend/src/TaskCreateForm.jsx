@@ -89,20 +89,20 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
         <textarea id="task-body" maxLength={TASK_BODY_MAX} rows={5} value={form.body} onChange={e => set({ body: e.target.value })} style={{ ...input, resize: 'vertical' }} />
       </div>
       <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-        <label style={{ fontSize: large ? '0.86rem' : '0.74rem', color: T.textSecondary }}>
+        <label style={{ fontSize: large ? '0.86rem' : T.fontCaption, color: T.textSecondary }}>
           {t('tasks.fieldPriority')}{' '}
           <select aria-label={t('tasks.fieldPriority')} value={form.priority} onChange={e => set({ priority: e.target.value })} style={{ ...input, width: 'auto' }}>
             {TASK_PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}
           </select>
         </label>
-        <label style={{ fontSize: '0.74rem', color: T.textSecondary, ...choice }}>
+        <label style={{ fontSize: T.fontCaption, color: T.textSecondary, ...choice }}>
           <input type="checkbox" aria-label={t('tasks.needMyReview')} checked={form.needReview} onChange={e => set({ needReview: e.target.checked })} style={box} />
           {t('tasks.needMyReview')}
         </label>
       </div>
       <fieldset style={{ border: `1px solid ${T.border}`, borderRadius: T.radiusSm, padding: '8px 10px', margin: 0 }}>
         <legend style={{ fontSize: label.fontSize, color: T.textMuted }}>{t('tasks.dispatchLegend')}</legend>
-        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '0.74rem', color: T.textSecondary }}>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: T.fontCaption, color: T.textSecondary }}>
           {DISPATCH_CHOICES.map(([v, key]) => (
             <label key={v} style={choice}>
               <input type="radio" name="task-dispatch" value={v} checked={form.dispatch === v} onChange={() => set({ dispatch: v })} style={box} />
@@ -120,7 +120,7 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
           </select>
         )}
         {form.dispatch === 'auto' && (
-          <div style={{ marginTop: '6px', fontSize: large ? '0.76rem' : '0.68rem', color: T.textMuted }}>{t('tasks.autoAssignHint')}</div>
+          <div style={{ marginTop: '6px', fontSize: large ? '0.76rem' : T.fontCaption, color: T.textMuted }}>{t('tasks.autoAssignHint')}</div>
         )}
       </fieldset>
       {tasks.list.length > 0 && <RelationFields large={large} list={tasks.list} links={form} set={set} />}

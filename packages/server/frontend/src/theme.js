@@ -12,6 +12,7 @@ import { accentBase, DEFAULT_ACCENT } from './accent/presets';
 const BASE = {
   successDim:   'rgba(16,185,129,0.15)',
   dangerDim:    'rgba(239,68,68,0.15)',
+  fontBadge:    '0.6875rem',   // 只给数字角标和窄条按钮下的名字用（docs/appearance.md）
   fontCaption:  '0.75rem',
   fontBody:     '0.875rem',
   fontTitle:    '1.0625rem',

@@ -65,7 +65,7 @@ export default function MessagesPanel({
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 12px', borderBottom: `1px solid ${T.border}` }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>{t('messages.panelTitle')}</div>
-          <div style={{ fontSize: '0.64rem', color: T.textMuted, marginTop: '2px' }}>{t('messages.panelSubtitle')}</div>
+          <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginTop: '2px' }}>{t('messages.panelSubtitle')}</div>
         </div>
         <button
           type="button" onClick={onClose} title={t('messages.closeTitle')} aria-label={t('messages.closeAria')}
@@ -84,14 +84,14 @@ export default function MessagesPanel({
               border: `1px solid ${kind === k.key ? T.borderAccent : 'transparent'}`,
               color: kind === k.key ? T.accent : T.textMuted,
               borderRadius: T.radiusPill, cursor: 'pointer', padding: '2px 10px',
-              fontSize: '0.7rem', fontFamily: T.fontSans,
+              fontSize: T.fontCaption, fontFamily: T.fontSans,
             }}
           >{t(k.labelKey)}</button>
         ))}
         {sessionFilter && (
           <span style={{
             display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: 'auto',
-            fontSize: '0.68rem', color: T.textSecondary, border: `1px solid ${T.border}`,
+            fontSize: T.fontCaption, color: T.textSecondary, border: `1px solid ${T.border}`,
             borderRadius: T.radiusPill, padding: '1px 4px 1px 8px', maxWidth: '60%',
           }}>
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('messages.onlySession', { session: sessionLabel(sessionFilter) })}</span>

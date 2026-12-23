@@ -192,7 +192,7 @@ export function LanguageSetting({ token, profile, onProfileSaved }: AccountProps
           ))}
         </div>
       </div>
-      {noteText && <div role="status" style={{ marginTop: '0.35rem', fontSize: '0.72rem', color: T.textMuted }}>{noteText}</div>}
+      {noteText && <div role="status" style={{ marginTop: '0.35rem', fontSize: T.fontCaption, color: T.textMuted }}>{noteText}</div>}
     </div>
   );
 }

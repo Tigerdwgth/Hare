@@ -42,7 +42,7 @@ export default function SessionGitChip({ session, size = 'sm' }) {
   if (!label) return null;
   const chip = {
     display: 'inline-flex', alignItems: 'center', gap: '3px', flex: '0 1 auto', minWidth: 0, maxWidth: '100%', overflow: 'hidden',
-    fontFamily: T.fontSans, fontSize: size === 'md' ? '0.68rem' : '0.62rem', fontWeight: 500,
+    fontFamily: T.fontSans, fontSize: T.fontCaption, fontWeight: 500,
   };
   const iconSize = size === 'md' ? 11 : 10;
   return (

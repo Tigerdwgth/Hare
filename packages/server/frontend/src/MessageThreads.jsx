@@ -33,7 +33,7 @@ export function StateChip({ state }) {
     <span
       data-thread-state={state}
       style={{
-        flexShrink: 0, whiteSpace: 'nowrap', fontSize: '0.62rem', fontWeight: 500,
+        flexShrink: 0, whiteSpace: 'nowrap', fontSize: T.fontCaption, fontWeight: 500,
         padding: '0 6px', borderRadius: T.radiusPill,
         color: c.color, background: c.background, border: `1px solid ${c.border}`,
       }}
@@ -73,12 +73,12 @@ function Bubble({ message, leftSide, sessionLabel, onOpenSession }) {
       data-message-id={message.id}
       style={{ display: 'flex', flexDirection: 'column', alignItems: leftSide ? 'flex-start' : 'flex-end', gap: '2px' }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.66rem', color: T.textMuted, maxWidth: '100%' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: T.fontCaption, color: T.textMuted, maxWidth: '100%' }}>
         {message.from ? <SessionName sessionRef={message.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
           : <span>{senderLabel(message, sessionLabel)}</span>}
         {message.auto && (
           <span title={t('messages.autoReplyTitle')} style={{
-            flexShrink: 0, border: `1px solid ${T.border}`, borderRadius: '3px', padding: '0 3px', fontSize: '0.6rem',
+            flexShrink: 0, border: `1px solid ${T.border}`, borderRadius: '3px', padding: '0 3px', fontSize: T.fontCaption,
           }}>{t('messages.autoReply')}</span>
         )}
         <span style={{ flexShrink: 0 }}>{formatTime(message.createdAt)}</span>
@@ -92,7 +92,7 @@ function Bubble({ message, leftSide, sessionLabel, onOpenSession }) {
       }}>{message.text}</div>
       <div
         data-message-status={message.status}
-        style={{ fontSize: '0.62rem', color: tone === 'failed' ? T.danger : T.textMuted }}
+        style={{ fontSize: T.fontCaption, color: tone === 'failed' ? T.danger : T.textMuted }}
       >{describeStatus(message)}</div>
     </div>
   );
@@ -125,7 +125,7 @@ export const ThreadHeader = memo(function ThreadHeader({ thread, sessionLabel, o
   const t = useT();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: 1 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, fontSize: '0.72rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, fontSize: T.fontCaption }}>
         <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden' }}>
           {thread.from ? <SessionName sessionRef={thread.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
             : <span>{senderLabel(thread.first, sessionLabel)}</span>}
@@ -138,13 +138,13 @@ export const ThreadHeader = memo(function ThreadHeader({ thread, sessionLabel, o
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
         <span style={{
-          flex: 1, minWidth: 0, color: T.textSecondary, fontSize: '0.72rem',
+          flex: 1, minWidth: 0, color: T.textSecondary, fontSize: T.fontCaption,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{thread.first.text}</span>
         {thread.messages.length > 1 && (
-          <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{t('messages.messageCount', { count: thread.messages.length })}</span>
+          <span style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }}>{t('messages.messageCount', { count: thread.messages.length })}</span>
         )}
-        <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{formatTime(thread.lastAt, today)}</span>
+        <span style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }}>{formatTime(thread.lastAt, today)}</span>
       </div>
     </div>
   );
@@ -171,5 +171,5 @@ export function TruncatedNote({ show }) {
   const T = useTheme();
   const t = useT();
   if (!show) return null;
-  return <div style={{ padding: '6px 10px', color: T.textMuted, fontSize: '0.66rem' }}>{t('messages.truncatedNote')}</div>;
+  return <div style={{ padding: '6px 10px', color: T.textMuted, fontSize: T.fontCaption }}>{t('messages.truncatedNote')}</div>;
 }

@@ -26,20 +26,20 @@
 .usage-overview article, .usage-chart, .usage-row { background: var(--usage-card); border-radius: var(--hare-radius); }
 .usage-overview article { padding: 16px; overflow-wrap: anywhere; }
 .usage-overview strong { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
-.usage-panel small { display: block; margin-top: 7px; color: var(--usage-muted); font-size: 11px; line-height: 1.5; }
+.usage-panel small { display: block; margin-top: 7px; color: var(--usage-muted); font-size: var(--hare-caption); line-height: 1.5; }
 .usage-chart { padding: 16px; margin-bottom: 22px; }
 .usage-trend svg { display: block; width: 100%; max-height: 230px; }
-.usage-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--usage-muted); font-size: 11px; }
+.usage-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--usage-muted); font-size: var(--hare-caption); }
 .usage-legend span { display: flex; align-items: center; gap: 5px; overflow-wrap: anywhere; }
 .usage-legend i { width: 10px; height: 10px; flex-shrink: 0; border-radius: 2px; }
 .usage-rows { display: grid; gap: 10px; }
 .usage-row-main { display: grid; grid-template-columns: minmax(140px,1.2fr) minmax(120px,1fr) minmax(100px,1fr) minmax(100px,1fr); align-items: center; gap: 12px; padding: 14px 16px; font-variant-numeric: tabular-nums; }
 .usage-row-name { min-width: 0; overflow-wrap: anywhere; }
 .usage-panel .usage-expand { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0; background: none; text-align: left; font-weight: 600; overflow-wrap: anywhere; }
-.usage-status { display: flex; align-items: center; gap: 5px; color: var(--usage-muted); font-size: 10px; margin-top: 6px; }
+.usage-status { display: flex; align-items: center; gap: 5px; color: var(--usage-muted); font-size: var(--hare-caption); margin-top: 6px; }
 .usage-status i { width: 6px; height: 6px; border-radius: 50%; }
 .usage-tokens { color: var(--usage-muted); }
-.usage-share { display: flex; gap: 8px; align-items: center; font-size: 11px; }
+.usage-share { display: flex; gap: 8px; align-items: center; font-size: var(--hare-caption); }
 .usage-share > div { height: 6px; background: var(--usage-hover); flex: 1; border-radius: 3px; overflow: hidden; }
 .usage-share i { display: block; height: 100%; }
 .usage-detail { padding: 16px; border-top: 1px solid var(--usage-border); }

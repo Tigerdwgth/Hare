@@ -126,8 +126,8 @@ function PresetSwatch({ id, checked, onPick }: { id: AccentPresetId; checked: bo
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         boxShadow: checked ? `0 0 0 2px ${T.bgPanel}, 0 0 0 4px ${shown.accent}` : 'none',
       }}>{checked && <Icon name="check" size={14} strokeWidth={2.25} />}</span>
-      <span style={{ fontSize: '0.72rem', color: checked ? T.textPrimary : T.textSecondary, fontWeight: checked ? 600 : 500, whiteSpace: 'nowrap' }}>{name}</span>
-      <span style={{ fontSize: '0.62rem', color: T.textMuted, minHeight: '0.8rem', whiteSpace: 'nowrap' }}>{note}</span>
+      <span style={{ fontSize: T.fontCaption, color: checked ? T.textPrimary : T.textSecondary, fontWeight: checked ? 600 : 500, whiteSpace: 'nowrap' }}>{name}</span>
+      <span style={{ fontSize: T.fontCaption, color: T.textMuted, minHeight: '0.8rem', whiteSpace: 'nowrap' }}>{note}</span>
     </button>
   );
 }
@@ -213,12 +213,12 @@ export function AccentSetting({ token, profile, onProfileSaved }: AccountProps) 
           style={{
             display: 'inline-flex', alignItems: 'center', gap: '5px',
             minHeight: T.controlSize, padding: '3px 10px', borderRadius: T.radiusSm, border: `1px solid ${T.border}`,
-            background: 'transparent', color: T.textSecondary, fontSize: '0.74rem', fontFamily: T.fontSans,
+            background: 'transparent', color: T.textSecondary, fontSize: T.fontCaption, fontFamily: T.fontSans,
             cursor: value === DEFAULT_ACCENT ? 'default' : 'pointer', opacity: value === DEFAULT_ACCENT ? 0.5 : 1,
           }}
         ><Icon name="restore" size={13} />{t('appearance.reset')}</button>
       </div>
-      <div style={{ margin: '0.25rem 0 0.6rem', fontSize: '0.72rem', color: T.textMuted }}>{t('appearance.accentHint')}</div>
+      <div style={{ margin: '0.25rem 0 0.6rem', fontSize: T.fontCaption, color: T.textMuted }}>{t('appearance.accentHint')}</div>
 
       <div
         role="radiogroup" aria-label={t('appearance.presets')}
@@ -252,17 +252,17 @@ export function AccentSetting({ token, profile, onProfileSaved }: AccountProps) 
         />
       </div>
       {invalid !== null && (
-        <div role="alert" style={{ marginTop: '0.35rem', fontSize: '0.72rem', color: T.danger }}>{t('appearance.invalidHex', { value: invalid })}</div>
+        <div role="alert" style={{ marginTop: '0.35rem', fontSize: T.fontCaption, color: T.danger }}>{t('appearance.invalidHex', { value: invalid })}</div>
       )}
       {T.accentAdjusted && (
-        <div data-testid="accent-adjusted" style={{ marginTop: '0.35rem', fontSize: '0.72rem', color: T.textMuted }}>
+        <div data-testid="accent-adjusted" style={{ marginTop: '0.35rem', fontSize: T.fontCaption, color: T.textMuted }}>
           {t.rich(mode === 'dark' ? 'appearance.adjustedDark' : 'appearance.adjustedLight', {
             fg: <Code color={T.accent}>{T.accent}</Code>,
             fill: <Code color={T.accentFill}>{T.accentFill}</Code>,
           })}
         </div>
       )}
-      {noteText && <div role="status" style={{ marginTop: '0.35rem', fontSize: '0.72rem', color: T.textMuted }}>{noteText}</div>}
+      {noteText && <div role="status" style={{ marginTop: '0.35rem', fontSize: T.fontCaption, color: T.textMuted }}>{noteText}</div>}
     </div>
   );
 }

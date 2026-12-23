@@ -229,7 +229,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
     <>
       <SessionTaskBadge taskIds={taskIds} onOpenTask={id => actions.current.onOpenTask(id)} T={T} />
       <ShowBadge session={session} />
-      {session.autoSpawned && <span style={{ color: T.accent, fontSize: '0.66rem' }}>{t('tasks.autoWorker')}</span>}
+      {session.autoSpawned && <span style={{ color: T.accent, fontSize: T.fontCaption }}>{t('tasks.autoWorker')}</span>}
       <MigrationBadge badge={migrationBadge} onClick={id => actions.current.onMigrate(machineId, session.sessionId, id)} />
       <SessionMessageBadge badge={msgBadge} onOpen={() => actions.current.onViewMessages(machineId, session.sessionId)} />
     </>
@@ -271,7 +271,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
           <span role="img" title={t('sessions.pinnedInFolder')} aria-label={t('sessions.pinnedInFolder')} data-folder-pinned
             style={{ color: T.textMuted, flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}><Icon name="pin" size={11} /></span>
         )}
-        <span className="sess-time" style={{ color: T.textMuted, fontSize: '0.65rem', flexShrink: 0 }}>{age}</span>
+        <span className="sess-time" style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }}>{age}</span>
         {touchUi && !editing && (
           <button
             type="button"
@@ -333,7 +333,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
         </div>
       </div>
       {/* 元信息整枚换行，路径保留可省略的独立空间。 */}
-      <div className="sess-meta" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 5px', minWidth: 0, fontSize: '0.72rem' }}>
+      <div className="sess-meta" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 5px', minWidth: 0, fontSize: T.fontCaption }}>
         {stopping && <span className="sess-stopping" role="status" style={{ color: T.danger }}>{t('sessions.stopping')}</span>}
         {phase !== 'idle' && <span className="sess-status-text" style={{ color: T.textSecondary }}>{sessionLightTitle(phase)}</span>}
         {isOpened && <span style={{ color: selected ? T.accent : T.textSecondary }}>{t(selected ? 'sessions.selected' : 'sessions.opened')}</span>}
@@ -345,7 +345,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
             title={t('sessions.machineChipTitle', { machine: machineId })}
             style={{
               color: T.textSecondary, border: `1px solid ${T.border}`, borderRadius: '3px',
-              padding: '0 3px', fontSize: '0.6rem', fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
+              padding: '0 3px', fontSize: T.fontCaption, fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
             }}>{shortMachineId(machineId)}</span>
         )}
         {!compact && <>
@@ -355,7 +355,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
         <div
           className="sess-cwd" dir="rtl"
           title={detailTitle}
-          style={{ flex: '1 1 3.5rem', minWidth: 0, textAlign: 'left', color: T.textMuted, fontSize: '0.68rem', fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          style={{ flex: '1 1 3.5rem', minWidth: 0, textAlign: 'left', color: T.textMuted, fontSize: T.fontCaption, fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
         >
           <bdi>{detail}</bdi>
         </div>
@@ -435,8 +435,8 @@ function GroupCounts({ sessions, current = false, T }) {
   const total = t('sessions.groupSessions', { count: sessions.length });
   return (
     <>
-      {current && <span className="group-detail" title={t('sessions.currentInPinned')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
-      <span title={total} style={{ ...COUNT_TEXT, fontSize: '0.7rem', color: T.textMuted }}>{total}</span>
+      {current && <span className="group-detail" title={t('sessions.currentInPinned')} style={{ fontSize: T.fontCaption, color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
+      <span title={total} style={{ ...COUNT_TEXT, fontSize: T.fontCaption, color: T.textMuted }}>{total}</span>
       <FolderStatus counts={countSessionPhases(sessions)} />
     </>
   );
@@ -576,7 +576,7 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
           style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: T.controlSize, minHeight: T.controlSize, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
         {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
         <FolderStatus counts={{ permission, question, done, working, idle }} />
-        <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: '0.7rem', flexShrink: 0 }}><Icon name="terminal" size={12} /> {total}</span>
+        <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }}><Icon name="terminal" size={12} /> {total}</span>
         {/* 指到这一行时盖在最右边的会话数上（sidebar.css） */}
         <button type="button" className="folder-add" aria-label={t('sessions.menuNewSubfolder')} title={t('sessions.menuNewSubfolder')}
           onPointerDown={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onStartCreateFolder(node.id); }}
@@ -660,7 +660,7 @@ function DropStrip({ drop, className, text, T }) {
         margin: '4px 0.3rem 2px', padding: '0.35rem 0.6rem', textAlign: 'center',
         border: `1px dashed ${drop.isOver ? T.accent : T.border}`, borderRadius: T.radiusSm,
         background: drop.isOver ? T.accentDim : 'transparent',
-        color: drop.isOver ? T.accent : T.textMuted, fontSize: '0.68rem',
+        color: drop.isOver ? T.accent : T.textMuted, fontSize: T.fontCaption,
       }}
     >{text}</div>
   );
@@ -692,7 +692,7 @@ function ProjectFolders({ tree, collapse, draggingFiled, draggingNested, active,
       ))}
       {callbacks.folderDraft?.parentId === null && <DraftFolderRow parentId={null} depth={0} callbacks={callbacks} T={T} />}
       {tree.rootFolders.length === 0 && tree.pinnedFolders.length === 0 && !callbacks.folderDraft && (
-        <div className="project-empty" style={{ padding: '0.3rem 0.6rem', color: T.textMuted, fontSize: '0.7rem' }}>
+        <div className="project-empty" style={{ padding: '0.3rem 0.6rem', color: T.textMuted, fontSize: T.fontCaption }}>
           {t('sessions.projectsEmpty')}
           <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => callbacks.onStartCreateFolder(null)}
             style={{ marginLeft: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, padding: '4px 6px', cursor: 'pointer' }}>
@@ -760,7 +760,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
         <Icon name="chevron-right" size={12} style={{ transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s' }} />
         <Icon name="user" size={13} />
         <span title={label} style={{ flex: 1, minWidth: GROUP_NAME_MIN, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.78rem', fontWeight: 700 }}>{label}</span>
-        {collapsed && containsActive && <span title={t('sessions.currentInGroup')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
+        {collapsed && containsActive && <span title={t('sessions.currentInGroup')} style={{ fontSize: T.fontCaption, color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
         <GroupCounts sessions={sessions} T={T} />
       </button>
       <div id={contentId} hidden={collapsed} className="hare-expand" style={{ paddingLeft: '0.5rem' }}>
@@ -973,7 +973,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
               border: `1px solid ${tab === key ? T.border : 'transparent'}`,
               borderRadius: T.radiusSm,
               color: tab === key ? T.textPrimary : T.textMuted,
-              cursor: 'pointer', fontSize: '0.72rem', fontWeight: tab === key ? 600 : 400,
+              cursor: 'pointer', fontSize: T.fontCaption, fontWeight: tab === key ? 600 : 400,
               fontFamily: T.fontSans, transition: 'background-color 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s, box-shadow 0.12s',
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
             }}
@@ -984,7 +984,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
                 background: tab === key ? T.accentDim : 'rgba(128,128,128,0.12)',
                 color: tab === key ? T.accent : T.textMuted,
                 borderRadius: T.radiusPill,
-                padding: '0 5px', fontSize: '0.62rem', fontWeight: 600,
+                padding: '0 5px', fontSize: T.fontBadge, fontWeight: 600,
               }}>{count}</span>
             )}
           </button>

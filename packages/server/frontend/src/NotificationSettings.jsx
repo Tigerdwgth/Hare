@@ -72,7 +72,7 @@ export default function NotificationSettings({ token }) {
 
   return (
     <Section T={T} title={t('notify.title')}>
-      <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '0.75rem' }}>
+      <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '0.75rem' }}>
         {t('notify.intro')}
       </div>
 
@@ -100,7 +100,7 @@ export default function NotificationSettings({ token }) {
         </div>
       )}
       {settings.devices.length > 0 && (
-        <div style={{ fontSize: '0.72rem', color: T.textMuted, marginTop: '-0.6rem', marginBottom: '0.9rem' }}>
+        <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginTop: '-0.6rem', marginBottom: '0.9rem' }}>
           {t('notify.devices', { count: settings.devices.length })}
         </div>
       )}
@@ -121,7 +121,7 @@ export default function NotificationSettings({ token }) {
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '0.9rem' }}>
-          <div style={{ fontSize: '0.72rem', color: T.textMuted }}>
+          <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>
             {t('notify.feishuHowTo')}
           </div>
           <input aria-label={t('notify.webhookAria')} placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/…" value={webhook}

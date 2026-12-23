@@ -5,7 +5,7 @@ Dashboard（桌面版 `/`、手机版 `/m`、登录页）有深色 / 浅色两�
 
 ## 设计语言
 
-- 正文使用 `T.fontSans` 的系统字体栈，依次为 `-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, "Segoe UI", sans-serif`。路径、命令和对齐的数据使用等宽字体。标题、正文和辅助信息分别使用 `fontTitle`、`fontBody`、`fontCaption`（17、14、12 px）。手机输入正文用 16 px。
+- 正文使用 `T.fontSans` 的系统字体栈，依次为 `-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, "Segoe UI", sans-serif`。路径、命令和对齐的数据使用等宽字体。标题、正文和辅助信息分别使用 `fontTitle`、`fontBody`、`fontCaption`（17、14、12 px）。界面文字不小于 12 px，只有数字角标和收起的侧栏里图标下的名字用 `fontBadge`（11 px）。手机输入正文用 16 px。
 - 按 4 pt 网格排版。图标与标签间留 4 pt，同组控件间留 8 pt，面板内边距用 12、16 或 24 pt。桌面可点击面积至少 28 × 28 px，触屏至少 44 × 44 px。图标在点击区域内居中，使用现有 Icon 的默认描边。
 - 小控件、控件组和弹窗使用 `radiusSm`、`radiusMd`、`radiusLg`（6、8、12 px）。计数徽标和状态标签使用 `radiusPill`。列表用层级底色、间距及单条细分隔线分组。
 - 页面、列表、表单分别使用 `bgBase`、`bgPanel`、`bgInput`。侧栏、菜单和弹窗使用 `material` 半透明底色配合 `backdrop-filter`，浮层使用 `shadow`，遮罩使用 `scrim`。终端面板及键盘条使用 `term*` 令牌。

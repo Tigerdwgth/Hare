@@ -28,7 +28,7 @@ function Section({ title, children }) {
   const T = useTheme();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-      <div style={{ fontSize: '0.7rem', color: T.textMuted }}>{title}</div>
+      <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{title}</div>
       {children}
     </div>
   );
@@ -37,7 +37,7 @@ function Section({ title, children }) {
 function Row({ label, children, mono }) {
   const T = useTheme();
   return (
-    <div style={{ display: 'flex', gap: '8px', fontSize: '0.74rem', minWidth: 0 }}>
+    <div style={{ display: 'flex', gap: '8px', fontSize: T.fontCaption, minWidth: 0 }}>
       <span style={{ color: T.textMuted, width: '72px', flexShrink: 0 }}>{label}</span>
       <span style={{ color: T.textSecondary, minWidth: 0, flex: 1, wordBreak: 'break-all', fontFamily: mono ? T.fontMono : undefined }}>{children}</span>
     </div>
@@ -50,7 +50,7 @@ function Notes({ items, tone, className, label }) {
   if (!items?.length) return null;
   const color = tone === 'danger' ? T.danger : tone === 'warning' ? T.warning : T.textSecondary;
   return (
-    <ul className={className} aria-label={label} style={{ margin: 0, paddingLeft: '1.1rem', fontSize: '0.74rem', color }}>
+    <ul className={className} aria-label={label} style={{ margin: 0, paddingLeft: '1.1rem', fontSize: T.fontCaption, color }}>
       {items.map((t, i) => <li key={i}>{t}</li>)}
     </ul>
   );
@@ -83,12 +83,12 @@ function CandidateList({ candidates, onPick, preselected }) {
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: T.textPrimary }}>
               <span style={{ fontWeight: 600 }}>{shortMachineId(c.machineId)}</span>
-              {c === top && <span className="migrate-recommended" style={{ color: T.accent, fontSize: '0.66rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}><Icon name="star" size={11} />{t('migrate.recommended')}</span>}
+              {c === top && <span className="migrate-recommended" style={{ color: T.accent, fontSize: T.fontCaption, display: 'inline-flex', alignItems: 'center', gap: '3px' }}><Icon name="star" size={11} />{t('migrate.recommended')}</span>}
               <span style={{ flex: 1 }} />
-              <span style={{ color: T.textMuted, fontSize: '0.68rem' }}>{t('migrate.score', { score: Math.round(c.score ?? 0) })}</span>
+              <span style={{ color: T.textMuted, fontSize: T.fontCaption }}>{t('migrate.score', { score: Math.round(c.score ?? 0) })}</span>
             </span>
-            {c.reasons?.length > 0 && <span className="migrate-candidate-reasons" style={{ fontSize: '0.68rem', color: T.textSecondary }}>{c.reasons.join(' · ')}</span>}
-            {blocked && <span className="migrate-candidate-blockers" style={{ fontSize: '0.68rem', color: T.danger }}>{c.blockers.join(' · ')}</span>}
+            {c.reasons?.length > 0 && <span className="migrate-candidate-reasons" style={{ fontSize: T.fontCaption, color: T.textSecondary }}>{c.reasons.join(' · ')}</span>}
+            {blocked && <span className="migrate-candidate-blockers" style={{ fontSize: T.fontCaption, color: T.danger }}>{c.blockers.join(' · ')}</span>}
           </button>
         );
       })}
@@ -133,7 +133,7 @@ function FileTable({ files, totalBytes }) {
     <Section title={t('migrate.filesTitle', { count: files.length, size: formatBytes(totalBytes) })}>
       <div className="migrate-files" style={{ border: `1px solid ${T.border}`, borderRadius: T.radiusSm, maxHeight: '150px', overflowY: 'auto' }}>
         {files.map((f, i) => (
-          <div key={`${f.kind}:${f.path}`} className="migrate-file" style={{ display: 'flex', gap: '8px', padding: '3px 8px', fontSize: '0.7rem', borderTop: i ? `1px solid ${T.border}` : 'none' }}>
+          <div key={`${f.kind}:${f.path}`} className="migrate-file" style={{ display: 'flex', gap: '8px', padding: '3px 8px', fontSize: T.fontCaption, borderTop: i ? `1px solid ${T.border}` : 'none' }}>
             <span style={{ color: T.textMuted, width: '9.5rem', flexShrink: 0 }}>{FILE_KIND_LABEL[f.kind] || f.kind}</span>
             <span title={f.path} style={{ flex: 1, minWidth: 0, fontFamily: T.fontMono, color: T.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'left' }}>{f.path}</span>
             <span style={{ color: T.textSecondary, flexShrink: 0 }}>{formatBytes(f.size)}</span>
@@ -163,7 +163,7 @@ function PlanView({ migration }) {
         <Section title={t('migrate.sectionBlockers')}><Notes items={plan.blockers} tone="danger" className="migrate-blockers" label={t('migrate.sectionBlockers')} /></Section>
       )}
       {!plan.blockers?.length && migration.state === 'planned' && (
-        <div style={{ fontSize: '0.7rem', color: T.textMuted }}>{t('migrate.confirmHint')}</div>
+        <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{t('migrate.confirmHint')}</div>
       )}
     </div>
   );
@@ -196,7 +196,7 @@ function StepProgress({ migration }) {
                   style={{ flex: 1, height: '5px', borderRadius: T.radiusPill, background: T.bgHover, overflow: 'hidden' }}>
                   <span style={{ display: 'block', width: `${pct}%`, height: '100%', background: T.accentFill, transition: 'width 0.3s' }} />
                 </span>
-                <span style={{ fontSize: '0.68rem', color: T.textMuted }}>{formatBytes(migration.progress.bytes)} / {formatBytes(migration.progress.totalBytes)}</span>
+                <span style={{ fontSize: T.fontCaption, color: T.textMuted }}>{formatBytes(migration.progress.bytes)} / {formatBytes(migration.progress.totalBytes)}</span>
               </span>
             )}
           </li>
@@ -247,11 +247,11 @@ function FailureView({ migration }) {
       )}
       {rollback?.manual && (
         <Section title={t('migrate.manualTitle')}>
-          <div className="migrate-manual" style={{ fontSize: '0.74rem', color: T.textPrimary, whiteSpace: 'pre-wrap', background: T.bgBase, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, padding: '6px 8px' }}>{rollback.manual}</div>
+          <div className="migrate-manual" style={{ fontSize: T.fontCaption, color: T.textPrimary, whiteSpace: 'pre-wrap', background: T.bgBase, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, padding: '6px 8px' }}>{rollback.manual}</div>
         </Section>
       )}
       {migration.state === 'failed' && (
-        <div style={{ fontSize: '0.7rem', color: T.textMuted }}>{t('migrate.failedHint')}</div>
+        <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{t('migrate.failedHint')}</div>
       )}
     </div>
   );
@@ -265,12 +265,12 @@ function EventList({ events, now }) {
   return (
     <div>
       <button type="button" aria-expanded={open} onClick={() => setOpen(v => !v)}
-        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: T.textMuted, fontSize: '0.7rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: T.textMuted, fontSize: T.fontCaption, display: 'inline-flex', alignItems: 'center', gap: '3px' }}
       ><Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />{t('migrate.eventLog', { count: events.length })}</button>
       {open && (
         <ul className="migrate-events" style={{ listStyle: 'none', margin: '4px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
           {events.map((e, i) => (
-            <li key={i} style={{ display: 'flex', gap: '8px', fontSize: '0.7rem' }}>
+            <li key={i} style={{ display: 'flex', gap: '8px', fontSize: T.fontCaption }}>
               <span style={{ color: T.textMuted, flexShrink: 0 }}>{formatEventTime(e.at, now)}</span>
               <span style={{ color: T.textSecondary, wordBreak: 'break-word' }}>{e.text || e.kind}</span>
             </li>
@@ -373,7 +373,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
         <span style={{ fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {shortMachineId(session.machineId)}/{session.title || session.sessionId}
         </span>
-        {session.agent && <span style={{ fontSize: '0.68rem', color: T.textMuted }}>{session.agent}{session.conversationId ? ` · ${shortConversationId(session.conversationId)}` : ''}</span>}
+        {session.agent && <span style={{ fontSize: T.fontCaption, color: T.textMuted }}>{session.agent}{session.conversationId ? ` · ${shortConversationId(session.conversationId)}` : ''}</span>}
         <span style={{ flex: 1 }} />
         <button type="button" onClick={onClose} title={t('migrate.closeTitle')} aria-label={t('migrate.closeDialog')}
           style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px' }}><Icon name="close" size={16} /></button>

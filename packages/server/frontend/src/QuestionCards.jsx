@@ -68,7 +68,7 @@ function QuestionCard({ q, state, onAnswer, sessionLabel, onOpenSession, size })
         fontFamily: T.fontSans, color: T.textPrimary, wordBreak: 'break-word',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: md ? '0.78rem' : '0.7rem', color: T.textSecondary }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: md ? '0.78rem' : T.fontCaption, color: T.textSecondary }}>
         <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: T.danger, flexShrink: 0 }} />
         {onOpenSession ? (
           <button
@@ -103,7 +103,7 @@ function QuestionCard({ q, state, onAnswer, sessionLabel, onOpenSession, size })
         <button type="button" disabled={pending || !text.trim()} onClick={submitText} style={{ ...btn, flexShrink: 0 }}>{t('messages.send')}</button>
       </div>
       {state?.error && (
-        <div role="alert" style={{ fontSize: '0.72rem', color: T.danger }}>{ERROR_KEYS[state.error] ? t(ERROR_KEYS[state.error]) : t('messages.answerFailed', { error: state.error })}</div>
+        <div role="alert" style={{ fontSize: T.fontCaption, color: T.danger }}>{ERROR_KEYS[state.error] ? t(ERROR_KEYS[state.error]) : t('messages.answerFailed', { error: state.error })}</div>
       )}
     </div>
   );
