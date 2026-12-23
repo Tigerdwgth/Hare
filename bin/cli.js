@@ -24,13 +24,6 @@ const { sessionEnv } = require('../lib/legacy-names');
 const { removeOurHooks } = require('../lib/claude-hooks');
 const { addWizardHooks, installStatusHooks, removeStatusHooks } = require('../lib/agent-hooks');
 
-// `msg` / `task` / `machines` 子命令走本机 socket（msg 还要从 stdin 读消息正文），不能让交互向导的 readline 先把 stdin 占住；
-// `agents` 可以在后台运行，占着 stdin 的 readline 会让进程不退出
-// `zmx` 把终端原样交给 zmx（attach 要独占 stdin）；`doctor` / `setup` / `upgrade` / `server` 由安装脚本在 `curl | sh` 里调用，
-// 那时 stdin 是脚本本身，不能被 readline 读走（要输入密码时各自开不回显的读取）
-const rl = ['pair', 'quota', 'msg', 'show', 'docs', 'task', 'machines', 'agents', 'annotations', 'zmx', 'doctor', 'setup', 'join', 'upgrade', 'server'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
-const ask = (q) => new Promise((r) => rl.question(q, r));
-
 // ---- crontab 自启动管理（行的生成与增删在 lib/crontab.js，带单测）----
 const {
   CRONTAB_MARKER, buildCrontabLines: buildCrontabLinesFor, stripOurCrontabLines, crontabWithOurLines,
@@ -87,7 +80,17 @@ function readClaudeSettingsOrExit(file) {
   }
 }
 
+/** 只有向导要逐行提问。stdin 在这里才打开：别的命令要么自己读它（不回显的密码、附着终端、`curl | sh`），要么跑完就该退出。 */
 async function main() {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    await runWizard((q) => new Promise((r) => rl.question(q, r)));
+  } finally {
+    rl.close();
+  }
+}
+
+async function runWizard(ask) {
   console.log('\n🔔 Hare（狡兔）安装向导\n');
   console.log('本工具为 Claude Code 配置 hooks，并接入 Web Dashboard。\n');
 
@@ -169,8 +172,6 @@ async function main() {
   if (enableCron.trim().toLowerCase() === 'y') {
     installCrontab();
   }
-
-  rl.close();
 }
 
 /**
@@ -343,7 +344,6 @@ if (args[0] === 'msg') {
     console.log('已经装了 hare 的机器：');
     console.log(`  hare join ${joinArgs}`);
     console.log(machineId ? '' : '（机器名默认取新机器的主机名，要换名字在末尾加 --machine-id <名字>）\n');
-    rl.close();
   })().catch((e) => { console.error(`❌ 签发失败: ${e.message}`); process.exit(1); });
 
 // ── hare service：把 daemon 交给系统托管 ──────────────
@@ -368,8 +368,6 @@ if (args[0] === 'msg') {
     console.error(`❌ ${e.message}`);
     process.exit(1);
   }
-  rl.close();
-
 } else if (args.includes('--daemon')) {
   const { loadConfig } = require('../lib/config');
   const cfg = loadConfig();
@@ -386,9 +384,6 @@ if (args[0] === 'msg') {
     const { startDaemon } = require('../lib/daemon');
     // --foreground 由 launchd/systemd 的 unit 用；人和脚本直接敲 start 时默认脱离到后台
     startDaemon({ foreground: args.includes('--foreground') })
-      // 前台模式里 daemon 自己的定时器/连接会把事件循环撑住；后台模式下这里关掉
-      // 顶层那个 readline 之后进程就该退出 —— 不关它会一直挂着等 stdin。
-      .then(() => rl.close())
       .catch(e => {
         console.error('启动失败:', e.message);
         process.exit(1);
@@ -396,7 +391,6 @@ if (args[0] === 'msg') {
   } else if (sub === 'stop') {
     const { stopDaemon } = require('../lib/daemon');
     stopDaemon();
-    rl.close();
   } else {
     const { isRunning, readPidFile, getLogPath } = require('../lib/daemon');
     const running = isRunning();
@@ -405,7 +399,6 @@ if (args[0] === 'msg') {
     console.log(`日志: ${getLogPath()}`);
     printTerminalBackend();
     console.log('完整自检（Node、托管、relay 连通与令牌、hook、磁盘）: hare doctor');
-    rl.close();
   }
 } else if (args.includes('--server')) {
   const { loadConfig, getBaseDir } = require('../lib/config');
@@ -509,7 +502,6 @@ if (args[0] === 'msg') {
   (removing ? removeMessaging() : installMessaging()).then((result) => {
     console.log(removing ? '会话间消息 MCP 已卸载：' : '会话间消息 MCP 已注册：', result);
     if (!removing) console.log('已开的 agent 会话需要重开才能看到 hare_* 工具；命令行入口 `hare msg` 随时可用。');
-    rl.close();
   }).catch((error) => {
     console.error(`${removing ? '卸载' : '注册'}失败:`, error.message);
     process.exit(1);
@@ -518,7 +510,6 @@ if (args[0] === 'msg') {
   installStatusHooks({ statusScript: path.join(require('../lib/paths').repoRoot(), 'hooks', 'status.js') }).then((result) => {
     console.log('工作状态上报：', result);
     console.log('已开的 Claude Code 会话下次工具调用时自动生效；已开的 Codex、OpenCode 会话需要重开。');
-    rl.close();
   }).catch((error) => {
     console.error('安装失败:', error.message);
     process.exit(1);

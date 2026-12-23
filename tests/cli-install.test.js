@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
+const pty = require('node-pty');
 
 const {
   CRONTAB_MARKER, buildCrontabLines, stripOurCrontabLines, crontabWithOurLines,
@@ -54,6 +55,38 @@ test('配置仍选 tmux 且找不到 zmx 时，daemon 启动错误直接给出�
   assert.strictEqual(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr.split('\n')[0], /需要安装 zmx ≥ 1\.0\.0/);
   assert.match(result.stderr, /PATH 里找不到 zmx/);
+});
+
+/** 在真终端（PTY）里跑一条命令，返回屏幕输出与退出码；到时还没退出的按 PID 结束，退出码记 null。reply 在提示出现后敲进去。 */
+function runInTerminal(args, box, { prompt, reply } = {}) {
+  return new Promise((resolve) => {
+    const env = { ...process.env, HOME: box.home, HARE_HOME: box.hare };
+    delete env.HARE_PASSWORD;
+    const term = pty.spawn(process.execPath, [CLI, ...args], { cols: 200, rows: 40, cwd: box.root, env });
+    let output = '';
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; term.kill('SIGKILL'); }, 10_000);
+    term.onData((d) => {
+      output += d;
+      if (reply && output.includes(prompt)) { term.write(`${reply}\r`); reply = null; }
+    });
+    term.onExit(({ exitCode }) => { clearTimeout(timer); resolve({ output, code: timedOut ? null : exitCode }); });
+  });
+}
+
+test('终端里：一次性命令打印完就退出；invite 输密码不回显', async () => {
+  const box = sandbox();
+  try {
+    const status = await runInTerminal(['--server', 'status'], box);
+    assert.match(status.output, /Server 状态/);
+    assert.strictEqual(status.code, 0, `没有退出：${status.output}`);
+    const invite = await runInTerminal(['invite', '--server', 'http://127.0.0.1:1', '--user', 'admin'], box, { prompt: 'admin 的密码: ', reply: 'sekret' });
+    assert.strictEqual(invite.code, 1, invite.output);
+    assert.match(invite.output, /签发失败/);
+    assert.doesNotMatch(invite.output, /sekret/, '密码显示在屏幕上了');
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
 });
 
 /**
