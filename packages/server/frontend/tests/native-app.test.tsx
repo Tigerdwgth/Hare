@@ -131,6 +131,24 @@ test('登录被撤销（续期回 401）：app 里那张也删掉', async () => 
   expect(app.ticket).toBeNull();
 });
 
+test('app 没删掉旧票：说出来；再登录成功，这句话就不留着', async () => {
+  const app = new StandInApp('android');
+  app.ticket = { token: ticketFor('alice'), username: 'alice' };
+  app.refuse = 'ticket.clear';
+  answers['/api/session/refresh'] = () => Response.json({ error: 'Invalid token' }, { status: 401 });
+  await boot(app);
+  expect(loginShown()).toBe(true);
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('没删掉');
+
+  const next = ticketFor('alice', 'next');
+  answers['/api/login'] = () => Response.json({ token: next });
+  answers['/api/session/refresh'] = () => Response.json({}, { status: 503 });   // 续期成功也会清掉它，这里不让它帮忙
+  await signInAs('alice');
+  expect(loginShown()).toBe(false);
+  expect(app.ticket!.token).toBe(next);
+  expect(host.textContent).not.toContain('没删掉');
+});
+
 test('app 存不进去：说明下次要重新登录，这次照常用，不改存进网页', async () => {
   const app = new StandInApp('android');
   app.refuse = 'ticket.set';

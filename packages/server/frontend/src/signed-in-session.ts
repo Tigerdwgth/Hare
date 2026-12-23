@@ -42,6 +42,7 @@ export function useSignedInSession() {
   const [signOutError, setSignOutError] = useState('');
   function login(ticket: string) {
     setSignOutError('');
+    setError(null);
     signIn(ticket)?.catch(notStored);
   }
   /** 用户点的「退出登录」：先关掉这台设备的推送（否则上一个账号的通知还会送来）再退出；没关成也退出，原因留给登录页显示。 */
