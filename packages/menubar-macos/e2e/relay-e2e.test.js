@@ -13,6 +13,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const net = require('node:net');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -88,15 +89,15 @@ const PROBE_CONFIG = {
 
 /** probe 进程：stdout 每行一个 JSON 事件 */
 class Probe {
-  constructor() {
+  constructor({ relayPort = port, args = '' } = {}) {
     this.events = [];
     this.exited = null;
-    const server = `http://${RELAY_HOST}:${port}/`;
+    const server = `http://${RELAY_HOST}:${relayPort}/`;
     // 默认配置不排除任何人，排除规则由这份配置显式给。probe 可能在另一台机器上，配置文件就在 probe 那头现写
     // （JSON 里没有单引号，可以直接放进单引号里），probe 退出后删掉。
     const cfg = `\${TMPDIR:-/tmp}/hare-menubar-e2e-config-${crypto.randomBytes(6).toString('hex')}.json`;
     const cmd = `printf '%s' '${JSON.stringify(PROBE_CONFIG)}' > "${cfg}" && `
-      + `HARE_PROBE_PASSWORD=${ADMIN_PASS} ${PROBE_BIN} --server ${server} --username admin --config "${cfg}"; rc=$?; rm -f "${cfg}"; exit $rc`;
+      + `HARE_PROBE_PASSWORD=${ADMIN_PASS} ${PROBE_BIN} --server ${server} --username admin --config "${cfg}" ${args}; rc=$?; rm -f "${cfg}"; exit $rc`;
     this.proc = PROBE_SSH
       ? spawn('ssh', ['-T', '-o', 'BatchMode=yes', PROBE_SSH, cmd], { stdio: ['pipe', 'pipe', 'inherit'] })
       : spawn('/bin/sh', ['-c', cmd], { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -168,6 +169,44 @@ after(async () => {
   server?.closeAllConnections();
   await new Promise((r) => (server ? server.close(() => r()) : r()));
   fs.rmSync(TMP, { recursive: true, force: true });
+});
+
+/** 转发到 relay 的 TCP 代理。freeze()：已有的连接留着、但不再送任何数据（对端机器消失、relay 卡死时就是这样）；新连接照常。 */
+async function startProxy() {
+  const pairs = [];
+  const proxy = net.createServer((client) => {
+    const upstream = net.connect(port, '127.0.0.1');
+    pairs.push({ client, upstream });
+    for (const [from, to] of [[client, upstream], [upstream, client]]) {
+      from.pipe(to);
+      from.on('error', () => {});
+      from.on('close', () => to.destroy());
+    }
+  });
+  await new Promise((r) => proxy.listen(0, RELAY_HOST === '127.0.0.1' ? '127.0.0.1' : '0.0.0.0', r));
+  return {
+    port: proxy.address().port,
+    freeze() {
+      for (const { client, upstream } of pairs.splice(0)) {
+        for (const s of [client, upstream]) { s.unpipe(); s.pause(); s.removeAllListeners('close'); }
+      }
+    },
+    close() { proxy.close(); for (const { client, upstream } of pairs) { client.destroy(); upstream.destroy(); } },
+  };
+}
+
+test('连接无声断掉：ping 等不到回应就判断线并重连，不会一直停在旧状态', { timeout: 60_000 }, async (t) => {
+  const mini = await machine('workbox', [S('mine', '/Users/kai/Hare')]);
+  const proxy = await startProxy();
+  const probe = new Probe({ relayPort: proxy.port, args: '--ping-interval 1' });
+  t.after(() => { if (probe.exited === null) probe.proc.kill(); proxy.close(); mini.close(); });
+  await probe.waitLight('idle', '连上', (e) => e.sessions.length === 1);
+  await sleep(3500);
+  assert.ok(!probe.events.some((e) => e.state === 'retrying'), '安静但活着的连接不会被断开');
+  const m = probe.mark();
+  proxy.freeze();
+  await probe.waitFor((e) => e.event === 'state' && e.state === 'retrying', '发现连接已死', { from: m, ms: 5000 });
+  await probe.waitFor((e) => e.event === 'state' && e.state === 'connected', '重连成功', { from: m });
 });
 
 test('菜单栏核心连真 relay：灯色、排除规则、做完未看、换机、断线重连、票失效', { timeout: 120_000 }, async () => {

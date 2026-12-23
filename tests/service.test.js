@@ -57,6 +57,18 @@ test('launchd plist 一律声明 ProcessType=Interactive —— 不写会被系�
   }
 });
 
+test('relay 的托管单元写明 HARE_HOME —— 不写的话自定义目录的 config.json 对 relay 不起作用', () => {
+  const before = process.env.HARE_HOME;
+  process.env.HARE_HOME = '/data/hare';
+  try {
+    const spec = svc.relaySpec({ dbPath: '/data/hare/relay/users.db', port: 3000, host: '0.0.0.0' });
+    assert.ok(spec.launchd.includes('<key>HARE_HOME</key><string>/data/hare</string>'));
+    assert.match(spec.systemd, /^Environment=HARE_HOME=\/data\/hare$/m);
+  } finally {
+    if (before === undefined) delete process.env.HARE_HOME; else process.env.HARE_HOME = before;
+  }
+});
+
 test('旧 plist 原地补 ProcessType：没有就加、不是 Interactive 就改，其余内容一个字节不动', () => {
   const current = svc.buildLaunchdPlist({ node: '/usr/local/bin/node', cli: '/repo/bin/cli.js', home: '/home/u/.hare', env: { PATH: '/opt/tools/bin:/usr/bin' } });
   const line = '  <key>ProcessType</key><string>Interactive</string>\n';

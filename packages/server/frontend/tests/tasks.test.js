@@ -57,9 +57,15 @@ describe('归并 relay 消息', () => {
     expect(applyTaskMessage(s, { type: 'task_error', error: { code: 'bad_request' } })).toBe(s);
   });
 
-  test('mergeTask：版本推进后摘要不带旧事件（旧事件已过时）', () => {
-    const prev = { ...summary({ version: 1 }), events: [{ at: T0, actor: 'alice', kind: 'created' }] };
-    expect(mergeTask(prev, summary({ version: 2 })).events).toBeUndefined();
+  test('mergeTask：摘要不冲掉已有事件，并记下事件属于哪个版本；拿到全量后以全量为准', () => {
+    const events = [{ at: T0, actor: 'alice', kind: 'created' }];
+    let t = mergeTask({ ...summary({ version: 1 }), events }, summary({ version: 2 }));
+    expect(t).toMatchObject({ version: 2, events, eventsVersion: 1 });
+    t = mergeTask(t, summary({ version: 4 }));
+    expect(t).toMatchObject({ version: 4, events, eventsVersion: 1 });
+    const full = { ...summary({ version: 4 }), events: [...events, { at: T0 + 1, actor: 'alice', kind: 'note' }] };
+    expect(mergeTask(t, full)).toBe(full);
+    expect(mergeTask(full, summary({ version: 4 })).eventsVersion).toBe(4);
   });
 });
 

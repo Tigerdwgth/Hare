@@ -113,13 +113,13 @@ export const EMPTY_TASK_STATE = Object.freeze({ loaded: false, tasks: {}, worker
 
 /**
  * 同一任务的新旧两份合成一份：版本旧的不覆盖新的（get_task 的回执可能晚于变更推送）；
- * 同版本时摘要（没有 events）不冲掉已经拿到的完整事件。
+ * 摘要（没有 events）不冲掉已经拿到的事件，eventsVersion 记下这些事件属于哪个版本，详情据此决定要不要重取。
  */
 export function mergeTask(prev, next) {
   if (!next) return prev;
   if (!prev) return next;
   if ((prev.version ?? 0) > (next.version ?? 0)) return prev;
-  if (!next.events && prev.events && prev.version === next.version) return { ...next, events: prev.events };
+  if (!next.events && prev.events) return { ...next, events: prev.events, eventsVersion: prev.eventsVersion ?? prev.version };
   return next;
 }
 

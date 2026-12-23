@@ -372,10 +372,6 @@ CSS 里的资源、视频音频、页间跳转都不行，正文上限 8 MB）�
 `hooks/status.js` 把 `AskUserQuestion` / `ExitPlanMode` / `request_user_input` 的 `PreToolUse` 判成「等你确认」，测试是拿 hook 输入真跑 `hooks/status.js` 做的。
 还没在真的 Claude、Codex 会话里各触发一次提问框，核对灯变红、答完变回黄。Codex 那边尤其要确认 hook 输入里的 `tool_name` 确实是 `request_user_input`。
 
-### 「完成 · 等你」已读跨端同步
-
-菜单栏点开菜单算看过、Dashboard 打开终端算看过，两边各记各的。要同步得由 relay 按用户记一份「已看到哪次 Stop」，随 `active_sessions` 投影下发。
-
 ## 手机 / 飞书通知
 
 设计见 [notifications.md](notifications.md)。
@@ -523,8 +519,7 @@ relay 是纯 JS、没有原生依赖，容器化最容易，但本机没有 Dock
 
 - Claude `settings.json` / Codex `hooks.json` 里旧路径的 hook 只是被认作「已经装过」，路径不会自动改写到新目录（现在靠软链接 + 手工 `sed`）。
 - 旧的 launchd / systemd 服务、crontab 里旧的标记注释行不会自动卸；OpenCode 的旧 MCP 条目只能提示手动删（它没有 remove 子命令）。
-- 菜单栏的 Swift 单测（`packages/menubar-macos/Tests/`）改名和改默认值之后只编译过库与两个可执行目标，还没有在装了 Xcode 的机器上跑过；
-  `packages/menubar-macos/e2e/relay-e2e.test.js` 第 2 步对菜单顺序的断言与现在的排序规则（置顶在上、其余按创建先后）对不上，在改名之前就是失败的。
+- 菜单栏的 Swift 单测（`packages/menubar-macos/Tests/`）改名和改默认值之后只编译过库与两个可执行目标，还没有在装了 Xcode 的机器上跑过。
 
 ### 状态与代码分离
 

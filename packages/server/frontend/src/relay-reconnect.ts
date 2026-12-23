@@ -65,7 +65,7 @@ function createSocket(ticket: string): WebSocket {
   // 打出来等于把 30 天有效的登录票留在控制台、截图和用户贴过来的排障日志里
   console.log('[relay] WebSocket connecting to:', endpoint);
   // ownOnly 随握手带上（原因见 relay.js 的浏览器连接处）。直接读偏好：切开关时同步写了它，桌面和手机也用同一份
-  const socket = new WebSocket(`${endpoint}?token=${encodeURIComponent(ticket)}&ownOnly=${loadHideOthers() ? '1' : '0'}&capability=session-delta%2F1`);
+  const socket = new WebSocket(`${endpoint}?token=${encodeURIComponent(ticket)}&ownOnly=${loadHideOthers() ? '1' : '0'}&capability=session-delta%2F1&capability=task-summary%2F1`);
   socket.onerror = event => console.error('[relay] WebSocket error:', event);
   return socket;
 }

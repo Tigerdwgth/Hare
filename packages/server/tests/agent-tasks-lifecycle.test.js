@@ -329,6 +329,34 @@ test('跟随 conversationId：同一对话出现在新会话（agents restore �
   } finally { h.closeAll(); f.restore(); }
 });
 
+test('任务变化：声明 task-summary/1 的页面只收摘要，get_task 仍拿全部事件；旧页面照旧收全量；子任务变化推父任务也一样', async () => {
+  const page = await h.browser('alice', { capabilities: ['task-summary/1'] });
+  const oldPage = await h.browser('alice');
+  try {
+    const parent = (await page.req('create_task', { title: '总任务' })).task;
+    let task = (await page.req('create_task', { title: '子任务', parentId: parent.id })).task;
+    for (let i = 0; i < 5; i++) {
+      task = (await page.req('update_task', { taskId: task.id, ifVersion: task.version, note: `${i}`.repeat(4000), status: i % 2 ? 'todo' : 'canceled' })).task;
+    }
+    await sleep(30);
+    page.msgs.length = 0;
+    oldPage.msgs.length = 0;
+    const sent = (await page.req('update_task', { taskId: task.id, ifVersion: task.version, status: 'todo', note: '好' })).task;
+    const pushed = (b, id) => b.msgs.filter((m) => m.type === 'task' && m.task.id === id).at(-1);
+    await waitFor(() => pushed(page, parent.id) && pushed(oldPage, parent.id), '两个页面都收到推送');
+    for (const id of [task.id, parent.id]) {
+      assert.equal(pushed(page, id).task.events, undefined);
+      assert.ok(Array.isArray(pushed(oldPage, id).task.events));
+      assert.equal(pushed(page, id).task.version, pushed(oldPage, id).task.version);
+    }
+    assert.deepEqual(pushed(page, task.id).task.lastEvent, sent.events.at(-1));
+    assert.ok(JSON.stringify(pushed(page, task.id)).length < 2000);
+    assert.deepEqual(pushed(oldPage, task.id).task.events, sent.events);
+    const got = await page.req('get_task', { taskId: task.id }, ['task']);
+    assert.deepEqual(got.task.events, sent.events);
+  } finally { page.terminate(); oldPage.terminate(); }
+});
+
 test('machine_stats：存在机器表、按看的人投影忙闲数（只数自己看得见的会话）；machine_list 带 stats / load / capabilities；旧 daemon 为 null；断线即清', async () => {
   const mMix = await h.machine('mMix', [S('ma', { phase: 'running' }), S('mb'), S('free', { phase: 'waiting' })]);
   const mOld = await h.machine('mOld', [S('o1')], { capabilities: [] });

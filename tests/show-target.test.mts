@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { validateLocalDocument } from '../lib/local-document.mts';
 import { resolveShowTarget } from '../lib/show-target.mts';
 
 test('show resolves documents, line numbers, directory indexes and document links before publishing', async t => {
@@ -29,6 +30,12 @@ test('show resolves documents, line numbers, directory indexes and document link
   fs.symlinkSync(path.join(cwd, '.private', 'data.html'), path.join(cwd, 'alias.html'));
   await assert.rejects(resolve('alias.html'), { code: 'access_denied' });
   await assert.rejects(resolveShowTarget({ cwd, target: 'board/index.html' }, { blockedSystemPaths: [board] }), { code: 'access_denied' });
+  // 黑名单目录里的单个文件链接到别处：从黑名单目录进去同样拒绝
+  const vault = path.join(cwd, 'vault');
+  fs.mkdirSync(vault);
+  fs.symlinkSync(path.join(cwd, 'notes.markdown'), path.join(vault, 'linked.md'));
+  await assert.rejects(resolveShowTarget({ cwd, target: 'vault/linked.md' }, { blockedSystemPaths: [vault] }), { code: 'access_denied' });
+  assert.throws(() => validateLocalDocument(path.join(vault, 'linked.md'), { blockedSystemPaths: [vault] }), { code: 'access_denied' });
 });
 
 test('terminal candidates follow the open rules, including files outside the session project', async t => {

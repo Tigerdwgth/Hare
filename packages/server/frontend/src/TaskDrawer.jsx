@@ -1,15 +1,14 @@
-import { useEffect } from 'react';
 import { useTheme } from './theme';
 import { taskStatusLabel, formatEventTime, requirementsText } from './tasks';
 import { PriorityTag, SessionChip, TaskTimeline, TaskStatusActions, TaskAssignActions } from './TaskParts';
-import { reviewerText } from './task-ui';
+import { reviewerText, useTaskHistory } from './task-ui';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 import { RelationEditor } from './TaskRelations';
 import { useEscape } from './useDialogFocus';
 
 // 看板右侧的任务抽屉（docs/agent-tasks.md 6.1）：正文、事件时间线、操作。
-// 打开时发 get_task 拿全部事件（看板列表里的是不带 events 的摘要）。
+// 事件由 get_task 取（看板列表和变更推送里的都是不带 events 的摘要）。
 
 function MetaRow({ label, children }) {
   const T = useTheme();
@@ -29,9 +28,8 @@ function MetaRow({ label, children }) {
 export default function TaskDrawer({ task, tasks, username, activeSessions, now, onOpenSession, onClose }) {
   const T = useTheme();
   const t = useT();
-  const { getTask } = tasks;
 
-  useEffect(() => { getTask(task.id); }, [task.id, getTask]);
+  useTaskHistory(task, tasks.getTask);
   useEscape(onClose);
 
   const reviewer = reviewerText(task, tasks);

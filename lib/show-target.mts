@@ -29,7 +29,7 @@ export async function resolveShowTarget({ target, cwd, title }: ShowRequest, acc
   const given = typed.startsWith('~/') ? path.join(os.homedir(), typed.slice(2)) : path.resolve(cwd, typed);
   try {
     const real = await fs.promises.realpath(given);
-    if (fileAccess.isBlockedPath(real, access)) throw new DaemonError('access_denied', 'Access denied');
+    if (fileAccess.isBlockedRequest(given, access)) throw new DaemonError('access_denied', 'Access denied');
     const directory = (await fs.promises.stat(real)).isDirectory();
     const entry = directory ? path.join(given, 'index.html') : given;
     const file = await fs.promises.realpath(entry).catch((error: NodeJS.ErrnoException) => {

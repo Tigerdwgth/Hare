@@ -17,5 +17,6 @@ let package = Package(
     .executableTarget(name: "HareMenuBar", dependencies: ["HareMenuCore"]),
     .executableTarget(name: "hare-menubar-probe", dependencies: ["HareMenuCore"]),
     .testTarget(name: "HareMenuCoreTests", dependencies: ["HareMenuCore"]),
+    .testTarget(name: "HareMenuBarTests", dependencies: ["HareMenuBar"]),
   ]
 )

@@ -18,7 +18,7 @@ hare pair send "实验 数据.bin" notes.txt
 hare pair recv ~/Downloads
 ```
 
-接收码只能使用一次。五分钟内开始接收即可，已开始的传输可以超过五分钟。文件在同一条加密连接中逐个传送，接收方保存后才会向发送方确认。重名时保留原文件，新文件自动加上 `-1`、`-2` 等后缀。
+接收码只能使用一次。五分钟内开始接收即可，已开始的传输可以超过五分钟。文件在同一条加密连接中逐个传送，接收方保存后才会向发送方确认。链路慢时发送方会一直等，接收方 30 秒没有收到新数据才算断开（对端是旧版本时最多等五分钟）。重名时保留原文件，新文件自动加上 `-1`、`-2` 等后缀。
 
 ### 文件传输限制
 
@@ -132,6 +132,6 @@ Dashboard 隧道只转发 Hare 的 HTTP 和 WebSocket，浏览器入口只监听
 
 `node --test tests/pair.test.mts` 检查 Key 和代理选择。`node --test tests/pair-network.mts` 使用临时 HOME、真实 relay、两台独立的 daemon 和公共 DERP，覆盖登录、WebSocket、共享授权与撤回、定向收件、任务派发、机器登记、重启重连和停用入口。任务测试用本地程序记录参数与标准输入。后者需要 zmx 和网络。
 
-在 `lib/tailcat` 下运行 `go test ./...` 覆盖文件收发、重名、截断和确认。仓库根目录的 `node --test tests/pair-files-network.mts` 通过公共 DERP 会合，使用真实 CLI 传输二进制文件与空文件。
+在 `lib/tailcat` 下运行 `go test ./...` 覆盖文件收发、重名、截断、慢链路、与旧版本互通和确认。仓库根目录的 `node --test tests/pair-files-network.mts` 通过公共 DERP 会合，使用真实 CLI 传输二进制文件与空文件。
 
 在本机已开启 OpenSSH 且有 `/etc/ssh/ssh_host_ed25519_key.pub` 的环境中，运行 `node --test tests/pair-ssh-network.mts` 可用两个独立 HOME 验证双向 SSH 的主机密钥和反向授权撤销。

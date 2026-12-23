@@ -62,4 +62,12 @@ test('共享名称唯一时直接投递，同名时必须指定 ID，离线后�
   assert.throws(() => peerId('laptop-a', [first, second]), /同名/);
   assert.equal(peerId(second.id, [first, second]), second.id);
   assert.throws(() => peerId('laptop-b', [first]), /离线/);
+
+  // `ssh alice@Laptop-A.hare` 经 ProxyCommand 的 %h 传进来的是小写
+  const upper = { ...first, name: 'Laptop-A' };
+  assert.equal(peerId('laptop-a', [upper]), first.id);
+  const other = { ...second, name: 'LAPTOP-A' };
+  assert.equal(peerId('Laptop-A', [upper, other]), first.id);
+  assert.equal(peerId('LAPTOP-A', [upper, other]), second.id);
+  assert.throws(() => peerId('laptop-a', [upper, other]), /同名/);
 });

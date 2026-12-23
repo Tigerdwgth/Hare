@@ -3,7 +3,7 @@
 // 与应用的差别只有界面：应用把同样的 light / sessions 画成菜单栏图标与下拉菜单。
 //
 // 用法：
-//   HARE_PROBE_PASSWORD=… hare-menubar-probe --server http://host:port/ --username alice [--config path.json]
+//   HARE_PROBE_PASSWORD=… hare-menubar-probe --server http://host:port/ --username alice [--config path.json] [--ping-interval 秒]
 // stdin: `menu`, `open machineId::sessionId`, `reconnect`, `quit`.
 // 密码只从环境变量读，不进命令行参数（ps 看得到）。
 
@@ -14,6 +14,7 @@ struct ProbeArgs {
   var server: String?
   var username = ""
   var configPath: String?
+  var pingInterval = RelayConnection.defaultPingInterval
 
   init(_ argv: [String]) throws {
     var it = argv.dropFirst().makeIterator()
@@ -22,6 +23,7 @@ struct ProbeArgs {
       case "--server": server = it.next()
       case "--username": username = it.next() ?? username
       case "--config": configPath = it.next()
+      case "--ping-interval": pingInterval = it.next().flatMap(Double.init) ?? pingInterval
       default: throw ProbeError.usage("未知参数 \(a)")
       }
     }
@@ -51,9 +53,9 @@ final class Probe {
   let connection: RelayConnection
   var lastSnapshot = ""
 
-  init(config: MenuBarConfig, auth: AuthSession) {
+  init(config: MenuBarConfig, auth: AuthSession, pingInterval: Double) {
     tracker = SessionTracker(config: config)
-    connection = RelayConnection(config: config, auth: auth)
+    connection = RelayConnection(config: config, auth: auth, pingInterval: pingInterval)
     connection.onState = { [weak self] s in
       emit(["event": "state", "state": stateName(s)])
       if s == .unauthorized { exit(3) }
@@ -116,11 +118,12 @@ guard let password = ProcessInfo.processInfo.environment["HARE_PROBE_PASSWORD"] 
 
 let probeConfig = config
 let probeUser = args.username
+let probePingInterval = args.pingInterval
 Task { @MainActor in
   do {
     let auth = try await AuthClient(config: probeConfig).login(username: probeUser, password: password)
     emit(["event": "login", "username": auth.username])
-    let probe = Probe(config: probeConfig, auth: auth)
+    let probe = Probe(config: probeConfig, auth: auth, pingInterval: probePingInterval)
     ProbeHolder.shared = probe
     probe.connection.start()
     FileHandle.standardInput.readabilityHandler = { h in

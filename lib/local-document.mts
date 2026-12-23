@@ -13,7 +13,7 @@ export function validateLocalDocument(file: string, policy = {}): { path: string
     throw new DaemonError('unsupported_asset_type', 'Expected Markdown or HTML', { ext: path.extname(file) });
   try {
     const real = fs.realpathSync(file);
-    if (access.isBlockedPath(real, policy)) throw new DaemonError('access_denied', 'Access denied');
+    if (access.isBlockedRequest(file, policy)) throw new DaemonError('access_denied', 'Access denied');
     const stat = fs.statSync(real);
     if (!stat.isFile()) throw new DaemonError('not_regular_file', 'Not a regular file');
     const limit = /\.html?$/i.test(file) ? siteFileLimit(policy) : docs.readLimitFor(real, policy);
