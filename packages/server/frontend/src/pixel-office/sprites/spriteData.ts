@@ -960,30 +960,6 @@ const CHAR_RIGHT_READ_2: TemplateCell[][] = [
 ]
 
 // ════════════════════════════════════════════════════════════════
-// Template export (for export-characters script)
-// ════════════════════════════════════════════════════════════════
-
-/** All character templates grouped by direction, for use by the export script.
- *  Frame order per direction: walk1, walk2, walk3, type1, type2, read1, read2 */
-export const CHARACTER_TEMPLATES = {
-  down: [
-    CHAR_WALK_DOWN_1, CHAR_WALK_DOWN_2, CHAR_WALK_DOWN_3,
-    CHAR_DOWN_TYPE_1, CHAR_DOWN_TYPE_2,
-    CHAR_DOWN_READ_1, CHAR_DOWN_READ_2,
-  ],
-  up: [
-    CHAR_WALK_UP_1, CHAR_WALK_UP_2, CHAR_WALK_UP_3,
-    CHAR_UP_TYPE_1, CHAR_UP_TYPE_2,
-    CHAR_UP_READ_1, CHAR_UP_READ_2,
-  ],
-  right: [
-    CHAR_WALK_RIGHT_1, CHAR_WALK_RIGHT_2, CHAR_WALK_RIGHT_3,
-    CHAR_RIGHT_TYPE_1, CHAR_RIGHT_TYPE_2,
-    CHAR_RIGHT_READ_1, CHAR_RIGHT_READ_2,
-  ],
-} as const
-
-// ════════════════════════════════════════════════════════════════
 // Sprite resolution + caching
 // ════════════════════════════════════════════════════════════════
 

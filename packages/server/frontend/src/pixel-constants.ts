@@ -11,8 +11,6 @@ export const MAX_COLS = 96
 export const MAX_ROWS = 96
 
 // ── 楼层生成（一台开发机 = 一个标签页里的一层楼，一个工作目录 = 一间房）─────
-/** 一组「工位岛」坐几个人：2×2 的桌子四面各一把椅子 */
-export const TOWN_SEATS_PER_ISLAND = 4
 /** 工位岛连同四周椅子占的方块边长（格） */
 export const TOWN_ISLAND_SPAN = 4
 /** 相邻工位岛的间距（格）—— 比边长多 1，中间留一条能走的缝 */
@@ -129,14 +127,6 @@ export const DEFAULT_FLOOR_COLOR: FloorColor = { h: 35, s: 30, b: 15, c: 0 }
 export const DEFAULT_WALL_COLOR: FloorColor = { h: 240, s: 25, b: 0, c: 0 }
 export const DEFAULT_NEUTRAL_COLOR: FloorColor = { h: 0, s: 0, b: 0, c: 0 }
 
-// ── Notification Sound ──────────────────────────────────────
-export const NOTIFICATION_NOTE_1_HZ = 659.25   // E5
-export const NOTIFICATION_NOTE_2_HZ = 1318.51  // E6 (octave up)
-export const NOTIFICATION_NOTE_1_START_SEC = 0
-export const NOTIFICATION_NOTE_2_START_SEC = 0.1
-export const NOTIFICATION_NOTE_DURATION_SEC = 0.18
-export const NOTIFICATION_VOLUME = 0.14
-
 // ── Game Logic ───────────────────────────────────────────────
 export const MAX_DELTA_TIME_SEC = 0.1
 export const WAITING_BUBBLE_DURATION_SEC = 2.0
@@ -148,5 +138,4 @@ export const HUE_SHIFT_MIN_DEG = 45
 export const HUE_SHIFT_RANGE_DEG = 271
 export const CHARACTER_HIT_HALF_WIDTH = 8
 export const CHARACTER_HIT_HEIGHT = 24
-export const TOOL_OVERLAY_VERTICAL_OFFSET = 32
 export const PULSE_ANIMATION_DURATION_SEC = 1.5

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { vscode } from '../pixel-vscodeApi.js'
-import { isSoundEnabled, setSoundEnabled } from '../pixel-notificationSound.js'
+import { isSoundEnabled, setSoundEnabled } from '../sound.js'
 
 interface SettingsModalProps {
   isOpen: boolean

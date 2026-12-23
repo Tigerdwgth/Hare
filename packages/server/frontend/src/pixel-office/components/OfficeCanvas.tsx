@@ -14,7 +14,6 @@ import { canPlaceFurniture, getWallPlacementRow } from '../editor/editorActions.
 import { vscode } from '../../pixel-vscodeApi.js'
 import { saveAgentSeats } from '../../pixel-hooks/useExtensionMessages.js'
 import { watchDevicePixelRatio } from '../engine/dprWatch.js'
-import { unlockAudio } from '../../pixel-notificationSound.js'
 
 interface OfficeCanvasProps {
   officeState: OfficeState
@@ -452,7 +451,6 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
-      unlockAudio()
       // Middle mouse button (button 1) starts panning
       if (e.button === 1) {
         e.preventDefault()
