@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTheme } from './theme';
 import { placeContextMenu, placeSubmenu } from './menu-placement';
 import { Icon } from './icons';
+import { ignoreKey } from './useDialogFocus';
 
 // 轻量受控浮层菜单（不引第三方）。固定定位在 (x, y)。
 // items: 数组，元素为 { label, onClick, danger, icon?, checked? } 或 null（渲染为分隔线）。
@@ -186,6 +187,8 @@ export default function ContextMenu({ x, y, items, onClose }) {
     const inside = (target) => ref.current?.contains(target) || subRef.current?.contains(target);
     const onScroll = (e) => { if (!inside(e.target)) onClose(); };
     const onKey = (e) => {
+      if (ignoreKey(e)) return;
+      if (e.key === 'Escape') e.preventDefault();
       if (e.key === 'Escape' && subNow.current) {
         // 先收起子菜单，再按一次才关整个菜单
         focusMenuRow(ref.current, items, subNow.current.index);
@@ -199,11 +202,12 @@ export default function ContextMenu({ x, y, items, onClose }) {
     };
     window.addEventListener('mousedown', close);
     window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('keydown', onKey);
+    // 捕获阶段：菜单下面开着的抽屉也在 window 上听 Esc，要赶在它前面标成已处理，一次只关一层
+    window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('mousedown', close);
       window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [onClose, items]);
 

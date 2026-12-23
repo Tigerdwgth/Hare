@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from './theme';
 import { shortMachineId } from './machine-name';
 import {
@@ -11,6 +11,7 @@ import TaskDrawer from './TaskDrawer';
 import TaskCreateForm from './TaskCreateForm';
 import OrchestrationTree from './OrchestrationTree';
 import FanoutForm from './FanoutForm';
+import { closeOnEscape } from './useDialogFocus';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 
@@ -123,8 +124,11 @@ function AssignToSessionDialog({ target, tasks, onCreate, onClose }) {
   const T = useTheme();
   const t = useT();
   const todo = useMemo(() => groupTasksByColumn(tasks.list).todo, [tasks.list]);
+  const ref = useRef(null);
+  useEffect(() => { ref.current.focus({ preventScroll: true }); }, []);
   return (
-    <div role="dialog" aria-label={t('tasks.assignDialogLabel')} style={{
+    <div ref={ref} tabIndex={-1} onKeyDown={closeOnEscape(onClose)} role="dialog" aria-label={t('tasks.assignDialogLabel')} style={{
+      outline: 'none',
       position: 'absolute', top: '48px', left: '50%', transform: 'translateX(-50%)', zIndex: 40,
       width: 'min(420px, calc(100% - 24px))', maxHeight: '70%', display: 'flex', flexDirection: 'column',
       background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`, borderRadius: T.radiusMd, boxShadow: T.shadow,

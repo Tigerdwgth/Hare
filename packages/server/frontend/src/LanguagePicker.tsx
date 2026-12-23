@@ -7,6 +7,7 @@ import { useLocaleState, useT } from './i18n/react';
 import { accountSupportsLanguage, resolveAccountLocale, saveAccountLanguage } from './i18n/account';
 import type { Profile } from './profile';
 import { Icon } from './icons';
+import { useEscape } from './useDialogFocus';
 
 // 界面语言的三处入口（docs/i18n.md 第 4 节）：
 //   FirstRunLanguage —— 登录页上第一次打开时的选择（谁都没选过才出现）；
@@ -122,12 +123,7 @@ export function AccountLanguageSync({ token, profile, onProfileSaved }: AccountP
     if (supported) pushToAccount(token, next, latest.current).catch(() => { /* 同上 */ });
   }, [token, supported]);
 
-  useEffect(() => {
-    if (!asking) return undefined;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') choose(getLocaleState().locale); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [asking, choose]);
+  useEscape(asking ? () => choose(getLocaleState().locale) : undefined);
 
   if (!asking) return null;
   return (

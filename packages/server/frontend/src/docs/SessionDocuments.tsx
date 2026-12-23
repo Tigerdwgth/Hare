@@ -3,6 +3,7 @@ import FeishuEmbed from '../FeishuEmbed';
 import MarkdownPreview from '../MarkdownPreview';
 import { Icon, type IconName } from '../icons';
 import { useT } from '../i18n/react';
+import { useEscape } from '../useDialogFocus';
 import { basename } from '../path-utils';
 import { sessionKey } from '../session-key';
 import { Docs } from './FolderDocsProvider';
@@ -92,12 +93,7 @@ export default function SessionDocuments(props: Props) {
 
   // 手机上硬件键盘的 Esc 回到终端；桌面上 Esc 只退出展开
   const leave = mobile ? onClose : expanded ? onToggleExpand : undefined;
-  useEffect(() => {
-    if (!visible || !leave) return;
-    const escape = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) leave(); };
-    window.addEventListener('keydown', escape);
-    return () => window.removeEventListener('keydown', escape);
-  }, [visible, leave]);
+  useEscape(visible ? leave : undefined);
 
   const panel = (id: string | null, content: ReactNode) => mounted.has(id) && (
     <div key={id ?? 'list'} role="tabpanel" tabIndex={-1} className="doc-tab-panel" data-active={id === active} aria-hidden={id !== active}>{content}</div>

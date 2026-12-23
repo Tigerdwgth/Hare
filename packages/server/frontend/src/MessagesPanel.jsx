@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTheme } from './theme';
 import { filterThreads, hasUnseen } from './session-messages';
 import { useT } from './i18n/react';
@@ -7,6 +7,7 @@ import {
 } from './MessageThreads';
 import { Icon } from './icons';
 import GroupMessageForm from './GroupMessageForm';
+import { useEscape } from './useDialogFocus';
 
 // 桌面版的会话间消息抽屉（docs/session-messaging.md 6.1）。懒加载，不进首屏块。
 //
@@ -38,11 +39,7 @@ export default function MessagesPanel({
   const [expanded, setExpanded] = useState(() => new Set());
 
   // Esc 关抽屉（与右键菜单、弹窗一致）
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscape(onClose);
 
   const shown = useMemo(
     () => filterThreads(threads, { session: sessionFilter, kind }),
