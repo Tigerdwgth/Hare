@@ -112,14 +112,16 @@ test('配置文件不是合法 JSON：报出是哪个文件、坏在哪，不依
   const file = path.join(rig.hareHome, 'config.json');
   const good = fs.readFileSync(file, 'utf8');
   try {
-    for (const [text, what] of [[good.replace(/}$/, ',}'), /不是合法的 JSON/], ['[]', /不是一个 JSON 对象/], ['null', /不是一个 JSON 对象/]] as const) {
+    for (const [text, what] of [[good.replace(/}$/, ',}'), /不是合法的 JSON/], ['[]', /不是一个 JSON 对象/], ['"x"', /不是一个 JSON 对象/], ['null', /不是一个 JSON 对象/]] as const) {
       fs.writeFileSync(file, text);
-      const { code, result } = await doctor();
+      // 用户的 shell 里没有这几个测试变量；带着它们，zmx 的 socket 目录不从配置里读，看不到配置坏了的后果
+      const { code, result } = await doctor({ HARE_ZMX_DIR: undefined, HARE_ZMX_GUARD: undefined, NODE_TEST_CONTEXT: undefined });
       assert.equal(code, 1);
       const config = byId(result, 'config');
       assert.equal(config.level, 'fail');
       assert.match(config.title, what);
       assert.ok(config.title.includes(file));
+      assert.ok(!result.checks.some((c) => c.id === 'backend' || c.id === 'relay'), '要读配置的检查跳过');
       for (const id of ['node.path', 'node-pty', 'daemon', 'service.running', `disk:${rig.hareHome}`]) byId(result, id);
     }
   } finally {
