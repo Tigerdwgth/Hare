@@ -50,9 +50,17 @@ const bindings = () => (fs.existsSync(bindingsFile) ? JSON.parse(fs.readFileSync
 const sessionsOf = () => relayEnv.relay.machines.get(MACHINE)?.sessions || [];
 const sessionOf = (id) => sessionsOf().find((s) => s.sessionId === id);
 
+const sawStop = (conv, from = 0) => browser.msgs.slice(from).some((m) => m.type === 'hook_event' && m.hookEvent === 'Stop' && m.sessionId === conv);
+
 function createAgent(name, extraEnv = {}) {
   zmx.start(name, [process.execPath, FIXTURE], { cwd: DATA, env: childEnv(extraEnv) });
   panes[name] = 'zmx:' + name;
+}
+
+function startDaemon() {
+  const log = fs.openSync(path.join(DATA, 'daemon.log'), 'a');
+  daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: childEnv(), stdio: ['ignore', log, log] });
+  fs.closeSync(log);
 }
 
 /** 以窗格里 agent 的身份跑真 status.js（与 agent 的 hook 同一条路）。 */
@@ -75,9 +83,7 @@ before(async () => {
     machineId: MACHINE,
     centralServer: { enabled: true, url: relayEnv.wsUrl, machineToken: relayEnv.machineToken, machineId: MACHINE },
   }), { mode: 0o600 });
-  const log = fs.openSync(path.join(DATA, 'daemon.log'), 'a');
-  daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: childEnv(), stdio: ['ignore', log, log] });
-  fs.closeSync(log);
+  startDaemon();
   await until(() => ['beta', 'loose', 'gone'].every((id) => sessionOf(id)), 'daemon 上报会话列表');
   browser = await relayEnv.openAdminBrowser();
 });
@@ -136,13 +142,12 @@ test('daemon 消费 hook 的 evt：台账落盘（0600），active_sessions 带�
     && m.sessions.some((s) => s.sessionId === 'beta' && s.conversationId === entries['cc-beta'].conversationId)), '浏览器收到 conversationId');
 });
 
-test('同一对话后续事件推进已处理时间；换了对话立刻改写绑定并重发列表', { skip }, async () => {
+test('同一对话的后续事件不改绑定；换了对话立刻改写绑定并重发列表', { skip }, async () => {
   const before = bindings()['cc-beta'];
   const conv = before.conversationId;
   hookFrom('cc-beta', { hook_event_name: 'UserPromptSubmit', session_id: conv, transcript_path: '/x/.claude/p.jsonl', prompt: 'hi' });
-  const beforeStop = Date.now();
   hookFrom('cc-beta', { hook_event_name: 'Stop', session_id: conv, transcript_path: '/x/.claude/p.jsonl' });
-  await until(() => bindings()['cc-beta'].seenAt >= beforeStop, 'daemon 持久化后续事件的时间');
+  await until(() => sawStop(conv), 'daemon 处理完 Stop');
   assert.deepEqual(bindings()['cc-beta'], { ...before, seenAt: bindings()['cc-beta'].seenAt });
 
   hookFrom('cc-beta', { hook_event_name: 'UserPromptSubmit', session_id: 'conv-new-1', transcript_path: '/x/.claude/p.jsonl', prompt: 'hi' });
@@ -204,4 +209,35 @@ test('共享 Codex 后台携带另一个窗格时按对话 ID 登记真正的前
   fire(ids.alice);
   await until(() => bindings().alice?.conversationId === ids.alice, '另一个对话写进 alice');
   assert.equal(bindings().alice.tmuxPane, panes.alice);
+});
+
+test('活动时间在 daemon 退出时补写；台账写不了时 daemon 照常运行，退出也照常清掉 pid 文件', { skip }, async () => {
+  const conv = bindings().bob.conversationId;
+  const stopTurn = () => hookFrom('bob', { hook_event_name: 'Stop', session_id: conv, transcript_path: '/x/.codex/sessions/rollout-1.jsonl' });
+  const firedAt = Date.now();
+  const sent = browser.msgs.length;
+  stopTurn();
+  await until(() => sawStop(conv, sent), 'daemon 处理完 Stop');
+  await stopChild(daemon);
+  assert.ok(bindings().bob.seenAt >= firedAt, '退出时补写');
+
+  startDaemon();
+  await until(() => sessionOf('bob')?.conversationId === conv, '新 daemon 上报会话列表');
+  // 台账路径上放一个目录：改名落盘必定失败（EISDIR），和盘满走同一条抛错路径
+  fs.renameSync(bindingsFile, `${bindingsFile}.keep`);
+  fs.mkdirSync(bindingsFile);
+  const seen = browser.msgs.length;
+  stopTurn();
+  const ownLog = path.join(hareHome, 'daemon.log');
+  await until(() => daemon.exitCode !== null || /agent 活动时间写盘失败/.test(fs.readFileSync(ownLog, 'utf8')), '写盘失败记进日志');
+  hookFrom('bob', { hook_event_name: 'UserPromptSubmit', session_id: conv, transcript_path: '/x/.codex/sessions/rollout-1.jsonl', prompt: 'hi' });
+  await until(() => daemon.exitCode !== null || browser.msgs.slice(seen).some((m) => m.hookEvent === 'UserPromptSubmit' && m.sessionId === conv), '之后的事件照常处理');
+  assert.equal(daemon.exitCode, null, 'daemon 还在');
+
+  const pidFile = path.join(hareHome, 'daemon.pid');
+  assert.ok(fs.existsSync(pidFile));
+  const exited = new Promise((resolve) => daemon.once('exit', resolve));
+  daemon.kill('SIGTERM');
+  assert.equal(await exited, 0);
+  assert.equal(fs.existsSync(pidFile), false);
 });
