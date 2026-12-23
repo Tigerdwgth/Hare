@@ -65,14 +65,29 @@ async function bootWithTerminals() {
 }
 
 describe('高频消息不连带终端与会话行重渲染', () => {
-  test('20 条负载上报：终端工具栏、展示徽标一次都不渲染', async () => {
+  const stats = (k) => ({ type: 'machine_stats', machineId: 'workbox',
+    stats: { at: k, cpu: { util: k / 100, cores: 8 }, mem: { totalMB: 1000, availMB: 1000 - k }, gpus: [] }, load: { running: 1, idle: 0, waiting: 0 } });
+
+  test('20 条负载上报：没开着看负载的面板时整页一次都不渲染', async () => {
     await bootWithTerminals();
     resetCounts();
-    for (let k = 0; k < 20; k++) {
-      await emit({ type: 'machine_stats', machineId: 'workbox', stats: { cpu: { usage: k, cores: 8 }, memory: { total: 100, used: k } } });
-    }
-    expect(counts.toolbar).toBe(0);
-    expect(counts.badge).toBe(0);
+    for (let k = 0; k < 20; k++) await emit(stats(k));
+    expect(commits).toBe(0);
+  });
+
+  test('设置的负载页开着：数字跟着变；内容相同、只有采样时刻不同的上报不渲染', async () => {
+    await bootWithTerminals();
+    await emit(stats(10));
+    await act(async () => { host.querySelector('button[aria-label="设置"]').click(); });
+    await act(async () => { await vi.dynamicImportSettled(); });
+    await act(async () => { [...host.querySelectorAll('[role="tab"]')].find(b => b.textContent === '开发机负载').click(); });
+    const cpu = () => host.querySelector('.machine-load-row [data-load="CPU"]').textContent;
+    expect(cpu()).toContain('10%');
+    await emit(stats(42));
+    expect(cpu()).toContain('42%');
+    resetCounts();
+    await emit({ ...stats(42), stats: { ...stats(42).stats, at: 999 } });
+    expect(commits).toBe(0);
   });
 
   test('20 条只改了一个无关会话的快照：终端不渲染，徽标只跟着那一行渲染（不随会话数增长）', async () => {

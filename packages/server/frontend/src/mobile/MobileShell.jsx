@@ -292,7 +292,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   useDocumentTitle(drawerOpen ? null : activeSession, titleView, waitingCount);
   useAttentionFavicon(waitingCount > 0);
 
-  const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
+  const rebalance = migrations.available && <RebalanceSuggestions loads={machineLoad} onPick={setMigrateTarget} />;
   const sessionListProps = {
     onRecentShow: sessionShow.enabled ? session => { setDrawerOpen(false); docTabs.select(sessionKey(session.machineId, session.sessionId), null); setDocsSession({...session,recent:true}); } : undefined,
     isAdmin,

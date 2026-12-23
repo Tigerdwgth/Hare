@@ -2,14 +2,16 @@ import { useT } from './i18n/react';
 import { useTheme } from './theme';
 import { Icon } from './icons';
 import { shortMachineId } from './machine-name';
+import { useMachineLoad, type MachineLoadStore } from './machine-load-store';
 
 export interface Suggestion { machineId: string; sessionId: string; to: string }
 
-export default function RebalanceSuggestions({ suggestions, onPick }: {
-  suggestions: Suggestion[]; onPick(s: Suggestion): void;
+export default function RebalanceSuggestions({ loads, onPick }: {
+  loads: MachineLoadStore; onPick(s: Suggestion): void;
 }) {
   const T = useTheme();
   const t = useT();
+  const { rebalanceSuggestions: suggestions } = useMachineLoad(loads);
   if (!suggestions.length) return null;
   return <section aria-label={t('tasks.rebalance')} style={{ padding: '8px 12px', borderBottom: `1px solid ${T.border}`,
     display: 'flex', flexWrap: 'wrap', gap: '5px 10px', alignItems: 'center', color: T.textSecondary, fontSize: '0.76rem' }}>

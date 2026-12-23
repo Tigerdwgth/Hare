@@ -60,7 +60,7 @@ import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-io';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
 import RebalanceSuggestions from './RebalanceSuggestions';
-import useMachineLoad from './useMachineLoad';
+import { createMachineLoadStore } from './machine-load-store';
 import { AccountLanguageSync } from './LanguagePicker';
 import { AccountAccentSync } from './AppearanceSettings';
 import { reportSessionAction, sendOrNotify } from './session-action-feedback';
@@ -233,8 +233,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const handleMigrationMessage = migrations.handleMessage;   // 引用稳定，同上
   const [migrateTarget, setMigrateTarget] = useState(null);  // 迁移对话框 { machineId, sessionId, migrationId }
   // 机器负载（machine_list 的 stats/load 与 machine_stats）。旧 relay 没有这些字段时 available 为假，界面照旧
-  const machineLoad = useMachineLoad();
-  const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
+  const [machineLoad] = useState(createMachineLoadStore);
+  const rebalance = migrations.available && <RebalanceSuggestions loads={machineLoad} onPick={setMigrateTarget} />;
   const handleLoadMessage = machineLoad.handleMessage;
 
   // relay 的 session_list 只含在线机器的会话（getAllSessions 遍历的就是在线机器），机器表只看 machine_list

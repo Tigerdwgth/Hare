@@ -31,6 +31,7 @@ import { ShowBadge } from '../docs/ShowIndicators';
 import MigrationBadge from '../MigrationBadge';
 import SessionGitChip from '../SessionGitChip';
 import { MachineLoadRow } from '../MachineLoad';
+import { useMachineLoad } from '../machine-load-store';
 import { SessionLight, SessionName, NeedsYou, EmptySessions, SessionsLoading } from '../SessionListParts';
 import { sessionLightTitle } from '../session-light';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
@@ -255,6 +256,17 @@ function NewSessionWithFolder({ defaultFolder, onCreate, ...panel }) {
     </div>}
     <NewSessionPanel {...panel} onCreate={(mid, cwd, command) => (target ? onCreate(mid, cwd, command, target) : onCreate(mid, cwd, command))} />
   </>;
+}
+
+function LoadButton({ loads, onClick, style }) {
+  const t = useT();
+  if (!useMachineLoad(loads).available) return null;
+  return <button aria-label={t('settings.tabLoad')} onClick={onClick} style={style}><Icon name="monitor" size={15} /></button>;
+}
+
+function MachineLoadRows({ loads, machines }) {
+  const { byMachine } = useMachineLoad(loads);
+  return machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={byMachine[m.machineId]} />);
 }
 
 export default function MobileSessionList({
@@ -557,7 +569,7 @@ export default function MobileSessionList({
             fontSize: 12, lineHeight: '14px',
           }}>{unreadMessages > 99 ? '99+' : unreadMessages}</span>}
         </button>}
-        {machineLoad?.available && <button aria-label={t('settings.tabLoad')} onClick={() => setShowLoad(v => !v)} style={headerBtn()}><Icon name="monitor" size={15} /></button>}
+        {machineLoad && <LoadButton loads={machineLoad} onClick={() => setShowLoad(v => !v)} style={headerBtn()} />}
         {foldersAvailable && (
           <button
             type="button"
@@ -584,7 +596,7 @@ export default function MobileSessionList({
 
       {showLoad && <div aria-label={t('settings.tabLoad')} style={{ padding: 12 }}>
         {rebalance}
-        {machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={machineLoad.byMachine[m.machineId]} />)}
+        <MachineLoadRows loads={machineLoad} machines={machines} />
       </div>}
       {creating && (
         <NewSessionWithFolder

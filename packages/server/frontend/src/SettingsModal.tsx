@@ -7,6 +7,7 @@ import FeishuSettings from './FeishuSync';
 import { FeishuEnabled } from './feishu';
 import { useTheme } from './theme';
 import { MachineLoadRow } from './MachineLoad';
+import { useMachineLoad, type MachineLoadStore } from './machine-load-store';
 import { ProfileEditor } from './ProfileModal';
 import NotificationSettings from './NotificationSettings';
 import { LanguageSetting } from './LanguagePicker';
@@ -29,23 +30,11 @@ import type { Profile } from './profile';
 // 开发机负载（docs/agent-tasks.md 6.1）—— 每台机器一行 CPU / 内存 / GPU 小条与「跑 / 闲 / 等」数。
 //   原来常驻在侧栏顶部、机器下拉的上面，机器一多就占掉半屏会话列表（2026-11-29 用户要求挪进设置）。
 //   同时展示所有在线机器的负载。
-//   loads：useMachineLoad 的结果。旧 relay 不带负载字段（available 为假）时给一句说明，不画空行。
+//   loads：负载的存放处，自己订阅。旧 relay 不带负载字段（available 为假）时给一句说明，不画空行。
 type SettingsTab = 'account' | 'appearance' | 'notify' | 'load' | 'feishu';
 const TABS: ReadonlyArray<readonly [SettingsTab, PlainMessageKey]> = [
   ['account', 'settings.tabAccount'], ['appearance', 'settings.tabAppearance'], ['notify', 'settings.tabNotify'], ['load', 'settings.tabLoad'],
 ];
-
-/** 一台机器的负载（machine-load.js 归并 machine_list / machine_stats 得到；stats、load 原样交给 MachineLoadRow 去画）。 */
-export interface MachineLoadEntry {
-  stats: object | null;
-  load: object | null;
-}
-
-/** useMachineLoad 的结果。available 为假 = relay 不上报负载。 */
-export interface MachineLoads {
-  available: boolean;
-  byMachine: Readonly<Record<string, MachineLoadEntry | undefined>>;
-}
 
 interface SettingsModalProps {
   rebalance?: React.ReactNode;
@@ -57,7 +46,7 @@ interface SettingsModalProps {
   onChangePassword: () => void;
   /** 在线的开发机 */
   machines: ReadonlyArray<{ machineId: string }>;
-  loads: MachineLoads;
+  loads: MachineLoadStore;
   /** 当前是不是深色主题，以及切换它（和顶栏的主题按钮同一份状态） */
   isDark: boolean;
   onToggleTheme: () => void;
@@ -73,7 +62,6 @@ export default function SettingsModal({
   const T = useTheme();
   const t = useT();
   const [tab, setTab] = useState<SettingsTab>(new URLSearchParams(location.search).has('feishu') ? 'feishu' : 'account');
-  const hasLoad = loads.available && machines.length > 0;
 
   return (
     <div
@@ -162,18 +150,24 @@ export default function SettingsModal({
           {tab === 'load' && (
             <section aria-label={t('settings.tabLoad')}>
               {rebalance}
-              <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '0.6rem' }}>
-                {hasLoad ? t('settings.loadHint') : t('settings.noLoad')}
-              </div>
-              {hasLoad && machines.map(m => (
-                <MachineLoadRow
-                  key={m.machineId} machineId={m.machineId} entry={loads.byMachine[m.machineId]}
-                />
-              ))}
+              <MachineLoadList machines={machines} loads={loads} />
             </section>
           )}
         </div>
       </div>
     </div>
   );
+}
+
+function MachineLoadList({ machines, loads }: Pick<SettingsModalProps, 'machines' | 'loads'>) {
+  const T = useTheme();
+  const t = useT();
+  const { available, byMachine } = useMachineLoad(loads);
+  const hasLoad = available && machines.length > 0;
+  return <>
+    <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '0.6rem' }}>
+      {hasLoad ? t('settings.loadHint') : t('settings.noLoad')}
+    </div>
+    {hasLoad && machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={byMachine[m.machineId]} />)}
+  </>;
 }
