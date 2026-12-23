@@ -17,13 +17,9 @@ test('session-delta/1 sends scoped snapshots on connect and patches only the vis
     const bob = await h.browser('bob', { capabilities: [cap] });
     const first = await waitFor(() => bob.msgs.find(m => m.type === 'active_sessions'), 'initial snapshot');
     assert.deepEqual(first.sessions.map((s: { sessionId: string }) => s.sessionId), ['one', 'three']);
-    const combined = await waitFor(() => bob.msgs.find(m => m.type === 'session_list_current'), 'aggregate references scoped snapshots');
-    assert.deepEqual(combined.machines, ['workbox']);
-    assert.ok(bob.msgs.indexOf(combined) > bob.msgs.indexOf(first));
-    assert.ok(!bob.msgs.some(m => m.type === 'session_list'));
     assert.equal(machine.msgs.filter(m => m.type === 'scan_active').length, 0);
     const oldBrowser = await h.browser('alice');
-    assert.equal(oldBrowser.msgs.find(m => m.type === 'session_list').sessions.length, 3);
+    assert.equal(oldBrowser.msgs.find(m => m.type === 'active_sessions').sessions.length, 3);
     const patch = (length: number, changes: unknown[]) => machine.send(JSON.stringify({ type: 'active_sessions_delta', length, changes }));
     // Invalid indices, missing appended rows and malformed entries cannot alter the relay base.
     patch(3, [[-1, rows[0]]]);
@@ -49,11 +45,8 @@ test('session-delta/1 sends scoped snapshots on connect and patches only the vis
     });
     try {
       await once(oldMachine, 'open');
-      oldMachine.send(JSON.stringify({ type: 'session_list', sessions: [{ id: 'early' }] }));
-      await waitFor(() => h.relay.getMachine('laptop-a').sessions.length, 'early legacy rows');
       const joining = await h.browser('alice', { capabilities: [cap] });
-      const aggregate = await waitFor(() => joining.msgs.find(m => m.type === 'session_list'), 'aggregate before first active report');
-      assert.deepEqual(aggregate.sessions.map((s: { machineId: string }) => s.machineId), ['workbox', 'laptop-a']);
+      assert.deepEqual(joining.msgs.filter(m => m.type === 'active_sessions').map(m => m.machineId), ['workbox'], 'nothing to show before the first active report');
       oldMachine.send(JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'early' }] }));
       await waitFor(() => joining.msgs.find(m => m.type === 'active_sessions' && m.machineId === 'laptop-a'), 'first legacy active report');
     } finally { oldMachine.terminate(); }

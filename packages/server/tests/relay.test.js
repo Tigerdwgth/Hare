@@ -28,6 +28,11 @@ function fakeMachine(relay, machineId = 'm1') {
   return { ws, sent };
 }
 
+/** 开发机报一次会话列表 */
+function report(relay, machineId, sessions) {
+  relay.handleMachineMessage(machineId, JSON.stringify({ type: 'active_sessions', sessions }));
+}
+
 test('machine registration', () => {
   const relay = new RelayServer();
   relay.registerMachine('dev-a', { send: () => {}, readyState: 1 });
@@ -39,22 +44,18 @@ test('machine registration', () => {
 test('session list update', () => {
   const relay = new RelayServer();
   relay.registerMachine('dev-a', { send: () => {}, readyState: 1 });
-  relay.updateSessions('dev-a', [{ id: 'sess1', cwd: '/project' }]);
+  report(relay, 'dev-a', [{ id: 'sess1', cwd: '/project' }]);
   const sessions = relay.getAllSessions();
   assert.equal(sessions.length, 1);
   assert.equal(sessions[0].machineId, 'dev-a');
 });
 
-test('handleMachineMessage session_list', () => {
+test('旧 daemon 的 session_list（行里是对话 id）不当成会话列表', () => {
   const relay = new RelayServer();
   relay.registerMachine('dev-a', { send: () => {}, readyState: 1 });
-  relay.handleMachineMessage('dev-a', JSON.stringify({
-    type: 'session_list',
-    sessions: [{ id: 'abc', cwd: '/home' }]
-  }));
-  const sessions = relay.getAllSessions();
-  assert.equal(sessions.length, 1);
-  assert.equal(sessions[0].id, 'abc');
+  relay.handleMachineMessage('dev-a', JSON.stringify({ type: 'session_list', sessions: [{ id: 'abc', cwd: '/home' }] }));
+  assert.deepEqual(relay.getAllSessions(), []);
+  assert.equal(relay.getMachine('dev-a').sessionsKnown, false);
 });
 
 test('pty_attach only updates watching, no pty_open sent', () => {
@@ -86,25 +87,6 @@ test('close_terminal forwards pty_close to machine', () => {
 
 // ── 会话归属隔离 ────────────────────────────────────────────
 
-test('session_list 按归属过滤：各人只看到自己的会话', () => {
-  const relay = new RelayServer();
-  fakeMachine(relay);
-  owners.setOwner('m1', 'a-sess', 'alice');
-  owners.setOwner('m1', 'b-sess', 'bob');
-
-  const alice = fakeBrowser(relay, ALICE);
-  const bob = fakeBrowser(relay, BOB);
-  alice.messages.length = 0;
-  bob.messages.length = 0;
-
-  relay.updateSessions('m1', [{ id: 'a-sess' }, { id: 'b-sess' }]);
-
-  const aliceList = alice.messages.find(m => m.type === 'session_list');
-  const bobList = bob.messages.find(m => m.type === 'session_list');
-  assert.deepStrictEqual(aliceList.sessions.map(s => s.id), ['a-sess']);
-  assert.deepStrictEqual(bobList.sessions.map(s => s.id), ['b-sess']);
-});
-
 test('admin 看到全部会话，含无主会话', () => {
   const relay = new RelayServer();
   fakeMachine(relay);
@@ -112,9 +94,9 @@ test('admin 看到全部会话，含无主会话', () => {
 
   const admin = fakeBrowser(relay, ADMIN);
   admin.messages.length = 0;
-  relay.updateSessions('m1', [{ id: 'a-sess' }, { id: 'orphan' }]);
+  report(relay, 'm1', [{ id: 'a-sess' }, { id: 'orphan' }]);
 
-  const list = admin.messages.find(m => m.type === 'session_list');
+  const list = admin.messages.find(m => m.type === 'active_sessions');
   assert.deepStrictEqual(list.sessions.map(s => s.id).sort(), ['a-sess', 'orphan']);
 });
 
@@ -122,10 +104,9 @@ test('无主会话对普通用户不可见', () => {
   const relay = new RelayServer();
   fakeMachine(relay);
   const alice = fakeBrowser(relay, ALICE);
-  relay.updateSessions('m1', [{ id: 'orphan' }]);
+  report(relay, 'm1', [{ id: 'orphan' }]);
 
-  // 列表内容没变时会被逐连接的 diff 去重跳过，所以断言「发出去的每一份都不含无主会话」
-  const lists = alice.messages.filter(m => m.type === 'session_list');
+  const lists = alice.messages.filter(m => m.type === 'active_sessions');
   assert.ok(lists.length, '至少收到过一份会话列表');
   for (const list of lists) assert.deepStrictEqual(list.sessions, []);
 });
@@ -185,7 +166,7 @@ test('越权 open_terminal（attach 他人已有会话）被拒绝且不改归�
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  report(relay, 'm1', [{ id: 'a-sess' }]);
   const bob = fakeBrowser(relay, BOB);
   machine.sent.length = 0;
   bob.messages.length = 0;
@@ -234,7 +215,7 @@ test('pty_data 只发给有权且在 watching 的浏览器', () => {
   const relay = new RelayServer();
   fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  report(relay, 'm1', [{ id: 'a-sess' }]);
 
   const alice = fakeBrowser(relay, ALICE);
   const bob = fakeBrowser(relay, BOB);
@@ -319,17 +300,17 @@ test('改名成功（session_renamed）后，旧名上的失败登记作废，�
   assert.deepStrictEqual(phone.messages.map(m => m.type), ['rename_error']);
 });
 
-test('refreshSessionLists 绕过 diff 缓存强制重推', () => {
+test('refreshSessionLists 内容没变也重推', () => {
   const relay = new RelayServer();
   fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  report(relay, 'm1', [{ id: 'a-sess' }]);
   const alice = fakeBrowser(relay, ALICE);
   alice.messages.length = 0;
 
   relay.refreshSessionLists();
 
-  assert.ok(alice.messages.some(m => m.type === 'session_list'));
+  assert.ok(alice.messages.some(m => m.type === 'active_sessions'));
 });
 
 test('active_sessions 同时填充 m.sessions（归属管理 API 的数据源）', () => {
@@ -363,17 +344,17 @@ test('浏览器连上即下发 whoami，前端据此判断是否显示管理员�
   assert.strictEqual(who.role, 'admin');
 });
 
-test('隐藏后 session_list 去掉他人会话，保留自己的与无主的', () => {
+test('隐藏时重推的列表去掉他人会话，保留自己的与无主的', () => {
   const relay = new RelayServer();
   fakeMachine(relay);
   owners.setOwner('m1', 'alice-sess', 'alice');
   owners.setOwner('m1', 'admin-sess', 'admin');
-  relay.updateSessions('m1', [{ id: 'alice-sess' }, { id: 'admin-sess' }, { id: 'orphan' }]);
+  report(relay, 'm1', [{ id: 'alice-sess' }, { id: 'admin-sess' }, { id: 'orphan' }]);
   const admin = fakeBrowser(relay, ADMIN);
 
   const msgs = hideOthers(relay, admin);
 
-  const list = msgs.filter(m => m.type === 'session_list').pop();
+  const list = msgs.filter(m => m.type === 'active_sessions').pop();
   assert.deepStrictEqual(list.sessions.map(s => s.id).sort(), ['admin-sess', 'orphan']);
 });
 
@@ -399,7 +380,7 @@ test('切到隐藏时摘掉他人会话的 watching，并回 pty_error 让前端
   const relay = new RelayServer();
   fakeMachine(relay);
   owners.setOwner('m1', 'alice-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'alice-sess' }]);
+  report(relay, 'm1', [{ id: 'alice-sess' }]);
   const admin = fakeBrowser(relay, ADMIN);
   relay.handleBrowserMessage(admin.id, JSON.stringify({
     type: 'pty_attach', machineId: 'm1', sessionId: 'alice-sess',
@@ -419,13 +400,13 @@ test('取消隐藏后恢复全量可见', () => {
   const relay = new RelayServer();
   fakeMachine(relay);
   owners.setOwner('m1', 'alice-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'alice-sess' }]);
+  report(relay, 'm1', [{ id: 'alice-sess' }]);
   const admin = fakeBrowser(relay, ADMIN);
   hideOthers(relay, admin);
 
   const msgs = hideOthers(relay, admin, false);
 
-  const list = msgs.filter(m => m.type === 'session_list').pop();
+  const list = msgs.filter(m => m.type === 'active_sessions').pop();
   assert.deepStrictEqual(list.sessions.map(s => s.id), ['alice-sess']);
 });
 
@@ -478,23 +459,19 @@ test('hook_event 对普通用户同样按归属过滤', () => {
   assert.strictEqual(bob.messages.filter(m => m.type === 'hook_event').length, 0);
 });
 
-test('open_terminal 回推的 session_list 也过滤（不绕过隔离）', () => {
+test('打开终端不带出别人的会话：连上和新建之后收到的每一份列表都过滤', () => {
   const relay = new RelayServer();
-  const machine = fakeMachine(relay);
+  fakeMachine(relay);
   owners.setOwner('m1', 'alice-sess', 'alice');
-  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'alice-sess' }] }));
+  report(relay, 'm1', [{ id: 'alice-sess' }]);
   const bob = fakeBrowser(relay, BOB);
-  bob.messages.length = 0;
-  machine.sent.length = 0;
-
   relay.handleBrowserMessage(bob.id, JSON.stringify({
     type: 'open_terminal', create: true, machineId: 'm1', sessionId: 'bob-new', cols: 80, rows: 24,
   }));
+  report(relay, 'm1', [{ id: 'alice-sess' }, { id: 'bob-new' }]);
 
-  // 内容与上一份相同的列表会被去重跳过，所以断言「发给 bob 的每一份都不含 alice 的会话」
-  for (const list of bob.messages.filter(m => m.type === 'session_list')) {
-    assert.deepStrictEqual(list.sessions.map(s => s.id), [], 'bob 不应在回推列表里看到 alice 的会话');
-  }
+  const lists = bob.messages.filter(m => m.type === 'active_sessions').map(m => m.sessions.map(s => s.id));
+  assert.deepStrictEqual(lists, [[], ['bob-new']]);
 });
 
 // ── 开发机本地旧文件夹的归属反推 ────────────────────────────
@@ -577,7 +554,7 @@ test('pty_data 带上来源机器，浏览器可以区分不同机器的同名�
   const relay = new RelayServer();
   fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  report(relay, 'm1', [{ id: 'a-sess' }]);
   const alice = fakeBrowser(relay, ALICE);
   relay.handleBrowserMessage(alice.id, JSON.stringify({
     type: 'pty_attach', machineId: 'm1', sessionId: 'a-sess',

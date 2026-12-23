@@ -228,14 +228,14 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
 relay → 浏览器：
 
 - `project_folders`：`{ folders: [{ id, name, parentId, pinnedOrder? }] }`，只含收信人自己的树（全量）。连接建立时推一次（排在 `whoami` 之后、
-  `session_list` 之前），之后每次改动推给这个人的所有连接。改动被拒、落盘失败时只给发起的页面重推树，
+  `active_sessions` 之前），之后每次改动推给这个人的所有连接。改动被拒、落盘失败时只给发起的页面重推树，
   归类请求再加上那台机器的 `active_sessions`，页面上先改的显示因此会被纠正。
-- `active_sessions` / `session_list`：每个会话的 `folderId` 是**看的人自己的归类**（没归类为 `null`），`folderOrder` 是该用户完整归属序列中的位置（未归类为 `null`）。
+- `active_sessions`：每个会话的 `folderId` 是**看的人自己的归类**（没归类为 `null`），`folderOrder` 是该用户完整归属序列中的位置（未归类为 `null`）。
   归类与排序变化后 relay 把在线机器的列表重推给这个人。
 - `folder_error`：`{ action, folderId, error, code, params? }`，操作被拒（文件夹不存在或不是本人的、数量到上限、落盘失败、旧页面）。
 
 前端按**每条连接**认这项能力：一条连接上 `whoami` 之后先到的是 `project_folders` 就显示文件夹与新建入口，
-先到的是 `session_list`（还没升级、或回退了的 relay）就不显示，会话全部平铺显示、拖不起来。
+先到的是 `session_list`（没有这项能力的旧 relay 才发）就不显示，会话全部平铺显示、拖不起来。
 页面断线时发不出去的归类、改名、挪动，本地一律不改。
 
 项目文件夹上线之前的**旧页面**只认按机器下发的旧树（`folders`），新 relay 不再发它。旧页面发来的文件夹请求带着 `machineId`，

@@ -75,7 +75,7 @@ test('getAllSessions 给每个会话打上 machineId 标签', () => {
   const relay = new RelayServer();
   const ws = fakeWs();
   relay.registerMachine('dev3', ws);
-  relay.updateSessions('dev3', [{ sessionId: 's1' }, { sessionId: 's2' }]);
+  relay.handleMachineMessage('dev3', JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 's1' }, { sessionId: 's2' }] }));
   const all = relay.getAllSessions();
   assert.strictEqual(all.length, 2);
   assert.ok(all.every(s => s.machineId === 'dev3'));

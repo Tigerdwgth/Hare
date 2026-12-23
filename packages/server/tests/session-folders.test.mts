@@ -471,13 +471,14 @@ test('会话改名后「处理过」的标记跟着走：开发机上的旧归�
 
 test('连上就收到自己的文件夹树（空的也发），排在会话列表前面', () => {
   const relay = new RelayServer();
+  fakeMachine(relay, 'laptop-a', []);
   store.createFolder('alice', '机械臂');
   const alice = fakeBrowser(relay, ALICE);
   const bob = fakeBrowser(relay, BOB);
   assert.deepEqual(lastTree(alice).map(f => f.name), ['机械臂']);
   assert.deepEqual(lastTree(bob), []);
   const types = alice.messages.map(m => m.type);
-  assert.ok(types.indexOf('project_folders') < types.indexOf('session_list'));
+  assert.ok(types.indexOf('project_folders') < types.indexOf('active_sessions'));
 });
 
 test('建文件夹、把两台开发机的会话放进去：列表里那几条带上 folderId', () => {

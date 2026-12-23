@@ -84,7 +84,7 @@ test('真消息：浏览器 → 机器、机器 → 浏览器，按类型、按�
   assert.deepEqual(diff(['users', 'bob', 'm2b', 'pty_data']), { frames: 0, bytes: 0 }, 'bob 没在看，没收到');
   // 开发机上线时的 register / active_sessions 也记了
   assert.ok(before(cur, 'machines', 'm1', 'm2b', 'register').frames >= 1);
-  assert.ok(before(cur, 'users', 'bob', 'm2b', 'session_list').frames >= 1, 'relay 发给 bob 的列表算 bob 的');
+  assert.ok(before(cur, 'users', 'bob', 'm2b', 'active_sessions').frames >= 1, 'relay 发给 bob 的列表算 bob 的');
 
   // 收到的坏帧也算（占了带宽），记在 _invalid 下
   alice.send('not json');

@@ -25,3 +25,15 @@ test('site_root 的回执缺 root / rel：申请预览的页面收到错误，re
   assert.equal(granted.token, undefined);
   machine.close(); browser.close();
 });
+
+test('旧 daemon 连上先发的 session_list（形状还不对）：之后浏览器连上、别的开发机上线都照常', async () => {
+  const machine = await h.machine('workbox', [S('main')]);
+  machine.send(JSON.stringify({ type: 'session_list', sessions: {} }));
+  machine.send(JSON.stringify({ type: 'session_list', sessions: [{ id: 'conversation-uuid' }] }));
+  machine.send(JSON.stringify({ type: 'machine_stats', load1: 1 }));
+  const browser = await h.browser('alice');
+  await h.machine('laptop-a', []);
+  const list = await waitFor(() => browser.msgs.find(m => m.type === 'active_sessions' && m.machineId === 'workbox'), '会话列表');
+  assert.deepEqual(list.sessions.map((s: { sessionId: string }) => s.sessionId), ['main']);
+  assert.deepEqual(h.relay.getAllSessions().map((s: { sessionId: string }) => s.sessionId), ['main']);
+});

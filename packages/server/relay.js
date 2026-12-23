@@ -50,7 +50,7 @@ function sanitizeDaemonInfo(info) {
   return out;
 }
 
-// 会话对象的 id 字段名不统一：active_sessions 用 sessionId，session_list 用 id。
+// 会话对象的 id 字段名不统一：sessionId 为准，旧数据用 id。
 function sessionIdOf(s) {
   return s?.sessionId || s?.id || null;
 }
@@ -194,7 +194,7 @@ const QUOTA_REFRESH_INTERVAL_MS = 60_000;
 // 开发机周期性推送的消息类型：内容摘要（条数）和上一条一样就不再打日志。
 // 线上这几类每天几千条，全是同一句「machine X → active_sessions (12 active)」，
 // 真正有用的注册 / 改名 / 报错日志反而被淹没。
-const QUIET_LOG_TYPES = new Set(['active_sessions', 'active_sessions_delta', 'folders', 'session_list', 'hook_event', 'machine_stats', 'account_quota',
+const QUIET_LOG_TYPES = new Set(['active_sessions', 'active_sessions_delta', 'folders', 'hook_event', 'machine_stats', 'account_quota',
   // 文档面板开着时每隔几秒问一次「文档变了没有」，回执同样是周期性的
   'file_content', 'project_docs', 'project_asset', 'site_root_result', 'site_stats']);
 
@@ -206,7 +206,6 @@ const PROJECTIONS = {
     type: 'account_quota', accounts: relay.quotas.visible(relay._quotaMachines(browser)),
   }),
   show_state: (_relay, b, { seenBy, ...msg }) => ({ ...msg, seen: seenBy.includes(b.user.username) }),
-  session_list:    (relay, b, msg) => ({ ...msg, sessions: relay._filterSessions(b, msg.sessions, msg.machineId) }),
   active_sessions: (relay, b, msg) => ({ ...msg, sessions: relay._filterSessions(b, msg.sessions, msg.machineId) }),
   // 项目文件夹：每个人只收到自己的那棵树（管理员也一样，见 session-folders.mts）
   project_folders: (relay, b, msg) => ({ ...msg, folders: projectFolders.listFolders(b.user.username) }),
@@ -349,7 +348,7 @@ class RelayServer {
     // 没 initTraffic 时只在内存里计数（单测）
     this.traffic = createTrafficMeter(traffic);
     this.machines = new Map();   // machineId → { ws, sessions, defaultWorkDir, legacyFoldersClaimed }
-    // browserId → { ws, user, ownOnly, watching, lastListHash }
+    // browserId → { ws, user, ownOnly, watching }
     // user = { username, role }，来自 JWT，决定该浏览器能看到/操作哪些会话
     // ownOnly = 管理员的「隐藏他人会话」开关，逐连接生效（同一 admin 换个浏览器互不影响）
     // watching = Map<"machineId:sessionId", {cols,rows}|null>：这条连接正在看哪些会话、
@@ -692,11 +691,6 @@ class RelayServer {
         payload = JSON.stringify(project(this, browser, msg));
         projected?.set(identity, payload);
       }
-    }
-    // 会话列表按连接去重：重连时每个已打开的 tab 都会触发一次回推，内容完全相同
-    if (msg.type === 'session_list') {
-      if (payload === browser.lastListHash) return false;
-      browser.lastListHash = payload;
     }
     browser.ws.send(payload);
     this.traffic.delivered(wireType, Buffer.byteLength(payload), browser.user.username);
@@ -1145,7 +1139,6 @@ class RelayServer {
     console.log(`[relay] machine registered: ${machineId}`);
     // sessionsKnown = 这条连接是否已经报过 active_sessions（以 zmx 为准的真实列表）。
     // 报之前 sessions 是空的，「列表里没有」不能当成「机器上没有」（见 _isUnclaimedNewSession）。
-    // session_list 不算：它出自另一套扫描，失败时会发空数组。
     // lastLogged = 周期性消息上一次打日志时的摘要（见 _logMachineMessage），随连接重建清空
     // capabilities = 这条连接的 register 里声明的能力（旧 daemon 不报，按空处理）
     this.machines.set(machineId, {
@@ -1206,7 +1199,6 @@ class RelayServer {
       this.localDocs.closed(machineId);
       if (this.feishu) this.feishu.onMachineClosed(machineId);
       this._notifier.onMachineClosed(machineId);
-      this._broadcastSessionList();
     }
   }
 
@@ -1237,12 +1229,6 @@ class RelayServer {
 
   getMachine(machineId) {
     return this.machines.get(machineId);
-  }
-
-  updateSessions(machineId, sessions) {
-    const m = this.machines.get(machineId);
-    if (m) m.sessions = sessions;
-    this._broadcastSessionList();
   }
 
   getAllSessions() {
@@ -1306,18 +1292,12 @@ class RelayServer {
     this._broadcast(this._machineListMessage());
   }
 
-  // 每个浏览器只收到自己有权看到的会话；投影与逐连接的 diff 去重都在 _sendTo 里
-  _broadcastSessionList() {
-    this._broadcast({ type: 'session_list', sessions: this.getAllSessions() });
-  }
-
   /**
-   * 归属或可见范围变更后强制重推会话列表：清掉 per-browser 的 diff 缓存并让各机器重扫，
-   * 否则内容未变会跳过广播，前端要等下一轮轮询才看到结果。
+   * 归属或可见范围变更后重推各机器的会话列表（每个人看到的由投影现算）并让各机器重扫，
+   * 不必等下一轮轮询才看到结果。
    */
   refreshSessionLists() {
     for (const b of this.browsers.values()) {
-      b.lastListHash = '';
       for (const watchKey of [...b.watching.keys()]) {
         const { machineId, id } = owners.parseKey(watchKey);
         if (this._canAccess(b, machineId, id)) continue;
@@ -1330,7 +1310,6 @@ class RelayServer {
         if (!this._canAccess(b, machineId, id)) this.direct.release(b, watchKey, 'revoked');
       }
     }
-    this._broadcastSessionList();
     for (const [machineId, m] of this.machines) {
       this._broadcast({ type: 'active_sessions', machineId, sessions: m.sessions });
     }
@@ -1340,7 +1319,7 @@ class RelayServer {
   _addBrowser(ws, user, ownOnly = false, capabilities = []) {
     const browserId = ++this._browserId;
     const browser = {
-      ws, user, ownOnly: !!ownOnly, capabilities, watching: new Map(), pendingOpens: new Map(), lastListHash: '',
+      ws, user, ownOnly: !!ownOnly, capabilities, watching: new Map(), pendingOpens: new Map(),
       sessionSenders: capabilities.includes(SESSION_DELTA_CAPABILITY) ? new Map() : null,
     };
     this.browsers.set(browserId, browser);
@@ -1357,18 +1336,8 @@ class RelayServer {
     this._sendTo(browser, { type: 'project_folders' });
     this._sendTo(browser, this._machineListMessage());
     this._sendTo(browser, { type: 'account_quota' });
-    // The aggregate session_list contains the same rows as the machine snapshots
-    // once every connected daemon has sent its first active report.
     for (const [machineId, m] of this.machines) {
       if (m.sessionsKnown) this._sendTo(browser, { type: 'active_sessions', machineId, sessions: m.sessions });
-    }
-    const aggregate = { type: 'session_list', sessions: this.getAllSessions() };
-    if (browser.sessionSenders && browser.sessionSenders.size === this.machines.size) {
-      // Opening restored terminals immediately requests this aggregate again.
-      browser.lastListHash = JSON.stringify(PROJECTIONS.session_list(this, browser, aggregate));
-      this._sendTo(browser, { type: 'session_list_current', machines: [...this.machines.keys()] });
-    } else {
-      this._sendTo(browser, aggregate);
     }
     // 任务看板全量：前端以「收到过 tasks」作为显示看板入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, this._tasks.listMessage());
@@ -1469,8 +1438,7 @@ class RelayServer {
     // 迁移的文件块与进度同 pty_data 一样是热路径（每 256KB 一条），不打日志；直接浏览的每个文件、每一块同理
     if (msg.type === 'pty_data' || msg.type === 'migrate_chunk' || msg.type === 'migrate_pull' || msg.type === 'migrate_progress'
       || msg.type === 'site_meta' || msg.type === 'site_chunk') return;
-    const detail = msg.type === 'session_list' ? `(${(msg.sessions||[]).length} sessions)` :
-      msg.type === 'active_sessions' ? `(${(msg.sessions||[]).length} active)` :
+    const detail = msg.type === 'active_sessions' ? `(${(msg.sessions||[]).length} active)` :
       msg.type === 'folders' ? `(${(msg.folders||[]).length} folders)` : '';
     const logged = this.machines.get(machineId)?.lastLogged;
     if (logged && QUIET_LOG_TYPES.has(msg.type)) {
@@ -1486,6 +1454,8 @@ class RelayServer {
     try { msg = JSON.parse(raw); } catch { msg = null; }
     this.traffic.ingress('m2b', msg?.type, bytes, null, machineId);
     if (!msg || typeof msg !== 'object') return;
+    // 旧 daemon 连上时先发的一份：行里是 agent 的对话 id，不是会话名；会话列表只认随后的 active_sessions
+    if (msg.type === 'session_list') return;
     this._logMachineMessage(machineId, msg);
 
     if (msg.type === 'register') {
@@ -1552,10 +1522,6 @@ class RelayServer {
     }
     // 会话间消息：agent_* 请求、msg_* 回执、读输出结果（没登记的 agent_* 在里面直接丢弃）
     if (this._agents.handleMachineMessage(machineId, msg)) return;
-    if (msg.type === 'session_list') {
-      this.updateSessions(machineId, msg.sessions || []);
-      return;
-    }
     if (msg.type === 'pty_error' && (!msg.action || msg.action === 'pty_open')) {
       const launch = projectFolders.pendingLaunch(machineId, msg.sessionId);
       if (launch) try { projectFolders.cancelLaunch(machineId, msg.sessionId); } catch (error) {
@@ -1646,8 +1612,6 @@ class RelayServer {
       return;
     }
     // active_sessions 是前端会话列表的真正数据源 —— 隔离的本体。
-    // 开发机实际只发 active_sessions，从不发 session_list —— m.sessions 若只靠
-    // updateSessions 填充会永远是空的，getAllSessions()（归属管理 API 的数据源）跟着为空。
     if (msg.type === 'active_sessions_delta') {
       const machine = this.machines.get(machineId);
       if (!machine?.sessionsKnown || !machine.capabilities.includes(SESSION_DELTA_CAPABILITY)) return;
@@ -1895,7 +1859,6 @@ class RelayServer {
       }
       browser.pendingOpens.delete(watchKey());
       this._forwardTerminal(browserId, browser, msg, viewerSize);
-      this._sendTo(browser, { type: 'session_list', sessions: this.getAllSessions() });
     } else if (msg.type === 'terminal_input') {
       this._toMachine(msg.machineId, { type: 'pty_input', sessionId: msg.sessionId, data: msg.data });
     } else if (msg.type === 'scroll_to_bottom') {
