@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "name": "hareNative",
+  "errorCodes": ["unsupported", "invalid", "forbidden"],
+  "shapes": {
+    "ticket": { "token": "string", "username": "string" },
+    "session": { "machineId": "string", "sessionId": "string" },
+    "shareItem": { "kind": "text|file", "name": "string", "mime": "string", "size": "integer", "text?": "string" }
+  },
+  "pageToApp": {
+    "hello": {
+      "payload": { "api": "integer", "capabilities": "string[]" },
+      "result": { "api": "integer", "platform": "android|ios", "appVersion": "string", "capabilities": "string[]", "ticket": "ticket|null" },
+      "example": {
+        "request": { "v": 1, "id": "1", "type": "hello", "payload": { "api": 1, "capabilities": [] } },
+        "reply": { "v": 1, "id": "1", "ok": true, "result": { "api": 1, "platform": "android", "appVersion": "4.3.0", "capabilities": [], "ticket": null } }
+      }
+    },
+    "ticket.set": {
+      "payload": { "token": "string", "username": "string" },
+      "result": null,
+      "example": {
+        "request": { "v": 1, "id": "2", "type": "ticket.set", "payload": { "token": "sample-ticket", "username": "alice" } },
+        "reply": { "v": 1, "id": "2", "ok": true, "result": null }
+      }
+    },
+    "ticket.clear": {
+      "payload": { "token": "string" },
+      "result": null,
+      "example": {
+        "request": { "v": 1, "id": "3", "type": "ticket.clear", "payload": { "token": "sample-ticket" } },
+        "reply": { "v": 1, "id": "3", "ok": true, "result": null }
+      }
+    },
+    "server.info": {
+      "payload": { "serverId": "string", "username": "string", "features": "string[]", "entries": "string[]" },
+      "result": null,
+      "example": {
+        "request": { "v": 1, "id": "4", "type": "server.info", "payload": { "serverId": "Zm9vYmFyYmF6cXV4", "username": "alice", "features": ["show/1"], "entries": ["https://hare.example.com"] } },
+        "reply": { "v": 1, "id": "4", "ok": true, "result": null }
+      }
+    },
+    "appearance": {
+      "payload": { "theme": "light|dark", "language": "zh-CN|en", "background": "string" },
+      "result": null,
+      "example": {
+        "request": { "v": 1, "id": "5", "type": "appearance", "payload": { "theme": "dark", "language": "zh-CN", "background": "#101010" } },
+        "reply": { "v": 1, "id": "5", "ok": true, "result": null }
+      }
+    },
+    "clipboard.write": {
+      "payload": { "text": "string" },
+      "result": null,
+      "example": {
+        "request": { "v": 1, "id": "6", "type": "clipboard.write", "payload": { "text": "npm test" } },
+        "reply": { "v": 1, "id": "6", "ok": true, "result": null }
+      }
+    },
+    "clipboard.read": {
+      "payload": {},
+      "result": { "text": "string" },
+      "example": {
+        "request": { "v": 1, "id": "7", "type": "clipboard.read", "payload": {} },
+        "reply": { "v": 1, "id": "7", "ok": true, "result": { "text": "npm test" } }
+      }
+    },
+    "back.state": {
+      "payload": { "depth": "integer" },
+      "result": null,
+      "example": {
+        "request": { "v": 1, "id": "8", "type": "back.state", "payload": { "depth": 2 } },
+        "reply": { "v": 1, "id": "8", "ok": true, "result": null }
+      }
+    },
+    "session.visible": {
+      "payload": "session|null",
+      "result": null,
+      "example": {
+        "request": { "v": 1, "id": "9", "type": "session.visible", "payload": { "machineId": "workbox", "sessionId": "notes" } },
+        "reply": { "v": 1, "id": "9", "ok": true, "result": null }
+      }
+    },
+    "servers.open": {
+      "payload": {},
+      "result": null,
+      "example": {
+        "request": { "v": 1, "id": "10", "type": "servers.open", "payload": {} },
+        "reply": { "v": 1, "id": "10", "ok": true, "result": null }
+      }
+    },
+    "notifications.open": {
+      "payload": {},
+      "result": null,
+      "example": {
+        "request": { "v": 1, "id": "11", "type": "notifications.open", "payload": {} },
+        "reply": { "v": 1, "id": "11", "ok": true, "result": null }
+      }
+    },
+    "share.read": {
+      "payload": { "id": "string", "index": "integer", "offset": "integer" },
+      "result": { "base64": "string", "done": "boolean" },
+      "example": {
+        "request": { "v": 1, "id": "12", "type": "share.read", "payload": { "id": "share-1", "index": 1, "offset": 0 } },
+        "reply": { "v": 1, "id": "12", "ok": true, "result": { "base64": "aGFyZQ==", "done": true } }
+      }
+    },
+    "share.done": {
+      "payload": { "id": "string" },
+      "result": null,
+      "example": {
+        "request": { "v": 1, "id": "13", "type": "share.done", "payload": { "id": "share-1" } },
+        "reply": { "v": 1, "id": "13", "ok": true, "result": null }
+      }
+    }
+  },
+  "appToPage": {
+    "back": { "payload": {}, "example": { "v": 1, "type": "back", "payload": {} } },
+    "network": { "payload": {}, "example": { "v": 1, "type": "network", "payload": {} } },
+    "share": {
+      "payload": { "id": "string", "items": "shareItem[]" },
+      "example": {
+        "v": 1, "type": "share", "payload": {
+          "id": "share-1",
+          "items": [
+            { "kind": "text", "name": "note.txt", "mime": "text/plain", "size": 5, "text": "hello" },
+            { "kind": "file", "name": "photo.jpg", "mime": "image/jpeg", "size": 48213 }
+          ]
+        }
+      }
+    }
+  },
+  "failure": {
+    "request": { "v": 1, "id": "99", "type": "message.from.the.future", "payload": {} },
+    "reply": { "v": 1, "id": "99", "ok": false, "error": { "code": "unsupported" } }
+  }
+}
