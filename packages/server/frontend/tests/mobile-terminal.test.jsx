@@ -9,6 +9,7 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
+import { closeTop, depth } from '../src/back-stack';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -479,6 +480,9 @@ describe('复制', () => {
       expect(box.style.userSelect).toBe('text');
       expect(box.style.touchAction).toBe('auto');
       expect(box.readOnly).toBe(true);        // 只读：别在这儿弹出输入法
+      expect(box.closest('[role="dialog"][aria-modal="true"]')).not.toBeNull();
+      act(() => { closeTop(); });
+      expect(fallbackBox()).toBeUndefined();
     } finally { delete document.execCommand; }
   });
 });
@@ -705,6 +709,40 @@ describe('粘贴', () => {
     click('发送到终端');
     expect(inputs().map(m => decode(m.data))).toEqual(['meeting notes']);
     expect(pastePanel()).toBeFalsy();
+  });
+
+  test('粘贴框是个对话框：焦点进输入框，Esc 和返回键都能关，关掉后不把焦点还给输入框（会顶出键盘）', () => {
+    stubClipboard(undefined);
+    mount();
+    const composer = host.querySelector('textarea[aria-label="终端输入框"]');
+    const dialog = () => host.querySelector('[role="dialog"][aria-modal="true"]');
+    for (const close of [
+      () => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+      () => closeTop(),
+    ]) {
+      act(() => composer.focus());   // 键盘收起了，焦点还在
+      click('粘贴');
+      expect(dialog().getAttribute('aria-label')).toBe('浏览器不让网页读剪贴板');
+      expect(document.activeElement).toBe(pastePanel());
+      act(() => { close(); });
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(document.body);
+    }
+  });
+
+  test('粘贴框开着时切到别的会话：面板收起、不占返回键，切回来草稿还在', () => {
+    stubClipboard(undefined);
+    mount();
+    click('粘贴');
+    act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(pastePanel(), 'draft');
+      pastePanel().dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    mount({ visible: false });
+    expect(pastePanel()).toBeUndefined();
+    expect(depth()).toBe(0);
+    mount({ visible: true });
+    expect(pastePanel().value).toBe('draft');
   });
 
   test('「取消」只关面板，什么都不发', () => {

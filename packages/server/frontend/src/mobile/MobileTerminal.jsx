@@ -20,6 +20,7 @@ import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-uplo
 import { useTerminalSession } from '../useTerminalSession';
 import TerminalComposer from '../TerminalComposer';
 import MobileKeyBar from './MobileKeyBar';
+import { CopySheet, PasteSheet } from './ClipboardSheets';
 import { createTouchSelection } from './terminal-touch-select';
 import { readPermissionOptions } from './permission-options';
 import { useT } from '../i18n/react';
@@ -120,8 +121,18 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   function copy(text, okText) {
     copyTextToClipboard(text, {
       onSuccess: () => notify(okText),
-      onFailure: (t) => setCopyFallback(t),
+      onFailure: (t) => { dropFocus(); setCopyFallback(t); },
     });
+  }
+
+  // 面板关掉时会把焦点还给打开前的元素。收起了键盘的输入框仍留着焦点，还给它就把键盘又顶出来了
+  function dropFocus() {
+    document.activeElement.blur();
+  }
+
+  function pasteByHand() {
+    dropFocus();
+    setPasteFallback('');
   }
 
   // 粘贴。和复制是一体两面：HTTP（非 secure context）页面上 navigator.clipboard 根本不存在，
@@ -129,14 +140,14 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   // （2026-09-22 复制那次栽的就是这个，见 LESSONS_LEARNED）。
   // 兜底是弹一个真 textarea 让用户自己长按粘贴，这条路 100% 有效。
   function paste() {
-    if (!navigator.clipboard?.readText) { setPasteFallback(''); return; }
+    if (!navigator.clipboard?.readText) { pasteByHand(); return; }
     navigator.clipboard.readText()
       .then((text) => {
         if (!termRef.current) return;
         if (!text) { notify(tNow('mobile.clipboardEmpty')); return; }
         sendPasted(text);
       })
-      .catch(() => { if (termRef.current) setPasteFallback(''); });
+      .catch(() => { if (termRef.current) pasteByHand(); });
   }
 
   // 粘贴进来的一段文字和输入框同一套规则：多行按 bracketed paste 发（见 terminal-io.js 的
@@ -489,125 +500,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
             pointerEvents: 'none',
           }}>{t('mobile.dropToUpload')}</div>
         )}
-        {copyFallback !== null && (
-          <div
-            onClick={() => setCopyFallback(null)}
-            style={{
-              position: 'fixed', inset: 0, zIndex: 70,
-              background: 'rgba(0,0,0,0.6)',
-              display: 'flex', flexDirection: 'column', justifyContent: 'flex-end',
-            }}
-          >
-            <div
-              onClick={e => e.stopPropagation()}
-              style={{
-                background: '#161b22', borderTop: '1px solid rgba(255,255,255,0.12)',
-                borderTopLeftRadius: '14px', borderTopRightRadius: '14px',
-                padding: '14px 16px calc(14px + env(safe-area-inset-bottom, 0px))',
-              }}
-            >
-              <div style={{ color: '#e6edf3', fontSize: '0.88rem', fontWeight: 600, marginBottom: '4px' }}>
-                {t('mobile.copyBlockedTitle')}
-              </div>
-              <div style={{ color: '#8b949e', fontSize: '0.74rem', marginBottom: '10px' }}>
-                {t('mobile.copyBlockedHint')}
-              </div>
-              {/* 这里必须是真 textarea 且允许原生长按：终端容器上那两条
-                  WebkitTouchCallout:none / touchAction:none 会掐掉 iOS 的选择菜单，
-                  所以在这儿显式开回来。 */}
-              <textarea
-                readOnly
-                value={copyFallback}
-                aria-label={t('mobile.copyTextAria')}
-                style={{
-                  width: '100%', height: '32vh', resize: 'none',
-                  background: '#0d1117', color: '#e6edf3',
-                  border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px',
-                  padding: '10px', fontSize: '16px', fontFamily: 'monospace',
-                  WebkitTouchCallout: 'default', WebkitUserSelect: 'text', userSelect: 'text',
-                  touchAction: 'auto',
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => setCopyFallback(null)}
-                style={{
-                  width: '100%', minHeight: '46px', marginTop: '10px', borderRadius: '8px',
-                  border: '1px solid rgba(255,255,255,0.12)', background: 'transparent',
-                  color: '#8b949e', fontSize: '0.88rem',
-                }}
-              >{t('common.close')}</button>
-            </div>
-          </div>
-        )}
-
-        {/* 手动粘贴面板：HTTP 页面读不到剪贴板时的兜底。
-            这里的 textarea 必须可编辑（复制那个是 readOnly）—— 用户要往里长按粘贴。
-            同样要把 iOS 的长按菜单显式开回来：终端容器上那两条
-            WebkitTouchCallout:none / touchAction:none 会把它掐掉。 */}
-        {pasteFallback !== null && (
-          <div
-            onClick={() => setPasteFallback(null)}
-            style={{
-              position: 'fixed', inset: 0, zIndex: 70,
-              background: 'rgba(0,0,0,0.6)',
-              display: 'flex', flexDirection: 'column', justifyContent: 'flex-end',
-            }}
-          >
-            <div
-              onClick={e => e.stopPropagation()}
-              style={{
-                background: '#161b22', borderTop: '1px solid rgba(255,255,255,0.12)',
-                borderTopLeftRadius: '14px', borderTopRightRadius: '14px',
-                padding: '14px 16px calc(14px + env(safe-area-inset-bottom, 0px))',
-              }}
-            >
-              <div style={{ color: '#e6edf3', fontSize: '0.88rem', fontWeight: 600, marginBottom: '4px' }}>
-                {t('mobile.pasteBlockedTitle')}
-              </div>
-              <div style={{ color: '#8b949e', fontSize: '0.74rem', marginBottom: '10px' }}>
-                {t('mobile.pasteBlockedHint')}
-              </div>
-              <textarea
-                value={pasteFallback}
-                onChange={e => setPasteFallback(e.target.value)}
-                aria-label={t('mobile.pasteTextAria')}
-                autoFocus
-                style={{
-                  width: '100%', height: '28vh', resize: 'none',
-                  background: '#0d1117', color: '#e6edf3',
-                  border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px',
-                  padding: '10px', fontSize: '16px', fontFamily: 'monospace',
-                  WebkitTouchCallout: 'default', WebkitUserSelect: 'text', userSelect: 'text',
-                  touchAction: 'auto',
-                }}
-              />
-              {notice?.error && <div role="alert" style={{ color: T.danger }}>{notice.text}</div>}
-              <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
-                <button
-                  type="button"
-                  onClick={() => setPasteFallback(null)}
-                  style={{
-                    flex: 1, minHeight: '46px', borderRadius: '8px',
-                    border: '1px solid rgba(255,255,255,0.12)', background: 'transparent',
-                    color: '#8b949e', fontSize: '0.88rem',
-                  }}
-                >{t('common.cancel')}</button>
-                <button
-                  type="button"
-                  onClick={() => sendPasted(pasteFallback)}
-                  disabled={!pasteFallback}
-                  style={{
-                    flex: 1, minHeight: '46px', borderRadius: '8px', border: 'none',
-                    background: pasteFallback ? T.termAccentFill : 'rgba(255,255,255,0.08)',
-                    color: pasteFallback ? T.termOnAccent : '#8b949e',
-                    fontSize: '0.88rem', fontWeight: 600,
-                  }}
-                >{t('mobile.sendToTerminal')}</button>
-              </div>
-            </div>
-          </div>
-        )}
+        {/* 切走的终端还挂着：面板跟着收起，不然它在 display:none 里仍占着返回键和 Esc */}
+        {visible && copyFallback !== null && <CopySheet text={copyFallback} onClose={() => setCopyFallback(null)} />}
+        {visible && pasteFallback !== null && <PasteSheet value={pasteFallback} error={notice?.error ? notice.text : undefined}
+          onChange={setPasteFallback} onSend={() => sendPasted(pasteFallback)} onClose={() => setPasteFallback(null)} />}
         {notice && pasteFallback === null && (
           <div style={{
             position: 'absolute', bottom: 8, left: 8, right: 8, zIndex: 20,
