@@ -2,7 +2,7 @@
 // 不提供发起入口。useRelay / MobileShell / MobileSessionList 全是真组件；替身只有宿主 API（tests/support/dashboard-harness.js）。
 // 迁移对象照 relay 契约的 wire 形状写全字段。
 
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileShell from '../src/mobile/MobileShell.jsx';
@@ -95,7 +95,25 @@ test('旧 relay（不推 migrations）：行上没有迁移标记', async () => 
   expect(sent('list_migrations')).toHaveLength(0);
 });
 
+/** 列表的「负载」里点再均衡建议：打开迁移对话框（alpha → GpuRig）。 */
+async function openSuggested() {
+  const stats = { at: NOW, os: { platform: 'linux', arch: 'x64', release: '6.8.0' }, cpu: { cores: 8, load1: 1, util: 0.1 }, mem: { totalMB: 1000, availMB: 500 }, gpus: [], gpuError: null, disk: [], agents: {} };
+  await emit({ type: 'machine_list', machines: ['workbox', 'GpuRig'].map(machineId => ({ machineId, defaultWorkDir: '/work', stats, load: { agentSessions: 1, running: 0, idle: 1, waiting: 0 } })),
+    rebalanceSuggestions: [{ machineId: 'workbox', sessionId: 'alpha', to: 'GpuRig' }] });
+  await click(host.querySelector('button[aria-label="开发机负载"]'));
+  await click(host.querySelector('[aria-label="再均衡建议"] button'));
+  await act(() => vi.dynamicImportSettled());
+}
+const migrateDialog = () => host.querySelector('[role="dialog"][aria-label="迁移会话"]');
+
 describe('新 relay', () => {
+  test('再均衡建议打开的迁移页铺满整屏，让开刘海和底部横条', async () => {
+    await boot({ withMigrations: false });
+    await emit({ type: 'migrations', migrations: [] });
+    await openSuggested();
+    expect(migrateDialog().closest('[style*="position: fixed"]').style.padding).toBe('var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)');
+  });
+
   test('进行中显示「迁移中 → 目标机」，刚迁走显示「已迁到 目标机」；单条推送更新', async () => {
     await boot();
     expect(badges()).toEqual({ alpha: '迁移中 → GpuRig', beta: '已迁到 GpuRig' });

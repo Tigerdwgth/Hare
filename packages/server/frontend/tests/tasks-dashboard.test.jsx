@@ -8,7 +8,7 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
-import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { FakeWebSocket, confirmDialogButton, installDashboardHost } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -232,6 +232,19 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     await click(byText('查看迁到 mB 的计划'));
     expect(sent('migrate_plan').at(-1)).toMatchObject({ sessionId: 'api', machineId: 'mA', to: 'mB' });
   });
+  test('a suggestion inside the Machines dialog opens the migrate dialog above it', async () => {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'whoami', role: 'admin', username: 'alice' });
+      ws().emit({ type: 'migrations', migrations: [] });
+      ws().emit({ type: 'machine_list', machines: machinesNew(), rebalanceSuggestions: [{ machineId: 'mA', sessionId: 'api', to: 'mB' }] });
+    });
+    await openLazy(host.querySelector('button[aria-label="开发机"]'));
+    const machines = host.querySelector('[role="dialog"][aria-label="开发机"]');
+    await openLazy(machines.querySelector('[aria-label="再均衡建议"] button'));
+    const layer = el => Number(el.closest('[style*="z-index"]').style.zIndex);
+    expect(layer(host.querySelector('.migrate-overlay'))).toBeGreaterThan(layer(machines));
+  });
   test('没有看板标签、会话行没有任务号、右键没有任务项、没有负载行；打开目录页签不请求推荐机器', async () => {
     await boot({ machines: machinesOld(), withTasks: false });
     expect(boardTab()).toBeUndefined();
@@ -433,6 +446,7 @@ describe('看板', () => {
     await click(byText('确认打回', d));
     expect(sent('review_task')[1]).toEqual({ type: 'review_task', requestId: expect.any(String), taskId: 'T-3', verdict: 'changes', note: 'cookie 要加 SameSite' });
     await click(byText('取消任务', d));
+    await click(confirmDialogButton('confirm'));
     expect(sent('update_task')).toEqual([{ type: 'update_task', requestId: expect.any(String), taskId: 'T-3', ifVersion: 5, status: 'canceled' }]);
     // 已完成的任务：没有通过 / 打回 / 取消，只有重开
     await click(card('T-4'));

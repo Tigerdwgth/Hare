@@ -6,6 +6,7 @@ import { taskFormStyles } from './task-ui';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 import { RelationFields } from './TaskRelations';
+import { closeOnEscape } from './useDialogFocus';
 
 // 看板顶部「新建任务」（docs/agent-tasks.md 6.1）：标题、正文、优先级、「需要我审」（默认勾 → reviewer:"human"，
 // 设计 2.2 节：人派出去的活多半想自己过目）、指派 / 自动派 / 先不派、cwd 与 agent 要求。
@@ -61,12 +62,12 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
   return (
     <form
       role="dialog" aria-label={t('tasks.newTask')} onSubmit={submit}
-      onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
+      tabIndex={-1} onKeyDown={closeOnEscape(onClose)}
       style={large ? {
-        minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch',
+        outline: 'none', minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch',
         display: 'flex', flexDirection: 'column', gap: '10px', padding: '0 14px 10px',
       } : {
-        position: 'absolute', top: '48px', left: '50%', transform: 'translateX(-50%)', zIndex: 41,
+        outline: 'none', position: 'absolute', top: '48px', left: '50%', transform: 'translateX(-50%)', zIndex: 41,
         width: 'min(520px, calc(100% - 24px))', maxHeight: 'calc(100% - 60px)', overflowY: 'auto',
         display: 'flex', flexDirection: 'column', gap: '10px', padding: '14px',
         background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`, borderRadius: T.radiusMd, boxShadow: T.shadow,

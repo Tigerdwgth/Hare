@@ -120,7 +120,7 @@ describe('断线重连的握手期间', () => {
     expect(tabBtn('目录')).toBeTruthy();                      // 页面还在，没被卸载
 
     await act(async () => { ws().open(); });
-    expect(sent('list_dir')).toEqual([{ type: 'list_dir', machineId: 'mA', path: '/w' }]);
+    expect(sent('list_dir')).toEqual([{ type: 'list_dir', machineId: 'mA', path: '/w', requestId: expect.any(String) }]);
   });
 
   test('点「停止」不抛异常、不装作停掉了，给出没连上的提示', async () => {

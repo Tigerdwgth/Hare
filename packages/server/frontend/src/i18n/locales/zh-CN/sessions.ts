@@ -38,7 +38,7 @@ export default {
   revealFolder: '在列表里定位到 {path}',
   menuNewSubfolder: '新建子文件夹',
   menuDeleteFolder: '删除文件夹',
-  deleteFolderConfirm: '删除该文件夹？里面的会话和子文件夹会移到上一级',
+  deleteFolderConfirm: '删除文件夹「{name}」？里面的会话和子文件夹会挪到上一层，不会被杀掉。',
   copyConversationId: '复制对话 ID（{id}）',
   copyConversationPrompt: '浏览器拒绝了复制，请手动复制对话 ID：',
   copyWindowId: '复制窗口编号（{id}）',

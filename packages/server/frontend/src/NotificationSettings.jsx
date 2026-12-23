@@ -61,7 +61,7 @@ export default function NotificationSettings({ token }) {
 
   const pushOn = !!endpoint && settings.devices.some(d => d.endpoint === endpoint);
   const btn = (primary) => ({
-    padding: '0.45rem 0.75rem', minHeight: '36px', borderRadius: T.radiusSm, fontSize: '0.8rem', fontFamily: T.fontSans,
+    padding: '0.45rem 0.75rem', borderRadius: T.radiusSm, fontSize: '0.8rem', fontFamily: T.fontSans,
     border: primary ? 'none' : `1px solid ${T.border}`, background: primary ? T.accentFill : T.bgHover,
     color: primary ? T.onAccent : T.textPrimary, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.7 : 1,
   });
@@ -141,7 +141,7 @@ export default function NotificationSettings({ token }) {
       <Label T={T}>{t('notify.kindsLabel')}</Label>
       <div style={{ display: 'flex', gap: '0.9rem', flexWrap: 'wrap' }}>
         {KIND_TEXT.map(([k, text]) => (
-          <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.8rem', color: T.textPrimary, minHeight: '32px' }}>
+          <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.8rem', color: T.textPrimary }}>
             <input type="checkbox" checked={settings.kinds[k]} disabled={!!busy}
               onChange={e => run('kinds', () => notifyApi.setKinds(token, { [k]: e.target.checked }))} />
             {text(t)}

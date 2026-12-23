@@ -8,6 +8,13 @@ import { MIGRATION_REQUEST_TYPES } from './migrations';
 type Reply = ServerMessage & { type: string; action?: string; sessionId?: string };
 export type Notify = (text: string, kind: 'info' | 'error') => void;
 
+/** 发一条操作请求；没连上时说一声、返回 false，调用方据此不动本地、不收起没提交成的输入。 */
+export function sendOrNotify<M>(send: (msg: M) => boolean, notify: Notify, msg: M): boolean {
+  const sent = send(msg);
+  if (!sent) notify(t('dashboard.notConnected'), 'error');
+  return sent;
+}
+
 export function reportSessionAction(msg: Reply, notify: Notify) {
   if (msg.type === 'session_action_succeeded') {
     switch (msg.action) {

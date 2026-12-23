@@ -37,7 +37,7 @@ describe('allowWheel：断线时备用屏里的滚轮不放行（xterm 会把它
     const probe: { allow?: Allow } = {};
     const keep = (allow: Allow) => { probe.allow = allow; };
     function Probe({ onAllow }: { onAllow: (allow: Allow) => void }) {
-      const { allowWheel } = usePendingInput(() => true, () => ready);
+      const { allowWheel } = usePendingInput(() => true, () => ready, false);
       useLayoutEffect(() => { onAllow(allowWheel); }, [onAllow, allowWheel]);
       return null;
     }

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTheme } from './theme';
 import { placeContextMenu, placeSubmenu } from './menu-placement';
 import { Icon } from './icons';
+import { ignoreKey } from './useDialogFocus';
 
 // 轻量受控浮层菜单（不引第三方）。固定定位在 (x, y)。
 // items: 数组，元素为 { label, onClick, danger, icon?, checked? } 或 null（渲染为分隔线）。
@@ -165,6 +166,13 @@ export default function ContextMenu({ x, y, items, onClose }) {
   const opener = useRef(document.activeElement);
   useLayoutEffect(() => { ref.current.querySelector('[role^=menuitem]').focus({ preventScroll: true }); }, []);
 
+  // 焦点先还给打开菜单的地方，再执行：菜单一关这一项就没了，接着打开的对话框要记住的是它，关掉后才回得去。
+  // 反过来就会从刚打开的改名框、对话框里把焦点抢走。
+  const activate = (it) => {
+    opener.current.focus({ preventScroll: true });
+    it.onClick();
+    onClose();
+  };
   const openSub = (index, row, focus) => setSub(prev => (prev?.index === index && !focus ? prev : { index, anchor: row.getBoundingClientRect(), focus }));
   const closeSub = () => {
     if (sub) focusMenuRow(ref.current, items, sub.index);
@@ -186,6 +194,8 @@ export default function ContextMenu({ x, y, items, onClose }) {
     const inside = (target) => ref.current?.contains(target) || subRef.current?.contains(target);
     const onScroll = (e) => { if (!inside(e.target)) onClose(); };
     const onKey = (e) => {
+      if (ignoreKey(e)) return;
+      if (e.key === 'Escape') e.preventDefault();
       if (e.key === 'Escape' && subNow.current) {
         // 先收起子菜单，再按一次才关整个菜单
         focusMenuRow(ref.current, items, subNow.current.index);
@@ -199,11 +209,12 @@ export default function ContextMenu({ x, y, items, onClose }) {
     };
     window.addEventListener('mousedown', close);
     window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('keydown', onKey);
+    // 捕获阶段：菜单下面开着的抽屉也在 window 上听 Esc，要赶在它前面标成已处理，一次只关一层
+    window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('mousedown', close);
       window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [onClose, items]);
 
@@ -220,11 +231,11 @@ export default function ContextMenu({ x, y, items, onClose }) {
             onActivate={e => openSub(i, e.currentTarget, true)} onHover={row => openSub(i, row, false)} />
         ) : (
           <MenuRow key={i} it={it} withIcons={withIcons} T={T}
-            onActivate={() => { it.onClick(); onClose(); }} onHover={() => setSub(null)} />
+            onActivate={() => activate(it)} onHover={() => setSub(null)} />
         ))}
       </div>, document.body
     )}
     {subItem && <Submenu key={sub.index} anchor={sub.anchor} spec={subItem.submenu} focusOnOpen={sub.focus} popRef={subRef}
-      onPick={it => { it.onClick(); onClose(); }} onBack={closeSub} />}
+      onPick={activate} onBack={closeSub} />}
   </>;
 }

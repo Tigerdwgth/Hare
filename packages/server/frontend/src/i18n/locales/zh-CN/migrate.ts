@@ -58,6 +58,7 @@ export default {
   errorOffline: '开发机不在线',
   errorUnsupportedDaemon: '那台开发机上的 Hare 版本太旧，不支持迁移',
   errorRateLimited: '操作太频繁，稍后再试',
+  errorConnectionLost: '连接断了，没等到结果',
 
   // ── useMigrations 的提示 ──
   actionFailed: '迁移操作失败：{reason}',

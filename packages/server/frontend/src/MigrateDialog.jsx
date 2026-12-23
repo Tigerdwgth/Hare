@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTheme } from './theme';
 import { shortMachineId } from './machine-name';
 import { shortConversationId } from './session-conversation';
@@ -17,7 +17,7 @@ import { useDialogFocus } from './useDialogFocus';
 // 关掉对话框不会取消迁移：迁移在 relay 上继续，会话行上有标记，点「迁移中…」回到这里看进度。
 
 const btn = (T, tone) => ({
-  minHeight: '30px', padding: '4px 12px', borderRadius: T.radiusSm, cursor: 'pointer',
+  padding: '4px 12px', borderRadius: T.radiusSm, cursor: 'pointer',
   fontSize: '0.76rem', fontWeight: 600, fontFamily: T.fontSans,
   background: tone === 'accent' ? T.accentDim : tone === 'danger' ? T.dangerDim : 'transparent',
   color: tone === 'accent' ? T.accent : tone === 'danger' ? T.danger : T.textSecondary,
@@ -342,7 +342,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
   const [planReq, setPlanReq] = useState(null);
   const [candidateReq, setCandidateReq] = useState(null);
   const [now] = useState(() => Date.now());
-  const { requestCandidates } = migrations;
+  const { requestCandidates, wsReady } = migrations;
   const recent = migrations.candidatesFor(session.machineId, session.sessionId);
   const candidates = recent && recent.requestId === candidateReq ? recent : null;
   const planReplyError = migrations.errorFor(planReq, null);
@@ -351,14 +351,17 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
   const migrationId = ownId || migrations.migrationIdFor(planReq) || existing?.id;
   const migration = migrations.get(migrationId);
 
-  // 没有在看的迁移时拉候选机器（首次打开、「重新选择目标机」之后）
+  const planError = !migrationId && planReplyError;
   const picking = !migrationId && !planReq;
+  // 没有在看的迁移时拉候选机器（首次打开、「重新选择目标机」之后）；断线重连后，没拉到的再拉一次，已经有的不动
+  const showList = picking || Boolean(planError);
+  const listRef = useRef(null);
+  useEffect(() => { listRef.current = candidates; });
   useEffect(() => {
-    if (picking) setCandidateReq(requestCandidates(session.machineId, session.sessionId));
-  }, [picking, requestCandidates, session.machineId, session.sessionId]);
+    if (wsReady && showList && (!listRef.current || listRef.current.error)) setCandidateReq(requestCandidates(session.machineId, session.sessionId));
+  }, [wsReady, showList, requestCandidates, session.machineId, session.sessionId]);
   const dialog = useDialogFocus(onClose);
 
-  const planError = !migrationId && planReplyError;
   const error = planError || (picking ? candidates?.error : migrations.errorFor(null, migrationId));
   const pick = (to) => setPlanReq(migrations.plan(session.machineId, session.sessionId, to));
   const restart = () => { setOwnId(null); setPlanReq(null); setCandidateReq(null); setTarget(null); };
@@ -373,7 +376,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
         {session.agent && <span style={{ fontSize: '0.68rem', color: T.textMuted }}>{session.agent}{session.conversationId ? ` · ${shortConversationId(session.conversationId)}` : ''}</span>}
         <span style={{ flex: 1 }} />
         <button type="button" onClick={onClose} title={t('migrate.closeTitle')} aria-label={t('migrate.closeDialog')}
-          style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', padding: '2px' }}><Icon name="close" size={16} /></button>
+          style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px' }}><Icon name="close" size={16} /></button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {error && (
@@ -381,7 +384,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
             {migrationErrorText(error)}
           </div>
         )}
-        {(picking || planError) && (
+        {showList && (
           <Section title={t('migrate.pickTarget')}>
             <CandidateList candidates={candidates} preselected={target} onPick={target ? setTarget : pick} />
             {target && <button type="button" disabled={!candidates?.machines.some(c => c.machineId === target && !c.blockers.length)}

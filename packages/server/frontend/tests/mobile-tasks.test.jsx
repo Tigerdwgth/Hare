@@ -10,7 +10,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileShell from '../src/mobile/MobileShell.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
-import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { FakeWebSocket, confirmDialogButton, installDashboardHost } from './support/dashboard-harness.js';
 import { MOBILE_OPEN_KEY } from '../src/machine-prefs.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -194,6 +194,7 @@ describe('新 relay', () => {
     await click(byText('确认打回', d));
     expect(sent('review_task')[1]).toEqual({ type: 'review_task', requestId: expect.any(String), taskId: 'T-3', verdict: 'changes' });
     await click(byText('取消任务', d));
+    await click(confirmDialogButton('confirm'));
     expect(sent('update_task')).toEqual([{ type: 'update_task', requestId: expect.any(String), taskId: 'T-3', ifVersion: 4, status: 'canceled' }]);
 
     // relay 推来通过后的新状态：详情跟着变，按钮只剩合适的

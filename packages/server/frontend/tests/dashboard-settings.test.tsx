@@ -71,10 +71,10 @@ const openSettings = async () => {
 };
 const nicknameInput = () => $(host, '#profile-nickname', HTMLInputElement);
 
-async function boot() {
+async function boot(role = 'user') {
   await act(async () => { root.render(<App />); });
   await act(async () => { ws().open(); });
-  await act(async () => { ws().emit({ type: 'whoami', role: 'user', username: 'kai' }); });
+  await act(async () => { ws().emit({ type: 'whoami', role, username: 'kai' }); });
 }
 
 /** 按 React 认得的方式改输入框：直接改 .value 不会触发 onChange */
@@ -101,6 +101,20 @@ describe('窄窗口：从侧栏抽屉打开设置', () => {
     expect(settingsDialog()).toBeTruthy();
     expect(drawer.style.transform).toBe('translateX(-100%)');
     expect(overlay()).toBeUndefined();
+  });
+
+  test.each([['添加用户', '添加用户'], ['开发机', '开发机']])('「%s」同样收起抽屉，对话框盖在抽屉（1000）和它的按钮（1001）上面、确认框（1100）下面', async (label, title) => {
+    window.innerWidth = 600;
+    await boot('admin');
+    await click(must(host.querySelector<HTMLElement>('button[aria-label="打开侧栏"]'), '打开侧栏按钮'));
+    const drawer = must($(host, 'button[aria-label="设置"]').closest<HTMLElement>('div[style*="position: fixed"]'), '侧栏抽屉');
+    await click($(drawer, `button[aria-label="${label}"]`));
+    await act(() => vi.dynamicImportSettled());
+    expect(drawer.style.transform).toBe('translateX(-100%)');
+    const dialog = $(host, `[role="dialog"][aria-label="${title}"]`);
+    const layer = Number(must(dialog.closest<HTMLElement>('[style*="z-index"]'), '对话框的外壳').style.zIndex);
+    expect(layer).toBeGreaterThan(1001);
+    expect(layer).toBeLessThan(1100);
   });
 
   test('宽窗口没有抽屉：照旧只打开设置', async () => {

@@ -11,6 +11,7 @@ import {
 import { priorityColor } from './task-ui';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
+import { useConfirm } from './useConfirm';
 
 // 任务看板桌面版（TaskBoard / TaskDrawer）与手机版（MobileTasks）共用的小部件：
 // 优先级色、认领者（带状态灯）、事件时间线、指派 / 交接 / 自动派、通过 / 打回 / 取消 / 重开按钮。
@@ -123,10 +124,11 @@ export function TaskStatusActions({ task, tasks, showReopen = false, large = fal
   const [note, setNote] = useState('');
   const size = large ? { minHeight: '44px', flex: 1, fontSize: '0.86rem' } : {};
   const inReview = task.status === 'in_review';
-  const cancel = () => {
-    if (!window.confirm(t('tasks.cancelConfirm', { id: task.id, title: task.title }))) return;
-    tasks.update(task, { status: 'canceled' }, { kind: t('tasks.actionCancel') });
-  };
+  const confirm = useConfirm();
+  const cancel = () => confirm({
+    title: t('tasks.cancelTask'), message: t('tasks.cancelConfirm', { id: task.id, title: task.title }), confirmLabel: t('tasks.cancelTask'),
+    onConfirm: () => tasks.update(task, { status: 'canceled' }, { kind: t('tasks.actionCancel') }),
+  });
   return (
     <div>
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>

@@ -1,8 +1,8 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { isSameSession } from './session-key';
 import { t } from './i18n';
-import type { Notify } from './session-action-feedback';
+import { sendOrNotify, type Notify } from './session-action-feedback';
 
 // 项目文件夹（跨开发机）：树与「会话 → 文件夹」的归属都记在 relay 上、按登录用户存
 // （packages/server/session-folders.mts）。桌面版（Dashboard）与手机版（mobile/useRelay）共用这一个 hook。
@@ -19,7 +19,7 @@ import type { Notify } from './session-action-feedback';
 //
 // 本地先改的取舍：改名、挪动、归类这类不产生新 id 的操作立刻反映到本地，relay 随后回推为准
 // （被拒、落盘失败时 relay 会把权威的树和那台机器的会话重推给这个页面，本地的改动因此被纠正）；新建、删除等回推。
-// 没发出去（断线中，send 返回 false）的操作本地一律不改。
+// 没发出去（断线中，send 返回 false）的操作本地一律不改，并提示没连上。
 
 /** 树上的一个文件夹（relay 推来的形态，与 session-folders.mts 的 FolderView 一致）。parentId 为 null = 根级。 */
 export interface ProjectFolder {
@@ -93,61 +93,63 @@ export default function useProjectFolders<S extends FiledSession>(
     return true;
   }, []);
 
+  const request = useCallback((msg: ProjectFolderRequest) => sendOrNotify(send, notify, msg), [send, notify]);
+
   /** 把会话放进文件夹；folderId 为空 = 从文件夹里拿出来（回到所在开发机的分组里）。 */
   const moveSession = useCallback((machineId: string, sessionId: string, folderId: string | null | undefined, position?: number) => {
     const fid = folderId || null;
-    if (!send({ type: 'move_session', machineId, sessionId, folderId: fid, ...(position === undefined ? {} : { position }) })) {
-      notify(t('dashboard.notConnected'), 'error');
-      return;
-    }
+    if (!request({ type: 'move_session', machineId, sessionId, folderId: fid, ...(position === undefined ? {} : { position }) })) return;
     // 离开原文件夹时文件夹内置顶跟着取消（relay 同样处理）；在同一个文件夹里换位置不影响
     setActiveSessions(prev => prev.map(s => (isSameSession(s, machineId, sessionId)
       ? { ...s, folderId: fid, pinnedAt: undefined, ...(s.folderId === fid ? {} : { folderPinned: undefined }) } : s)));
-  }, [send, setActiveSessions, notify]);
+  }, [request, setActiveSessions]);
 
   /** 在会话所在的文件夹里置顶 / 取消置顶；每个文件夹只置顶一个，置顶别的会话就把原来的换下来。 */
   const pinInFolder = useCallback((machineId: string, sessionId: string, pinned: boolean) => {
-    if (!send({ type: 'pin_in_folder', machineId, sessionId, pinned })) {
-      notify(t('dashboard.notConnected'), 'error');
-      return;
-    }
+    if (!request({ type: 'pin_in_folder', machineId, sessionId, pinned })) return;
     setActiveSessions(prev => {
       const folderId = prev.find(s => isSameSession(s, machineId, sessionId))?.folderId;
       return prev.map(s => (isSameSession(s, machineId, sessionId) ? { ...s, folderPinned: pinned || undefined }
         : pinned && s.folderPinned && s.folderId === folderId ? { ...s, folderPinned: undefined } : s));
     });
-  }, [send, setActiveSessions, notify]);
+  }, [request, setActiveSessions]);
 
   // 正在命名、还没建出来的文件夹（侧栏里的一行输入框）：先起名再建，连点「新建」也只有这一行，不会一下建出一堆
   const [draft, setDraft] = useState<FolderDraft | null>(null);
   const startCreateFolder = useCallback((parentId: string | null | undefined) => setDraft({ parentId: parentId || null }), []);
   const cancelCreateFolder = useCallback(() => setDraft(null), []);
 
-  const createFolder = useCallback((name: string | null | undefined, parentId: string | null | undefined) => {
-    setDraft(null);
-    send({ type: 'create_folder', name: String(name || '').trim() || t('sessions.newFolderName'), parentId: parentId || null });
-  }, [send]);
+  /** 返回有没有发出去：没发出去时命名的那一行（手机上是面板）留着，起好的名字不丢 */
+  const createFolder = useCallback((name: string | null | undefined, parentId: string | null | undefined): boolean => {
+    const sent = request({ type: 'create_folder', name: String(name || '').trim() || t('sessions.newFolderName'), parentId: parentId || null });
+    if (sent) setDraft(null);
+    return sent;
+  }, [request]);
 
-  const renameFolder = useCallback((folderId: string, newName: string | null | undefined) => {
+  const foldersRef = useRef(folders);
+  useEffect(() => { foldersRef.current = folders; }, [folders]);
+  /** 返回有没有办成；名字没改（点开又点到别处）不发请求，算办成 */
+  const renameFolder = useCallback((folderId: string, newName: string | null | undefined): boolean => {
     const name = String(newName || '').trim();
-    if (!name) return;
-    if (!send({ type: 'rename_folder', folderId, newName: name })) return;
+    if (!name || foldersRef.current?.some(f => f.id === folderId && f.name === name)) return true;
+    if (!request({ type: 'rename_folder', folderId, newName: name })) return false;
     setFolders(prev => (prev || []).map(f => (f.id === folderId ? { ...f, name } : f)));
-  }, [send]);
+    return true;
+  }, [request]);
 
   const deleteFolder = useCallback((folderId: string) => {
-    send({ type: 'delete_folder', folderId });
-  }, [send]);
+    request({ type: 'delete_folder', folderId });
+  }, [request]);
 
   const moveFolder = useCallback((folderId: string, parentId: string | null | undefined, position?: number) => {
     const pid = parentId || null;
-    if (!send({ type: 'move_folder', folderId, parentId: pid, ...(position === undefined ? {} : { position }) })) return;
+    if (!request({ type: 'move_folder', folderId, parentId: pid, ...(position === undefined ? {} : { position }) })) return;
     setFolders(prev => (prev || []).map(f => (f.id === folderId ? { ...f, parentId: pid } : f)));
-  }, [send]);
+  }, [request]);
 
   const pinFolder = useCallback((folderId: string, pinned: boolean, position?: number) => {
-    send({ type: 'pin_folder', folderId, pinned, ...(position === undefined ? {} : { position }) });
-  }, [send]);
+    request({ type: 'pin_folder', folderId, pinned, ...(position === undefined ? {} : { position }) });
+  }, [request]);
 
   return {
     available: folders !== null, folders, draft,

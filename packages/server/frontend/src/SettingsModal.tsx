@@ -1,4 +1,5 @@
-import { useDialogFocus } from './useDialogFocus';
+import { useDialogFocus, useOverlayClose } from './useDialogFocus';
+import { DIALOG_LAYER } from './layers';
 import { DefaultMachineSetting } from './DefaultMachine';
 import WorkerSettings from './WorkerSettings';
 import { useContext, useState } from 'react';
@@ -79,10 +80,10 @@ export default function SettingsModal({
       className="hare-fade"
       ref={dialogRef} role="dialog" aria-modal="true"
       aria-label={t('settings.title')}
-      onClick={e => e.target === e.currentTarget && onClose()}
+      {...useOverlayClose(onClose)}
       style={{
         position: 'fixed', inset: 0, background: T.scrim, backdropFilter: 'blur(4px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 80, padding: '16px',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: DIALOG_LAYER, padding: '16px',
       }}
     >
       <div className="hare-pop" style={{

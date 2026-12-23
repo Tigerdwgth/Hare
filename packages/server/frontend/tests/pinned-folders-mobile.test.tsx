@@ -112,13 +112,13 @@ for (const pinned of [false, true]) test(`mobile folder plus opens shared form a
       folderSessions={[]} pinnedSessions={[]} openSessionKeys={new Set()} onCreate={(...args: unknown[]) => calls.push(args)} /></ThemeContext.Provider>));
     for (const [name, id] of [['Parent', 'parent'], ['Child', 'child']]) {
       click(host.querySelector(`[aria-label="文件夹 ${name}"] button[aria-label="在这里新建会话"]`)!);
-      const dialog = host.querySelector('[role="dialog"]')!;
+      const dialog = document.querySelector('[role="dialog"]')!;
       expect(dialog).not.toBeNull();
       click([...dialog.querySelectorAll('button')].find(b => b.textContent === 'bash')!);
       await act(async () => [...dialog.querySelectorAll('button')].find(b => b.textContent === '在这里启动')!.click());
       expect(calls.at(-1)).toEqual(['workbox', '/home/alice', ['bash'], id]);
       expect(host.querySelector('[aria-label="文件夹 Child"]')).not.toBeNull();
-      expect(host.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
     }
   } finally { act(() => root.unmount()); host.remove(); }
 });

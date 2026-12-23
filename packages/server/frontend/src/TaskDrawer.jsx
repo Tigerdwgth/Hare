@@ -6,6 +6,7 @@ import { reviewerText } from './task-ui';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 import { RelationEditor } from './TaskRelations';
+import { useEscape } from './useDialogFocus';
 
 // 看板右侧的任务抽屉（docs/agent-tasks.md 6.1）：正文、事件时间线、操作。
 // 打开时发 get_task 拿全部事件（看板列表里的是不带 events 的摘要）。
@@ -31,11 +32,7 @@ export default function TaskDrawer({ task, tasks, username, activeSessions, now,
   const { getTask } = tasks;
 
   useEffect(() => { getTask(task.id); }, [task.id, getTask]);
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscape(onClose);
 
   const reviewer = reviewerText(task, tasks);
   const req = requirementsText(task.requirements);

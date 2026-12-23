@@ -11,6 +11,7 @@ import { useDefaultFolderChoice } from '../useDefaultFolderChoice';
 import FolderSearchResults, { SearchHeading } from '../FolderSearchResults';
 import { RevealContext, useFolderReveal } from '../folder-reveal';
 import { memo, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useCommittedCallback } from '../useCommittedCallback';
 import { useTheme } from '../theme';
 import {
@@ -23,7 +24,6 @@ import { isPinned } from '../session-pins';
 import { shortMachineId } from '../machine-name';
 import { conversationMenuItems } from '../session-conversation.js';
 import { sessionKey } from '../session-key';
-import SessionSharing from '../SessionSharing';
 import { MobileActionSheet, MobilePromptSheet } from './MobileSheet';
 import SessionMessageBadge from '../SessionMessageBadge';
 import { ShowBadge } from '../docs/ShowIndicators';
@@ -39,10 +39,13 @@ import {
 } from '../session-list-utils';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
+import { useConfirm } from '../useConfirm';
+import { DIALOG_LAYER, PAGE_LAYER, SAFE_AREA_PADDING } from '../layers';
 import { formatRelativeTime } from '../i18n';
 import { useSessionAgeClock } from '../useSessionAgeClock';
 
 const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
+const SessionSharing = lazyPanel(() => import('../SessionSharing'));
 const SessionTransfer = lazyPanel(() => import('../SessionTransfer'));
 
 // 手机版显示全部开发机的会话；新建时在共享表单选择机器，文件夹用菜单操作。
@@ -284,6 +287,7 @@ export default function MobileSessionList({
 }) {
   const T = useTheme();
   const t = useT();
+  const confirm = useConfirm();
   const [creating, setCreating] = useState(false);
   const allSessions = useMemo(() => [...pinnedSessions, ...folderSessions, ...sessions], [sessions, pinnedSessions, folderSessions]);
   useSessionAgeClock(allSessions);
@@ -467,9 +471,10 @@ export default function MobileSessionList({
         onSelect: () => {
           close();
           // 删除不丢会话（服务端把子文件夹和会话提到上一层），但树结构变了要确认一下
-          if (window.confirm(t('mobile.deleteFolderConfirm', { name: node.name }))) {
-            onDeleteFolder(node.id);
-          }
+          confirm({
+            title: t('mobile.deleteFolder'), message: t('sessions.deleteFolderConfirm', { name: node.name }),
+            confirmLabel: t('common.delete'), onConfirm: () => onDeleteFolder(node.id),
+          });
         },
       },
     ];
@@ -621,7 +626,7 @@ export default function MobileSessionList({
       <div style={{ padding: '8px 12px', flexShrink: 0 }}>
         <SessionSearch query={query} onChange={setQuery} />
       </div>
-      <div ref={scrollerRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+      <div ref={scrollerRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'var(--safe-bottom)' }}>
       <RevealContext.Provider value={revealed}>
 
       {showLoad && <div aria-label={t('settings.tabLoad')} style={{ padding: 12 }}>
@@ -712,8 +717,9 @@ export default function MobileSessionList({
       </RevealContext.Provider>
       </div>
 
-      {sheet?.kind === 'share' && <SessionSharing token={token} session={sheet.session} onClose={close} />}
-      {sheet?.kind === 'transfer' && <LazyPanel><SessionTransfer token={token} session={sheet.session} onClose={close} /></LazyPanel>}
+      {/* 列表画在抽屉里时，抽屉自己是一层（z-index 46），里面的 z-index 再大也在额度条下面：整页的东西挂到 body 上 */}
+      {sheet?.kind === 'share' && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionSharing token={token} session={sheet.session} onClose={close} /></LazyPanel>, document.body)}
+      {sheet?.kind === 'transfer' && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionTransfer token={token} session={sheet.session} onClose={close} /></LazyPanel>, document.body)}
       {sheet?.kind === 'session' && (
         <MobileActionSheet
           title={getRunningSessionTitle(sheet.session)}
@@ -731,15 +737,16 @@ export default function MobileSessionList({
           onClose={close}
         />
       )}
-      {project && <div style={{
-        position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', height: 'var(--app-height, 100dvh)',
-        padding: 'var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)', background: T.bgBase,
+      {project && createPortal(<div data-project-page style={{
+        color: T.textPrimary, fontFamily: T.fontSans,
+        position: 'fixed', inset: 0, zIndex: PAGE_LAYER, display: 'flex', height: 'var(--app-height, 100dvh)',
+        padding: SAFE_AREA_PADDING, background: T.bgBase,
       }}>
         <LazyPanel>
           <FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
         </LazyPanel>
-      </div>}
-      {launchFolder && <FolderLaunch folderId={launchFolder} machines={machines} sessions={[...folderSessions, ...pinnedSessions]} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />}
+      </div>, document.body)}
+      {launchFolder && createPortal(<FolderLaunch folderId={launchFolder} machines={machines} sessions={[...folderSessions, ...pinnedSessions]} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />, document.body)}
       {sheet?.kind === 'folder' && (
         <MobileActionSheet
           title={sheet.node.name}
@@ -762,7 +769,7 @@ export default function MobileSessionList({
           subtitle={sheet.parentName ? t('mobile.createInside', { name: sheet.parentName }) : t('mobile.createAtTop')}
           placeholder={t('mobile.folderName')}
           confirmLabel={t('mobile.createConfirm')}
-          onConfirm={(name) => { close(); onCreateFolder(name, sheet.parentId); }}
+          onConfirm={(name) => { if (onCreateFolder(name, sheet.parentId)) close(); }}
           onClose={close}
         />
       )}
@@ -774,7 +781,7 @@ export default function MobileSessionList({
           subtitle={t('mobile.sessionIdLabel', { name: sheet.session.sessionId })}
           initial={getRunningSessionTitle(sheet.session)}
           placeholder={t('mobile.sessionName')}
-          onConfirm={(name) => { close(); onRenameSession(sheet.session.machineId, sheet.session.sessionId, name); }}
+          onConfirm={(name) => { if (onRenameSession(sheet.session.machineId, sheet.session.sessionId, name)) close(); }}
           onClose={close}
         />
       )}
@@ -783,7 +790,7 @@ export default function MobileSessionList({
           title={t('mobile.renameFolder')}
           initial={sheet.node.name}
           placeholder={t('mobile.folderName')}
-          onConfirm={(name) => { close(); onRenameFolder(sheet.node.id, name); }}
+          onConfirm={(name) => { if (onRenameFolder(sheet.node.id, name)) close(); }}
           onClose={close}
         />
       )}

@@ -1,10 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import ReconnectBanner from './ReconnectBanner';
+import ReconnectBanner, { SessionEndedBanner } from './ReconnectBanner';
 import { useCommittedCallback } from './useCommittedCallback';
 import MountWhenShown from './MountWhenShown';
-
-// 尺寸停止变化多久之后才 fit + 通知 PTY（侧边栏宽度动画是 200ms，这里等它走完）
-const RESIZE_SETTLE_MS = 90;
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -20,6 +17,7 @@ import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '
 import { openTerminal } from './open-terminal';
 import {
   encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
+  RESIZE_SETTLE_MS,
 } from './terminal-io';
 import { copyTextToClipboard as copyToClipboard } from './clipboard';
 import { selectionAsCommand, selectionText } from './terminal-command-copy';
@@ -58,7 +56,7 @@ function TerminalTab({ visible = true, ...props }) {
   return <MountWhenShown visible={visible}><TerminalPanel {...props} visible={visible} /></MountWhenShown>;
 }
 
-function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, style }) {
+function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notifyUpload(message, true));
@@ -77,6 +75,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // open_terminal 是否真的已经在本连接上发出（有直连地址时要等直连握手，比 openedRef 晚两三秒）。
   // 断线期间暂存的按键要等它发出之后才能补发，否则开发机还没重新附着，字就丢了
   const openSentRef = useRef(false);
+  // relay 手里这个观众的尺寸（open / resize 报上去的，release 之后没有）。容器变化后量出来还是它就不必再发
+  const sentSizeRef = useRef(null);
   // 字节通道（terminal-transport.ts）：开发机开了直连就走直连，否则走 relay；直连断了经 relay 重开
   const directUrlsRef = useRef(directUrls);
   useEffect(() => { directUrlsRef.current = directUrls; }, [directUrls]);
@@ -124,6 +124,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   function sendResize(size, { declare = false } = {}) {
     const currentWs = wsRef.current;
     if (currentWs?.readyState !== WebSocket.OPEN) return;
+    sentSizeRef.current = size;
     currentWs.send(JSON.stringify({
       type: 'terminal_resize', machineId, sessionId, ...size,
       ...(declare ? { declare: true } : {}),
@@ -149,6 +150,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         ...extra,
       }));
       openSentRef.current = true;
+      sentSizeRef.current = size;
       pendingInput.flush();
     }, { relayOnly, upgradeOnly });
     if (!started) return;
@@ -182,6 +184,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // 另开一个 dashboard 页签之后，当前页签怎么放大都顶不过它。
   function releaseSize() {
     const currentWs = wsRef.current;
+    sentSizeRef.current = null;
     if (currentWs?.readyState !== WebSocket.OPEN) return;
     currentWs.send(JSON.stringify({ type: 'release_size', machineId, sessionId }));
   }
@@ -208,6 +211,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   const pendingInput = usePendingInput(
     text => sendText(text, t('terminal.traceSourceTerminal')),
     () => connected && openSentRef.current,
+    ended,
   );
   const flushPendingInput = pendingInput.flush;
   useEffect(() => { if (connected) flushPendingInput(); }, [connected, flushPendingInput]);
@@ -442,20 +446,16 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     // 每次 fit 都会重排 xterm，每次发出去的 resize 都让 程序重新绘制终端再推回一大段输出。
     // 停下 RESIZE_SETTLE_MS 后只做一次（VS Code / Wave / Tabby 都是这么做的）。
     let _resizeTimer = 0;
-    let _lastCols = 0;
-    let _lastRows = 0;
     const ro = new ResizeObserver(() => {
       clearTimeout(_resizeTimer);
       _resizeTimer = setTimeout(() => {
         _resizeTimer = 0;
-        // 还没开过 PTY 就没有「本观众的尺寸」可言，不能拿它去参与协商压别人
-        if (!openedRef.current) return;
         const size = measureSize();
         if (!size) return;
+        // 连上那一刻面板太矮、量不出能用的尺寸就没开；现在够了，补开
+        if (!openedRef.current) { sendOpenTerminal(size); return; }
         // 只在 cols/rows 实际变化时发送
-        if (size.cols === _lastCols && size.rows === _lastRows) return;
-        _lastCols = size.cols;
-        _lastRows = size.rows;
+        if (size.cols === sentSizeRef.current?.cols && size.rows === sentSizeRef.current.rows) return;
         sendResize(size);
       }, RESIZE_SETTLE_MS);
     });
@@ -469,8 +469,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       const size = measureSize();                        // 按新格子重新 fit 一次
       if (!size || !openedRef.current) return;           // 后台面板量不到，等它显示出来再说
       if (`${size.cols}x${size.rows}` === grid) return;  // 格子没变就不去打扰 PTY
-      _lastCols = size.cols;
-      _lastRows = size.rows;
       sendResize(size, { declare: true });
     });
 
@@ -697,6 +695,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       ...style,
     }}>
       {machineOffline && <ReconnectBanner machineId={machineId} />}
+      {ended && <SessionEndedBanner />}
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative', contain: 'strict', transform: 'translateZ(0)' }}>
         <div
           ref={containerRef}
@@ -761,6 +760,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
           disabled={!connected}
+          disabledHint={ended ? t('terminal.sessionEnded') : undefined}
           onSendText={sendText}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}

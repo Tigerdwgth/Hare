@@ -1,5 +1,6 @@
 import { readSessionToken } from './session-ticket';
-import { useDialogFocus } from './useDialogFocus';
+import { useDialogFocus, useOverlayClose } from './useDialogFocus';
+import { DIALOG_LAYER } from './layers';
 import { useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { useT } from './i18n/react';
@@ -58,9 +59,9 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
     <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('auth.changePasswordTitle')} className="hare-fade" style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       background: T.scrim, display: 'flex',
-      alignItems: 'center', justifyContent: 'center', zIndex: 1000
-    }} onClick={onClose}>
-      <div className="hare-pop" onClick={e => e.stopPropagation()} style={{
+      alignItems: 'center', justifyContent: 'center', zIndex: DIALOG_LAYER
+    }} {...useOverlayClose(onClose)}>
+      <div className="hare-pop" style={{
         maxHeight: '100%', overflowY: 'auto', background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`,
         borderRadius: T.radiusLg, padding: '1.5rem',
         width: '100%', maxWidth: '400px',

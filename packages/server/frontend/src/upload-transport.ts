@@ -14,6 +14,7 @@
 //  · **一次只读一个文件**。一批 20MB 的图同时读，几份 base64 会同时摞在内存里；
 //    排队读完一份、发出去，那份字符串就可以回收了。
 
+import { expectReply } from './awaited-replies';
 import { parseWsMessage } from './ws-message';
 import { fileToBase64, DEFAULT_MAX_UPLOAD_MB } from './terminal-upload';
 import { t } from './i18n';
@@ -149,6 +150,7 @@ export function createUploadTransport(getSocket: () => UploadSocket | null | und
     const uploadId = newUploadId();
     watch(socket);
     pending.set(uploadId, { socket, onResult: job.onResult });
+    expectReply(socket, uploadId);
     socket.send(JSON.stringify({
       type: 'upload_file', machineId: job.machineId, sessionId: job.sessionId, uploadId, name: job.name, data,
     }));

@@ -8,6 +8,8 @@ import { breadcrumbs, parentDir, basename } from './path-utils';
 import { placeLaunchMenu } from './menu-placement';
 import { shortMachineId } from './machine-name';
 import { compareSessionActivity } from './session-list-utils';
+import { expectReply } from './awaited-replies';
+import { newRequestId } from './docs/doc-client';
 import { docKindOf } from './docs/doc-paths';
 import useMachinePreference from './useMachinePreference';
 import { useT } from './i18n/react';
@@ -160,7 +162,9 @@ function DirTree({ ws, machineId, rootPath, choices, onLaunch, onPreviewMd, onNa
     };
     // 超时从请求真正发出时算起（握手中的连接要等它 open）；迟到的回执照样会把提示换成列表
     const request = () => {
-      ws.send(JSON.stringify({ type: 'list_dir', machineId, path: rootPath }));
+      const requestId = newRequestId();
+      expectReply(ws, requestId);
+      ws.send(JSON.stringify({ type: 'list_dir', machineId, path: rootPath, requestId }));
       timer = setTimeout(() => setTimedOut(true), LIST_DIR_TIMEOUT_MS);
     };
     ws.addEventListener('message', handler);

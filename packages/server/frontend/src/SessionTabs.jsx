@@ -5,6 +5,7 @@ import { useMediaQuery } from './useMediaQuery';
 import { searchSessionsAndFolders } from './session-search';
 import { TodoBadge } from './TodoBadge';
 import { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useState, useRef, useEffect, useId } from 'react';
+import { createPortal } from 'react-dom';
 import { useCommittedCallback } from './useCommittedCallback';
 import { DndContext, useDraggable, useDroppable, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { useTheme } from './theme';
@@ -21,8 +22,9 @@ import { RevealContext, useFolderReveal } from './folder-reveal';
 import { useSessionAgeClock } from './useSessionAgeClock';
 import { splitPinned, isPinned } from './session-pins';
 import ContextMenu from './ContextMenu';
+import { useConfirm } from './useConfirm';
+import { DIALOG_LAYER } from './layers';
 import { conversationMenuItems } from './session-conversation.js';
-import SessionSharing from './SessionSharing';
 import { lazyPanel } from './lazy-chunk';
 import { LazyPanel } from './LazyPanel';
 import { MOUSE_DRAG_ACTIVATION, TOUCH_DRAG_ACTIVATION, DRAGGABLE_TOUCH_ACTION } from './dnd-activation';
@@ -451,6 +453,7 @@ const COUNT_TEXT = { flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflo
 const GROUP_NAME_MIN = '7ch';
 
 // 管理员才用得到的转交对话框，按需加载，不占首屏
+const SessionSharing = lazyPanel(() => import('./SessionSharing'));
 const SessionTransfer = lazyPanel(() => import('./SessionTransfer'));
 // 「文件」页签点开才用到
 const FileBrowser = lazyPanel(() => import('./FileBrowser'));
@@ -497,9 +500,10 @@ function folderGroupMenu(menu, callbacks, setEditingKey, t) {
       target.node.parentId, id => { if (id !== target.node.parentId) callbacks.onMoveFolder(target.node.id, id); }),
     ...(target.node.parentId ? [{ label: t('sessions.menuMoveToTop'), icon: 'folder-out', onClick: () => callbacks.onMoveFolder(target.node.id, null) }] : []),
     null,
-    { label: t('sessions.menuDeleteFolder'), icon: 'trash', danger: true, onClick: () => {
-      if (confirm(t('sessions.deleteFolderConfirm'))) callbacks.onDeleteFolder(target.node.id);
-    } },
+    { label: t('sessions.menuDeleteFolder'), icon: 'trash', danger: true, onClick: () => callbacks.confirm({
+      title: t('sessions.menuDeleteFolder'), message: t('sessions.deleteFolderConfirm', { name: target.node.name }),
+      confirmLabel: t('common.delete'), onConfirm: () => callbacks.onDeleteFolder(target.node.id),
+    }) },
   ];
 }
 
@@ -614,11 +618,12 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
 // 新建文件夹的命名行：回车才建（名字留空就用默认名），Esc 取消。
 // 点到别处：起了名字就按这个名字建，没动过（还是默认名或空）就当取消 —— 连点「新建」时
 // 按钮先抢走焦点，不这样的话每点一下都会用默认名建一个。
-// 输入框被卸载时浏览器可能再补发一次 blur，done 保证一行最多建一个、取消后不会再建。
+// 输入框被卸载时浏览器可能再补发一次 blur，done 保证一行最多建一个、取消后不会再建；
+// 没发出去（断线，onCreateFolder 返回 false）时这一行还在，名字也在，可以再提交。
 function DraftFolderRow({ parentId, depth, callbacks, T }) {
   const t = useT();
   const done = useRef(false);
-  const finish = (fn) => { if (done.current) return; done.current = true; fn(); };
+  const finish = (fn) => { if (done.current) return; done.current = true; if (fn() === false) done.current = false; };
   const defaultName = t('sessions.newFolderName');
   return (
     <div className="folder-row folder-draft" style={{
@@ -888,7 +893,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
   // taskActions：任务看板（sessionTasks / isTaskWorker / onAssignTask / onToggleWorker / onOpenTask），relay 不支持时不给
   // migrationActions：跨机迁移（sessionMigrations / migrationFor / onMigrate），relay 不支持时不给
   const callbacks = {
-    compact, touchUi,
+    compact, touchUi, confirm: useConfirm(),
     onShare, onTransfer: isAdmin ? onTransfer : undefined, onOpen, onStop, onClose, onRenameSession, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder,
     onOpenProject: useCommittedCallback(onOpenProject), onLaunchFolder: useCommittedCallback(onLaunchFolder), onStartCreateFolder: useCommittedCallback(onStartCreateFolder),
     folders: projectFolders,
@@ -1017,8 +1022,9 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
       </div>
 
       {tab !== 'files' && <div style={{ padding: '4px 8px' }}><SessionSearch query={query} onChange={setQuery} /></div>}
-      {sharingSession && <SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} />}
-      {transferSession && <LazyPanel><SessionTransfer token={token} session={transferSession} onClose={() => setTransferSession(null)} /></LazyPanel>}
+      {/* 窄窗口里侧栏带 transform：留在里面的 position: fixed 会被关在 280px 的抽屉里，所以挂到 body 上 */}
+      {sharingSession && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} /></LazyPanel>, document.body)}
+      {transferSession && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionTransfer token={token} session={transferSession} onClose={() => setTransferSession(null)} /></LazyPanel>, document.body)}
       {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} hasMachines={Boolean(machines?.length)} loading={loading} query={query} onClearSearch={() => setQuery('')} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
       {tab === 'files'   && <LazyPanel><FileBrowser ws={ws} machines={machines} activeSessions={activeSessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} /></LazyPanel>}
     </div>
