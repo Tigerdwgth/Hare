@@ -238,7 +238,7 @@ function ShownDocument({ session: { machineId, sessionId }, scope, tab, visible,
     {/* 本机文档的「刷新」由查看器自己重读，不重新挂：滚动位置还在，也不闪 */}
     <div className="show-body" key={JSON.stringify([item.target, local ? 0 : reload])} data-show-content={item.kind}>
       {local && <DocViewer client={client} machineId={machineId} path={item.target} sessionId={sessionId}
-        hash={visit.hash} search={visit.search} assetCwd={item.target.slice(0, item.target.lastIndexOf('/')) || '/'}
+        hash={visit.hash} seq={visit.seq} search={visit.search} assetCwd={item.target.slice(0, item.target.lastIndexOf('/')) || '/'}
         includeProjectRoot visible={visible} touch={mobile} sitePreview={sitePreview} visit={visit} reload={reload} busy={pending !== null}
         sessionToolbar={toolbar} onSiteUrl={saveSiteUrl}
         onOpenDoc={onLink} onDocumentLink={onLink} onInsertPath={onInsertPath} />}

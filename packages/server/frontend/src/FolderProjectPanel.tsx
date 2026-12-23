@@ -121,7 +121,7 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
       {onClose && <button style={button} onClick={onClose} aria-label={t('project.close')}><Icon name="close" size={14} /></button>}
     </header>}
     {selected?.kind === 'local' ? (
-      <FolderDocumentViewer key={JSON.stringify(visit)} visible={visible} visit={visit} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} initialSearch={visit.search} onLocalLink={(path, hash, search) => follow({path, hash, search})} folderId={folder.id} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
+      <FolderDocumentViewer key={JSON.stringify(visit)} visible={visible} visit={visit} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} seq={visit.hash ? navigation.index : 0} initialSearch={visit.search} onLocalLink={(path, hash, search) => follow({path, hash, search})} folderId={folder.id} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     ) : selected ? (
       selected.kind === 'web' && !/(^|\.)(feishu\.cn|larksuite\.com)$/.test(new URL(selected.url).hostname)
         ? <><FolderDocumentHeader name={selected.name || selected.url} url={selected.url} externalLabel={t('docs.newTab')} onBack={backToList} actions={panelActions}/><ExternalPage key={selected.url} url={selected.url} title={selected.name} token={token}/></>

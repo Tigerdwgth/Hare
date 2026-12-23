@@ -36,13 +36,14 @@ const FILES: Record<string, string> = {
   '/proj/a/README.md': '# 说明\n\n[设计](docs/design.md)',
   '/proj/a/docs/design.md': '# 设计',
   '/proj/a/plan.md': '# 计划',
+  '/proj/a/docs/guide.md': '# 指南\n\n[安装说明](guide.md#安装)\n\n## 安装',
 };
 /** 替 relay 和开发机回答页面发来的请求。 */
 async function answer() {
   for (; answered < ws().sent.length; answered++) {
     const m = ws().sent[answered] as Message;
     if (m.type === 'list_project_docs') await emit({ ...m, type: 'project_docs', root: '/proj/a', git: true, capsHit: [], limits: {},
-      docs: ['README.md', 'docs/design.md'].map(path => ({ path, kind: 'md', group: 'core', pinned: false, size: 9, mtime: 1, git: 'clean' })) });
+      docs: ['README.md', 'docs/design.md', 'docs/guide.md'].map(path => ({ path, kind: 'md', group: 'core', pinned: false, size: 9, mtime: 1, git: 'clean' })) });
     if (m.type === 'read_file') await emit({ ...m, type: 'file_content', content: FILES[m.path as string], mtime: 1, size: 9 });
     if (m.type === 'show_open') await emit({ type: 'show_result', requestId: m.requestId, presentationId: null,
       item: { target: m.target, title: String(m.target).split('/').at(-1), kind: String(m.target).endsWith('.html') ? 'html' : 'md', at: 1, pinned: false } });
@@ -259,6 +260,57 @@ describe('标签', () => {
 const type = (field: HTMLInputElement | HTMLTextAreaElement, text: string) => act(async () => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, text);
   field.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+describe('再打开一次同一个锚点', () => {
+  /** jsdom 没有布局：「安装」这个标题摆在正文第 300 像素处，正文滚了多少它就上移多少。 */
+  function layOut() {
+    const box = $(panel()!, '.doc-tab-panel[data-active="true"] [data-doc-scroll]');
+    const install = must(box.querySelector('h2'), '「安装」标题');
+    install.getBoundingClientRect = () => new DOMRect(0, 300 - box.scrollTop, 100, 20);
+    return box;
+  }
+  /** 用户自己滚开：滚轮一动，刚才那次跳转就不再守着位置。 */
+  function scrollAway(box: HTMLElement) {
+    box.dispatchEvent(new Event('wheel'));
+    box.scrollTop = 900;
+  }
+  const install = () => must(body()!.querySelector('a'), '「安装说明」链接');
+
+  test('标签里：同一个链接再点一次又滚过去；从清单再点开没带锚点的，留在正在看的地方', async () => {
+    await openPanel();
+    await openFromList('docs/guide.md');
+    await heading('指南');
+    const box = layOut();
+    for (const time of ['第一次', '第二次']) {
+      scrollAway(box);
+      await click(install());
+      await until(() => box.scrollTop === 300, `${time}滚到「安装」`);
+    }
+    await openFromList('docs/design.md');
+    await heading('设计');
+    const other = $(panel()!, '.doc-tab-panel[data-active="true"] [data-doc-scroll]');
+    other.scrollTop = 500;
+    await openFromList('docs/design.md');
+    await until(() => selected() === 'design.md', '切回来');
+    expect(panel()!.contains(other)).toBe(true);
+    expect(other.scrollTop).toBe(500);
+  });
+
+  test('项目面板里：同一个链接再点一次又滚过去，查看器不重新挂', async () => {
+    await openPanel({ features: ['show/1'], capabilities: ['local-docs/1'],
+      panel: { todos: [], documents: [{ kind: 'local', id: 'guide', machineId: 'workbox', path: '/proj/a/docs/guide.md', name: '指南' }] } });
+    await click(must($$(host, 'button').find(b => b.getAttribute('aria-label') === '项目面板'), '侧栏的项目按钮'));
+    await click(await until(() => panel()!.querySelector('button[title="/proj/a/docs/guide.md"]'), '项目里的文档'));
+    await heading('指南');
+    await click(install());
+    await heading('指南');
+    const box = layOut();
+    scrollAway(box);
+    await click(install());
+    await until(() => box.scrollTop === 300, '又滚到「安装」');
+    expect(panel()!.contains(box)).toBe(true);
+  });
 });
 
 // 顺序照 relay.js：机器断开时先发一份没有它的名单；连回来时先报机器、能力还是空的，收到 register 才补上。

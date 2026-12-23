@@ -130,7 +130,7 @@ export function FolderDocumentViewer({
   initialPath,
   folderId,
   mobile,
-  onBack, actions, historyControls, onLocalLink, onDocumentLink, initialHash = '', initialSearch = '', visible = true, visit,
+  onBack, actions, historyControls, onLocalLink, onDocumentLink, initialHash = '', initialSearch = '', seq = 0, visible = true, visit,
 }: {
   machineId: string;
   initialPath: string;
@@ -139,7 +139,8 @@ export function FolderDocumentViewer({
   mobile: boolean;
   onBack?: () => void; actions?: ReactNode; historyControls?: ReactNode; initialHash?: string; initialSearch?: string;
   onLocalLink?: (path: string, hash: string, search?: string) => void; onDocumentLink?: (url: string) => void;
-  visible?: boolean; visit?: object;
+  /** 带着同一个锚点又打开一次时要变，好再滚过去 */
+  seq?: number; visible?: boolean; visit?: object;
 }) {
   const ctx = useContext(Docs)!,
     t = useT(),
@@ -165,7 +166,7 @@ export function FolderDocumentViewer({
         path={location.path}
         hash={location.hash}
         search={location.search}
-        seq={location.seq}
+        seq={location.seq + seq}
         includeProjectRoot
         assetCwd={location.path.slice(0, location.path.lastIndexOf('/')) || '/'}
         visible={visible}
