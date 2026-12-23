@@ -44,7 +44,7 @@ const FILES: Record<string, string> = {
   '/proj/a/README.md': '# 说明\n\n[设计](docs/design.md)',
   '/proj/a/docs/design.md': '# 设计',
   '/proj/a/plan.md': '# 计划',
-  '/proj/a/docs/guide.md': '# 指南\n\n[安装说明](guide.md#安装)\n\n## 安装',
+  '/proj/a/docs/guide.md': '# 指南\n\n[安装说明](guide.md#安装) [开头](guide.md)\n\n## 安装',
 };
 /** 替 relay 和开发机回答页面发来的请求。 */
 async function answer() {
@@ -340,7 +340,12 @@ describe('再打开一次同一个锚点', () => {
       await click(install());
       await until(() => box.scrollTop === 300, `${time}滚到「安装」`);
     }
-    // 上次是带着锚点来的，也一样留着
+    // 正文里点不带锚点的链接：回到开头
+    await click(must(body()!.querySelectorAll('a')[1], '「开头」链接'));
+    await until(() => box.scrollTop === 0, '回到开头');
+    await click(install());
+    await until(() => box.scrollTop === 300, '又滚到「安装」');
+    // 上次是带着锚点来的，从清单再点开也一样留着
     scrollAway(box);
     await click(tab('清单'));
     await openFromList('docs/guide.md');
@@ -405,11 +410,15 @@ describe('daemon 或 relay 重启的那几秒', () => {
     await click(must($$(host, 'button').find(b => b.getAttribute('aria-label') === '项目面板'), '侧栏的项目按钮'));
     await click(await until(() => panel()!.querySelector('button[title="/proj/a/README.md"]'), '项目里的文档'));
     await heading('说明');
-    const text = body()!.querySelector('h1')!.firstChild!;
-    await act(async () => {
-      getSelection()!.setBaseAndExtent(text, 0, text, 2);
-      document.dispatchEvent(new Event('selectionchange'));
-    });
+    // 刚画出来的正文可能马上重画一次，选中的那段就没了：选到「批注」出来为止
+    await until(() => {
+      const text = body()!.querySelector('h1')!.firstChild!;
+      act(() => {
+        getSelection()!.setBaseAndExtent(text, 0, text, 2);
+        document.dispatchEvent(new Event('selectionchange'));
+      });
+      return $$(host, 'button').some(b => b.textContent === '批注');
+    }, '「批注」按钮');
     await click(button('批注'));
     const field = $(panel()!, '.annotation-list textarea', HTMLTextAreaElement);
     await type(field, '这里写错了');

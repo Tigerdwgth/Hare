@@ -45,14 +45,16 @@ function opening(group: TabGroup, tab: DocTab): TabGroup {
   return { tabs: group.tabs.map(other => other === existing ? updated : other), active: existing.id };
 }
 
+/** 替掉 replaced 的这次打开：带锚点的每次都滚过去；没带的，锚点也没变就留在正在看的地方。 */
+const jump = (visit: Visit, at: number, replaced?: Visit): Visit => ({ ...visit, seq: visit.hash ? at : replaced?.seq });
+
 /**
- * 替掉 replaced 的这次打开：带锚点的要滚过去；没带的（清单里再点一次、agent 再展示一次）留在正在看的地方，
- * 所以上次的锚点也接着用（换了锚点就算一次跳转）。查询串不同是 HTML 的另一页，从头看。
+ * 从标签外面再打开一次（清单里再点、agent 再展示）：没带锚点就留在正在看的地方，上次的锚点接着用，免得算成一次跳转。
+ * 查询串不同是 HTML 的另一页，从头看。
  */
-function jump(visit: Visit, at: number, replaced?: Visit): Visit {
-  if (visit.hash) return { ...visit, seq: at };
-  const samePage = (visit.search || '') === (replaced?.search || '');
-  return { ...visit, hash: samePage ? replaced?.hash : undefined, seq: replaced?.seq };
+function reopened(visit: Visit, at: number, open?: Visit): Visit {
+  const samePage = open !== undefined && (visit.search || '') === (open.search || '');
+  return !visit.hash && samePage ? { ...visit, hash: open.hash, seq: open.seq } : jump(visit, at, open);
 }
 
 function following(tab: ShowTab, visit: Visit, at: number): ShowTab {
@@ -88,7 +90,7 @@ export function useDocTabs() {
         change(scope, group => {
           const tab: ShowTab = { id: newId(), kind: 'show', visits: [visit] };
           const open = group.tabs.find((other): other is ShowTab => same(other, tab));
-          return opening(group, { ...tab, visits: [jump(visit, at, open?.visits.at(-1))] });
+          return opening(group, { ...tab, visits: [reopened(visit, at, open?.visits.at(-1))] });
         });
       },
       openProject: (scope: string, folderId: string) => change(scope, group => opening(group, { id: newId(), kind: 'project', folderId })),
