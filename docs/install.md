@@ -132,12 +132,12 @@ git 检出上签发的带 `--ref main`（所以在第一个 Release 发布之前
 
 只用于安装脚本装的目录结构（`HARE_PREFIX/current`）。git 检出的机器提示「`git pull` 后重启，或用安装脚本换成可升级的目录」。
 
-1. 取包：默认最新 Release；`--version`、`--ref`、`--bundle-url` 同安装脚本；核对 sha256，解到 `versions/` 下的临时目录。已经是这个版本时什么都不做（`--force` 例外）。
+1. 取包：默认最新 Release；`--version`、`--ref`、`--bundle-url` 同安装脚本；核对 sha256，解到 `versions/` 下的临时目录。已经是这个版本时什么都不做；加 `--force` 就重装：放到带时间后缀的新目录再切过去，不改正在用的目录。
 2. **兼容性检查（不通过就不切换）**：新版本 `engines.node` 与 `bin/node` 的版本；新版本要求的 zmx 最低版本与装着的 zmx（**升级从不动 zmx**：换 zmx 可能结束所有会话）。
 3. 切换：原子地把 `current` 换到新目录，记下旧目录。
 4. 重启：先 relay（本机装了 `hare-relay` 托管时），再 daemon。托管的 daemon 用 `launchctl kickstart -k` / `systemctl --user restart`（systemd 单元缺 `KillMode=process` 时先重写单元；LaunchAgent 缺 `ProcessType=Interactive` 时原地补上这一项再 `bootout` + `bootstrap` 重新加载，relay 的 LaunchAgent 同样处理）；
    没有托管、但 daemon 在跑的，按 PID 停掉再以后台方式起。**会话不受影响**：zmx 会话各有自己的守护进程，重启的只是 daemon（有测试）。
-5. 验收：在 `--timeout`（默认 60 秒）内，relay 上看到本机在线、且上报的版本是新版本。
+5. 验收：在 `--timeout`（默认 60 秒）内，relay 上看到本机在线、且上报的版本是新版本、daemon 已经是新进程。
 6. 失败就回滚：`current` 换回旧目录、再重启一次、等旧版本连上，退出码 1，并打印 daemon 日志最后几行。成功后只保留当前与上一个版本。
 
 升级进程本身不是 daemon 的子进程（在会话里、ssh 里或网页终端里敲的），重启 daemon 不会打断它；所以没有 ssh 的容器也能经网页终端 `hare upgrade`，
