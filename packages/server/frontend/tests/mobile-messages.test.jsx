@@ -140,7 +140,7 @@ describe('新 relay', () => {
     await act(async () => { ws().emit(list([message(), queued, unrelated])); });
 
     await click(rowByCwd('/work/beta').querySelector('button[aria-label="会话操作"]'));
-    const entry = byText('消息');
+    const entry = byText('查看消息');
     expect(entry.textContent).toContain('2 条未读');
     await click(entry);
     await waitFor(() => host.querySelector('[data-thread-id]'), '会话消息面板');

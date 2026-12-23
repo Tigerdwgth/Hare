@@ -1,7 +1,7 @@
-// 深链接参数的纯逻辑（src/deep-link.js）：解析、生成、清参数、失败提示语。
+// 深链接参数的纯逻辑（src/deep-link.js）：解析、清参数、失败提示语。
 import { describe, test, expect } from 'vitest';
 import {
-  OPEN_PARAM, parseOpenParam, parseOpenTarget, buildOpenUrl, urlWithoutOpenParam, deepLinkFailureMessage,
+  parseOpenParam, parseOpenTarget, urlWithoutOpenParam, deepLinkFailureMessage,
 } from '../src/deep-link.js';
 
 describe('parseOpenParam', () => {
@@ -10,8 +10,8 @@ describe('parseOpenParam', () => {
     expect(parseOpenParam('?x=1&open=gpu.tail.ts.net::cc-7d1f0c1e-2b8a')).toEqual({ machineId: 'gpu.tail.ts.net', sessionId: 'cc-7d1f0c1e-2b8a' });
   });
 
-  test('会话名里的空格、加号、中文都能原样往返', () => {
-    const url = buildOpenUrl('http://192.0.2.12:3000/', 'work box', 'a+b 论文');
+  test('通知里的链接（notify-delivery.js 的 openUrl，空格写成 +）：空格、加号、中文都解得回来', () => {
+    const url = 'http://192.0.2.12:3000/?open=work+box%3A%3Aa%2Bb+%E8%AE%BA%E6%96%87';
     expect(parseOpenParam(new URL(url).search)).toEqual({ machineId: 'work box', sessionId: 'a+b 论文' });
   });
 
@@ -24,11 +24,7 @@ describe('parseOpenParam', () => {
   });
 });
 
-describe('buildOpenUrl / urlWithoutOpenParam', () => {
-  test('生成的地址带编码过的 open 参数，保留路径', () => {
-    expect(buildOpenUrl('http://h:3000/m', 'workbox', 'main')).toBe(`http://h:3000/m?${OPEN_PARAM}=workbox%3A%3Amain`);
-  });
-
+describe('urlWithoutOpenParam', () => {
   test('清参数只去掉 open，其余参数与 hash 留着', () => {
     expect(urlWithoutOpenParam('http://h/?open=a%3A%3Ab')).toBe('/');
     expect(urlWithoutOpenParam('http://h/m?x=1&open=a%3A%3Ab#t')).toBe('/m?x=1#t');

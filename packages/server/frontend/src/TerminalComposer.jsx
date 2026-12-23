@@ -97,8 +97,6 @@ const IME_ENTER_ECHO_MS = 300;
  * @param {() => boolean} props.isBracketedPaste 程序此刻是否开了 bracketed paste，决定多行内容怎么发
  * @param {object} [props.inputStyle]   叠加在默认样式上（手机版调大内边距/换主题色）
  * @param {string} [props.placeholder]
- * @param {string} [props.focusBorderColor] 默认是终端区的强调色（T.termAccent）
- * @param {string} [props.blurBorderColor]
  * @param {(files: File[]) => void} [props.onFiles] 粘贴 / 拖进输入框的文件（已滤掉目录）
  * @param {(text: string) => string|null} [props.composeLine] 回车时把框里的字变成真正要发的一行；null = 这次不发
  * @param {() => void} [props.onLineSent] 一行非空内容发出去之后
@@ -112,8 +110,6 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   isBracketedPaste,
   inputStyle,
   placeholder,
-  focusBorderColor,
-  blurBorderColor,
   onFiles,
   composeLine,
   onLineSent,
@@ -124,7 +120,6 @@ const TerminalComposer = forwardRef(function TerminalComposer({
 }, ref) {
   const t = useT();
   const T = useTheme();
-  const focusColor = focusBorderColor ?? T.termAccent;
   const inputRef = useRef(null);
   const wrapRef = useRef(null);
   const menuRef = useRef(null);
@@ -329,7 +324,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   }
 
   const mergedStyle = { ...BASE_INPUT_STYLE, background: T.termPanel, color: T.termText, '--hare-placeholder': T.termMuted,
-    border: `1px solid ${blurBorderColor ?? T.termBorder}`, borderRadius: T.radiusMd, fontFamily: T.fontMono, ...inputStyle };
+    border: `1px solid ${T.termBorder}`, borderRadius: T.radiusMd, fontFamily: T.fontMono, ...inputStyle };
 
   return (
     // 占位层只占单行高度；zIndex 让长高的框压在 xterm 的画布上面
@@ -358,8 +353,8 @@ const TerminalComposer = forwardRef(function TerminalComposer({
         spellCheck={false}
         enterKeyHint="send"
         style={mergedStyle}
-        onFocus={(e) => { e.target.style.borderColor = focusColor; }}
-        onBlur={(e) => { e.target.style.borderColor = blurBorderColor ?? T.termBorder; targetTail.current = ''; setMenuToken(null); }}
+        onFocus={(e) => { e.target.style.borderColor = T.termAccent; }}
+        onBlur={(e) => { e.target.style.borderColor = T.termBorder; targetTail.current = ''; setMenuToken(null); }}
         onInput={() => { onValueChanged(); syncMenu(); }}
         onClick={syncMenu}
         onPaste={(e) => takeFiles(e, e.clipboardData)}

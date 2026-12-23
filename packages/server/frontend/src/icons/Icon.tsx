@@ -10,7 +10,6 @@ export interface IconProps {
   size?: number | string;
   /** 少数需要加粗的地方（如很小的徽标）才改 */
   strokeWidth?: number;
-  className?: string;
   style?: CSSProperties;
 }
 
@@ -18,14 +17,13 @@ export interface IconProps {
  * 线性图标：内联 SVG，颜色跟随文字（stroke="currentColor"），所以按钮的 color 决定图标颜色。
  * 永远是装饰：aria-hidden，名字由所在按钮的 aria-label / title / 旁边的文字给。
  */
-export function Icon({ name, size = 16, strokeWidth = ICON_STROKE, className, style }: IconProps) {
+export function Icon({ name, size = 16, strokeWidth = ICON_STROKE, style }: IconProps) {
   return (
     <svg
       viewBox="0 0 24 24" width={size} height={size}
       fill="none" stroke="currentColor" strokeWidth={strokeWidth}
       strokeLinecap="round" strokeLinejoin="round"
       aria-hidden="true" focusable="false" data-icon={name}
-      className={className}
       style={{ display: 'block', flexShrink: 0, ...style }}
     >
       {ICON_PATHS[name].map((d, i) => <path key={i} d={d} />)}

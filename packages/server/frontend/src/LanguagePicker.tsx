@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTheme } from './theme';
 import {
   LOCALES, LOCALE_NAMES, chooseLocale, applyAccountLocale, markLocalePushed, getLocaleState, type Locale,
@@ -62,7 +62,7 @@ export function FirstRunLanguage() {
 }
 
 /** 不显眼的切换：一个写着另一种语言名字的小按钮（登录页角落）。只改本机，登录后由 AccountLanguageSync 写进账号。 */
-export function LanguageSwitch({ style }: { style?: CSSProperties }) {
+export function LanguageSwitch() {
   const T = useTheme();
   const t = useT();
   const { locale } = useLocaleState();
@@ -73,7 +73,7 @@ export function LanguageSwitch({ style }: { style?: CSSProperties }) {
       title={t('language.switchTo')} aria-label={`${t('language.switchTo')}: ${LOCALE_NAMES[other]}`}
       style={{
         background: 'none', border: `1px solid ${T.border}`, color: T.textMuted, borderRadius: T.radiusSm,
-        cursor: 'pointer', padding: '3px 8px', fontSize: '0.75rem', fontFamily: T.fontSans, ...style,
+        cursor: 'pointer', padding: '3px 8px', fontSize: '0.75rem', fontFamily: T.fontSans,
       }}
     >{LOCALE_NAMES[other]}</button>
   );

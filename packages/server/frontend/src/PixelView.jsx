@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import PixelApp from './PixelApp';
 import { useTheme } from './theme';
 import { pixelThemeCss, PIXEL_SCOPE_CLASS } from './pixel-theme';

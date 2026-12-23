@@ -66,11 +66,6 @@ export function filesFromDataTransfer(dt) {
   return source.filter(file => !dirNames.has(file.name));
 }
 
-/** 剪贴板里有没有文件 —— 决定这次 paste 是我们接管还是放行给 xterm。 */
-export function hasFiles(dt) {
-  return filesFromDataTransfer(dt).length > 0;
-}
-
 /**
  * 截图这类剪贴板文件在多数浏览器里叫 "image.png"，一次贴多张会互相覆盖不好认。
  * 给它按内容类型补一个带时间戳的名字；用户自己的文件保留原名。

@@ -1,5 +1,6 @@
 // 深链接：`/?open=<encodeURIComponent(machineId::sessionId)>` —— 进页后直接打开（或切到）那个会话的终端。
-// 菜单栏状态灯（packages/menubar-macos）点会话时用它打开 Dashboard；桌面版与手机版（/m?open=…）共用。
+// 菜单栏状态灯（packages/menubar-macos 的 MenuBarConfig.swift）和通知（packages/server/notify-delivery.js）用它打开 Dashboard；
+// 桌面版与手机版（/m?open=…）共用。
 //
 // 键与 session-key.js 的 sessionKey 一致。machineId 不含 `::`，第一个分隔符后面是完整的 sessionId。
 //
@@ -33,13 +34,6 @@ export function parseOpenParam(search) {
 /** 先看查询参数（新开的页面），再看 hash（菜单栏改的已开页面）。 */
 export function parseOpenTarget(search, hash) {
   return parseOpenParam(search) || parseOpenParam((hash || '').replace(/^#/, ''));
-}
-
-/** 生成深链接（菜单栏的 Swift 实现与它同一格式，见 packages/menubar-macos/Sources/HareMenuCore/MenuBarConfig.swift）。 */
-export function buildOpenUrl(base, machineId, sessionId) {
-  const url = new URL(base);
-  url.searchParams.set(OPEN_PARAM, `${machineId}::${sessionId}`);
-  return url.toString();
 }
 
 /** 去掉查询参数和 hash 里的 open 后的地址（路径 + 其余参数 + 其余 hash），给 history.replaceState 用 */

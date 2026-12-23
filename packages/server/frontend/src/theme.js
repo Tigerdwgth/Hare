@@ -115,9 +115,6 @@ export const xtermTheme = (T) => ({
 export const DARK = getTheme(true);
 export const LIGHT = getTheme(false);
 
-// 向后兼容
-export const T = DARK;
-
 // React Context
 export const ThemeContext = createContext(DARK);
 export const useTheme = () => useContext(ThemeContext);

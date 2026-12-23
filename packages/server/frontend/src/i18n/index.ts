@@ -7,13 +7,12 @@
 import { translate, type MessageKey, type TArgs, type LooseParams } from './catalog';
 import { getLocale } from './store';
 
-export { LOCALES, isLocale, type Locale } from './types';
+export { LOCALES, type Locale } from './types';
 export type { MessageKey, PlainMessageKey, TArgs } from './catalog';
 export { translate, loadCatalog, hasCatalog } from './catalog';
 export {
   LOCALE_NAMES, LOCALE_STORAGE_KEY, guessLocale, getLocale, getLocaleState, subscribeLocale,
   chooseLocale, applyAccountLocale, markLocalePushed, bootLocale,
-  type LocaleSource, type LocaleState,
 } from './store';
 export {
   formatRelativeTime, formatDuration, formatDateTime, formatClock, formatBytes, formatNumber, formatList,
