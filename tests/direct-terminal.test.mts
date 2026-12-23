@@ -83,9 +83,9 @@ async function connect(url: string): Promise<Client> {
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 50));
 
-async function start() {
+async function start(options: { firstSubscribeMs?: number } = {}) {
   const written: [string, string][] = [];
-  server = new DirectTerminalServer({ machineId: MACHINE, write: (sessionId, data) => { written.push([sessionId, Buffer.from(data, 'base64').toString()]); } });
+  server = new DirectTerminalServer({ ...options, machineId: MACHINE, write: (sessionId, data) => { written.push([sessionId, Buffer.from(data, 'base64').toString()]); } });
   const urls = await server.listen({ host: '127.0.0.1' });
   const key = newTicketKey();
   server.setKey(key, 'relay-1');
@@ -240,6 +240,48 @@ test('应用层心跳：浏览器发 ping 回 pong（浏览器发不了协议层
   const a = await connect(url);
   a.send({ type: 'ping' });
   assert.deepEqual(await a.next('pong'), { type: 'pong' });
+});
+
+/** 等连接被服务端断开；超时报错。 */
+const closed = (ws: WebSocket, ms = 10_000) => new Promise<void>((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error('连接没有被断开')), ms);
+  ws.once('close', () => { clearTimeout(timer); resolve(); });
+});
+
+test('只发不收的连接：回执或输出积到上限就断开，不会一直占着 daemon 的内存', async () => {
+  const { url, ticket } = await start();
+  // 没有票：每条坏订阅回一条带订阅号的错误
+  const flood = await connect(url);
+  flood.ws.pause();
+  for (let i = 0; i < 80_000; i++) flood.send({ type: 'subscribe', subId: 'x'.repeat(256), ticket: 'bad' });
+  const resumed = setTimeout(() => flood.ws.resume(), 1_500);   // 不读的一端看不到断开，过一会儿放开
+  await closed(flood.ws);
+  clearTimeout(resumed);
+  assert.ok(flood.msgs.length < 80_000, `积着的回执没有全发出来（收到 ${flood.msgs.length} 条）`);
+
+  // 有票的观众停止读：输出积到上限，这条订阅摘掉
+  const viewer = await connect(url);
+  viewer.send({ type: 'subscribe', subId: 'sv', ticket: ticket('build', 'sv') });
+  await viewer.next('subscribed');
+  viewer.ws.pause();
+  const mib = Buffer.alloc(1024 * 1024).toString('base64');
+  for (let i = 0; i < 30; i++) { server!.output('build', mib); await settle(); if (!server!.subscriberCount('build')) break; }
+  assert.equal(server!.subscriberCount('build'), 0);
+});
+
+test('一直没有凭票订阅成功的连接到点断开（发 ping 不算）；订阅过的连接退订后照留', async () => {
+  const { url, ticket } = await start({ firstSubscribeMs: 300 });
+  const page = await connect(url);
+  page.send({ type: 'subscribe', subId: 'sp', ticket: ticket('build', 'sp') });
+  await page.next('subscribed');
+  page.send({ type: 'unsubscribe', subId: 'sp' });
+  const idle = await connect(url);
+  idle.send({ type: 'ping' });
+  await idle.next('pong');
+  await closed(idle.ws, 2_000);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  page.send({ type: 'ping' });
+  await page.next('pong');
 });
 
 test('只发协议层 ping、不收 pong 的连接：待发的 pong 有上限（ws >= 8.23，GHSA-37g9-w4hg-h9qr）', async () => {
