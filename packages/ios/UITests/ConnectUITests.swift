@@ -27,11 +27,12 @@ final class ConnectUITests: XCTestCase {
     address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7) + relay.origin + "\n")
 
     let web = app.webViews.firstMatch
-    let english = web.buttons["English"]
-    XCTAssertTrue(english.waitForExistence(timeout: 30))
+    // A button that carries aria-pressed is a switch to the accessibility tree.
+    let english = web.switches["English"]
+    XCTAssertTrue(english.waitForExistence(timeout: 30), web.debugDescription)
     english.tap()
     let username = web.textFields.firstMatch
-    XCTAssertTrue(username.waitForExistence(timeout: 10))
+    XCTAssertTrue(username.waitForExistence(timeout: 10), web.debugDescription)
     username.tap()
     username.typeText(relay.username)
     let password = web.secureTextFields.firstMatch
