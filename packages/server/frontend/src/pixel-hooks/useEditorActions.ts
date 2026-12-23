@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useLayoutEffect, useRef } from 'react'
 import type { OfficeState } from '../pixel-office/engine/officeState.js'
 import type { EditorState } from '../pixel-office/editor/editorState.js'
 import { EditTool } from '../pixel-office/types.js'
@@ -11,14 +11,16 @@ import { defaultZoom } from '../pixel-office/toolUtils.js'
 import { vscode } from '../pixel-vscodeApi.js'
 import { LAYOUT_SAVE_DEBOUNCE_MS, ZOOM_MIN, ZOOM_MAX } from '../pixel-constants.js'
 
+/** 布局存在哪台机器名下、是按哪套楼层结构（签名）生成的。随 layoutLoaded 下发，存的时候原样带回去 */
+export interface LayoutOwner { machineKey: string; signature: string }
+
 export interface EditorActions {
   isEditMode: boolean
   editorTick: number
   isDirty: boolean
   zoom: number
   panRef: React.MutableRefObject<{ x: number; y: number }>
-  saveTimerRef: React.MutableRefObject<ReturnType<typeof setTimeout> | null>
-  setLastSavedLayout: (layout: OfficeLayout) => void
+  handleLayoutLoaded: (layout: OfficeLayout, owner: LayoutOwner) => void
   handleOpenClaude: () => void
   handleToggleEditMode: () => void
   handleToolChange: (tool: EditToolType) => void
@@ -50,24 +52,47 @@ export function useEditorActions(
   const [editorTick, setEditorTick] = useState(0)
   const [isDirty, setIsDirty] = useState(false)
   const [zoom, setZoom] = useState(defaultZoom)
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const ownerRef = useRef<LayoutOwner | null>(null)
+  // 还没到点的那次保存。归属在安排时就记下：到点时画布上可能已经是另一台机器的楼层
+  const pendingSaveRef = useRef<{ timer: ReturnType<typeof setTimeout>; layout: OfficeLayout; owner: LayoutOwner | null } | null>(null)
   const panRef = useRef({ x: 0, y: 0 })
   // 用户自己动过缩放之后就别再自动贴合了（见 handleAutoZoom）
   const userZoomedRef = useRef(false)
   const lastSavedLayoutRef = useRef<OfficeLayout | null>(null)
 
-  // Called by useExtensionMessages on layoutLoaded to set the initial checkpoint
-  const setLastSavedLayout = useCallback((layout: OfficeLayout) => {
-    lastSavedLayoutRef.current = structuredClone(layout)
+  // Track whether we've already pushed undo for the current wall color editing session
+  const wallColorEditActiveRef = useRef(false)
+  // Track which uid we've already pushed undo for during color editing
+  // so dragging sliders doesn't create N undo entries
+  const colorEditUidRef = useRef<string | null>(null)
+
+  const flushSave = useCallback(() => {
+    const pending = pendingSaveRef.current
+    if (!pending) return
+    clearTimeout(pending.timer)
+    pendingSaveRef.current = null
+    vscode.postMessage({ type: 'saveLayout', layout: pending.layout, ...pending.owner })
   }, [])
 
   // Debounced layout save
   const saveLayout = useCallback((layout: OfficeLayout) => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-    saveTimerRef.current = setTimeout(() => {
-      vscode.postMessage({ type: 'saveLayout', layout })
-    }, LAYOUT_SAVE_DEBOUNCE_MS)
-  }, [])
+    if (pendingSaveRef.current) clearTimeout(pendingSaveRef.current.timer)
+    pendingSaveRef.current = { timer: setTimeout(flushSave, LAYOUT_SAVE_DEBOUNCE_MS), layout, owner: ownerRef.current }
+  }, [flushSave])
+
+  // 离开像素视图时把最后一笔存下去。用 layout effect：它的清理早于 PixelView 摘掉消息监听
+  useLayoutEffect(() => flushSave, [flushSave])
+
+  /** 画布上换了一张图（首次打开、切机器、楼层重建、导入）。引用必须稳定：消息监听只挂一次 */
+  const handleLayoutLoaded = useCallback((layout: OfficeLayout, owner: LayoutOwner) => {
+    flushSave()
+    ownerRef.current = owner
+    lastSavedLayoutRef.current = structuredClone(layout)
+    editorState.forgetLayout()
+    colorEditUidRef.current = null
+    wallColorEditActiveRef.current = false
+    setIsDirty(false)
+  }, [editorState, flushSave])
 
   // Apply a layout edit: push undo, clear redo, rebuild state, save, mark dirty
   const applyEdit = useCallback((newLayout: OfficeLayout) => {
@@ -136,9 +161,6 @@ export function useEditorActions(
     setEditorTick((n) => n + 1)
   }, [editorState])
 
-  // Track whether we've already pushed undo for the current wall color editing session
-  const wallColorEditActiveRef = useRef(false)
-
   const handleWallColorChange = useCallback((color: FloorColor) => {
     editorState.wallColor = color
 
@@ -169,10 +191,6 @@ export function useEditorActions(
     }
     setEditorTick((n) => n + 1)
   }, [editorState, getOfficeState, saveLayout])
-
-  // Track which uid we've already pushed undo for during color editing
-  // so dragging sliders doesn't create N undo entries
-  const colorEditUidRef = useRef<string | null>(null)
 
   const handleSelectedFurnitureColorChange = useCallback((color: FloorColor | null) => {
     const uid = editorState.selectedFurnitureUid
@@ -298,18 +316,13 @@ export function useEditorActions(
   }, [editorState, applyEdit])
 
   const handleSave = useCallback(() => {
-    // Flush any pending debounced save immediately
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current)
-      saveTimerRef.current = null
-    }
-    const os = getOfficeState()
-    const layout = os.getLayout()
+    const layout = getOfficeState().getLayout()
     lastSavedLayoutRef.current = structuredClone(layout)
-    vscode.postMessage({ type: 'saveLayout', layout })
+    saveLayout(layout)
+    flushSave()
     editorState.isDirty = false
     setIsDirty(false)
-  }, [getOfficeState, editorState])
+  }, [getOfficeState, editorState, saveLayout, flushSave])
 
   // Notify React that imperative editor selection changed (e.g., from OfficeCanvas mouseUp)
   const handleEditorSelectionChange = useCallback(() => {
@@ -517,8 +530,7 @@ export function useEditorActions(
     isDirty,
     zoom,
     panRef,
-    saveTimerRef,
-    setLastSavedLayout,
+    handleLayoutLoaded,
     handleOpenClaude,
     handleToggleEditMode,
     handleToolChange,

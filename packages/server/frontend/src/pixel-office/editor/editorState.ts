@@ -97,18 +97,20 @@ export class EditorState {
     this.isDragMoving = false
   }
 
-  reset(): void {
-    this.activeTool = EditTool.SELECT
-    this.selectedFurnitureUid = null
-    this.ghostCol = -1
-    this.ghostRow = -1
-    this.ghostValid = false
-    this.isDragging = false
-    this.wallDragAdding = null
+  /** 画布上换了一张图：撤销记录、选中的和拖着的家具说的都是上一张图。编辑模式和选好的工具留着 */
+  forgetLayout(): void {
     this.undoStack = []
     this.redoStack = []
     this.isDirty = false
-    this.dragUid = null
-    this.isDragMoving = false
+    this.clearSelection()
+    this.clearGhost()
+    this.clearDrag()
+  }
+
+  reset(): void {
+    this.activeTool = EditTool.SELECT
+    this.isDragging = false
+    this.wallDragAdding = null
+    this.forgetLayout()
   }
 }

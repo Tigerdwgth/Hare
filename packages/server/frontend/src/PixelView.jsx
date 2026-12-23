@@ -123,6 +123,10 @@ function loadSavedLayout(machineKey) {
   } catch { return null; }
 }
 
+function savedSignature(machineKey) {
+  try { return localStorage.getItem(SIG_PREFIX + machineKey); } catch { return null; }
+}
+
 function loadPreferredMachine() {
   try { return localStorage.getItem(MACHINE_KEY) || ''; } catch { return ''; }
 }
@@ -152,9 +156,7 @@ function preferredSeatsOf(savedSeats) {
  */
 function layoutFor(plan) {
   const saved = loadSavedLayout(plan.machineKey);
-  let savedSig = null;
-  try { savedSig = localStorage.getItem(SIG_PREFIX + plan.machineKey); } catch { /* 隐私模式 */ }
-  if (saved && savedSig === plan.signature) return saved;
+  if (saved && savedSignature(plan.machineKey) === plan.signature) return saved;
   const layout = emitFloorLayout(plan);
   saveLayoutAndSig(plan.machineKey, layout, plan.signature);
   return layout;
@@ -398,9 +400,9 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
       }
 
       if (msg.type === 'saveLayout') {
-        try {
-          localStorage.setItem(LAYOUT_PREFIX + (machineRef.current || ''), JSON.stringify(msg.layout));
-        } catch { /* 隐私模式/配额 */ }
+        // 保存是延后发的，发到时画布上可能已经换了机器，或者这台机器的楼层已经按新结构重建过：
+        // 归属和签名都对得上才存，否则就是把旧楼层写到新签名名下，以后每次都读出那张错的
+        if (savedSignature(msg.machineKey) === msg.signature) saveLayoutAndSig(msg.machineKey, msg.layout, msg.signature);
         return;
       }
 
@@ -438,8 +440,11 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
         importLayoutFile((layout) => {
           // 连签名一起顶掉：不然下一轮发现「存档的签名对不上现在的目录结构」，
           // 刚导进来的布局立刻被自动生成的楼层顶回去。
-          saveLayoutAndSig(machineRef.current || '', layout, sigRef.current || '');
-          post({ type: 'layoutLoaded', layout });
+          // 先换图再存：换图时编辑器会把没到点的那次保存补发出来，排在后面就把导入的盖掉了。
+          const machineKey = machineRef.current || '';
+          const signature = sigRef.current || '';
+          post({ type: 'layoutLoaded', layout, machineKey, signature });
+          saveLayoutAndSig(machineKey, layout, signature);
         });
         return;
       }
@@ -505,7 +510,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
     // 地图：首轮必须发（layoutReady 要靠它翻），之后只在这层楼的构成变了时重建
     const rebuilt = firstRun || plan.signature !== activeSig;
     if (rebuilt) {
-      post({ type: 'layoutLoaded', layout: layoutFor(plan) });
+      post({ type: 'layoutLoaded', layout: layoutFor(plan), machineKey: plan.machineKey, signature: plan.signature });
       activeSig = plan.signature;
     }
 

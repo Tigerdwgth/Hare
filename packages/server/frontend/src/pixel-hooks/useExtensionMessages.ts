@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import type { OfficeState } from '../pixel-office/engine/officeState.js'
 import type { OfficeLayout, ToolActivity, AgentPhase } from '../pixel-office/types.js'
 import { extractToolName } from '../pixel-office/toolUtils.js'
@@ -8,6 +8,7 @@ import { setFloorSprites } from '../pixel-office/floorTiles.js'
 import { setWallSprites } from '../pixel-office/wallTiles.js'
 import { setCharacterTemplates } from '../pixel-office/sprites/spriteData.js'
 import { vscode } from '../pixel-vscodeApi.js'
+import type { LayoutOwner } from './useEditorActions.js'
 import { setSoundEnabled } from '../pixel-notificationSound.js'
 
 export interface SubagentCharacter {
@@ -77,8 +78,7 @@ export function saveAgentSeats(os: OfficeState): void {
 
 export function useExtensionMessages(
   getOfficeState: () => OfficeState,
-  onLayoutLoaded?: (layout: OfficeLayout) => void,
-  isEditDirty?: () => boolean,
+  onLayoutLoaded: (layout: OfficeLayout, owner: LayoutOwner) => void,
 ): ExtensionMessageState {
   const [agents, setAgents] = useState<number[]>([])
   const [selectedAgent, setSelectedAgent] = useState<number | null>(null)
@@ -92,9 +92,6 @@ export function useExtensionMessages(
   const [layoutVersion, setLayoutVersion] = useState(0)
   const [loadedAssets, setLoadedAssets] = useState<{ catalog: FurnitureAsset[]; sprites: Record<string, string[][]> } | undefined>()
 
-  // Track whether initial layout has been loaded (ref to avoid re-render)
-  const layoutReadyRef = useRef(false)
-
   useEffect(() => {
     // Buffer agents from existingAgents until layout is loaded
     let pendingAgents: Array<{ id: number; palette?: number; hueShift?: number; seatId?: string }> = []
@@ -107,26 +104,18 @@ export function useExtensionMessages(
       const os = getOfficeState()
 
       if (msg.type === 'layoutLoaded') {
-        // Skip external layout updates while editor has unsaved changes
-        if (layoutReadyRef.current && isEditDirty?.()) {
-          console.log('[Webview] Skipping external layout update — editor has unsaved changes')
-          return
-        }
         const rawLayout = msg.layout as OfficeLayout | null
         const layout = rawLayout && rawLayout.version === 1 ? migrateLayoutColors(rawLayout) : null
         if (layout) {
           os.rebuildFromLayout(layout)
-          onLayoutLoaded?.(layout)
-        } else {
-          // Default layout — snapshot whatever OfficeState built
-          onLayoutLoaded?.(os.getLayout())
         }
+        // Without a usable layout this snapshots whatever OfficeState built
+        onLayoutLoaded(os.getLayout(), { machineKey: msg.machineKey as string, signature: msg.signature as string })
         // Add buffered agents now that layout (and seats) are correct
         for (const p of pendingAgents) {
           os.addAgent(p.id, p.palette, p.hueShift, p.seatId, true)
         }
         pendingAgents = []
-        layoutReadyRef.current = true
         setLayoutReady(true)
         setLayoutVersion((n) => n + 1)
       } else if (msg.type === 'agentCreated') {
@@ -400,7 +389,7 @@ export function useExtensionMessages(
     window.addEventListener('message', handler)
     vscode.postMessage({ type: 'webviewReady' })
     return () => window.removeEventListener('message', handler)
-  }, [getOfficeState])
+  }, [getOfficeState, onLayoutLoaded])
 
   return { agents, selectedAgent, agentTools, agentStatuses, agentInfos, agentPhases, subagentTools, subagentCharacters, layoutReady, layoutVersion, loadedAssets }
 }

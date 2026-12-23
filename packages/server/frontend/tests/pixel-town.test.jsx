@@ -85,6 +85,26 @@ const characterOf = (text) => {
   return os().characters.get(ids[idx]);
 };
 
+const canvas = () => host.querySelector('canvas');
+const mouse = (type, x, y) => act(() => {
+  canvas().dispatchEvent(new window.MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
+});
+/** 鼠标移到某一格上，返回当时的坐标（从画布自己报的「悬停在哪一格」反查，不重算它的换算公式） */
+function moveTo(col, row) {
+  const tileAt = (x, y) => { mouse('mousemove', x, y); return os().hoveredTile; };
+  let [x, y] = [0, 0];
+  while (!tileAt(STAGE.width / 2, y) && !tileAt(4, y) && y < STAGE.height) y += 40;   // 地图居中之后四周是空的，先找到有地图的一行
+  while (tileAt(x, y)?.col !== col && x < STAGE.width) x += 4;
+  y = 0;
+  while (tileAt(x, y)?.row !== row && y < STAGE.height) y += 4;
+  expect(os().hoveredTile).toEqual({ col, row });
+  return [x, y];
+}
+const buttonOf = (text) => [...host.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
+const clickTab = (text) => act(() => [...host.querySelectorAll('[data-testid="pixel-machine-tabs"] button')]
+  .find((b) => b.textContent.includes(text)).click());
+const storedLayout = (machine) => JSON.parse(localStorage.getItem(`hare:pixelLayout:${machine}`));
+
 beforeEach(() => {
   __resetPixelViewStateForTest();
   __resetOfficeStateForTest();
@@ -118,8 +138,9 @@ describe('缺陷回归', () => {
     render([session()]);
     const saved = JSON.parse(localStorage.getItem('hare:pixelLayout:workbox'));
     const edited = { ...saved, furniture: [...saved.furniture, { uid: 'my-plant', type: 'plant', col: 1, row: 1 }] };
+    const signature = localStorage.getItem('hare:pixelLayoutSig:workbox');
     act(() => {
-      window.dispatchEvent(new window.CustomEvent('pixel:postMessage', { detail: { type: 'saveLayout', layout: edited } }));
+      window.dispatchEvent(new window.CustomEvent('pixel:postMessage', { detail: { type: 'saveLayout', layout: edited, machineKey: 'workbox', signature } }));
     });
     remount();
     render([session()]);
@@ -183,8 +204,6 @@ describe('外观与座位的存档', () => {
   const stored = () => JSON.parse(localStorage.getItem(SEATS));
   const MACHINES = [{ machineId: 'aaa' }, { machineId: 'bbb' }];
   const crowd = (machineId, n) => Array.from({ length: n }, (_, i) => session({ machineId, sessionId: `${machineId}-${i}` }));
-  const clickTab = (text) => act(() => [...host.querySelectorAll('[data-testid="pixel-machine-tabs"] button')]
-    .find((b) => b.textContent.includes(text)).click());
   /** 执行 fn 期间整张座位表被写了几次 */
   function writesDuring(fn) {
     const proto = Object.getPrototypeOf(localStorage);
@@ -236,24 +255,10 @@ describe('外观与座位的存档', () => {
 });
 
 describe('手动换座位', () => {
-  const canvas = () => host.querySelector('canvas');
-  const mouse = (type, x, y) => act(() => {
-    canvas().dispatchEvent(new window.MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
-  });
-  /** 鼠标移到某个座位上，返回当时的坐标（从画布自己报的「悬停在哪一格」反查，不重算它的换算公式） */
-  function moveTo(seatId) {
-    const seat = os().seats.get(seatId);
-    const tileAt = (x, y) => { mouse('mousemove', x, y); return os().hoveredTile; };
-    let x = 0;
-    while (tileAt(x, 4)?.col !== seat.seatCol && x < STAGE.width) x += 4;
-    let y = 0;
-    while (tileAt(x, y)?.row !== seat.seatRow && y < STAGE.height) y += 4;
-    expect(os().hoveredTile).toEqual({ col: seat.seatCol, row: seat.seatRow });
-    return [x, y];
-  }
   const pick = (ch, seatId) => {
     os().selectedAgentId = ch.id;
-    const at = moveTo(seatId);
+    const seat = os().seats.get(seatId);
+    const at = moveTo(seat.seatCol, seat.seatRow);
     const cursor = canvas().style.cursor;
     mouse('click', ...at);
     return cursor;
@@ -286,6 +291,92 @@ describe('手动换座位', () => {
     const before = a.seatId;
     expect(pick(a, b.seatId.replace(/.$/, 'e'))).toBe('default');
     expect(a.seatId).toBe(before);
+  });
+});
+
+describe('编辑布局', () => {
+  const MACHINES = [{ machineId: 'aaa' }, { machineId: 'bbb' }];
+  const both = [session({ machineId: 'aaa', sessionId: 'x' }), session({ machineId: 'aaa', sessionId: 'y' }), session({ machineId: 'bbb', sessionId: 'z' })];
+  const settle = () => act(() => new Promise((r) => setTimeout(r, 600)));   // 保存延后 500ms
+  const owners = (layout) => [...new Set(layout.places.map((p) => p.houseKey))];
+  /** 进编辑模式，点选一把椅子按 Delete，返回它的 uid */
+  function deleteChair() {
+    const chair = os().getLayout().furniture.find((f) => f.type === 'chair');
+    const at = moveTo(chair.col, chair.row);
+    act(() => host.querySelector('[title="Edit office layout"]').click());
+    mouse('mousemove', ...at);
+    mouse('mousedown', ...at);
+    mouse('mouseup', ...at);
+    act(() => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Delete' })); });
+    expect(os().getLayout().furniture.some((f) => f.uid === chair.uid)).toBe(false);
+    return chair.uid;
+  }
+  const has = (layout, uid) => layout.furniture.some((f) => f.uid === uid);
+
+  test('改完马上切到另一台机器：改动存在原来那台名下，不会写成另一台的楼层', async () => {
+    render(both, MACHINES);
+    const uid = deleteChair();
+    clickTab('bbb');
+    await settle();
+    expect(owners(storedLayout('bbb'))).toEqual(['bbb']);
+    expect(owners(storedLayout('aaa'))).toEqual(['aaa']);
+    expect(has(storedLayout('aaa'), uid)).toBe(false);
+    clickTab('aaa');
+    expect(has(os().getLayout(), uid)).toBe(false);
+  });
+
+  test('改完马上离开像素视图：最后一笔也存下来', () => {
+    render(both, MACHINES);
+    const uid = deleteChair();
+    act(() => root.unmount());
+    expect(has(storedLayout('aaa'), uid)).toBe(false);
+    root = createRoot(host);
+  });
+
+  test('改完马上因为新建文件夹重建了楼层：旧楼层不会存到新结构名下', async () => {
+    render(both, MACHINES);
+    deleteChair();
+    const folders = { aaa: [{ id: 'one', name: '甲', parentId: null }] };
+    render(both, MACHINES, folders);
+    await settle();
+    expect(storedLayout('aaa').places.map((p) => p.label)).toContain('甲');
+    expect(os().getLayout().places.map((p) => p.label)).toContain('甲');
+  });
+
+  test('改完马上导入布局：留下的是导入的那张', async () => {
+    render(both, MACHINES);
+    deleteChair();
+    const imported = { ...storedLayout('aaa'), furniture: [{ uid: 'only-plant', type: 'plant', col: 2, row: 2 }] };
+    // 浏览器的选文件框：接住它要弹的那个 input，替用户选好文件
+    const proto = HTMLInputElement.prototype;
+    const realClick = proto.click;
+    let picker;
+    proto.click = function click() { picker = this; };
+    try {
+      act(() => { window.dispatchEvent(new window.CustomEvent('pixel:postMessage', { detail: { type: 'importLayout' } })); });
+    } finally { proto.click = realClick; }
+    Object.defineProperty(picker, 'files', { value: [new window.File([JSON.stringify(imported)], 'floor.json')] });
+    await act(async () => { picker.onchange(); await new Promise((r) => setTimeout(r, 50)); });
+    await settle();
+    expect(storedLayout('aaa').furniture.map((f) => f.uid)).toEqual(['only-plant']);
+    expect(os().getLayout().furniture.map((f) => f.uid)).toEqual(['only-plant']);
+  });
+
+  test('换了楼层就不能再撤销上一层楼的改动，仍留在编辑模式', async () => {
+    render(both, MACHINES);
+    deleteChair();
+    expect(buttonOf('Undo')).toBeTruthy();
+    clickTab('bbb');
+    expect(buttonOf('Undo')).toBeUndefined();
+    act(() => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', ctrlKey: true })); });
+    await settle();
+    expect(owners(os().getLayout())).toEqual(['bbb']);
+    expect(owners(storedLayout('bbb'))).toEqual(['bbb']);
+    // 还在编辑模式：再改一笔，撤销的是这一层的
+    act(() => host.querySelector('[title="Edit office layout"]').click());
+    const uid = deleteChair();
+    act(() => buttonOf('Undo').click());
+    expect(has(os().getLayout(), uid)).toBe(true);
   });
 });
 

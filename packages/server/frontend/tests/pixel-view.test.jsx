@@ -220,8 +220,9 @@ describe('离线会话 / 持久化 / 动作分流', () => {
   test('保存布局真的落到 localStorage（原来这条消息没人接，点保存是假的）', () => {
     render([session()]);
     const layout = { cols: 20, rows: 14, furniture: [] };
+    const signature = localStorage.getItem('hare:pixelLayoutSig:workbox');
     act(() => {
-      window.dispatchEvent(new window.CustomEvent('pixel:postMessage', { detail: { type: 'saveLayout', layout } }));
+      window.dispatchEvent(new window.CustomEvent('pixel:postMessage', { detail: { type: 'saveLayout', layout, machineKey: 'workbox', signature } }));
     });
     // 布局按机器分开存：一台机器一个标签页，切回来还得是自己那层楼
     expect(JSON.parse(localStorage.getItem('hare:pixelLayout:workbox'))).toEqual(layout);
