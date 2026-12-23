@@ -108,7 +108,7 @@ describe('按返回关掉最上面的一层', () => {
     用量: [() => openMenu('用量'), () => q('.usage-panel')],
     个人信息: [() => openMenu('个人信息'), () => q('[role="dialog"][aria-label="个人信息"]')],
     消息整页: [async () => { await openDrawer(); await press(button('消息')); }, () => q('[role="dialog"][aria-label="会话间消息"]')],
-    会话消息: [() => openSessionAction('消息'), () => q('[data-thread-id="t1"]')],
+    会话消息: [() => openSessionAction('查看消息'), () => q('[data-thread-id="t1"]')],
     任务: [() => openMenu('任务看板'), () => q('[data-task-id="T-1"]')],
     项目文档: [() => openSessionAction('项目文档'), () => q('[data-session-show]')],
   };
