@@ -99,6 +99,30 @@ jobs:
           export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
           packages/ios/generate.sh
 
+      # 上传产物会丢掉可执行位，所以先打包。单独编译：测试用的那份 app 里嵌着测试包
+      - name: 编译模拟器 .app 与未签名的 ipa
+        working-directory: packages/ios
+        run: |
+          xcodebuild build -project Hare.xcodeproj -scheme Hare -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/simulator -quiet
+          ditto -c -k --keepParent build/simulator/Build/Products/Debug-iphonesimulator/Hare.app "$RUNNER_TEMP/Hare-simulator.zip"
+          xcodebuild build -project Hare.xcodeproj -scheme Hare -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO -quiet
+          mkdir -p build/ipa/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/Hare.app build/ipa/Payload/
+          (cd build/ipa && zip -qry "$RUNNER_TEMP/Hare-unsigned.ipa" Payload)
+          plutil -p build/ipa/Payload/Hare.app/Info.plist | grep -E 'CFBundleIdentifier|ShortVersion|CFBundleVersion|MinimumOSVersion'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hare-ios-simulator
+          path: ${{ runner.temp }}/Hare-simulator.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hare-ios-unsigned
+          path: ${{ runner.temp }}/Hare-unsigned.ipa
+
       - name: 起真 relay（监听加在 lo0 上的 100.64.0.10）
         run: |
           sudo ifconfig lo0 alias "$RELAY_HOST/32"
@@ -124,30 +148,6 @@ jobs:
         with:
           name: ios-test-results
           path: ${{ runner.temp }}/tests.xcresult
-
-      # 上传产物会丢掉可执行位，所以先打包
-      - name: 模拟器 .app
-        run: ditto -c -k --keepParent packages/ios/build/derived/Build/Products/Debug-iphonesimulator/Hare.app "$RUNNER_TEMP/Hare-simulator.zip"
-
-      - name: 未签名的 ipa
-        working-directory: packages/ios
-        run: |
-          xcodebuild build -project Hare.xcodeproj -scheme Hare -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO -quiet
-          mkdir -p build/ipa/Payload
-          cp -R build/device/Build/Products/Release-iphoneos/Hare.app build/ipa/Payload/
-          (cd build/ipa && zip -qry "$RUNNER_TEMP/Hare-unsigned.ipa" Payload)
-          plutil -p build/ipa/Payload/Hare.app/Info.plist | grep -E 'CFBundleIdentifier|ShortVersion|CFBundleVersion|MinimumOSVersion'
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Hare-ios-simulator
-          path: ${{ runner.temp }}/Hare-simulator.zip
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Hare-ios-unsigned
-          path: ${{ runner.temp }}/Hare-unsigned.ipa
 
   android:
     name: Android（检查、单元测试、debug APK）
