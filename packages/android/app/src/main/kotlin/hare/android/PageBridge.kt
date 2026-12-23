@@ -5,25 +5,83 @@ import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.ProviderException
 
 /**
- * Answers the page's messages (packages/mobile-contract/bridge-v1.json).
+ * Answers the page's messages (packages/mobile-contract/bridge-v1.json) and sends it events.
  *
  * WebView gives `hareNative` only to frames of the bound origin, so other sites and the sandboxed pages under /preview
  * never see it. An iframe of the same origin does, so the listener also requires the main frame.
+ *
+ * Messages are handled one after the other, because the page may send `ticket.clear` while an earlier `ticket.set` is
+ * still being written.
  */
-class PageBridge(private val origin: ServerOrigin, private val appVersion: String) : WebViewCompat.WebMessageListener {
+class PageBridge(
+    private val origin: ServerOrigin,
+    private val appVersion: String,
+    private val page: PageRequests,
+    scope: CoroutineScope,
+) : WebViewCompat.WebMessageListener {
+    @Serializable
+    class Request(val v: Int, val id: String, val type: String, val payload: JsonElement = JsonNull)
+
+    private class Incoming(val request: Request, val reply: JavaScriptReplyProxy)
+
+    private val incoming = Channel<Incoming>(Channel.UNLIMITED)
+
+    /** The document that said hello last. Events before that would get lost. */
+    private var listening: JavaScriptReplyProxy? = null
+
+    private val handlers: Map<String, suspend (JsonElement) -> JsonElement> = mapOf(
+        HELLO to { hello(page.hello()) },
+        "ticket.set" to done { page.saveTicket(json.decodeFromJsonElement(it)) },
+        "ticket.clear" to done { page.clearTicket(json.decodeFromJsonElement<Token>(it).token) },
+        "server.info" to done { page.identify(json.decodeFromJsonElement(it)) },
+        "appearance" to done { page.show(json.decodeFromJsonElement(it)) },
+        "clipboard.write" to done { page.copy(json.decodeFromJsonElement<Text>(it).text) },
+        "clipboard.read" to { json.encodeToJsonElement(Text(page.paste())) },
+        "back.state" to done { page.backDepth(json.decodeFromJsonElement<Depth>(it).depth) },
+        "session.visible" to done { page.visibleSession(json.decodeFromJsonElement(it)) },
+        "servers.open" to done { page.openServers() },
+    )
+
+    /** The page uses what the app does not list in its own way, or not at all. */
+    private val capabilities = handlers.keys - HELLO
+
+    private val work: Job = scope.launch {
+        for (message in incoming) {
+            message.reply.postMessage(answer(message.request))
+            if (message.request.type == HELLO) listening = message.reply
+        }
+    }
 
     fun attach(webView: WebView) {
         WebViewCompat.addWebMessageListener(webView, NAME, setOf(origin.text), this)
+    }
+
+    /** Takes no more messages. The job ends when those already here are handled. */
+    fun close(): Job {
+        incoming.close()
+        return work
     }
 
     override fun onPostMessage(
@@ -35,45 +93,82 @@ class PageBridge(private val origin: ServerOrigin, private val appVersion: Strin
     ) {
         if (!isMainFrame || ServerOrigin.parse(sourceOrigin.toString()) != origin) return
         if (message.type != WebMessageCompat.TYPE_STRING) return
-        answer(message.data.orEmpty())?.let(replyProxy::postMessage)
+        parse(message.data.orEmpty())?.let { incoming.trySend(Incoming(it, replyProxy)) }
     }
 
-    /** The reply to one request, both as JSON text. Null when the text is not a request of this version. */
-    fun answer(text: String): String? {
-        val request = try {
-            json.decodeFromString<Request>(text)
-        } catch (notARequest: SerializationException) {
-            return null
+    /** Null when the text is not a request of this version. */
+    fun parse(text: String): Request? = try {
+        json.decodeFromString<Request>(text).takeIf { it.v == VERSION }
+    } catch (notARequest: SerializationException) {
+        null
+    }
+
+    /** The reply as JSON text. */
+    suspend fun answer(request: Request): String {
+        val handler = handlers[request.type]
+        val outcome = if (handler == null) failure("unsupported") else try {
+            buildJsonObject {
+                put("ok", true)
+                put("result", handler(request.payload))
+            }
+        } catch (malformed: IllegalArgumentException) {
+            failure("invalid")
+        } catch (notStored: IOException) {
+            failure("invalid")
+        } catch (notEncrypted: GeneralSecurityException) {
+            failure("invalid")
+        } catch (keyStoreTrouble: ProviderException) {
+            failure("invalid")
         }
-        if (request.v != VERSION) return null
         return buildJsonObject {
             put("v", VERSION)
             put("id", request.id)
-            when (request.type) {
-                "hello" -> {
-                    put("ok", true)
-                    putJsonObject("result") {
-                        put("api", VERSION)
-                        put("platform", "android")
-                        put("appVersion", appVersion)
-                        putJsonArray("capabilities") {}
-                        put("ticket", JsonNull)
-                    }
-                }
-                else -> {
-                    put("ok", false)
-                    putJsonObject("error") { put("code", "unsupported") }
-                }
-            }
+            outcome.forEach { (name, value) -> put(name, value) }
         }.toString()
     }
 
+    /** Sends an event without content, such as `back`. */
+    fun emit(event: String) {
+        listening?.postMessage(
+            buildJsonObject {
+                put("v", VERSION)
+                put("type", event)
+                putJsonObject("payload") {}
+            }.toString(),
+        )
+    }
+
+    private fun hello(ticket: Ticket?) = buildJsonObject {
+        put("api", VERSION)
+        put("platform", "android")
+        put("appVersion", appVersion)
+        putJsonArray("capabilities") { capabilities.forEach { add(it) } }
+        put("ticket", json.encodeToJsonElement(ticket))
+    }
+
+    private fun failure(code: String): JsonObject = buildJsonObject {
+        put("ok", false)
+        putJsonObject("error") { put("code", code) }
+    }
+
+    private fun done(handle: suspend (JsonElement) -> Unit): suspend (JsonElement) -> JsonElement = {
+        handle(it)
+        JsonNull
+    }
+
     @Serializable
-    private data class Request(val v: Int, val id: String, val type: String)
+    private class Token(val token: String)
+
+    @Serializable
+    private class Text(val text: String)
+
+    @Serializable
+    private class Depth(val depth: Int)
 
     companion object {
         const val NAME = "hareNative"
         const val VERSION = 1
+        private const val HELLO = "hello"
         private val json = Json { ignoreUnknownKeys = true }
     }
 }

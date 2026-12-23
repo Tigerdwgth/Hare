@@ -1,16 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Hare</string>
-    <string name="address_example" translatable="false">https://hare.example.com</string>
-    <string name="connect_title">Connect to your server</string>
-    <string name="connect_address">Server address</string>
-    <string name="connect_hint">Enter the address you open Hare with in a browser, including http:// or https://.</string>
-    <string name="connect_invalid">This is not a server address. It starts with http:// or https://, for example %1$s.</string>
-    <string name="connect_action">Connect</string>
+    <string name="address_example" translatable="false">hare.example.com</string>
+
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+
+    <string name="add_title">Add a server</string>
+    <string name="add_address">Server address</string>
+    <string name="add_hint">The address you open Hare with in a browser. Without http:// or https://, https is tried first.</string>
+    <string name="add_action">Connect</string>
+    <string name="add_scan">Scan QR code</string>
+    <string name="add_invalid">This is not a server address. Enter one like %1$s.</string>
+    <string name="add_no_address">This code or link does not hold a server address.</string>
+    <string name="add_unreachable">No answer: %1$s</string>
+    <string name="scan_prompt">Point the camera at the QR code in Hare\'s settings on your computer</string>
+    <string name="camera_not_allowed">Hare may not use the camera. Allow it in the system settings of this app.</string>
+    <string name="no_camera_app">There is no camera app on this phone.</string>
+
+    <string name="confirm_title">Use %1$s?</string>
+    <string name="confirm_action">Use this address</string>
+    <string name="origin_moved">The server sends you on to %1$s. Continue only if you know this address: you will sign in there.</string>
+    <string name="origin_plain">The connection to %1$s is not encrypted, and this is not a Tailscale address. Others on the same network or on the way can read your password and everything in your terminals.</string>
+    <string name="certificate_not_trusted">This phone does not trust the certificate of this server, so the app does not connect.</string>
+    <string name="unreachable_hint">Check that the server is running. If you reach it through Tailscale, is Tailscale on?</string>
+
     <string name="page_failed">Cannot open %1$s</string>
-    <string name="page_failed_hint">Check that the server is running and that Tailscale is on if you use it.</string>
     <string name="page_retry">Try again</string>
-    <string name="page_change">Use another address</string>
+    <string name="page_switch">Switch server</string>
+    <string name="page_crashed">The page keeps crashing</string>
+    <string name="page_crashed_hint">The phone may be short of memory, or Android System WebView may need an update.</string>
+    <string name="silent_title">%1$s does not know this app</string>
+    <string name="silent_hint">It may be an older version of Hare, or not Hare at all. You can still use its page, but the page then keeps your sign-in itself instead of in the phone\'s secure storage, and the app cannot notify you.</string>
+    <string name="silent_continue">Use the page anyway</string>
+
+    <string name="servers_title">Servers</string>
+    <string name="server_open">Open now</string>
+    <string name="server_use_entry">Use %1$s</string>
+    <string name="server_rename">Rename</string>
+    <string name="server_remove">Remove</string>
+    <string name="server_remove_title">Remove %1$s?</string>
+    <string name="server_remove_hint">This phone forgets the server and your sign-in there. Your sessions keep running.</string>
+
+    <string name="pick_title">Add a picture or file</string>
+    <string name="pick_camera">Take a photo</string>
+    <string name="pick_photos">Choose photos</string>
+    <string name="pick_files">Choose files</string>
+    <string name="nothing_opens_link">No app on this phone can open this link.</string>
+
     <string name="webview_outdated">Update Android System WebView</string>
     <string name="webview_outdated_hint">Hare needs version %1$d or later. This phone has %2$s. Update it in your app store, then open Hare again.</string>
 </resources>
