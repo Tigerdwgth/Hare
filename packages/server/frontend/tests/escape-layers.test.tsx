@@ -11,6 +11,7 @@ import MessagesPanelJs from '../src/MessagesPanel.jsx';
 import TerminalComposerJs from '../src/TerminalComposer.jsx';
 import ContextMenu from '../src/ContextMenu.jsx';
 import MobileTasksSheet from '../src/mobile/MobileTasks.jsx';
+import type { ComposerDraft } from '../src/composer-drafts';
 import useTasks from '../src/useTasks.js';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { $, must } from './support/dom';
@@ -20,7 +21,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // JS components whose optional props the type inference does not see (docs/typescript.md 4.3)
 const MessagesPanel = MessagesPanelJs as ComponentType<Parameters<typeof MessagesPanelJs>[0] & { groupSend: object }>;
 const TerminalComposer = TerminalComposerJs as unknown as ComponentType<{
-  onSendText(text: string): boolean; onBeforeSendLine(): void; isBracketedPaste(): boolean;
+  draft: ComposerDraft; onSendText(text: string): boolean; onBeforeSendLine(): void; isBracketedPaste(): boolean;
 }>;
 
 const SESSIONS = [{ machineId: 'workbox', sessionId: 'api', cwd: '/w/api', tool: 'claude', agent: 'claude' }];
@@ -130,7 +131,7 @@ describe('Escape closes only the layer on top', () => {
 
   test('interrupting an agent from the composer leaves the messages drawer open', () => {
     const sent: string[] = [], onClose = vi.fn();
-    render(<>{messages(onClose)}<TerminalComposer onSendText={(text: string) => { sent.push(text); return true; }} onBeforeSendLine={() => {}} isBracketedPaste={() => true} /></>);
+    render(<>{messages(onClose)}<TerminalComposer draft={{ text: '', attachments: [] }} onSendText={(text: string) => { sent.push(text); return true; }} onBeforeSendLine={() => {}} isBracketedPaste={() => true} /></>);
     press(must([...host.querySelectorAll('textarea')].at(-1), 'composer'));
     expect(sent).toEqual(['\x1b']);
     expect(onClose).not.toHaveBeenCalled();

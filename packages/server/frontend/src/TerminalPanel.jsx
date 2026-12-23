@@ -24,6 +24,7 @@ import { selectionAsCommand, selectionText } from './terminal-command-copy';
 import { sendSlashCommand } from './slash-commands';
 import TerminalToolbar from './TerminalToolbar';
 import TerminalComposer from './TerminalComposer';
+import { createDraftStore } from './composer-drafts';
 import { imeTrace, buildDiagnosticReport } from './ime-trace';
 import { attachUploadHandlers, inferFileName, quotePath } from './terminal-upload';
 import { createUploadTransport } from './upload-transport';
@@ -56,7 +57,7 @@ function TerminalTab({ visible = true, ...props }) {
   return <MountWhenShown visible={visible}><TerminalPanel {...props} visible={visible} /></MountWhenShown>;
 }
 
-function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, style }) {
+function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notifyUpload(message, true));
@@ -94,16 +95,24 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // 终端操作共用一条提示，拖入文件时另外高亮落点。
   const [uploadNotice, setUploadNotice] = useState(null);
   const [dragActive, setDragActive] = useState(false);
+  // 没发出去的内容记在 drafts 里（composer-drafts.ts），会话改名、面板重建之后还在。
+  // attachments：贴 / 拖进输入框的附件（结构见 composer-attachments.ts）
+  const [draft] = useState(() => (drafts ?? createDraftStore()).of(machineId, sessionId));
+  const [attachments, showAttachments] = useState(draft.attachments);
+  const setAttachments = (change) => {
+    draft.attachments = change(draft.attachments);
+    showAttachments(draft.attachments);
+  };
   // 上传通道（读文件、发送、回执配对、断线处理，见 upload-transport.ts）。终端里粘贴 / 拖入、输入框的附件、
   // 自动存的诊断都走它。放在效应里建：StrictMode 下效应会先清理一次再重跑，清理时 dispose 掉的那个不能再用。
   const uploadRef = useRef(null);
   useEffect(() => {
     const transport = createUploadTransport(() => wsRef.current);
     uploadRef.current = transport;
+    // 会话改名时面板重建，上一个面板的上传通道连同等着的回执都作废了：没传完的在这里重新传
+    for (const a of draft.attachments) if (a.status === 'uploading') startAttachment(a);
     return () => transport.dispose();
-  }, []);
-  // 贴 / 拖进输入框、还没发出去的附件（结构见 composer-attachments.ts）
-  const [attachments, setAttachments] = useState([]);
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const noticeTimerRef = useRef(null);
   // composer（输入框 + IME/回车/工具键透传）已抽成共用组件，与手机版同一份实现。
   // 顶栏「⏎」按钮要触发整行发送，所以留一个 ref 调它的 sendLine。
@@ -287,6 +296,17 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     onResult: (result) => updateAttachment(a.id, x => withUploadResult(x, result)),
   });
 
+  const startAttachment = (a) => {
+    uploadAttachment(a);
+    // 文字预览只读开头，读不出来时上传那一路同样读不出来，卡片会标红，这里不用再报一次
+    if (a.kind === 'text') {
+      readTextPreview(a.file).then(
+        ({ text, truncated }) => updateAttachment(a.id, x => ({ ...x, text, textTruncated: truncated })),
+        () => {},
+      );
+    }
+  };
+
   // 粘贴 / 拖进**输入框**的文件：同一条上传通路，但路径不立刻敲进终端 ——
   // 先在输入框上方挂一张卡片（图片有缩略图）给人检查，回车时才连同文字一起发（composer-attachments.ts）。
   // 整批卡片在读文件**之前**一次登记成「上传中」：读一张大图要几百毫秒，原来读完才登记，
@@ -294,16 +314,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   const attachFiles = (files) => {
     const added = files.map(file => newAttachment(file, inferFileName(file)));
     setAttachments(list => [...list, ...added]);
-    for (const a of added) {
-      uploadAttachment(a);
-      // 文字预览只读开头，读不出来时上传那一路同样读不出来，卡片会标红，这里不用再报一次
-      if (a.kind === 'text') {
-        readTextPreview(a.file).then(
-          ({ text, truncated }) => updateAttachment(a.id, x => ({ ...x, text, textTruncated: truncated })),
-          () => {},
-        );
-      }
-    }
+    added.forEach(startAttachment);
     composerRef.current?.focus();
   };
 
@@ -759,6 +770,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         <TerminalComposer
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
+          draft={draft}
           disabled={!connected}
           disabledHint={ended ? t('terminal.sessionEnded') : undefined}
           onSendText={sendText}
@@ -766,7 +778,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
           onFiles={attachFiles}
           composeLine={composeLine}
-          onLineSent={() => setAttachments([])}
+          onLineSent={() => setAttachments(() => [])}
           tray={attachments.length > 0 && (
             <ComposerAttachments
               attachments={attachments}

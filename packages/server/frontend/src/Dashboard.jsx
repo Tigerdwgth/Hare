@@ -20,6 +20,7 @@ import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './fe
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { composerSession, useReportedMachines } from './composer-session';
+import { createDraftStore } from './composer-drafts';
 import NoticeStack from './NoticeStack';
 import { TerminalHeading } from './TerminalHeading';
 import { canMigrate, isOpenMigration } from './migrations';
@@ -118,6 +119,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const sidebar = useResizable({ collapsedWidth: 56, breakpoints: [COMPACT_SIDEBAR_WIDTH] });
   const [sidebarTab, setSidebarTab] = useState('running');
   const docTabs = useDocTabs();   // 右侧面板里开着的标签，每个会话一组
+  const [drafts] = useState(createDraftStore);
   const { panelHistories, projectId, initialDocumentId, initialUrl } = useFeishuProjectSelection();
   const [machineSnapshot, setOnlineMachines] = useState(null);
   const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
@@ -260,6 +262,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 一律按 machineId + sessionId 认会话：两台机器上同名会话 很常见（见 session-key.js）。
   function closeTerminal(machineId, sessionId) {
     launchFolders.current.delete(sessionKey(machineId, sessionId));
+    drafts.drop(machineId, sessionId);
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
     openTerminalsRef.current = remaining;
     setOpenTerminals(remaining);
@@ -304,6 +307,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         setActiveSessions(prev => renameListedSession(prev, mid, oldSessionId, newSessionId));
         setOpenTerminals(prev => renameOpenTerminals(prev, mid, oldSessionId, newSessionId));
         docTabs.move(sessionKey(mid, oldSessionId), sessionKey(mid, newSessionId));
+        drafts.rename(mid, oldSessionId, newSessionId);
         setActive(cur => (isSameSession(cur, mid, oldSessionId) && newSessionId
           ? { machineId: mid, sessionId: newSessionId } : cur));
       }
@@ -1028,6 +1032,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   key={sessionKey(term.machineId, term.sessionId)}
                   machineId={term.machineId}
                   sessionId={term.sessionId}
+                  drafts={drafts}
                   command={term.command}
                   folderId={launchFolders.current.get(sessionKey(term.machineId, term.sessionId))}
                   cwd={term.cwd}

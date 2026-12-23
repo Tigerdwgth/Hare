@@ -91,6 +91,7 @@ const IME_ENTER_ECHO_MS = 300;
 
 /**
  * @param {object} props
+ * @param {import('./composer-drafts').ComposerDraft} props.draft 框里的字每次变化都写进 draft.text，挂载时从它恢复
  * @param {(text: string) => boolean} props.onSendText 把文本发进 PTY（调用方负责编码与 ws 发送），连接断开时返回 false
  * @param {() => void} props.onBeforeSendLine 发送非空整行之前调用：查看最新输出
  * @param {() => boolean} props.isBracketedPaste 程序此刻是否开了 bracketed paste，决定多行内容怎么发
@@ -105,6 +106,7 @@ const IME_ENTER_ECHO_MS = 300;
  * @param {React.Ref} ref 暴露 { sendLine, insertNewline, focus, clear }，供外部「⏎」按钮调用
  */
 const TerminalComposer = forwardRef(function TerminalComposer({
+  draft,
   onSendText,
   onBeforeSendLine,
   isBracketedPaste,
@@ -137,6 +139,12 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   // 输入法接走的那次 Backspace 按键：见文件头「删最后一个拼音字母」
   const [backspacePress] = useState(createBackspacePress);
 
+  /** 框里的字变了之后调用 */
+  function onValueChanged() {
+    draft.text = inputRef.current.value;
+    fitHeight();
+  }
+
   // 框高跟内容走。隐藏的面板量不出高度（scrollHeight=0），等它显示时由下面的 ResizeObserver 补量。
   function fitHeight() {
     const el = inputRef.current;
@@ -158,6 +166,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   // 宽度变了（旋转屏幕、拖分栏、面板从隐藏切回来）折行就变了，要重量
   useEffect(() => {
     const el = inputRef.current;
+    if (draft.text) { el.value = draft.text; fitHeight(); }
     let lastWidth = el.clientWidth;
     const ro = new ResizeObserver(() => {
       if (el.clientWidth === lastWidth) return;
@@ -166,14 +175,14 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [draft]);
 
   function setValue(text) {
     const el = inputRef.current;
     if (!el) return;
     el.value = text;
     setMenuToken(null);
-    fitHeight();
+    onValueChanged();
   }
 
   function syncMenu() {
@@ -186,7 +195,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     const el = inputRef.current;
     el.setRangeText(text, menuToken.start, menuToken.end, 'end');
     el.focus();
-    fitHeight();
+    onValueChanged();
     // After filling a session, advance to a machine slot in the same inserted template.
     const start = hareTemplate ? menuToken.start : el.selectionEnd;
     const remaining = hareTemplate ? text
@@ -237,7 +246,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     const end = el.selectionEnd ?? el.value.length;
     el.value = el.value.slice(0, start) + text + el.value.slice(end);
     el.setSelectionRange(start + text.length, start + text.length);
-    fitHeight();
+    onValueChanged();
     syncMenu();
   }
 
@@ -351,7 +360,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
         style={mergedStyle}
         onFocus={(e) => { e.target.style.borderColor = focusColor; }}
         onBlur={(e) => { e.target.style.borderColor = blurBorderColor ?? T.termBorder; targetTail.current = ''; setMenuToken(null); }}
-        onInput={() => { fitHeight(); syncMenu(); }}
+        onInput={() => { onValueChanged(); syncMenu(); }}
         onClick={syncMenu}
         onPaste={(e) => takeFiles(e, e.clipboardData)}
         onDragOver={(e) => { if (onFiles && e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }}
