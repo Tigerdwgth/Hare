@@ -203,14 +203,33 @@ describe('外观与座位的存档', () => {
     expect(writesDuring(() => clickTab('bbb'))).toBe(0);
   });
 
+  test('打开小镇和新来一个会话时外观都存得下来，刷新页面后每个人还是原来的样子', () => {
+    // render 每次都传新的 onFocusSession，和 Dashboard 一样
+    render(crowd('aaa', 6), MACHINES);
+    expect(Object.keys(stored())).toHaveLength(6);
+    render(crowd('aaa', 7), MACHINES);
+    expect(Object.keys(stored())).toHaveLength(7);
+
+    const looks = () => Array.from({ length: 7 }, (_, i) => characterOf(`aaa-${i}`)).map((c) => [c.palette, c.hueShift]);
+    const before = looks();
+    remount();
+    __resetPixelViewStateForTest();
+    __resetOfficeStateForTest();
+    render(crowd('aaa', 7), MACHINES);
+    expect(looks()).toEqual(before);
+  });
+
   test('座位表有上限：扔掉最久没用到的会话，留下刚用到的', () => {
     const old = Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`aaa::gone-${i}`, { palette: 1, hueShift: 0, seatId: 's' }]));
-    localStorage.setItem(SEATS, JSON.stringify({ 'bbb::bbb-0': { palette: 4, hueShift: 30, seatId: 's' }, ...old }));
+    const entries = Object.entries(old);
+    entries.splice(150, 0, ['bbb::bbb-0', { palette: 4, hueShift: 30, seatId: 's' }]);
+    localStorage.setItem(SEATS, JSON.stringify(Object.fromEntries(entries)));
     render([...crowd('aaa', 3), ...crowd('bbb', 2)], MACHINES);
     clickTab('bbb');
     const keys = Object.keys(stored());
     expect(keys).toHaveLength(500);
     expect(stored()['bbb::bbb-0']).toMatchObject({ palette: 4, hueShift: 30 });
+    expect(keys.slice(-2).sort()).toEqual(['bbb::bbb-0', 'bbb::bbb-1']);
     expect(keys).toContain('aaa::gone-599');
     expect(keys).not.toContain('aaa::gone-0');
   });

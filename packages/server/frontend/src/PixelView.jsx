@@ -205,25 +205,16 @@ function importLayoutFile(onLoaded) {
 /**
  * 一个 agent 的外观与座位。
  *
- * 外观（肤色 / 色相）存过就按存的来，没存过按会话名算一个稳定色相；
+ * 外观存过就按存的来；没存过不给，由子系统挑一个和在场的人不重样的（挑完随座位一起存下来，以后就固定了）。
  * **座位由楼层计划决定**，不是直接拿上次存的 —— 会话换了工作目录就得换房间，
  * 拿老座位会把人留在原来那间屋里（planFloor 只在同一间房内部认旧座位）。
  */
 function metaFor(id, seatId, savedSeats) {
-  const key = idToKey.get(id) || String(id);
-  const saved = savedSeats[key];
+  const saved = savedSeats[idToKey.get(id)];
   return {
-    ...(saved && saved.palette !== undefined ? { palette: saved.palette } : {}),
-    hueShift: saved && saved.hueShift !== undefined ? saved.hueShift : hueShiftFor(key),
+    ...(saved ? { palette: saved.palette, hueShift: saved.hueShift } : {}),
     ...(seatId ? { seatId } : {}),
   };
-}
-
-/** 同一个会话每次都得到同一个色相，不同会话尽量错开 —— 这是「谁是谁」的第一道线索。 */
-function hueShiftFor(key) {
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) % 360;
-  return hash;
 }
 
 const post = (data) => window.dispatchEvent(new MessageEvent('message', { data }));
@@ -389,6 +380,74 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
     };
   }, []);
 
+  // 子系统发回来的动作。它原来是发给 VS Code 扩展宿主的（pixel-vscodeApi 把
+  // vscode.postMessage 转成这个事件），移植后只有 focusAgent 被接住，其余**全部丢弃** ——
+  // 于是「保存布局」是假的、关会话按钮点了没反应。这里按类型分流。
+  //
+  // 必须写在下面那个同步 effect **前面**：Dashboard 每次渲染都传新的回调，这个监听每次都拆了重挂，
+  // 而同步 effect 里发的消息会当场引出 saveAgentSeats —— 监听排在后面就一条都收不到。
+  useEffect(() => {
+    function onPixelMessage(e) {
+      const msg = e.detail;
+      if (!msg || typeof msg.type !== 'string') return;
+
+      if (msg.type === 'focusAgent') {
+        const target = idToSession.get(msg.id);
+        if (target) onFocusSession(target.sessionId, target.machineId);
+        return;
+      }
+
+      if (msg.type === 'saveLayout') {
+        try {
+          localStorage.setItem(LAYOUT_PREFIX + (machineRef.current || ''), JSON.stringify(msg.layout));
+        } catch { /* 隐私模式/配额 */ }
+        return;
+      }
+
+      if (msg.type === 'saveAgentSeats') {
+        // 座位按**会话 key** 存，不是按数字 id：id 是本次浏览器会话里的自增值，
+        // 刷新页面就重排了，用它存等于没存。
+        const seats = {};
+        for (const [rawId, seat] of Object.entries(msg.seats || {})) {
+          const key = idToKey.get(Number(rawId));
+          if (key) seats[key] = seat;
+        }
+        seatTable.put(seats);
+        return;
+      }
+
+      // 用户亲手给他换了座位：楼层计划以 sentSeats 为准，不改它下一轮就把人挪回去
+      if (msg.type === 'seatPicked') {
+        sentSeats.set(msg.id, msg.seatId);
+        return;
+      }
+
+      if (msg.type === 'closeAgent') {
+        const target = idToSession.get(msg.id);
+        if (target && onCloseSession) onCloseSession(target.machineId, target.sessionId);
+        return;
+      }
+
+      // 导出/导入布局：原版是让 VS Code 宿主读写文件，在浏览器里就是下载/选文件。
+      // 接上之后「设置」里这两项才不是摆设（布局是改了半天的东西，得能带走）。
+      if (msg.type === 'exportLayout') {
+        exportLayoutFile(machineRef.current || '');
+        return;
+      }
+      if (msg.type === 'importLayout') {
+        importLayoutFile((layout) => {
+          // 连签名一起顶掉：不然下一轮发现「存档的签名对不上现在的目录结构」，
+          // 刚导进来的布局立刻被自动生成的楼层顶回去。
+          saveLayoutAndSig(machineRef.current || '', layout, sigRef.current || '');
+          post({ type: 'layoutLoaded', layout });
+        });
+        return;
+      }
+    }
+    window.addEventListener('pixel:postMessage', onPixelMessage);
+    return () => window.removeEventListener('pixel:postMessage', onPixelMessage);
+  }, [onFocusSession, onCloseSession, seatTable]);
+
   useEffect(() => {
     if (!house) {
       // 一台机器都没有了：PixelApp 跟着卸载，它的 React 状态（layoutReady / agents）归零。
@@ -491,71 +550,6 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
     }
   }, [house, stage, activeSessions, seatTable]);
 
-  // 子系统发回来的动作。它原来是发给 VS Code 扩展宿主的（pixel-vscodeApi 把
-  // vscode.postMessage 转成这个事件），移植后只有 focusAgent 被接住，其余**全部丢弃** ——
-  // 于是「保存布局」是假的、关会话按钮点了没反应。这里按类型分流。
-  useEffect(() => {
-    function onPixelMessage(e) {
-      const msg = e.detail;
-      if (!msg || typeof msg.type !== 'string') return;
-
-      if (msg.type === 'focusAgent') {
-        const target = idToSession.get(msg.id);
-        if (target) onFocusSession(target.sessionId, target.machineId);
-        return;
-      }
-
-      if (msg.type === 'saveLayout') {
-        try {
-          localStorage.setItem(LAYOUT_PREFIX + (machineRef.current || ''), JSON.stringify(msg.layout));
-        } catch { /* 隐私模式/配额 */ }
-        return;
-      }
-
-      if (msg.type === 'saveAgentSeats') {
-        // 座位按**会话 key** 存，不是按数字 id：id 是本次浏览器会话里的自增值，
-        // 刷新页面就重排了，用它存等于没存。
-        const seats = {};
-        for (const [rawId, seat] of Object.entries(msg.seats || {})) {
-          const key = idToKey.get(Number(rawId));
-          if (key) seats[key] = seat;
-        }
-        seatTable.put(seats);
-        return;
-      }
-
-      // 用户亲手给他换了座位：楼层计划以 sentSeats 为准，不改它下一轮就把人挪回去
-      if (msg.type === 'seatPicked') {
-        sentSeats.set(msg.id, msg.seatId);
-        return;
-      }
-
-      if (msg.type === 'closeAgent') {
-        const target = idToSession.get(msg.id);
-        if (target && onCloseSession) onCloseSession(target.machineId, target.sessionId);
-        return;
-      }
-
-      // 导出/导入布局：原版是让 VS Code 宿主读写文件，在浏览器里就是下载/选文件。
-      // 接上之后「设置」里这两项才不是摆设（布局是改了半天的东西，得能带走）。
-      if (msg.type === 'exportLayout') {
-        exportLayoutFile(machineRef.current || '');
-        return;
-      }
-      if (msg.type === 'importLayout') {
-        importLayoutFile((layout) => {
-          // 连签名一起顶掉：不然下一轮发现「存档的签名对不上现在的目录结构」，
-          // 刚导进来的布局立刻被自动生成的楼层顶回去。
-          saveLayoutAndSig(machineRef.current || '', layout, sigRef.current || '');
-          post({ type: 'layoutLoaded', layout });
-        });
-        return;
-      }
-    }
-    window.addEventListener('pixel:postMessage', onPixelMessage);
-    return () => window.removeEventListener('pixel:postMessage', onPixelMessage);
-  }, [onFocusSession, onCloseSession, seatTable]);
-
   // 会话列表：所有机器的会话，要你动手的排最前
   const roster = sortRoster(activeSessions.filter((s) => s?.sessionId).map((s) => {
     const key = sessionKey(s);
@@ -608,7 +602,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
               style={selected ? {
                 ...tabBase,
                 background: T.accentDim,
-                borderColor: T.accent,
+                border: `1px solid ${T.accent}`,
                 color: T.textPrimary,
               } : tabBase}
             >
