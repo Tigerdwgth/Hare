@@ -201,7 +201,8 @@ test('createShellSession：不经网页终端建一个登录 shell 会话（迁�
   assert.deepEqual(await zmx.createShellSession('mig-target', { cwd, env: { ...process.env, SHELL: '/bin/sh' } }), { ok: true });
   const pane = zmx.listPanes('mig-target')[0] as zmx.ZmxPane;
   assert.equal(pane.cwd, cwd);
-  assert.equal(pane.command, 'sh');
+  // 登录 shell 先跑 /etc/profile，里面的命令会短暂占住前台
+  await until(() => zmx.listPanes('mig-target')[0]?.command === 'sh', '登录 shell 就绪');
   await until(() => zmx.findByName('mig-target')?.clients === 0, '建会话的客户端断开');
   assert.deepEqual(await zmx.createShellSession('mig-target', { cwd }), { ok: false, error: '已存在同名会话: mig-target' });
 
