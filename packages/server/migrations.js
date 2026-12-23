@@ -389,7 +389,6 @@ class AgentMigrations {
       const packed = await this._step(m, 'source', 'pack', {});
       m.progress = { bytes: 0, totalBytes: packed.totalBytes };
       m.plan.totalBytes = packed.totalBytes;
-      m._manifest = packed.manifest;
       this._save(m);
       await this._step(m, 'target', 'receive', { manifest: packed.manifest });
       m.progress = { bytes: packed.totalBytes, totalBytes: packed.totalBytes };

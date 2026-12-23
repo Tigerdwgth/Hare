@@ -386,7 +386,8 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
     assert.equal((await waiting).result.reply.text, 'Ready.', '原连接收到给已迁移会话的回复');
     assert.equal(h.relay._migrations.blockingMigration('mA', 'a1'), null, '完成后租约释放');
     const pushed = [...alice.msgs].reverse().find((m) => m.type === 'migration' && m.migration.id === id).migration;
-    assert.ok(!('_manifest' in pushed), '内部字段不下发');
+    assert.deepEqual(Object.keys(pushed).filter((k) => k.startsWith('_')), [], '内部字段不下发');
+    assert.ok(!JSON.stringify(rec()).includes('"sha256"'), '传输清单用完就不留在记录里');
     assert.deepEqual(rec().finishPending, ['archive pending']);
     await alice.req('migrate_retry', { migrationId: id }, ['migration']);
     await waitFor(() => rec().state === 'done', 'finish retried');
