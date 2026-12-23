@@ -131,6 +131,21 @@ test('命令行参数：带值选项、开关、--k=v、-- 之后全是位置参
   assert.throws(() => parseArgs(['--lines']), (e) => e.code === 'bad_request');
 });
 
+test('--选项=值 里的值可以有换行：任务结论、回复正文、多行的子任务 JSON', async () => {
+  const { run } = require('../lib/messaging/cli');
+  const { runTask } = require('../lib/messaging/task-cli');
+  const sent = [];
+  const io = { stdout: { write() {} }, stderr: { write() {} }, request: async (method, params) => { sent.push(params); throw new P.MessagingError('timeout', 'stop here'); } };
+  await runTask(['done', 'T-1', '--text=第一行\n第二行'], io);
+  assert.equal(sent.at(-1).result, '第一行\n第二行');
+  await run(['reply', 'm-1', '--text=第一行\n第二行'], io);
+  assert.equal(sent.at(-1).text, '第一行\n第二行');
+  const children = [{ key: 'a', title: '甲' }];
+  await runTask(['fanout', '-t', '总任务', `--children=${JSON.stringify(children, null, 2)}`], io);
+  assert.deepEqual(sent.at(-1).children, children);
+  assert.equal(sent.length, 3);
+});
+
 test('daemon 端参数收口：ref 解析成结构化、限值截断、默认值按设计', () => {
   const send = BUILDERS.send({ to: ['m/a', 'm/b'], text: 'x' });
   assert.deepEqual(send, { type: 'agent_send', to: [{ machineId: 'm', sessionId: 'a' }, { machineId: 'm', sessionId: 'b' }], text: 'x', expectReply: true });
