@@ -442,7 +442,10 @@ class AgentMigrations {
 
   async _finish(m) {
     try {
-      this.relay.shows.move(m.source, m.target, m.plan.sourceCwd, m.plan.targetCwd);
+      // 按仓库根换路径，不按会话目录：会话常在子目录里，挂着的文档在它上面。源机的根是解析过软链接的，展示的路径也是。
+      // 目标的根从落地后的目录去掉 relCwd 得到，新开 worktree、clone、直接用已有仓库都对
+      const { git: { root, relCwd }, targetCwd } = m.plan;
+      this.relay.shows.move(m.source, m.target, root, relCwd ? targetCwd.slice(0, -(relCwd.length + 1)) : targetCwd);
       if (!m.foldersTransferred) {
         for (const username of projectFolders.transferSession(m.source, m.target, m.id)) {
           this.relay._pushSessions(username);

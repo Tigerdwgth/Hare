@@ -24,7 +24,7 @@ before(async () => {
   h.machineTokens.setDefaultOwner('mB', 'alice');
   h.machineTokens.setDefaultOwner('mBob', 'bob');
   h.owners.setOwner('mA', 'bobs', 'bob');
-  for (const id of ['a1', 'a2', 'a3', 'ctl']) h.owners.setOwner('mA', id, 'alice');
+  for (const id of ['a1', 'a2', 'a3', 'a4', 'a5', 'ctl']) h.owners.setOwner('mA', id, 'alice');
   h.owners.setOwner('mB', 'b0', 'alice');
   h.owners.setOwner('mShared', 'sa', 'alice');
   h.owners.setOwner('mShared', 'sb', 'bob');
@@ -403,6 +403,38 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
 
   } finally {
     h.closeAll();
+  }
+});
+
+test('会话在子目录里干活：挂着的文档按仓库根换到目标机的位置，直接用已有仓库时也一样', async () => {
+  const cases = [
+    { sessionId: 'a4', prep: { relCwd: 'a', cwd: '/link/a' }, applied: { targetCwd: '/t.hare/a', git: { mode: 'worktree', targetRepo: '/t', worktree: '/t.hare' } }, root: '/t.hare' },
+    { sessionId: 'a5', prep: { relCwd: '', cwd: '/w' }, applied: { targetCwd: '/t', git: { mode: 'reuse', targetRepo: '/t', worktree: null } }, root: '/t' },
+    { sessionId: 'a5', prep: { relCwd: 'a', cwd: '/w/a' }, applied: { targetCwd: '/t/a', git: { mode: 'reuse', targetRepo: '/t', worktree: null } }, root: '/t' },
+  ];
+  for (const [i, { sessionId, prep, applied, root }] of cases.entries()) {
+    const conversationId = `4444444${i}-2222-3333-4444-555555555555`;
+    const mA = await h.machine('mA', [S(sessionId, { conversationId })], { capabilities: CAPS });
+    const mB = await h.machine('mB', [], { capabilities: CAPS });
+    const alice = await h.browser('alice');
+    daemon(mA, { prepare: () => ({ ...PREP, cwd: prep.cwd, repo: { ...PREP.repo, relCwd: prep.relCwd } }), freeze: () => ({}),
+      pack: () => ({ manifest: [], totalBytes: 0 }), finish: () => ({ pending: [] }) });
+    daemon(mB, { probe: () => PROBE, receive: () => ({ bytes: 0 }), apply: () => ({ ...applied, warnings: [], occupiedSessionIds: [] }), start: () => ({}) });
+    try {
+      for (const target of ['/w/docs/plan.md', '/w/a/x.md', '/etc/notes.md']) {
+        h.relay.shows.remember({ machineId: 'mA', sessionId }, { kind: 'md', target, title: target }, false, true);
+      }
+      const { migration: { id } } = await alice.req('migrate_plan', { machineId: 'mA', sessionId, to: 'mB' }, ['migration']);
+      const rec = () => h.relay._migrations.records.get(id);
+      await waitFor(() => rec().state === 'planned', 'planned');
+      await alice.req('migrate_confirm', { migrationId: id }, ['migration']);
+      await waitFor(() => rec().state === 'done', 'done', 5000);
+      assert.deepEqual(rec().finishPending, []);
+      const moved = h.relay.shows.states.get(JSON.stringify(['mB', rec().target.sessionId]));
+      assert.deepEqual(moved.entries.map((e) => e.target).sort(), ['/etc/notes.md', `${root}/a/x.md`, `${root}/docs/plan.md`]);
+    } finally {
+      h.closeAll();
+    }
   }
 });
 
