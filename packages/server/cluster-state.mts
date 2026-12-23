@@ -16,6 +16,11 @@ export interface ClusterState {
   term: number;
   mark: Mark;
   /**
+   * 从旧版升上来时文件里的届数：这份数据是不是那一任主写的，单看自己这边证明不了（旧版一试着接任届数就加一）。
+   * 别的节点能证明自己就是那一任主（#recognise），或者同步过另一台主之后，就没有这一项了。
+   */
+  unproven?: number;
+  /**
    * 接任没成的记分：起 relay 之前先加 1，起好了清零；抛错再加 1。满 2 分（FAILED）算失败过，不再参加接任，同步过另一台主的数据后清零。
    * 所以起到一半进程没了（断电、内存不够）可以再试一次，抛错或连着两次没起来就算失败。
    */
@@ -37,7 +42,8 @@ export function parseState(raw: unknown, self: string): ClusterState {
     ? { term: m.term, by: m.by, era: m.era, served: m.served }
     // 旧版写的：数据是哪一任主的不知道。从没当过主也没跟过：原来的单机 relay，数据是自己的
     : { term, by: term ? null : self, era: 0, served: 0 };
-  return { term, mark, strikes: count(r.strikes) ? r.strikes : 0, saved: r.saved === true };
+  const unproven = 'mark' in r ? r.unproven : term || undefined;
+  return { term, mark, ...(count(unproven) && { unproven }), strikes: count(r.strikes) ? r.strikes : 0, saved: r.saved === true };
 }
 
 export interface ElectionOptions {
@@ -192,10 +198,17 @@ export class Election {
     return this.#state.saved && this.#role !== 'leader' ? { term: 0, by: this.#cfg.self, era: 0, served: 0 } : this.#state.mark;
   }
 
-  /** 从旧版升上来的主：状态文件里没写数据是谁的，跟随者还认自己，就是自己当旧版主时写的。 */
+  /**
+   * 从旧版升上来的主：有跟随者还认自己，或者有节点的数据就是从那一任的自己这里同步的，说明那一任主是自己。
+   * 升级之后已经接着当了多久主都算数，补上届数，免得那些节点手里的旧数据看着比自己的新。
+   */
   #recognise(alive: NodeStatus[]): void {
-    const { mark } = this.#state;
-    if (mark.by === null && isResuming(this.#cfg, alive.filter((p) => p.term === mark.term))) this.#put({ mark: { ...mark, by: this.#cfg.self, era: mark.term } });
+    const { unproven, ...state } = this.#state;
+    const self = this.#cfg.self;
+    if (unproven === undefined || !alive.some((p) => (p.role === 'follower' && p.leader === self && p.term === unproven)
+      || (p.mark?.by === self && p.mark.term === unproven))) return;
+    this.#state = state;
+    this.#put({ mark: { ...state.mark, by: self, era: unproven } });
   }
 
   // ── 跟随 ────────────────────────────────────────────────────────────────

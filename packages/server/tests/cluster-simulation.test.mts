@@ -459,10 +459,12 @@ test('全是新版：2000 段随机故障之后都只剩一台主；留下的数
   if (!REPLAY) assert.ok(seen.demoted > 500 && seen.failed > 200 && seen.backups > 500, `这些情形都真的发生过：${JSON.stringify(seen)}`);
 });
 
-test('新旧混跑（版本固定、边跑边升级回退）：不会一起让位、不会长期两台主、没人一直跟着不在服务的主', () => {
+test('新旧混跑（版本固定、边跑边升级回退）：不会一起让位、不会长期两台主、没人一直跟着不在服务的主', (t) => {
   let marked = 0;
+  let all = 0;
   for (const mode of ['mixed', 'rolling'] as const) {
     for (const { sim, seed } of runs(mode, 1500)) {
+      all++;
       chaos(sim, 10, mode === 'rolling');
       // 每一任主的数据都有印记的那些段，新版节点手里的数据和全是新版时一样，留下的不能比它旧；其余的见下面逐个列出的情形
       const { behind, owner, leader } = finish(sim, (n) => !n.old);
@@ -474,6 +476,7 @@ test('新旧混跑（版本固定、边跑边升级回退）：不会一起让�
       assert.deepEqual(sim.problems, [], report(sim, mode, seed));
     }
   }
+  t.diagnostic(`${all} 段里有 ${marked} 段每一任主都有印记，查了留下的数据是不是最新；其余的只查别的几条`);
   if (!REPLAY) assert.ok(marked > 100, `每一任主都有印记的只有 ${marked} 段`);
 });
 
@@ -645,6 +648,55 @@ test('关着机错过升级的旧主：离线升级好再联网，不盖掉新�
     assert.equal(left, lead, label([false, ...others]));
     assert.ok(exclusive(had, left.disk.data!) < 3 * POLL);
   }
+});
+
+test('旧版主升级时一台入口都不在：它接着当主，之后回来的入口拿着当时的数据也不顶掉它', { skip: !!REPLAY }, () => {
+  for (const lead of [0, 1]) {
+    for (const restarts of [0, 1]) {
+      const sim = cluster({ oldNodes: [lead === 0, lead === 1], seed: 31 }, lead);
+      const [l, f] = [sim.nodes[lead]!, sim.nodes[1 - lead]!];
+      sim.run(MINUTE);
+      sim.down(f, Infinity, '关机');
+      l.old = false;
+      sim.down(l, 3000, '升级');
+      sim.run(30 * MINUTE);
+      if (restarts) { sim.down(l, 3000, '重启'); sim.run(30 * MINUTE); }
+      const had = l.disk.data!;
+      f.bootAt = sim.now;
+      sim.run(5 * POLL);
+      assert.equal(sim.settle(MINUTE), l, `主是 ${l.id}，重启 ${restarts} 次`);
+      assert.deepEqual([...sim.problems, ...sim.demotions], []);
+      assert.ok(exclusive(had, l.disk.data!) < POLL);
+    }
+  }
+});
+
+test('有旧版在、数据有多新比不出来的两种：留下的不一定服务得久，另一边写的都在备份里', { skip: !!REPLAY }, () => {
+  const saved = (n: Node, data: Data) => n.disk.backups.some((d) => exclusive(data, d) === 0);
+  // 1. 原来的主 a（新版）和旧版的 b 隔开各自当主，c 从 b 那里同步过、接了 b 的班：经过旧版主的数据按届数算更新
+  const era = cluster({ oldNodes: [false, true, false], seed: 41 });
+  era.net = [0, 1, 1];
+  era.run(5 * MINUTE);
+  assert.deepEqual(era.serving().map((n) => n.id), ['a', 'b']);
+  era.down(era.nodes[1]!, Infinity, '关机');
+  era.run(MINUTE);
+  const a = era.nodes[0]!.disk.data!;
+  era.heal();
+  era.run(MINUTE);
+  assert.deepEqual(era.serving().map((n) => n.id), ['c']);
+  assert.ok(saved(era.nodes[0]!, a));
+  // 2. b 趁主不在时升级，还没同步过就接任：它的数据没有印记，按最旧的算，主回来后它让位
+  const unmarked = cluster({ oldNodes: [false, true], seed: 42 });
+  unmarked.run(20 * MINUTE);
+  unmarked.down(unmarked.nodes[0]!, Infinity, '关机');
+  unmarked.nodes[1]!.old = false;
+  unmarked.down(unmarked.nodes[1]!, 3000, '升级');
+  unmarked.run(5 * MINUTE);
+  const b = unmarked.nodes[1]!.disk.data!;
+  unmarked.nodes[0]!.bootAt = unmarked.now;
+  unmarked.run(5 * POLL);
+  assert.equal(unmarked.settle(MINUTE)?.id, 'a');
+  assert.ok(saved(unmarked.nodes[1]!, b));
 });
 
 test('网络隔开后两边各自当了主再连通：只留一台', { skip: !!REPLAY }, () => {

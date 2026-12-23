@@ -187,11 +187,12 @@ test('进程被挂起过（笔记本睡眠）：醒来的主先不说自己是�
 
 test('状态文件：旧版写的新版读得了，新版写的旧版读得了，坏的当没有', () => {
   // 旧版写的只有 term：数据是哪一任主的不知道
-  assert.deepEqual(parseState({ term: 7 }, 'a'), { term: 7, mark: { term: 7, by: null, era: 0, served: 0 }, strikes: 0, saved: false });
+  assert.deepEqual(parseState({ term: 7 }, 'a'), { term: 7, mark: { term: 7, by: null, era: 0, served: 0 }, unproven: 7, strikes: 0, saved: false });
   // 没有文件：原来的单机 relay，数据是自己的
   for (const raw of [null, 'x', { term: -1 }]) assert.deepEqual(parseState(raw, 'a'), { term: 0, mark: { term: 0, by: 'a', era: 0, served: 0 }, strikes: 0, saved: false });
   const state = { term: 8, mark: { term: 8, by: 'b', era: 7, served: 12_345 }, strikes: 2, saved: true };
   assert.deepEqual(parseState(JSON.parse(JSON.stringify(state)), 'a'), state);
+  assert.deepEqual(parseState({ ...state, unproven: 7 }, 'a'), { ...state, unproven: 7 }, '还没得到证明就重启：记着');
   // 旧版读法（main 的 #loadTerm）：只取 term，要求是非负整数
   const t = JSON.parse(JSON.stringify(state)).term;
   assert.ok(Number.isSafeInteger(t) && t === 8);
