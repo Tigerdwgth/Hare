@@ -99,7 +99,7 @@ export function zmxEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
 
 /**
  * 建会话的 `zmx attach`（node-pty 起）用的环境。它也是会话的环境（会话守护进程从第一个客户端 fork）：
- * 关掉 ctrl+\ 脱离键（会话里再敲 `zmx attach` 时沿用）；去掉 TMUX / TMUX_PANE —— daemon 自己若是从 tmux 窗格里
+ * 关掉 ctrl+\ 脱离键（会话里的进程继承它，在里面另起的 zmx 客户端不会吃掉用户按的 ctrl+\）；去掉 TMUX / TMUX_PANE —— daemon 自己若是从 tmux 窗格里
  * 启动的，这两个变量会原样漏进会话，里面的 hook 就会把事件记到 daemon 所在的那个 tmux 窗格头上。
  */
 export function attachEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {

@@ -119,7 +119,7 @@ test('反复 attach / 关闭不漏 PTY：观众全关后打开的 PTY 回到起�
   const before = initialPtmxCount;
   try {
     for (let i = 0; i < 4; i++) {
-      mgr.create(id, opts);           // 重复 attach：每次换一个新的 attach 客户端
+      mgr.create(id, opts);           // 第一次新建，之后重复打开
       await sleep(400);
     }
     for (let i = 0; i < 3; i++) {
@@ -151,12 +151,12 @@ test('刚接上（或还没接上）就打的字：一字不差只到一次，�
   owner.create(id, { command: [process.execPath, '-e', program], onData: (d) => { screen += d; } });
   await t.waitFor(() => assert.ok(screen.includes('READY')), { timeout: 10_000 });
 
-  for (const when of ['接上之后', '接上之前', '换客户端时']) {
+  for (const when of ['接上之后', '接上之前', '再次打开时']) {
     const viewer = new PtyManager();
     let shown = '';
     const open = () => viewer.create(id, { attachOnly: true, onData: (d) => { shown += d; } });
     fs.writeFileSync(log, '');
-    if (when === '换客户端时') {
+    if (when === '再次打开时') {
       open();
       await t.waitFor(() => assert.ok(shown.includes('READY')), { timeout: 5000 });
     }
