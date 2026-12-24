@@ -1,5 +1,5 @@
 #!/bin/bash
-# 在连着的模拟器或手机上跑全部界面测试，要先起好 packages/mobile-e2e/serve.mts（start.sh）。
+# 在连着的模拟器上跑全部界面测试（会关掉它的 Wi-Fi），要先起好 packages/mobile-e2e/serve.mts（start.sh）。
 # 用法：device-tests.sh <serve.mts 的状态文件>
 set -euo pipefail
 relay="$(base64 < "$1" | tr -d '\n')"
@@ -11,6 +11,14 @@ trap 'status=$?; [ $status = 0 ] || adb logcat -d > app/build/outputs/logcat.txt
 
 # 模拟器有实体键盘，默认不弹软键盘
 adb shell settings put secure show_ime_with_hard_keyboard 1
+# 走模拟器的移动网络。它的 Wi-Fi 由另一个程序转发，连到宿主机时不正常：连发 1000 来个请求后每个都要等 0.5 秒，
+# 还见过两次请求发出去后一直没有应答；移动网络上 3000 个请求最慢 33 毫秒。
+adb shell svc wifi disable
+for i in $(seq 30); do
+  adb shell ping -c 1 -W 1 10.0.2.2 > /dev/null && break
+  [ "$i" -lt 30 ] || { echo "移动网络连不上宿主机"; exit 1; }
+  sleep 1
+done
 ./gradlew connectedDebugAndroidTest "$argument.hareE2e=$relay" "$argument.notClass=hare.android.RestartTest"
 
 sdk="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"

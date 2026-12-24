@@ -268,11 +268,15 @@ class PageTest {
     @Test
     fun aNetworkChangeReachesThePage() = LivePage.open(relay) { live ->
         live.evaluate("globalThis.hareEvents = []; { const page = hareNative.onmessage; hareNative.onmessage = (e) => { hareEvents.push(JSON.parse(e.data).type); page(e); }; }")
+        val events = "hareEvents.filter(type => type === 'network').length"
         try {
-            device.executeShellCommand("svc wifi disable")
-            live.waitForPage("the event", "hareEvents.includes('network')")
-        } finally {
+            // The tests run on mobile data (device-tests.sh).
             device.executeShellCommand("svc wifi enable")
+            live.waitForPage("the event of Wi-Fi", "$events === 1")
+            device.executeShellCommand("svc wifi disable")
+            live.waitForPage("the event of mobile data", "$events === 2")
+        } finally {
+            device.executeShellCommand("svc wifi disable")
         }
     }
 
