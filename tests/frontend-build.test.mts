@@ -88,3 +88,38 @@ test('npm test passes the result on and leaves nothing behind, finished or inter
   assert.notEqual(code, 0);
   assert.deepEqual(fs.readdirSync(temp), []);
 });
+
+test('Ctrl-C in the middle of the shared build leaves nothing behind', async t => {
+  // This checkout's run.mts next to a small page. esbuild passes code above 1 MB on in files in the temporary directory. The real
+  // build keeps its process busy for seconds while such files exist; this configuration does the same once there is one.
+  const dir = workspace(t), temp = path.join(dir, 'tmp'), root = path.join(dir, 'packages/server/frontend');
+  fs.mkdirSync(temp);
+  fs.mkdirSync(root, { recursive: true });
+  fs.cpSync(import.meta.dirname, path.join(dir, 'tests'), { recursive: true, filter: file => !file.endsWith('.test.mts') });
+  fs.symlinkSync(path.join(import.meta.dirname, '../packages/server/frontend/node_modules'), path.join(root, 'node_modules'));
+  fs.writeFileSync(path.join(root, 'package.json'), '{}');
+  fs.writeFileSync(path.join(root, 'index.html'), '<script type="module" src="./main.js"></script>');
+  fs.writeFileSync(path.join(root, 'main.js'), Array.from({ length: 20000 }, (_, i) =>
+    `globalThis.entry${i} = function (first, second) { return first * ${i} + second.length; };`).join('\n'));
+  fs.writeFileSync(path.join(root, 'vite.config.mjs'), `import fs from 'node:fs'; import os from 'node:os';
+    const stayBusy = () => {
+      if (!fs.readdirSync(os.tmpdir()).some(name => name.startsWith('esbuild-'))) return setImmediate(stayBusy);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+    };
+    export default { plugins: [{ name: 'busy', renderStart: stayBusy }] };`);
+  const sample = path.join(dir, 'sample.test.mjs');
+  fs.writeFileSync(sample, `import { test } from 'node:test'; test('page', async () => { await fetch(process.env.HARE_TEST_FRONTEND); });`);
+
+  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: temp };
+  delete env.NODE_TEST_CONTEXT;
+  // Ctrl-C reaches every process of the terminal's foreground group
+  const child = spawn(process.execPath, [path.join(dir, 'tests/run.mts'), sample], { env, stdio: 'ignore', detached: true });
+  t.after(() => stopChild(child));
+  const closed = once(child, 'close');
+  const written = () => (fs.readdirSync(temp, { recursive: true }) as string[]).filter(file => path.basename(file).startsWith('esbuild-'));
+  await t.waitFor(() => assert.equal(written().length, 1), { timeout: 20000 });
+  process.kill(-child.pid!, 'SIGINT');
+  const [code] = await closed;
+  assert.notEqual(code, 0);
+  assert.deepEqual(fs.readdirSync(temp), []);
+});

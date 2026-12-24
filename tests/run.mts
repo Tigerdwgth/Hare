@@ -21,6 +21,9 @@ const tests = spawn(process.execPath, ['--test', ...process.argv.slice(2)], {
   stdio: 'inherit',
   env: { ...process.env, HARE_TEST_FRONTEND: `http://127.0.0.1:${(server.address() as AddressInfo).port}` },
 });
+// esbuild hands large code over in temporary files, which an interruption leaves where they are: in here they are removed with the build.
+// Set after the start of the tests, which keep the caller's directory.
+process.env.TMPDIR = dir;
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => tests.kill(signal));
 const [code, signal] = await once(tests, 'close') as [number | null, NodeJS.Signals | null];
 removeDir(dir);
