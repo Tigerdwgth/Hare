@@ -35,7 +35,6 @@
 .session-show[data-mobile="true"] { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 .session-show[data-mobile="true"] .doc-tabs, .session-show[data-mobile="true"] .doc-tabs-back { height: 46px; }
 .session-show[data-mobile="true"] .doc-tabs-back { color: var(--hare-accent); border-right: 1px solid var(--hare-border); border-radius: 0; }
-.session-show[data-mobile="true"] .doc-tab-close { width: 36px; height: 100%; margin: 0; }
 .session-show { background: var(--hare-bg); color: var(--hare-primary); font-size: .82rem; }
 .show-open, .show-header, .show-banner, .show-history-row {
   display: flex; align-items: center; gap: .4rem; min-width: 0;
@@ -92,13 +91,20 @@
 .show-history-row { padding-block: .55rem; background: transparent; }
 .show-history-row .show-history-title { display: flex; align-items: flex-start; flex-direction: column; }
 .show-history-title strong, .show-history-title small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.show-history-title small, .show-history-row time { color: var(--hare-muted); font-size: .7rem; }
+.show-history-title small, .show-history-row time { color: var(--hare-muted); font-size: var(--hare-caption); }
 .show-frame { width: 100%; flex: 1; border: 0; background: white; }
 .show-badge { flex: none; display: inline-flex; }
 .show-banner { flex: none; background: var(--hare-panel); border-top: 2px solid var(--hare-accent); color: var(--hare-primary); }
 .show-banner button { min-height: 40px; color: var(--hare-accent); }
+.show-error { display: flex; align-items: center; gap: .5rem; overflow-wrap: anywhere; }
+.show-error button { display: grid; place-items: center; flex: none; margin-left: auto; padding: .3rem; border: 0; background: transparent; color: inherit; cursor: pointer; }
 @media (max-width: 700px) {
   .show-open button, .show-header > button, .show-header > a, .show-history-row button { min-width: 36px; min-height: 38px; }
   .show-open, .show-header, .show-history-row { gap: .15rem; padding-inline: .3rem; }
   .show-header > span > select { max-width: 90px; }
+}
+@media (pointer: coarse) {
+  .show-header > button, .show-header > a, .show-header > span > button, .show-header .folder-document-more,
+  .show-open button, .show-history-row button, .show-error button { min-width: 44px; min-height: 44px; }
+  .doc-tabs .doc-tab-close { width: 44px; height: 100%; margin: 0; }
 }

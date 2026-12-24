@@ -126,12 +126,12 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, c
                     fontWeight: doc.pinned ? 600 : 400, color: active ? T.accent : (doc.pinned ? T.textPrimary : T.textSecondary),
                   }}>{docLabel(doc)}</span>
                   {doc.kind === 'html' && (
-                    <span data-doc-kind="html" style={{ flexShrink: 0, fontSize: '0.62rem', color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: '3px', padding: '0 4px' }}>HTML</span>
+                    <span data-doc-kind="html" style={{ flexShrink: 0, fontSize: T.fontCaption, color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: '3px', padding: '0 4px' }}>HTML</span>
                   )}
                   {mark && (
-                    <span data-doc-git={doc.git} style={{ flexShrink: 0, fontSize: '0.66rem', color: toneColor(T, mark.tone) }}>{mark.label}</span>
+                    <span data-doc-git={doc.git} style={{ flexShrink: 0, fontSize: T.fontCaption, color: toneColor(T, mark.tone) }}>{mark.label}</span>
                   )}
-                  <span style={{ flexShrink: 0, fontSize: '0.66rem', color: T.textMuted, minWidth: '4.2em', textAlign: 'right' }}>
+                  <span style={{ flexShrink: 0, fontSize: T.fontCaption, color: T.textMuted, minWidth: '4.2em', textAlign: 'right' }}>
                     {formatRelativeTime(doc.mtime, list.receivedAt)}
                   </span>
                 </button>
@@ -140,7 +140,7 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, c
           </section>
         ))}
         {(notes.length > 0 || list.gitError) && (
-          <div role="note" style={{ margin: '8px 10px 0', padding: '6px 8px', border: `1px dashed ${T.border}`, borderRadius: T.radiusSm, color: T.warning, fontSize: '0.7rem', lineHeight: 1.5 }}>
+          <div role="note" style={{ margin: '8px 10px 0', padding: '6px 8px', border: `1px dashed ${T.border}`, borderRadius: T.radiusSm, color: T.warning, fontSize: T.fontCaption, lineHeight: 1.5 }}>
             {notes.map(note => <div key={note}>{note}</div>)}
             {list.gitError && <div>{gitErrorText(list.gitError, t)}</div>}
           </div>

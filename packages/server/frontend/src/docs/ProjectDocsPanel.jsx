@@ -18,7 +18,7 @@ const LIST_COLLAPSED_KEY = 'hare-docs-list-collapsed';
 const barBtn = (T) => ({
   background: 'none', border: `1px solid ${T.border}`, color: T.textSecondary,
   borderRadius: T.radiusSm, cursor: 'pointer', padding: '2px 8px',
-  fontSize: '0.72rem', fontFamily: T.fontSans, whiteSpace: 'nowrap', flexShrink: 0,
+  fontSize: T.fontCaption, fontFamily: T.fontSans, whiteSpace: 'nowrap', flexShrink: 0,
   display: 'inline-flex', alignItems: 'center', gap: '3px',
 });
 
@@ -66,7 +66,7 @@ export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide
       }}>
         <span style={{ fontSize: '0.78rem', fontWeight: 600, color: T.textPrimary, flexShrink: 0 }}>{t('docs.panelTitle')}</span>
         <span title={root || cwd} style={{
-          flex: 1, minWidth: 0, fontSize: '0.72rem', color: T.textMuted, fontFamily: T.fontMono,
+          flex: 1, minWidth: 0, fontSize: T.fontCaption, color: T.textMuted, fontFamily: T.fontMono,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{root ? basename(root) : ''}</span>
         {!onShowDoc && <button type="button" onClick={toggleList} aria-pressed={!listCollapsed} title={listCollapsed ? t('docs.showList') : t('docs.hideList')} style={barBtn(T)}>

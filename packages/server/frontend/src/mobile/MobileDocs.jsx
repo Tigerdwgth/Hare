@@ -65,7 +65,7 @@ export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, 
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ color: T.textPrimary, fontSize: '0.92rem', fontWeight: 600 }}>{t('mobile.projectDocs')}</div>
           <div style={{
-            color: T.textMuted, fontSize: '0.72rem', fontFamily: T.fontMono,
+            color: T.textMuted, fontSize: T.fontCaption, fontFamily: T.fontMono,
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           }}>{list ? basename(list.root) : cwd}</div>
         </div>

@@ -3,6 +3,7 @@ import FeishuEmbed from '../FeishuEmbed';
 import MarkdownPreview from '../MarkdownPreview';
 import { Icon, type IconName } from '../icons';
 import { useT } from '../i18n/react';
+import ErrorText from '../ErrorText';
 import { useEscape } from '../useDialogFocus';
 import { basename } from '../path-utils';
 import { sessionKey } from '../session-key';
@@ -167,7 +168,7 @@ function DocumentList(props: Props & { session: ShowSession; scope: string }) {
   const [historyOpen, setHistoryOpen] = useState(!!recent);
   const sitePreview = siteSupport(ctx.features, ctx.machines.find(m => m.machineId === machineId));
   const { openDocument: present, pending, error, setError } = useOpenDocument({ machineId, sessionId }, {
-    client, visible, sitePreview, onOpen: visit => { setDraft(''); show.navigate({ machineId, sessionId }, visit); },
+    client, cwd, visible, sitePreview, onOpen: visit => { setDraft(''); show.navigate({ machineId, sessionId }, visit); },
   });
   const change = (row: ShowItem, pinned?: boolean) => {
     setError('');
@@ -182,7 +183,7 @@ function DocumentList(props: Props & { session: ShowSession; scope: string }) {
       {draft && <button disabled={pending !== null} title={t('docs.showOpen')} aria-label={t('docs.showOpen')}><Icon name="corner-down-left" size={15} /></button>}
       <button type="button" aria-pressed={historyOpen} onClick={() => setHistoryOpen(v => !v)}><Icon name="restore" size={14} />{t('docs.showRecent')}</button>
     </form>}
-    {error && <div role="alert" className="show-message">{error}</div>}
+    {error && <ErrorText><span className="show-error">{error}<Tool label={t('common.close')} icon="close" click={() => setError('')} /></span></ErrorText>}
     {/* 挂在会话上的文档（置顶项）常驻清单顶部；最近展示只列没挂上的 */}
     {!!attached?.length && <section className="show-history show-attached" aria-label={t('docs.attached')}>
       <h3>{t('docs.attached')}</h3>
@@ -212,7 +213,7 @@ function Row({ row, present, change, busy }: {
 }
 
 /** 一份开着的文档、看板或网页。 */
-function ShownDocument({ session: { machineId, sessionId }, scope, tab, visible, mobile, client, onInsertPath }: Props & { session: ShowSession; scope: string; tab: ShowTab }) {
+function ShownDocument({ session: { machineId, sessionId }, scope, tab, visible, mobile, client, cwd, onInsertPath }: Props & { session: ShowSession; scope: string; tab: ShowTab }) {
   const t = useT(), ctx = useContext(Docs)!;
   const { docTabs, acknowledge, foreground } = useShow()!;
   const { follow, back } = docTabs, tabId = tab.id;
@@ -221,8 +222,8 @@ function ShownDocument({ session: { machineId, sessionId }, scope, tab, visible,
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [siteUrl, setSiteUrl] = useState<{ target: string; url: string } | null>(null);
   const sitePreview = siteSupport(ctx.features, ctx.machines.find(m => m.machineId === machineId));
-  const { openDocument: onLink, pending, error } = useOpenDocument({ machineId, sessionId }, {
-    client, visible, sitePreview, onOpen: next => follow(scope, tabId, next),
+  const { openDocument: onLink, pending, error, setError } = useOpenDocument({ machineId, sessionId }, {
+    client, cwd, visible, sitePreview, onOpen: next => follow(scope, tabId, next),
   });
   const goBack = useCallback(() => back(scope, tabId), [back, scope, tabId]);
   const saveSiteUrl = useCallback((url: string) => setSiteUrl({ target: item.target, url }), [item.target]);
@@ -242,7 +243,7 @@ function ShownDocument({ session: { machineId, sessionId }, scope, tab, visible,
       <AddToFolder key={item.target} machineId={machineId} sessionId={sessionId} path={item.target} showItem={item} />
       <Tool label={t('docs.closeTab')} icon="close" click={() => docTabs.close(scope, tabId)} />
     </header>
-    {error && <div role="alert" className="show-message">{error}</div>}
+    {error && <ErrorText><span className="show-error">{error}<Tool label={t('common.close')} icon="close" click={() => setError('')} /></span></ErrorText>}
     {/* 本机文档的「刷新」由查看器自己重读，不重新挂：滚动位置还在，也不闪 */}
     <div className="show-body" key={JSON.stringify([item.target, local ? 0 : reload])} data-show-content={item.kind}>
       {local && <DocViewer client={client} machineId={machineId} path={item.target} sessionId={sessionId}
