@@ -21,6 +21,8 @@ import { copyTextToClipboard as copyToClipboard } from './clipboard';
 import { selectionAsCommand, selectionText } from './terminal-command-copy';
 import { sendSlashCommand } from './slash-commands';
 import TerminalToolbar from './TerminalToolbar';
+import { isAgySendNow } from './agy-send-now';
+import { KEY_SEQUENCES } from './mobile/key-sequences';
 import TerminalComposer from './TerminalComposer';
 import { createDraftStore } from './composer-drafts';
 import { imeTrace, buildDiagnosticReport } from './ime-trace';
@@ -101,6 +103,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
   /** 选中的文字，屏幕折开的行拼回去（terminal-command-copy.js）。 */
   const readSelection = useCommittedCallback(() => selectionText(termRef.current, harness));
+  const isSendNow = useCommittedCallback((e) => isAgySendNow(e, harness));
 
   // 发送文字前将浏览器终端滚动到底部。
   function sendToProgram(text) {
@@ -250,6 +253,11 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       if (isImeProcessKeydown(e)) return false;
       // 会话快捷键（⌘K、Alt+Shift+↑/↓、Alt+J）归页面，不编码进终端（session-shortcuts.ts）
       if (matchSessionShortcut(e)) return false;
+      if (isSendNow(e)) {
+        e.preventDefault();
+        if (e.type === 'keydown') sendText(KEY_SEQUENCES.altM);
+        return false;
+      }
       const action = clipboardKeyAction(e, { isMac, hasSelection: term.hasSelection() });
       if (action === 'copy') {
         e.preventDefault();
@@ -666,7 +674,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       </div>
 
       <TerminalToolbar shell={harness === 'shell'} disabled={!connected}
-        sendKey={sendText} sendLine={sendLine} insertNewline={() => composerRef.current.insertNewline()}
+        sendKey={sendText} sendLine={sendLine} sendNow={harness === 'agy' ? () => composerRef.current.sendNow() : undefined} insertNewline={() => composerRef.current.insertNewline()}
         scrollToBottom={scrollToBottom} resume={() => sendToProgram(`${CONTINUE_PROMPT}\r`)}
         slash={cmd => sendSlashCommand(sendText, cmd)}
         copy={copyTerminal} copyCommand={copyAsCommand} paste={pasteClipboard} />

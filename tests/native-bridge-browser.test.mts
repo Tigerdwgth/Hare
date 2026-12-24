@@ -229,7 +229,7 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
       const [header] = seen('.mobile-header'), [keys] = seen('.mobile-terminal-keys');
       return { header: box(header), title: box(seen('.mobile-header strong')[0]), keys: box(keys),
         parts: [...seen('.mobile-header button, .mobile-header strong, .quota-strip')].map(box),
-        keyButtons: seen('.mobile-terminal-keys button').map(box) };
+        keyLabels: seen('.mobile-terminal-keys button > *').map(box) };
     })()`);
     type Box = { left: number; top: number; right: number; bottom: number };
     const above = (await layout()).header;
@@ -243,8 +243,18 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
       assert.ok(part.bottom <= 48 && (part.right <= hole.left || part.left >= hole.right), JSON.stringify(part));
     }
     assert.ok(beside.title.right > beside.title.left, 'the title has room');
-    assert.equal(beside.keys.bottom, 844, 'the color of the key bar reaches the edge');
-    for (const key of beside.keyButtons as Box[]) assert.ok(key.bottom <= 844 - 20, JSON.stringify(key));
+    assert.equal(beside.keys.bottom, 844, 'the keys reach the edge');
+    // The gesture handle is a thin line inside those 20 px; the labels stay above it
+    for (const label of beside.keyLabels as Box[]) assert.ok(label.bottom <= 844 - 14, JSON.stringify(label));
+
+    // One row, everything in sight, and each key big enough for a finger
+    const keyButtons = await p.page.evaluate(`[...document.querySelectorAll('.mobile-terminal-keys button')].filter(e => e.checkVisibility())
+      .map(e => { const { left, top, right, bottom } = e.getBoundingClientRect(); return { left, top, right, bottom }; })`) as Box[];
+    assert.equal(keyButtons.length, 9);
+    for (const key of keyButtons) {
+      assert.equal(key.top, keyButtons[0].top);
+      assert.ok(key.bottom === 844 && key.bottom - key.top >= 48 && key.right - key.left >= 40 && key.right <= 390, JSON.stringify(key));
+    }
 
     // A notch too wide to sit beside: the header's color fills its row, the content stays below
     await p.emit(app.event('edges', { top: 48, right: 0, bottom: 0, left: 0, hole: { left: 90, right: 300 } }));

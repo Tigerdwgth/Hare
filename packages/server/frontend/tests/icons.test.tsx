@@ -267,8 +267,8 @@ describe('守护：src/ 里登记过的旧表情清零', () => {
   });
 
   test('键帽按文字画（font-variant-emoji: text）', () => {
-    for (const file of ['src/TerminalToolbar.tsx', 'src/mobile/MobileKeyBar.jsx']) {
-      expect(readText(`packages/server/frontend/${file}`), file).toMatch(/fontVariantEmoji: 'text'/);
+    for (const file of ['src/TerminalToolbar.tsx', 'src/mobile/terminal-controls.css']) {
+      expect(readText(`packages/server/frontend/${file}`), file).toMatch(/fontVariantEmoji: 'text'|font-variant-emoji: text/);
     }
   });
 });

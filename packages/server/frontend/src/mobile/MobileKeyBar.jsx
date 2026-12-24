@@ -2,30 +2,24 @@ import { useEffect, useRef, useState } from 'react';
 import { KEY_SEQUENCES } from './key-sequences';
 import { SLASH_COMMANDS } from '../slash-commands';
 import { useT } from '../i18n/react';
-import { useTheme } from '../theme';
 import { Icon } from '../icons';
 import TerminalMoreKeys from '../TerminalMoreKeys';
 import './terminal-controls.css';
 
-function KeyButton({ label, title = label, onClick, tone, icon }) {
-  const T = useTheme();
-  return <button type="button" title={title} aria-label={title}
-    onPointerDown={event => event.preventDefault()} onClick={onClick}
-    style={{ cursor: 'pointer', padding: '0 8px', fontSize: T.fontCaption, fontVariantEmoji: 'text',
-      minHeight: 44, minWidth: 44, display: 'flex', alignItems: 'center', justifyContent: 'center',
-      gap: 4, userSelect: 'none', flexShrink: 0, color: T.termText, background: T.termPanel,
-      border: `1px solid ${T.termBorder}`, borderRadius: T.radiusMd, fontFamily: T.fontMono, ...tone }}>
-    {icon && <Icon name={icon} size={16} />}{label}
+/** 样子都在 terminal-controls.css：工具条上平铺，「更多」和确认选项里是一个个小块 */
+function KeyButton({ label, title = label, onClick, className = '', icon }) {
+  return <button type="button" title={title} aria-label={title} className={`mobile-key ${className}`}
+    onPointerDown={event => event.preventDefault()} onClick={onClick}>
+    {icon && <Icon name={icon} size={16} />}<span>{label}</span>
   </button>;
 }
 
 export default function MobileKeyBar({
-  onSendText, onSendToProgram, onSendLine, onInsertNewline, onPickImage, onCopyAll, onCopyCommand,
+  onSendText, onSendToProgram, onSendLine, onSendNow, onInsertNewline, onPickImage, onCopyAll, onCopyCommand,
   onPaste, onSlashCommand, onScrollToBottom, directKeyboard, onToggleDirectKeyboard,
   permissionPending, options, disabled = false, harness,
 }) {
   const t = useT();
-  const T = useTheme();
   const keys = useRef(null);
   const [canScroll, setCanScroll] = useState(false);
   const syncScroll = () => {
@@ -38,30 +32,25 @@ export default function MobileKeyBar({
     syncScroll();
     return () => observer.disconnect();
   }, []);
-  const accent = { color: T.termAccent, borderColor: T.termBorderAccent, background: T.termAccentDim };
   const send = seq => () => onSendText(seq);
   return <>
     {permissionPending && !disabled && <div role="group" aria-label={t('terminal.permissionAnswers')}
-      className={'terminal-permission-answers' + (options.length ? ' numbered' : '')}
-      style={{ background: T.termBase, borderTop: `1px solid ${T.termBorder}` }}>
+      className={'terminal-permission-answers' + (options.length ? ' numbered' : '')}>
       {(options.length ? options : ['1', '2', '3', 'y', 'n']).map(label =>
-        <KeyButton key={label} label={label} onClick={() => onSendToProgram(label[0])}
-          tone={options.length ? { ...accent, width: '100%', justifyContent: 'flex-start', textAlign: 'start',
-            whiteSpace: 'normal', overflowWrap: 'anywhere' } : { ...accent, flex: 1 }} />)}
+        <KeyButton key={label} label={label} onClick={() => onSendToProgram(label[0])} />)}
     </div>}
-    <fieldset disabled={disabled} className="mobile-terminal-keys"
-      style={{ paddingBottom: 'calc(5px + var(--safe-bottom))', borderTop: `1px solid ${T.termBorder}`,
-        background: T.termBase, '--key-fade': T.termBase }}>
+    <fieldset disabled={disabled} className="mobile-terminal-keys">
       <div className={'mobile-key-scroll-wrap' + (canScroll ? ' can-scroll' : '')}>
         <div ref={keys} className="mobile-key-scroll" onScroll={syncScroll} style={{ overflowX: 'auto' }}>
           <KeyButton label="Esc" title="Escape" onClick={send(KEY_SEQUENCES.esc)} />
           <KeyButton label="^C" title={t('mobile.ctrlCTitle')} onClick={send(KEY_SEQUENCES.ctrlC)} />
-          <KeyButton label="⏎" title={t('terminal.enterTitle')} onClick={onSendLine} tone={accent} />
-          <KeyButton label="↑" title={t('mobile.keyUp')} onClick={send(KEY_SEQUENCES.up)} />
-          <KeyButton label="↓" title={t('mobile.keyDown')} onClick={send(KEY_SEQUENCES.down)} />
-          <KeyButton label="⤓" title={t('terminal.scrollLatestTitle')} onClick={onScrollToBottom} tone={accent} />
-          <KeyButton label="←" title={t('mobile.keyLeft')} onClick={send(KEY_SEQUENCES.left)} />
-          <KeyButton label="→" title={t('mobile.keyRight')} onClick={send(KEY_SEQUENCES.right)} />
+          <KeyButton label="⏎" title={t('terminal.enterTitle')} onClick={onSendLine} className="sign send" />
+          {harness === 'agy' && <KeyButton label="Alt M" title={t('terminal.sendNowTitle')} onClick={onSendNow} className="send-now" />}
+          <KeyButton label="↑" title={t('mobile.keyUp')} onClick={send(KEY_SEQUENCES.up)} className="sign" />
+          <KeyButton label="↓" title={t('mobile.keyDown')} onClick={send(KEY_SEQUENCES.down)} className="sign" />
+          <KeyButton label="⤓" title={t('terminal.scrollLatestTitle')} onClick={onScrollToBottom} className="sign" />
+          <KeyButton label="←" title={t('mobile.keyLeft')} onClick={send(KEY_SEQUENCES.left)} className="sign" />
+          <KeyButton label="→" title={t('mobile.keyRight')} onClick={send(KEY_SEQUENCES.right)} className="sign" />
         </div>
       </div>
       <TerminalMoreKeys mobile>
@@ -78,7 +67,7 @@ export default function MobileKeyBar({
         <KeyButton label={t('terminal.paste')} title={t('mobile.pasteTitle')} onClick={onPaste} />
         <KeyButton icon="keyboard" label={t('mobile.directKey')}
           title={directKeyboard ? t('mobile.directOnTitle') : t('mobile.directOffTitle')}
-          onClick={onToggleDirectKeyboard} tone={directKeyboard ? accent : undefined} />
+          onClick={onToggleDirectKeyboard} className={directKeyboard ? 'on' : undefined} />
       </TerminalMoreKeys>
     </fieldset>
   </>;
