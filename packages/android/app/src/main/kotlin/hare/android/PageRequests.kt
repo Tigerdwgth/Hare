@@ -4,8 +4,8 @@ import kotlinx.serialization.Serializable
 
 /** What the page can ask of the app or tell it. One call at a time, in the order the page sent them. */
 interface PageRequests {
-    /** A page has loaded and listens for events from now on. Returns the sign-in to use. */
-    suspend fun hello(): Ticket?
+    /** A page has loaded and listens for the events named in [hears] from now on. Returns the sign-in to use. */
+    suspend fun hello(hears: Set<String>): Ticket?
     suspend fun saveTicket(ticket: Ticket)
     suspend fun clearTicket(token: String)
     suspend fun identify(info: ServerInfo)

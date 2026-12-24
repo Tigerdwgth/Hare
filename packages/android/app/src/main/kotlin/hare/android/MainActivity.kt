@@ -31,6 +31,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -71,6 +73,8 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The page or the screen behind the buttons has its own color there; the system would lay a light or dark strip over it.
+        window.isNavigationBarContrastEnforced = false
         val outdated = WebViewVersion.tooOld(this)
         if (outdated != null) {
             setContent { Root { OutdatedWebViewScreen(outdated) } }
@@ -349,7 +353,7 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
             JoinDialog(shown, twin, onJoin = { join(shown, twin) }, onKeepApart = { app.scope.launch { app.servers.keepApart(shown.id, twin.id) } })
         }
         if (picker.sources.isNotEmpty()) SourceDialog(picker)
-        SystemBars(dark = pageColors(open)?.dark ?: isSystemInDarkTheme())
+        SystemBars(open, dark = pageColors(open)?.dark ?: isSystemInDarkTheme())
     }
 
     /** The page's own colors, when the page reaches up to the status bar. */
@@ -358,10 +362,18 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
 
     /** Light icons on a dark page and the other way round; the page has its own theme, apart from the phone's. */
     @Composable
-    private fun SystemBars(dark: Boolean) = SideEffect {
-        with(WindowCompat.getInsetsController(window, window.decorView)) {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
+    private fun SystemBars(open: ServerPage?, dark: Boolean) {
+        val full = open?.takeIf { screen == Screen.PAGE && it.fillsScreen }
+        // The page is in use: its own header takes the row of the camera. A swipe from the top shows the bar for a moment.
+        val hidden = full != null && !full.needsBar
+        val darkBelow = if (full == null) dark else full.showsTerminal || full.appearance?.dark ?: dark
+        SideEffect {
+            with(WindowCompat.getInsetsController(window, window.decorView)) {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !darkBelow
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (hidden) hide(WindowInsetsCompat.Type.statusBars()) else show(WindowInsetsCompat.Type.statusBars())
+            }
         }
     }
 

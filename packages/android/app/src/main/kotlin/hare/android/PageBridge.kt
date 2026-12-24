@@ -51,7 +51,7 @@ class PageBridge(
     private var listening: JavaScriptReplyProxy? = null
 
     private val handlers: Map<String, suspend (JsonElement) -> JsonElement> = mapOf(
-        HELLO to { hello(page.hello()) },
+        HELLO to { hello(page.hello(json.decodeFromJsonElement<Greeting>(it).capabilities)) },
         "ticket.set" to done { page.saveTicket(json.decodeFromJsonElement(it)) },
         "ticket.clear" to done { page.clearTicket(json.decodeFromJsonElement<Token>(it).token) },
         "server.info" to done { page.identify(json.decodeFromJsonElement(it)) },
@@ -141,6 +141,9 @@ class PageBridge(
     /** Offers the page something another app shared. The same one again is fine. */
     fun offer(share: Share) = emit("share", json.encodeToJsonElement(share).jsonObject)
 
+    /** Tells a page that fills the screen what to keep clear of. */
+    fun edges(edges: Edges) = emit(EDGES, json.encodeToJsonElement(edges).jsonObject)
+
     private fun hello(ticket: Ticket?) = buildJsonObject {
         put("api", VERSION)
         put("platform", "android")
@@ -160,6 +163,9 @@ class PageBridge(
     }
 
     @Serializable
+    private class Greeting(val capabilities: Set<String>)
+
+    @Serializable
     private class Token(val token: String)
 
     @Serializable
@@ -177,6 +183,9 @@ class PageBridge(
     companion object {
         const val NAME = "hareNative"
         const val VERSION = 1
+
+        /** The page that hears this event lays itself out up to the edges of the screen. */
+        const val EDGES = "edges"
         private const val HELLO = "hello"
         private val json = Json { ignoreUnknownKeys = true }
     }

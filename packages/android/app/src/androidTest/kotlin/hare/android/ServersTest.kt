@@ -5,7 +5,9 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.net.Uri
 import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.uiautomator.By
@@ -152,22 +154,32 @@ class ServersTest {
     @Test
     fun theSignInFormHasAWayToAnotherServer() = LivePage.open(relay) { live ->
         assertNotNull(device.wait(Until.findObject(By.res("switch-server")), TIMEOUT_MS))
+        assertTrue("the status bar over the sign-in form", statusBar(live))
         screenshot("sign-in")
         live.signIn(relay)
         assertTrue("signed in, the page has the button itself", device.wait(Until.gone(By.res("switch-server")), TIMEOUT_MS))
         // The page is dark and the phone is light, so the icons of the status bar change with what is in front.
         waitFor("light icons over the page") { !darkIcons(live) }
+        waitFor("the page without the status bar") { !statusBar(live) }
+        val window = live.onActivity { it.window.decorView.height }
+        waitFor("the page to reach both edges") { live.onPage { it.webView.height } == window }
+        live.waitForPage("room for the gesture bar", "parseInt(document.documentElement.style.getPropertyValue('--safe-bottom')) > 0")
         // Under Profile in the page
         live.evaluate("globalThis.hareSameDocument = true")
         live.tap("document.querySelector('[aria-label=\"Profile\"]')")
         live.tap("[...document.querySelectorAll('button')].find(b => b.textContent === 'Switch server')")
         live.assertShown("Open now")
         waitFor("dark icons over the list") { darkIcons(live) }
+        waitFor("the status bar over the list") { statusBar(live) }
         screenshot("servers")
         waitFor("the page to know it is hidden") { live.evaluate("document.visibilityState") == "\"hidden\"" }
         device.pressBack()
         waitFor("the page to know it is back") { live.evaluate("document.visibilityState") == "\"visible\"" }
         assertEquals("the same page, not a new one", "true", live.evaluate("!!globalThis.hareSameDocument"))
+    }
+
+    private fun statusBar(live: LivePage) = live.onActivity {
+        checkNotNull(ViewCompat.getRootWindowInsets(it.window.decorView)).isVisible(WindowInsetsCompat.Type.statusBars())
     }
 
     private fun darkIcons(live: LivePage) = live.onActivity { WindowCompat.getInsetsController(it.window, it.window.decorView).isAppearanceLightStatusBars }

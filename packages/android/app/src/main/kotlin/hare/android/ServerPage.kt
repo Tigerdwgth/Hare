@@ -99,6 +99,13 @@ class ServerPage(
     private var away: Boolean by mutableStateOf(false)
     private var depth: Int by mutableIntStateOf(0)
 
+    /** The page keeps clear of the system bars and the camera by itself. The page of an older relay does not. */
+    private var knowsEdges: Boolean by mutableStateOf(false)
+    private var edges: Edges? = null
+
+    /** The page reaches up to the edges of the screen, below the bar with "switch server" if that is there. */
+    val fillsScreen: Boolean get() = phase == Phase.Shown && knowsEdges && !away
+
     /** Back closes something in the page; otherwise it belongs to the system. */
     val handlesBack: Boolean get() = phase == Phase.Shown && (away || depth > 0)
 
@@ -116,7 +123,7 @@ class ServerPage(
     /** Where the main frame was last sent, redirects included. */
     private var destination: Uri = Uri.EMPTY
 
-    /** Holds the web view and keeps it clear of the system bars, the cutout and the keyboard. */
+    /** Holds the web view and keeps it clear of the keyboard, and of the system bars and the cutout when the page does not do that. */
     val container = FrameLayout(context)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -129,7 +136,10 @@ class ServerPage(
     private var covered = false
 
     /** The terminal the page last said it shows. */
-    private var visible: SessionRef? = null
+    private var visible: SessionRef? by mutableStateOf(null)
+
+    /** A terminal is dark in both themes. */
+    val showsTerminal: Boolean get() = visible != null
     private var closed = false
     private var loadOnStart = false
     private var recovering = false
@@ -141,8 +151,13 @@ class ServerPage(
         container.addView(webView, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
             val types = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
-            val padding = insets.getInsets(types)
+            val padding = Edges.padding(insets, fills = knowsEdges && !away)
             view.setPadding(padding.left, padding.top, padding.right, padding.bottom)
+            val now = Edges.of(insets, context.resources.displayMetrics.density)
+            if (now != edges) {
+                edges = now
+                if (knowsEdges) bridge.edges(now)
+            }
             // Zeroed, not consumed: WebView still hears about the change but does not make room a second time.
             // https://developer.android.com/develop/ui/views/layout/webapps/understand-window-insets
             WindowInsetsCompat.Builder(insets).setInsets(types, Insets.NONE).build()
@@ -171,6 +186,7 @@ class ServerPage(
     private fun arrive() {
         phase = Phase.Loading
         greeted = false
+        layOut(knowsEdges = false)
         setVisible(null)
         silent = false
         silence?.cancel()
@@ -255,7 +271,16 @@ class ServerPage(
         return bridge.close()
     }
 
-    override suspend fun hello(): Ticket? {
+    /** Makes room around the page again when somebody else has to do it from now on. */
+    private fun layOut(knowsEdges: Boolean = this.knowsEdges, away: Boolean = this.away) {
+        if (knowsEdges == this.knowsEdges && away == this.away) return
+        this.knowsEdges = knowsEdges
+        this.away = away
+        ViewCompat.requestApplyInsets(container)
+    }
+
+    override suspend fun hello(hears: Set<String>): Ticket? {
+        layOut(knowsEdges = PageBridge.EDGES in hears)
         // Also when the ticket cannot be read now: the page then says so and offers another try.
         greeted = true
         silent = false
@@ -326,7 +351,10 @@ class ServerPage(
 
     override suspend fun finishShare(id: String) = app.shares.finish(id)
 
-    override suspend fun listening() = offerShares()
+    override suspend fun listening() {
+        if (knowsEdges) edges?.let(bridge::edges)
+        offerShares()
+    }
 
     /** Hands the page what other apps shared and no page has finished with. */
     suspend fun offerShares() = app.shares.unfinished().forEach(bridge::offer)
@@ -399,7 +427,7 @@ class ServerPage(
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-            away = ServerOrigin.parse(url) != origin
+            layOut(away = ServerOrigin.parse(url) != origin)
         }
 
         override fun onPageCommitVisible(view: WebView, url: String) {

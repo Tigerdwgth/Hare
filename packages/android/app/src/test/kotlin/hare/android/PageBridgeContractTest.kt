@@ -24,9 +24,10 @@ class PageBridgeContractTest {
     private class Requests : PageRequests {
         val seen = mutableListOf<Any?>()
         var ticket: Ticket? = null
+        var heard: Set<String>? = null
         var trouble: Exception? = null
 
-        override suspend fun hello(): Ticket? = ticket
+        override suspend fun hello(hears: Set<String>): Ticket? = ticket.also { heard = hears }
         override suspend fun saveTicket(ticket: Ticket) {
             trouble?.let { throw it }
             this.ticket = ticket
@@ -124,6 +125,16 @@ class PageBridgeContractTest {
         val payload = checkNotNull(contract.at("appToPage", "share", "example", "payload"))
         val share = Share("share-1", listOf(ShareItem("text", "note.txt", "text/plain", 5, "hello"), ShareItem("file", "photo.jpg", "image/jpeg", 48213)))
         assertEquals(payload, Json.encodeToJsonElement(share))
+    }
+
+    /** `edges` as well. A screen without a camera in it leaves the hole out. */
+    @Test
+    fun theEdgesAreWrittenByTheContract() {
+        val payload = checkNotNull(contract.at("appToPage", "edges", "example", "payload"))
+        assertEquals(payload, Json.encodeToJsonElement(Edges(top = 48, right = 0, bottom = 20, left = 0, hole = Edges.Hole(185, 215))))
+        assertEquals("""{"top":0,"right":0,"bottom":20,"left":0}""", Json.encodeToString(Edges(top = 0, right = 0, bottom = 20, left = 0)))
+        send("hello", """{"api":1,"capabilities":["back","edges"]}""")
+        assertEquals(setOf("back", PageBridge.EDGES), requests.heard)
     }
 
     @Test
