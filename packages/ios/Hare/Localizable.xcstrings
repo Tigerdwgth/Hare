@@ -636,13 +636,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "It may be an older version of Hare, or not Hare at all. You can still use its page, but the page then keeps your sign-in itself instead of in the phone's secure storage, and the app cannot notify you."
+            "value": "It may be an older version of Hare, or not Hare at all. You can still use its page, but the page then keeps your sign-in itself instead of in the phone's secure storage."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "它可能是较旧的 Hare，也可能不是 Hare。仍然可以用它的网页，但登录信息由网页自己保存，不在手机的安全存储里，app 也不能给你发通知。"
+            "value": "它可能是较旧的 Hare，也可能不是 Hare。仍然可以用它的网页，但登录信息由网页自己保存，不在手机的安全存储里。"
           }
         }
       }
