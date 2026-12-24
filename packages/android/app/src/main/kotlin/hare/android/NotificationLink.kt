@@ -141,7 +141,7 @@ class NotificationLink(private val app: HareApp, private val id: String, private
                 News.Moved -> return Ending.NETWORK_CHANGED
                 News.BlockedOrAllowed -> {
                     // Waiting items that could not be shown can be now.
-                    list?.let { take(it, user, sameConnection = true, checkShade = true) }
+                    list?.let { take(it, user, sameConnection = true) }
                     continue
                 }
             }
@@ -154,7 +154,7 @@ class NotificationLink(private val app: HareApp, private val id: String, private
                     app.noticeBlocked()
                     when (val message = NotifyMessage.parse(event.text)) {
                         is NotifyMessage.Snapshot -> {
-                            take(message, user, sameConnection = list != null, checkShade = list == null)
+                            take(message, user, sameConnection = list != null)
                             list = message
                             patience = message.heartbeatMs + HEARTBEAT_GRACE
                             plan.worked()
@@ -173,13 +173,14 @@ class NotificationLink(private val app: HareApp, private val id: String, private
         }
     }
 
-    /** @param checkShade the system may have taken notifications away since the last list, which it does not tell the app */
-    private suspend fun take(list: NotifyMessage.Snapshot, user: String, sameConnection: Boolean, checkShade: Boolean) {
+    private suspend fun take(list: NotifyMessage.Snapshot, user: String, sameConnection: Boolean) {
         val now = System.currentTimeMillis()
         val server = app.servers.current()[id] ?: return
         app.alerts.read(id)?.let { if (it.username != user) app.notices.clear(id) }
         val viewed = app.viewing?.takeIf { it.server == id }?.session
-        val shown = if (checkShade) app.notices.shown(id) else null
+        // Since the last connection the system may have taken notifications away, which it does not tell the app. Not asked
+        // more often: the system lists a new notification only a moment after it was posted.
+        val shown = if (sameConnection) null else app.notices.shown(id)
         val blocked = app.blocked.value
         var posts = emptyList<AlertPost>()
         // Written down before it is shown: when the app ends in between, what is missing in the shade comes back without sound.
