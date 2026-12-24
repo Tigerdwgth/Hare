@@ -1,5 +1,5 @@
 // packages/server/tests/fixtures/cluster-sim.mts
-// 选主规则的确定性模拟，给 cluster-simulation.test.mts 用（docs/multi-relay.md 第 3 节）：2–5 个节点，随机的崩溃、重启、网络隔开与恢复、慢启动、接任失败，
+// 选主规则的确定性模拟，给 cluster-simulation*.test.mts 用（docs/multi-relay.md 第 3 节）：2–5 个节点，随机的崩溃、重启、网络隔开与恢复、慢启动、接任失败，
 // 每个节点跑新规则（cluster-state.mts，和 cluster.mts 用的同一份代码）或旧规则（fixtures/old-cluster-election.mts）。
 // 网络、磁盘、时间都在这里模拟；数据是真的写入历史（谁当主时写了多久、那时几台在用它），所以「旧数据盖掉新数据」是按内容查的，不是按印记查的。
 // 事故先从种子里整段排好（plan）再放给集群（play），所以同一个种子在新旧两种规则上出的是同样的事，可以直接比谁丢得多。
