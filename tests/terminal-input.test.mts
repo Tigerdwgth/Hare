@@ -13,7 +13,7 @@ import * as zmx from '../lib/terminal/zmx-backend.mts';
 import { attachEnv } from '../lib/terminal/zmx-exec.mts';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 
-interface Viewer { cols?: number; rows?: number; attachOnly?: boolean; command?: string[]; onData(data: string): void }
+interface Viewer { cols?: number; rows?: number; attachOnly?: boolean; command?: string[]; cwd?: string; onData(data: string): void }
 type Manager = Omit<InstanceType<typeof ptyManager.PtyManager>, 'create'> & { create(sessionId: string, viewer: Viewer): { isNew: boolean } | null };
 
 const skip = zmxSkipReason();
@@ -127,6 +127,31 @@ test('replies of the leading web terminal reach the program', { skip }, async t 
   await arrives(t, app.received, '\x1b[?62;4c\x1b]11;rgb:0000/0000/0000\x1b\\');
 });
 
+test('replies reach a new program while the client that created its session is slow to leave', { skip }, async t => {
+  const app = program('newborn');
+  const bin = fs.mkdtempSync(path.join(iso.dir, 'bin-'));
+  // A real zmx whose attach client needs half a second to go, as on a stalled machine
+  fs.writeFileSync(path.join(bin, 'zmx'), `#!/bin/bash
+[ "$1" = attach ] || exec '${iso.real}' "$@"
+'${iso.real}' "$@" <&0 & child=$!
+trap 'sleep 0.5; kill -HUP $child; wait $child; exit' HUP
+while kill -0 $child 2>/dev/null; do wait $child; done
+`, { mode: 0o755 });
+  const PATH = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${PATH}`;
+  t.after(() => { process.env.PATH = PATH; });
+  const mgr = manager(t);
+  let shown = '';
+  mgr.create('newborn', { cols: 80, rows: 24, command: app.argv, onData: d => { shown += d; } });
+  await t.waitFor(() => assert.match(shown, /READY/), { timeout: 10_000, interval: 5 });
+  mgr.write('newborn', '\x1b[?62;4c');
+  mgr.write('newborn', '\x1b]11;rgb:0000/0000/0000\x1b\\');
+  await arrives(t, app.received, '\x1b[?62;4c\x1b]11;rgb:0000/0000/0000\x1b\\');
+  await new Promise(resolve => setTimeout(resolve, 600));
+  mgr.write('newborn', '\x1b[?1;2c');
+  await arrives(t, app.received, '\x1b[?62;4c\x1b]11;rgb:0000/0000/0000\x1b\\\x1b[?1;2c');
+});
+
 test('input follows the web terminal when a command inside it switches to another session', { skip }, async t => {
   const target = program('target');
   iso.start('cc-target', target.argv);
@@ -139,6 +164,20 @@ test('input follows the web terminal when a command inside it switches to anothe
   mgr.write('from', '你好');
   mgr.write('from', '\r');
   await arrives(t, target.received, '你好\r');
+});
+
+test('switching to a session that does not exist yet opens it in the directory of the current one', { skip }, async t => {
+  const cwd = fs.realpathSync(fs.mkdtempSync(path.join(iso.dir, '目录 ')));
+  const mgr = manager(t);
+  let shown = '';
+  mgr.create('origin', { cols: 80, rows: 24, cwd, command: ['/bin/sh'], onData: d => { shown += d; } });
+  await new Promise(resolve => setTimeout(resolve, 500));
+  mgr.write('origin', `'${iso.real}' attach cc-brandnew\r`);
+  await t.waitFor(() => assert.ok(iso.names().includes('cc-brandnew')), { timeout: 5000 });
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  shown = '';
+  mgr.write('origin', 'echo "[$ZMX_SESSION|$PWD]"\r');
+  await t.waitFor(() => assert.ok(shown.includes(`[cc-brandnew|${cwd}]`), shown), { timeout: 5000 });
 });
 
 test('a long paste arrives whole, and what follows it stays behind it', { skip }, async t => {

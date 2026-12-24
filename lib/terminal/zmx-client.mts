@@ -15,8 +15,8 @@ const TAG = { Input: 0, Output: 1, Resize: 2, Init: 7, Switch: 11, LabelGet: 14,
 type Tag = typeof TAG[keyof typeof TAG];
 
 /**
- * zmx drops what does not fit into its 256 KiB input buffer. A long paste goes in pieces, each after zmx has answered for the
- * one before, so that the program keeps up.
+ * zmx drops what does not fit into its 256 KiB buffer of input that the program has not read yet. A long paste goes in pieces,
+ * each after zmx has answered for the one before, so that zmx gets to pass them on in between.
  */
 const PIECE_BYTES = 4096;
 
@@ -49,6 +49,7 @@ export class ZmxClient {
   #socket: net.Socket;
   #decoder = new StringDecoder('utf8');
   #replayed = false;
+  #newborn: boolean;
   /** Called one by one as zmx answers our LabelGet requests, which it handles in order with everything else we send. */
   #answered: (() => void)[] = [];
   #input: [Tag, Buffer][] = [];
@@ -60,8 +61,13 @@ export class ZmxClient {
   #left = 0;
   #payload: Buffer[] = [];
 
-  constructor(real: string, size: Size, events: ZmxClientEvents) {
+  /**
+   * newborn: the client that created the session still leads it and is on its way out. Until claimSize() nobody but us answers
+   * the program, which asks its terminal the most questions right after it starts.
+   */
+  constructor(real: string, size: Size, events: ZmxClientEvents, newborn = false) {
     this.real = real;
+    this.#newborn = newborn;
     this.#size = size;
     this.#events = events;
     this.#socket = net.connect(sessionSocket(real));
@@ -84,7 +90,7 @@ export class ZmxClient {
 
   write(data: string): void {
     const bytes = Buffer.from(data);
-    const reply = REPLIES.test(data);
+    const reply = !this.#newborn && REPLIES.test(data);
     for (let at = 0; at < bytes.length; at += PIECE_BYTES) {
       const input = reply || (at === 0 && TAKES_LEAD.test(data));
       this.#input.push([input ? TAG.Input : TAG.Send, bytes.subarray(at, at + PIECE_BYTES)]);
@@ -110,7 +116,10 @@ export class ZmxClient {
 
   /** Report the size again once zmx has noticed that a client which has just closed its end is gone. */
   claimSize(): void {
-    this.#afterwards(() => this.resize(this.#size));
+    this.#afterwards(() => {
+      this.resize(this.#size);
+      this.#newborn = false;
+    });
   }
 
   /** Everything written so far still arrives; onClose follows when zmx has read it. */
@@ -181,7 +190,7 @@ export class ZmxClient {
     else if (tag === TAG.Resize) this.resize(this.#size);   // we have the lead now: zmx asks for our size
     else if (tag === TAG.Switch) {
       const [real, cwd] = payload.split('\n');
-      this.#events.onSwitch(real as string, cwd);
+      this.#events.onSwitch(real as string, cwd && decodeURIComponent(new URL(cwd).pathname));   // file://host/directory
     }
   }
 }
