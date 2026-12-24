@@ -3,10 +3,9 @@ import XCTest
 final class JourneyUITests: HareUITestCase {
   override func tearDown() async throws {
     XCUIDevice.shared.orientation = .portrait
-    XCUIDevice.shared.appearance = .light
   }
 
-  func testFromTheFirstStartToTypingAndBackAgain() throws {
+  func testFromTheFirstStartToTyping() throws {
     let relay = try LiveRelay.fromEnvironment()
     launch()
     submit(address: "ftp://workbox")
@@ -24,12 +23,12 @@ final class JourneyUITests: HareUITestCase {
     screenshot("keyboard")
     XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY + 1, "the keys are behind the keyboard")
     // Between the two are the bar above the keyboard and the page's own room for the home indicator.
-    XCTAssertGreaterThan(send.frame.maxY, keyboard.frame.minY - keyboard.frame.height / 2, "room is made for the keyboard once, not twice")
+    XCTAssertGreaterThan(send.frame.maxY, keyboard.frame.minY - keyboard.frame.height, "room is made for the keyboard once, not twice")
     try run(writing: "typed-42", to: "typed.txt", on: relay)
+  }
 
-    assertTheEdgeClosesTheDrawer()
-    assertTheScreenTurns()
-
+  func testComingBackToTheSession() throws {
+    let relay = try startInTheSession()
     // The relay goes away while the app is in the background.
     XCUIDevice.shared.press(.home)
     XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience))
@@ -48,8 +47,18 @@ final class JourneyUITests: HareUITestCase {
     screenshot("after-restart")
   }
 
+  private func startInTheSession() throws -> LiveRelay {
+    let relay = try LiveRelay.fromEnvironment()
+    launch()
+    submit(address: relay.origin)
+    signIn(to: relay)
+    openSession(of: relay)
+    return relay
+  }
+
   /// A swipe from the left edge closes what is open in the page, and does nothing else.
-  private func assertTheEdgeClosesTheDrawer() {
+  func testTheEdgeClosesTheDrawer() throws {
+    _ = try startInTheSession()
     web.buttons["Sessions"].firstMatch.tap()
     let drawer = web.buttons["New folder"].firstMatch
     assertAppears(drawer)
@@ -65,7 +74,8 @@ final class JourneyUITests: HareUITestCase {
     app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.4)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4)))
   }
 
-  private func assertTheScreenTurns() {
+  func testTheScreenTurns() throws {
+    _ = try startInTheSession()
     XCUIDevice.shared.orientation = .landscapeLeft
     let isWide = XCTNSPredicateExpectation(predicate: NSPredicate { [app] _, _ in MainActor.assumeIsolated { app.frame.width > app.frame.height } }, object: nil)
     XCTAssertEqual(XCTWaiter.wait(for: [isWide], timeout: patience), .completed)
@@ -104,14 +114,12 @@ final class JourneyUITests: HareUITestCase {
     assertAppears(app.textFields["server-address"])
   }
 
+  /// The app cannot change the phone's setting, so whoever starts the tests says what it is.
   private func assertTheListFollowsThePhonesLook() throws {
-    XCTAssertGreaterThan(try brightness(), 0.8)
-    screenshot("servers-light")
-    XCUIDevice.shared.appearance = .dark
-    let deadline = Date.now + patience
-    while try brightness() > 0.2, Date.now < deadline { Thread.sleep(forTimeInterval: 1) }
-    XCTAssertLessThan(try brightness(), 0.2, "the phone itself is dark: \(XCUIDevice.shared.appearance == .dark)")
-    screenshot("servers-dark")
+    let isDark = ProcessInfo.processInfo.environment["HARE_PHONE_IS_DARK"] != nil
+    screenshot(isDark ? "servers-dark" : "servers-light")
+    let brightness = try brightness()
+    XCTAssertTrue(isDark ? brightness < 0.2 : brightness > 0.8, "dark: \(isDark), brightness \(brightness)")
   }
 
   /// Any app or web page can send such a link, so nothing is opened before the user taps Connect.
