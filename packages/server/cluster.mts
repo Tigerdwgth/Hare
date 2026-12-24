@@ -295,8 +295,9 @@ export class Cluster {
     if (req.method !== 'GET') return json(405, { code: 'method_not_allowed' });
     const requester = verifyRequest(this.cfg, req.headers[AUTH_HEADER], 'GET', url, this.#now());
     if (!requester) return json(401, { code: 'cluster_unauthorized' });
-    const leads = this.#election.leads(requester);
     const u = new URL(url, 'http://local');
+    if (u.searchParams.has('accept')) this.#election.accepted(requester);
+    const leads = this.#election.leads(requester);
     if (u.pathname === '/api/cluster/status') {
       return json(200, leads ? { ...this.status(requester), manifestHash: this.#leaderFiles.manifest(this.term).hash } : this.status(requester));
     }
@@ -407,7 +408,8 @@ export class Cluster {
     await Promise.all(this.cfg.nodes.filter((n) => n.id !== this.cfg.self).map(async (node) => {
       const askedAt = steadyNow();
       try {
-        const r = await this.#get(node, '/api/cluster/status', REQUEST_TIMEOUT_MS, woken);
+        const query = this.#election.accepts(node.id, askedAt) ? '?accept=1' : '';
+        const r = await this.#get(node, `/api/cluster/status${query}`, REQUEST_TIMEOUT_MS, woken);
         this.#noteRefusal(node.id, r.status);
         if (r.status !== 200) return;
         const status = JSON.parse(r.body.toString()) as NodeStatus;

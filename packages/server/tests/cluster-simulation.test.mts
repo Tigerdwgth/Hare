@@ -28,11 +28,9 @@ test('随机故障（全是新版、新旧混跑、边跑边升级回退，各�
 });
 
 /** 和旧规则比，留下的明显少的就这几段，每段看过原因。 */
-const ONE_WAY = '主冷启动后一直问不到 d，没核对过就不让它跟：d 这段时间不能用，没有丢数据';
 const UNSURE = '新版的主冷启动后还没核对过旧版的主，分不清它是不是正当接过班，让给它；都升级之后没有这种情况';
 const OLD_RANK = '两台主里有旧版：旧版只按排名让，不管写了多久';
 const WORSE: Record<string, string> = {
-  'new4:311': ONE_WAY, 'rolling4:311': ONE_WAY,
   'mixed4:29': UNSURE, 'mixed4:108': UNSURE, 'mixed4:178': UNSURE, 'mixed4:873': UNSURE,
   'rolling4:29': UNSURE, 'rolling4:115': UNSURE, 'rolling4:978': UNSURE,
   'rolling4:924': OLD_RANK,
@@ -445,6 +443,51 @@ test('两台新版主只有一个方向连得上、时长不一：不会一起�
         if (seconds * 1000 < ISOLATED - 2 * POLL) assert.equal(left.id, 'b', name);
       }
     }
+  }
+});
+
+test('谁都连不上 d、d 连得上别人（防火墙只放行出去的）：主冷启动之后 d 比过数据，照样跟它或让位；d 的更新就留着，不被盖掉', { skip: !!REPLAY }, () => {
+  const blocked = (seed: number) => {
+    const all = four(seed);
+    for (const n of ['a', 'b', 'c']) all.sim.blocked.add(`${n}>d`);
+    all.sim.run(MINUTE);
+    assert.deepEqual(all.sim.serving(), [all.a]);
+    return all;
+  };
+  for (let seed = 1; seed <= 5; seed++) {
+    for (const [name, off] of [['三台一起停', 'abc'], ['四台一起停', 'abcd']] as const) {
+      const { sim, a, d } = blocked(seed);
+      const had = a.disk.data!;
+      for (const id of off) sim.down(sim.node(id), 20_000, '断电');
+      sim.run(2 * MINUTE);
+      assert.deepEqual([sim.serving().map((n) => n.id), d.run?.following], [['a'], 'a'], `${name}，种子 ${seed}`);
+      assert.ok(exclusive(had, a.disk.data!) <= POLL);
+      // d 那边也算核对过了：之后 a 再重启就是普通的重启
+      sim.run(MINUTE);
+      assert.ok(!JSON.parse(a.disk.state!).history.some((r: { cold?: true }) => r.cold), name);
+      assert.deepEqual(sim.problems, []);
+    }
+    // 三台停了几小时，这期间只有 d 在服务：它们回来也不顶掉它，防火墙放开后留下的是它的数据
+    const { sim, a, b, c, d } = blocked(seed);
+    for (const n of [a, b, c]) sim.down(n, 3 * 60 * MINUTE, '断电');
+    sim.run(3 * 60 * MINUTE + 5 * MINUTE);
+    assert.ok(sim.serving().includes(d) && !sim.demotions.some((x) => x.from === 'd'));
+    const had = d.disk.data!;
+    sim.heal();
+    assert.ok(exclusive(had, sim.settle(2 * MINUTE)!.disk.data!) === 0);
+  }
+  // a 拿着换主之前的旧数据单独启动，它谁都问不到、别人都问得到它：在服务的主和它的入口都不理它
+  for (let seed = 1; seed <= 5; seed++) {
+    const { sim, a, b } = four(seed);
+    sim.down(a, Infinity, '关机');
+    sim.run(30 * MINUTE);
+    assert.deepEqual(sim.serving(), [b]);
+    const had = b.disk.data!;
+    for (const n of ['b', 'c', 'd']) sim.blocked.add(`a>${n}`);
+    a.bootAt = sim.now;
+    sim.run(10 * MINUTE);
+    assert.deepEqual([sim.demotions, sim.nodes.map((n) => n.run?.following)], [[], [null, null, 'b', 'b']]);
+    assert.ok(exclusive(had, b.disk.data!) === 0);
   }
 });
 

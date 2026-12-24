@@ -60,7 +60,9 @@ interface Runner {
   serving: boolean;
   /** 从主那里跟数据、或者没有主：跟的是谁 */
   following: string | null;
-  status(requester: string, now: number): NodeStatus;
+  /** accept：提问的那台说它比过数据了 */
+  status(requester: string, now: number, accept?: boolean): NodeStatus;
+  accepts(id: string, now: number): boolean;
   observe(status: NodeStatus, serving: boolean, now: number, askedAt: number): void;
   /** 问完一轮之后的决定；返回要做的事 */
   apply(now: number): { action: 'promote' } | { action: 'demote'; leader: string } | null;
@@ -106,6 +108,7 @@ class OldRunner implements Runner {
   }
   observe(status: NodeStatus, _serving: boolean, now: number, askedAt: number) { this.#peers.set(status.id, { status, seenAt: now, askedAt }); }
   pulled() {}
+  accepts() { return false; }
   stop() {}
   beat() {}
   woke() {}
@@ -161,7 +164,8 @@ class NewRunner implements Runner {
   get following() { return this.#e.role === 'follower' ? this.#e.leader : null; }
   get lone() { return this.#e.lone; }
   get failed() { return this.#e.failed; }
-  status(requester: string) { return this.#e.wire(requester); }
+  status(requester: string, _now?: number, accept?: boolean) { if (accept) this.#e.accepted(requester); return this.#e.wire(requester); }
+  accepts(id: string, now: number) { return this.#e.accepts(id, now); }
   observe(status: NodeStatus, serving: boolean, now: number, askedAt: number) { this.#now = now; this.#e.observe(status, serving, now, askedAt); }
   apply(now: number) {
     this.#now = now;
@@ -318,7 +322,7 @@ export class Sim {
     for (const p of this.nodes) {
       if (p === n || !p.run || !this.awake(p) || !this.linked(n, p)) continue;
       n.sawHealthy ||= !!p.disk.data && !(p.run instanceof NewRunner && p.run.failed);
-      n.answers.push([p.run.status(n.id, this.now), p.run.serving]);
+      n.answers.push([p.run.status(n.id, this.now, n.run!.accepts(p.id, this.now)), p.run.serving]);
     }
     // 有一台答得慢，这一轮就都晚用上：最多两次请求各等 2 秒（有连不上的才会等满）
     const cutOff = this.nodes.some((p) => p !== n && (!this.linked(n, p) || (p.run && !this.awake(p))));

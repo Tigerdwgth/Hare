@@ -953,6 +953,8 @@ class Net {
   /** 扮成旧版的节点：状态由这里答，/api/build 回 serving ? 200 : 503 */
   readonly legacy: Record<string, { status: NodeStatus; serving: boolean }> = {};
 
+  /** 谁都连不上它，它连得上别人 */
+  readonly deaf = new Set<string>();
   /** 连着旧版节点的连接；hungUp 里的已经断了，再用就出错 */
   readonly sockets = new Set<Duplex>();
   readonly hungUp = new Set<Duplex>();
@@ -965,7 +967,7 @@ class Net {
       net.servers[id] = http.createServer((req, res) => {
         const from = String(req.headers['x-hare-cluster'] ?? '').split('.')[0]!;
         const old = net.legacy[id];
-        if (net.cut.has(id) || net.cut.has(from) || (!net.running[id] && !old)) return void req.socket.destroy();
+        if (net.cut.has(id) || net.cut.has(from) || net.deaf.has(id) || (!net.running[id] && !old)) return void req.socket.destroy();
         if (old) {
           if (net.hungUp.has(req.socket)) return void req.socket.destroy();
           net.sockets.add(req.socket);
@@ -1136,6 +1138,29 @@ test('真 Cluster：主的状态文件断电时坏了，它单独服务的数据
     assert.equal(net.read('a'), 'v2');
     assert.deepEqual(net.exits, []);
     assert.match(net.logs.a!.join('\n'), /cluster-state\.json 读不了.*用上一份/);
+  } finally { net.close(); }
+});
+
+test('真 Cluster：谁都连不上 b、b 连得上别人：冷启动的主一直没问到过它，b 自己比过数据、说一声，就跟上了', async () => {
+  const net = await Net.of('a', 'b');
+  try {
+    net.write('a', 'v1');
+    net.start('a');
+    net.start('b');
+    await net.until('b 同步到数据', () => net.running.b?.lastSyncAt !== 0);
+    net.deaf.add('b');
+    net.stop('a');
+    net.stop('b');
+    await new Promise((r) => setTimeout(r, 3 * TIMING.failoverMs));
+    net.start('a');
+    await net.until('a 单独当主', () => !!net.running.a!.serving);
+    net.write('a', 'v2');
+    assert.deepEqual([(await net.ask('a', 'b')).role, (await net.ask('a', 'b')).unchecked], ['candidate', true]);
+    net.start('b');
+    await net.until('b 跟上 a', () => net.read('b') === 'v2');
+    await net.until('a 算核对过了', () => net.logs.a!.at(-1) === '数据和每台都核对过了');
+    assert.equal((await net.ask('a', 'b')).role, 'leader');
+    assert.deepEqual([net.exits, net.running.b!.leader], [[], 'a']);
   } finally { net.close(); }
 });
 

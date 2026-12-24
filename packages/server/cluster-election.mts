@@ -37,6 +37,8 @@ export interface NodeStatus {
   fresh?: boolean;
   /** 和另一台主比过数据、更旧而让了位，还没跟上新主：不能凭它的数据让在服务的主让位。 */
   lost?: boolean;
+  /** 已经在当主，但还没核对过提问的这台，所以 role 报的是 candidate。提问的可以自己比，比完告诉它（cluster-state.mts 的 accepts）。 */
+  unchecked?: boolean;
   /** 正在接任：relay 还没起好。 */
   promoting?: boolean;
   /** 上次接任失败了，数字越大失败得越多；没有就不报。 */

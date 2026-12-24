@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import type { ClusterConfig } from './cluster-config.mts';
 import { rankOf } from './cluster-config.mts';
 import type { History, Reign } from './cluster-history.mts';
-import { append, losesWrites, MAX_REIGNS, oldReignId } from './cluster-history.mts';
+import { append, compareHistory, losesWrites, MAX_REIGNS, oldReignId } from './cluster-history.mts';
 import type { Decision, NodeStatus, PeerView, Role, SelfState } from './cluster-election.mts';
 import { blockers, decide, isHealthy, isLone, isOld, isResuming, isSuccessor, liveHistory, quickRestartMs, reachablePeers } from './cluster-election.mts';
 
@@ -218,6 +218,20 @@ export class Election {
     }
     if (isOld(status) && status.role === 'follower' && status.leader === this.#leader && this.#last && (this.#ready || this.#fresh)) this.#kin.set(status.id, { reign: this.#last.id, at: now });
     this.#peers.set(status.id, { status: seen, seenAt: now, askedAt });
+  }
+
+  /**
+   * 要不要告诉 id「你的数据我比过了」：它在当主，还没问到过自己，数据不比自己的旧。它问得到自己的话用不着这句；
+   * 问不到的（防火墙只放行一个方向）没有这句就永远不让自己跟。自己的更新就不说，两边照旧各当各的。
+   */
+  accepts(id: string, now: number): boolean {
+    const status = reachablePeers(this.#cfg, this.#peers, now).find((p) => p.id === id);
+    return !!status?.unchecked && compareHistory(liveHistory(status), this.#claim() ?? [], this.#cfg) >= 0;
+  }
+
+  /** id 说它比过了：和自己问过它一样，可以让它看到自己是主。 */
+  accepted(id: string): void {
+    if (this.#role === 'leader' && this.ready) this.#cleared.add(id);
   }
 
   /** id 来取清单了：记在这一任里。 */
@@ -560,6 +574,7 @@ export class Election {
       ...(this.#state.lost && { lost: true }),
       ...(leads && this.#over.length && { over: [...this.#over] }),
       ...(leads && leaving && { leaving }),
+      ...(leading && this.ready && !leads && { unchecked: true }),
       ...(starting && { promoting: true }),
       ...(failed && { failed }),
     };
