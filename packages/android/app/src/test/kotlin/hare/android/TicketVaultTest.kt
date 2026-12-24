@@ -12,11 +12,15 @@ import kotlinx.serialization.builtins.serializer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.security.InvalidKeyException
+import java.security.ProviderException
+import java.security.UnrecoverableKeyException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
@@ -27,7 +31,18 @@ class TicketVaultTest {
 
     private val file by lazy { File(folder.root, "tickets.json") }
     private var key = newKey()
-    private val vault by lazy { TicketVault(jsonStore(file, emptyMap(), MapSerializer(String.serializer(), String.serializer()))) { key } }
+    private val vault by lazy { TicketVault(jsonStore(file, emptyMap(), MapSerializer(String.serializer(), String.serializer()))) { key() } }
+
+    /** What the system's key store does the next time it is asked for the key. */
+    private var failure: Exception? = null
+
+    private fun key(): SecretKey {
+        failure?.let {
+            failure = null
+            throw it
+        }
+        return key
+    }
 
     private fun newKey(): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
@@ -110,6 +125,43 @@ class TicketVaultTest {
         assertNull("with a lost key the user signs in again", token("a"))
         save("a", "second")
         assertEquals("second", token("a"))
+    }
+
+    /** The key store may fail for a moment. That is not a missing ticket, and nothing may be lost or left behind silently. */
+    @Test
+    fun aFailureOfTheKeyStoreIsReportedAndChangesNothing() = runBlocking {
+        save("a", "first")
+        fun fails(work: suspend () -> Unit) {
+            for (error in listOf(InvalidKeyException("Keystore operation failed"), UnrecoverableKeyException("no answer"), ProviderException("no answer"))) {
+                failure = error
+                assertThrows(KeyStoreTrouble::class.java) { runBlocking { work() } }
+            }
+        }
+        fails { vault.read("a") }
+        fails { vault.clear("a", "first") }
+        assertEquals("the user is told that signing out did not work, and can try again", "first", token("a"))
+        fails { vault.reject("a", "first") }
+        fails { save("a", "second") }
+        fails { vault.renew("a", "first", Ticket("second", "alice")) }
+        assertEquals("first", token("a"))
+        assertTrue(vault.has("a"))
+        vault.clear("a", "first")
+        assertFalse(vault.has("a"))
+    }
+
+    @Test
+    fun onlyAKeyThatIsOfNoUseIsGivenUp() {
+        assertTrue("invalidated: Android reports it without a cause", TicketVault.isLost(UnrecoverableKeyException("User changed or deleted their auth credentials")))
+        val noAnswer = UnrecoverableKeyException("Failed to obtain information about key").apply { initCause(Exception("System error")) }
+        assertFalse(TicketVault.isLost(noAnswer))
+    }
+
+    @Test
+    fun onlyWhatFitsIntoARequestIsATicket() {
+        for (token in listOf("", " ", "x\u00e9", "one\ntwo", "one two", "x".repeat(5000), "=x")) {
+            assertThrows(IllegalArgumentException::class.java) { Ticket(token, "alice") }
+        }
+        listOf("eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjF9.a-b_c", "abc+/==").forEach { assertEquals(it, Ticket(it, "alice").token) }
     }
 
     @Test

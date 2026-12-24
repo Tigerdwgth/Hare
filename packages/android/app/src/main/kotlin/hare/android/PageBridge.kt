@@ -24,8 +24,6 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
-import java.security.GeneralSecurityException
-import java.security.ProviderException
 
 /**
  * Answers the page's messages (packages/mobile-contract/bridge-v1.json) and sends it events.
@@ -120,10 +118,6 @@ class PageBridge(
         } catch (malformed: IllegalArgumentException) {
             failure("invalid")
         } catch (notStored: IOException) {
-            failure("invalid")
-        } catch (notEncrypted: GeneralSecurityException) {
-            failure("invalid")
-        } catch (keyStoreTrouble: ProviderException) {
             failure("invalid")
         }
         return buildJsonObject {

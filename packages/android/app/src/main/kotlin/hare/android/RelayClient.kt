@@ -1,6 +1,5 @@
 package hare.android
 
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -43,7 +42,7 @@ class RelayClient {
 
     private fun parseTicket(text: String): Ticket? = try {
         json.decodeFromString<Ticket>(text)
-    } catch (notFromARelay: SerializationException) {
+    } catch (notFromARelay: IllegalArgumentException) {
         null
     }
 

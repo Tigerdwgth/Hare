@@ -17,7 +17,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.IOException
 import java.security.GeneralSecurityException
-import java.security.ProviderException
 
 /** The app against the shared examples in packages/mobile-contract/bridge-v1.json. */
 class PageBridgeContractTest {
@@ -109,8 +108,11 @@ class PageBridgeContractTest {
             "appearance" to """{"theme":"dark","language":"en","background":"red"}""",
             "session.visible" to """{"machineId":"workbox"}""",
         ).forEach { (type, payload) -> assertEquals(type, invalid, send(type, payload)) }
+        // The notification service puts the ticket into a header later, where these would throw.
+        for (token in listOf("x\u00e9", "one\\ntwo", "")) assertEquals(token, invalid, send("ticket.set", """{"token":"$token","username":"alice"}"""))
+        assertNull(requests.ticket)
         assertEquals(emptyList<Any?>(), requests.seen)
-        listOf(IOException("disk full"), GeneralSecurityException("no key"), ProviderException("no key store")).forEach {
+        listOf(IOException("disk full"), KeyStoreTrouble(GeneralSecurityException("no key"))).forEach {
             requests.trouble = it
             assertEquals(it.message, invalid, send("ticket.set", """{"token":"x","username":"alice"}"""))
         }

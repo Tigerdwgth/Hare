@@ -237,10 +237,11 @@ class ServerPage(
     }
 
     override suspend fun hello(): Ticket? {
-        val ticket = app.tickets.read(server.id)
-        app.servers.opened(server, origin)
+        // Also when the ticket cannot be read now: the page then says so and offers another try.
         greeted = true
         silent = false
+        val ticket = app.tickets.read(server.id)
+        app.servers.opened(server, origin)
         recovering = false
         depth = 0
         signedIn = ticket != null

@@ -215,7 +215,7 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
     private fun open(server: Server, origin: ServerOrigin, session: SessionRef?) {
         opening?.cancel()
         opening = lifecycleScope.launch {
-            val signedIn = app.tickets.read(server.id) != null
+            val signedIn = app.tickets.has(server.id)
             closePage()
             page = ServerPage(this@MainActivity, app, server, origin, signedIn, session, host = this@MainActivity).also {
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) it.start()
