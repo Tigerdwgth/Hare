@@ -54,8 +54,8 @@ test('real component and HTTP relay: connect, reauthorize, retry a failed load a
   try {
     const project = { folderId: 'workbox', documentId: 'notes' };
     const button = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent === label);
-    const render = (key: string, connection: 'disconnected' | 'reauthorize') => act(async () =>
-      root.render(<FeishuEmbed key={key} project={project} connection={connection} url={wikiUrl}
+    const render = (key: string, connection?: 'connected' | 'disconnected' | 'reauthorize') => act(async () =>
+      root.render(<FeishuEmbed key={key} project={project} account={connection && { enabled: true, connection, machines: [], bindings: [] }} url={wikiUrl}
         name="Project notes" token={h.jwts.alice} onBack={() => { backed = true; }} />));
     await render('setup', 'disconnected');
     expect(embedRequests).toEqual([{ url: origin + '/', documentUrl: wikiUrl }]);
@@ -93,8 +93,18 @@ test('real component and HTTP relay: connect, reauthorize, retry a failed load a
     expect(host.querySelector('header button[aria-label="返回列表"]')).not.toBeNull();
     expect(componentFailure({ code: '-500', msg: 'load docs component error' }).code).toBe('embed_timeout');
     expect(returningProject()).toBeNull();
+    // The signature was refused before the account state was read for the first time, and the account connected in between.
+    await render('late');
+    await until('尚未连接飞书账号');
     h.relay.feishu.store.connect('alice', { access: 'demo', refresh: 'demo', expiresAt: 0, refreshExpiresAt: 0 });
-    h.relay.feishu.store.expire('alice');
+    const before = embedRequests.length;
+    await render('late', 'connected');
+    await until('重新授权飞书');
+    // The state it knows still says connected. Only reading the state again asks for another signature.
+    await act(async () => { await new Promise(r => setTimeout(r, 100)); });
+    expect(embedRequests.length - before).toBe(1);
+    await render('late', 'reauthorize');
+    expect(embedRequests.length - before).toBe(1);
     await render('expired', 'reauthorize');
     await until('重新授权飞书');
     expect(button('连接飞书')).toBeUndefined();
