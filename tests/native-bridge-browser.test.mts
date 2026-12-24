@@ -2,7 +2,7 @@
 // against packages/mobile-contract/bridge-v1.json. Its ticket and its shares live in this process, so they outlast the page the
 // way the app's own storage does. The address is plain http on another host: a page there has no navigator.clipboard.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test, type TestContext } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
@@ -108,10 +108,32 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
   test('Android: sign in, reload, use the clipboard, go back, take a share, sign out', async t => {
     const app = new StandInApp('android');
     const p = await openApp(t, app);
+    // The app's tests try the bridge on the page while the page uses it: each gets its own answers. Here the page connects, in a
+    // script it fetches on its own, after the probe has started and before the app has answered the probe.
+    const held = new Promise<string>(resolve => { p.page.on('Fetch.requestPaused', (e: { requestId: string }) => resolve(e.requestId)); });
+    const assets = path.join(h.dataDir, 'dist/assets');
+    const connects = readdirSync(assets).filter(name => /^shared-.*\.js$/.test(name) && readFileSync(path.join(assets, name), 'utf8').includes('hareNative'));
+    assert.equal(connects.length, 1);
+    await p.page.s('Fetch.enable', { patterns: [{ urlPattern: `*/assets/${connects[0]}` }] });
     await p.load();
-    // The app's tests try the bridge on the page while the page uses it: each gets its own answers
-    const probe = await p.page.evaluate('hareBridgeProbe()');
+    const requestId = await held;
+    await p.page.evaluate(`(() => {
+      const deliver = fromApp;
+      let pageConnected;
+      const connected = new Promise(resolve => { pageConnected = resolve; });
+      fromApp = text => {
+        if (JSON.parse(text).id === 'probe') { connected.then(() => deliver(text)); return; }
+        deliver(text);
+        pageConnected();
+      };
+    })()`);
+    const probing = p.page.evaluate('hareBridgeProbe()');
+    await p.page.evaluate('new Promise(requestAnimationFrame)');
+    await p.page.s('Fetch.continueRequest', { requestId });
+    const probe = await probing;
+    assert.equal(probe.error, null);
     assert.equal(JSON.parse(probe.reply).id, 'probe');
+    await p.page.s('Fetch.disable');
     await p.signIn('alice');
     assert.equal(app.ticket?.username, 'alice');
     const first = app.ticket.token;
