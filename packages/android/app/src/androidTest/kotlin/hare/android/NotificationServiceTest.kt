@@ -211,6 +211,42 @@ class NotificationServiceTest {
         assertNull(notice(build, PendingKind.PERMISSION))
     }
 
+    /** With six servers each has room for two. */
+    @Test
+    fun whatTheSummaryNamedGetsItsNotificationWhenThereIsRoom() {
+        val notes = SessionRef(relay.machineId, relay.sessionId)
+        runBlocking {
+            repeat(5) { Server.at(origin).copy(streams = true, notify = true).let { other -> app.servers.opened(other, origin) } }
+        }
+        try {
+            val server = watch()
+            val order = listOf(build, docs, notes)
+            order.forEach {
+                relay.put(it.sessionId, "permission")
+                waitForNotice(it, PendingKind.PERMISSION)
+            }
+            waitFor("the oldest to make room") { notice(build, PendingKind.PERMISSION) == null }
+            waitFor("the summary of all three") { summary(server)?.let(::title) == "3 sessions need you" }
+
+            // As the system does with one that is swiped away.
+            val swiped = waitForNotice(docs, PendingKind.PERMISSION)
+            app.getSystemService(NotificationManager::class.java).cancel(swiped.tag, swiped.id)
+            swiped.notification.deleteIntent.send()
+            assertEquals("without sound", Notification.GROUP_ALERT_SUMMARY, waitForNotice(build, PendingKind.PERMISSION).notification.groupAlertBehavior)
+            waitFor("the summary of two") { summary(server)?.let(::title) == "2 sessions need you" }
+
+            relay.put("docs", "question")
+            val key = PendingItem.key(docs, PendingKind.ASK)
+            waitFor("one only the summary shows") { summary(server)?.let(::title) == "3 sessions need you" && record(server)?.seen?.get(key)?.summarized == true }
+            assertNull(notice(docs, PendingKind.ASK))
+            checkNotNull(summary(server)).deleteIntent.send()
+            waitFor("all to go with the summary") { notices().none { it.id == Notices.ID_SESSION || it.id == Notices.ID_SUMMARY } }
+            assertEquals(false, record(server)?.seen?.get(key)?.wanted)
+        } finally {
+            relay.put(relay.sessionId, "idle")
+        }
+    }
+
     @Test
     @SdkSuppress(minSdkVersion = 33)
     fun theNamesInTheSettingsFollowTheLanguage() {

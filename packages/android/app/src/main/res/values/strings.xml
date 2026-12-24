@@ -64,6 +64,7 @@
     <string name="webview_outdated">Update Android System WebView</string>
     <string name="webview_outdated_hint">Hare needs version %1$d or later. This phone has %2$s. Update it in your app store, then open Hare again.</string>
 
+    <string name="not_stored">Not saved: Hare could not write to this phone\'s storage. It may be full.</string>
     <string name="link_unknown_server">This server is not on this phone.</string>
     <string name="share_failed">Hare could not read what you shared.</string>
     <string name="share_too_large">This is too much to share at once. The limit is 200 MB.</string>

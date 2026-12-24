@@ -5,15 +5,18 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -110,7 +113,15 @@ class NotificationLink(private val app: HareApp, private val id: String, private
                 network.first { it.moves != moves }
                 events.trySend(News.Moved)
             }
-            launch { app.blocked.drop(1).collect { events.trySend(News.BlockedOrAllowed) } }
+            launch { app.blocked.drop(1).collect { events.trySend(News.ShowAgain) } }
+            launch { app.servers.book.map { it.room }.distinctUntilChanged().drop(1).collect { events.trySend(News.ShowAgain) } }
+            // Swiping a group away reports every notification of it, and nothing may take their place in between.
+            launch {
+                app.alerts.touches.filter { it == id }.collectLatest {
+                    delay(SETTLE)
+                    events.trySend(News.ShowAgain)
+                }
+            }
         }
         try {
             handle(events, user, origin, ticket, plan)
@@ -126,8 +137,11 @@ class NotificationLink(private val app: HareApp, private val id: String, private
         /** The phone is on another network. */
         data object Moved : News
 
-        /** The user changed which notifications the phone lets through. */
-        data object BlockedOrAllowed : News
+        /**
+         * Other items of the same list may be shown now: the user changed which notifications the phone lets through, dealt
+         * with one, or has notifications from more or fewer servers.
+         */
+        data object ShowAgain : News
     }
 
     private suspend fun handle(events: Channel<News>, user: String, origin: ServerOrigin, ticket: Ticket, plan: RetryPlan): Ending {
@@ -139,8 +153,7 @@ class NotificationLink(private val app: HareApp, private val id: String, private
             val event = when (news) {
                 is News.FromRelay -> news.event
                 News.Moved -> return Ending.NETWORK_CHANGED
-                News.BlockedOrAllowed -> {
-                    // Waiting items that could not be shown can be now.
+                News.ShowAgain -> {
                     list?.let { take(it, user, sameConnection = true) }
                     continue
                 }
@@ -173,22 +186,33 @@ class NotificationLink(private val app: HareApp, private val id: String, private
         }
     }
 
-    private suspend fun take(list: NotifyMessage.Snapshot, user: String, sameConnection: Boolean) {
+    private val ServerBook.room: Int get() = noticeRoom(servers.count { it.watched })
+
+    /** Remembers the relay's list and brings the shade in line with it. The servers do so in turn, no faster than Android goes along. */
+    suspend fun take(list: NotifyMessage.Snapshot, user: String, sameConnection: Boolean) = app.notices.turn.withLock {
+        val pause = (PAUSE_EACH * compare(list, user, sameConnection)).coerceAtMost(LONGEST_PAUSE)
+        awake.hold(pause + HANDLE_LIMIT)
+        delay(pause)
+    }
+
+    /** Returns how many notifications are new or changed. */
+    private suspend fun compare(list: NotifyMessage.Snapshot, user: String, sameConnection: Boolean): Int {
         val now = System.currentTimeMillis()
-        val server = app.servers.current()[id] ?: return
+        val book = app.servers.current()
+        val server = book[id] ?: return 0
         app.alerts.read(id)?.let { if (it.username != user) app.notices.clear(id) }
         val viewed = app.viewing?.takeIf { it.server == id }?.session
         // Since the last connection the system may have taken notifications away, which it does not tell the app. Not asked
         // more often: the system lists a new notification only a moment after it was posted.
         val shown = if (sameConnection) null else app.notices.shown(id)
         val blocked = app.blocked.value
-        var posts = emptyList<AlertPost>()
+        lateinit var outcome: AlertRecord.Outcome
         // Written down before it is shown: when the app ends in between, what is missing in the shade comes back without sound.
         app.alerts.update(id) { last ->
             val record = last?.takeIf { it.username == user } ?: AlertRecord(user, heardAt = now)
-            (shown?.let(record::withShade) ?: record).next(list.items, now, sameConnection, viewed, blocked).also { posts = it.posts }.record
+            (shown?.let(record::withShade) ?: record).next(list.items, now, sameConnection, viewed, book.room, blocked).also { outcome = it }.record
         }
-        app.notices.show(server, list.items, posts)
+        return app.notices.show(server, list.items, outcome)
     }
 
     /** Relays from before this connection answer 401 too, so only the relay's word on the ticket itself counts. */
@@ -216,6 +240,18 @@ class NotificationLink(private val app: HareApp, private val id: String, private
         /** From the first try to the first list, in milliseconds. */
         const val CONNECT_LIMIT = 30_000L
         const val HANDLE_LIMIT = 2_000L
+
+        /**
+         * After each notification, in milliseconds. From an app with more than five in a second Android drops the changes of
+         * those it shows, a summary that is to sound for example. It also takes them away a moment later than it is told.
+         */
+        const val PAUSE_EACH = 250L
+
+        /** Enough after any number of them, and shorter than [HANDLE_LIMIT]: the phone must not fall asleep meanwhile. */
+        const val LONGEST_PAUSE = 1_500L
+
+        /** After the user dealt with a notification, in milliseconds. */
+        const val SETTLE = 500L
         const val HEARTBEAT_GRACE = 60_000L
 
         /** The first pause before the stored ticket is read again, in milliseconds. It doubles this many times. */

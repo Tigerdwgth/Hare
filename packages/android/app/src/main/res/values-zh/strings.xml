@@ -61,6 +61,7 @@
     <string name="webview_outdated">请更新 Android System WebView</string>
     <string name="webview_outdated_hint">Hare 需要 %1$d 或更高版本，这台手机上是 %2$s。请在应用商店更新它，再重新打开 Hare。</string>
 
+    <string name="not_stored">没有存上：Hare 写不进手机的存储，可能是满了。</string>
     <string name="link_unknown_server">这台手机上没有这个服务器。</string>
     <string name="share_failed">Hare 读不到你分享的内容。</string>
     <string name="share_too_large">一次分享得太多了，最多 200 MB。</string>

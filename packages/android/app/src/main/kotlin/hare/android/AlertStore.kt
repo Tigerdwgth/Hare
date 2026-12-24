@@ -2,6 +2,7 @@ package hare.android
 
 import androidx.datastore.core.DataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -18,6 +19,9 @@ import java.io.IOException
 class AlertStore(private val file: DataStore<Map<String, AlertRecord>>) {
     private val memory = MutableStateFlow<Map<String, AlertRecord>?>(null)
     private val turn = Mutex()
+
+    /** The servers whose notifications the user has just dealt with; see [touched]. */
+    val touches = MutableSharedFlow<String>()
 
     /** Starts once something has asked for a record. */
     val records: Flow<Map<String, AlertRecord>> = memory.filterNotNull()
@@ -47,7 +51,10 @@ class AlertStore(private val file: DataStore<Map<String, AlertRecord>>) {
     fun heard(server: String, now: Long) = memory.update { all -> all?.get(server)?.let { all + (server to it.copy(heardAt = now)) } ?: all }
 
     /** The user swiped or tapped notifications away; see [AlertRecord.dismissed] and [AlertRecord.opened]. */
-    suspend fun touched(server: String, change: (AlertRecord) -> AlertRecord) = write { all -> all[server]?.let { all + (server to change(it)) } ?: all }
+    suspend fun touched(server: String, change: (AlertRecord) -> AlertRecord) {
+        write { all -> all[server]?.let { all + (server to change(it)) } ?: all }
+        touches.emit(server)
+    }
 
     /** The record [from] becomes part of the record [to], and so does what is known about its notifications. */
     suspend fun move(from: String, to: String) = write { all -> all[from]?.takeIf { to !in all }?.let { all + (to to it) } ?: all }

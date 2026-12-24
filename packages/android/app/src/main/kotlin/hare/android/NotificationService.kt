@@ -123,22 +123,25 @@ class RestartReceiver : BroadcastReceiver() {
     }
 }
 
-/** Android tells it that the user swiped a notification away. */
+/** Android tells it that the user swiped a notification away, or the summary with all of them. */
 class DismissReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val (server, key) = checkNotNull(intent.data).schemeSpecificPart.split(' ', limit = 2)
+        val about = checkNotNull(intent.data).schemeSpecificPart.split(' ', limit = 2)
         val app = context.applicationContext as HareApp
         val pending = goAsync()
         app.scope.launch {
-            app.alerts.touched(server) { it.dismissed(key) }
+            app.alerts.touched(about.first()) { record -> about.getOrNull(1)?.let(record::dismissed) ?: record.opened(null) }
             pending.finish()
         }
     }
 
     companion object {
-        /** What it is about is in the address, because Android tells two of these apart by that. */
-        fun intent(context: Context, server: String, key: String): PendingIntent = PendingIntent.getBroadcast(
-            context, 0, Intent(context, DismissReceiver::class.java).setData(Uri.fromParts("hare", "$server $key", null)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        /**
+         * What it is about is in the address, because Android tells two of these apart by that.
+         * @param key null for the summary
+         */
+        fun intent(context: Context, server: String, key: String?): PendingIntent = PendingIntent.getBroadcast(
+            context, 0, Intent(context, DismissReceiver::class.java).setData(Uri.fromParts("hare", listOfNotNull(server, key).joinToString(" "), null)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
 }

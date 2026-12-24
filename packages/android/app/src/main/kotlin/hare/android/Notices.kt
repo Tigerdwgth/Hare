@@ -9,10 +9,14 @@ import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
+import kotlinx.coroutines.sync.Mutex
 
 /** Everything Hare shows in the notification shade. Its texts name sessions and machines, never what is said in them. */
 class Notices(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
+
+    /** Whoever calls [show] holds it, and lets go when Android has caught up. */
+    val turn = Mutex()
 
     enum class Channel(val id: String, @param:StringRes val label: Int, val importance: Int) {
         PERMISSION("permission", R.string.channel_permission, NotificationManager.IMPORTANCE_HIGH),
@@ -45,25 +49,26 @@ class Notices(private val context: Context) {
         settings(kind)?.let { it.importance >= NotificationManager.IMPORTANCE_DEFAULT && (it.sound != null || it.shouldVibrate()) } == true
 
     /**
-     * Brings the shade in line with a server's list: takes away what is no longer in it and adds [posts]. Several new ones
-     * make one sound together, which then comes from the summary of their group.
+     * Brings the shade in line with a server's list and what [outcome] says about it. Several new items make one sound
+     * together, which then comes from the summary of their group. Returns how many notifications
+     * are new or changed.
      */
-    fun show(server: Server, items: List<PendingItem>, posts: List<AlertPost>) {
-        val listed = items.associateBy { it.key }
-        val before = shown(server.id)
-        for (key in before - listed.keys) manager.cancel(tag(server.id, key), ID_SESSION)
-        val sound = Sound.of(posts, ::audible)
-        for ((item) in posts) manager.notify(tag(server.id, item.key), ID_SESSION, session(server, item, silent = item != sound?.alone))
+    fun show(server: Server, items: List<PendingItem>, outcome: AlertRecord.Outcome): Int {
+        val listed = items.associateBy { it.key }.filterKeys { outcome.record.seen[it]?.shown == true }
+        val gone = shown(server.id).filter { outcome.record.seen[it]?.posted != true }
+        for (key in gone) manager.cancel(tag(server.id, key), ID_SESSION)
 
-        val now = (before intersect listed.keys) + posts.map { it.item.key }
+        val sound = Sound.of(outcome.posts, ::audible)
         val together = sound?.takeIf { it.alone == null }
+        // Before the others: from an app that has just posted many, Android drops a change of one it already shows.
         when {
-            now.isEmpty() -> manager.cancel(server.id, ID_SUMMARY)
-            posts.isNotEmpty() || now != before -> {
-                val shown = listed.filterKeys { it in now }.values
-                manager.notify(server.id, ID_SUMMARY, summary(server, shown, together?.kind ?: shown.minOf { it.kind }, silent = together == null))
-            }
+            listed.isEmpty() -> manager.cancel(server.id, ID_SUMMARY)
+            outcome.posts.isNotEmpty() || outcome.changed ->
+                manager.notify(server.id, ID_SUMMARY, summary(server, listed.values, together?.kind ?: listed.values.minOf { it.kind }, silent = together == null))
         }
+        val posts = outcome.posts.filter { it.own }
+        for ((item) in posts) manager.notify(tag(server.id, item.key), ID_SESSION, session(server, item, silent = item != sound?.alone))
+        return posts.size + if (outcome.posts.isNotEmpty() || outcome.changed) 1 else 0
     }
 
     /** Takes away all notifications about sessions of this server. */
@@ -94,16 +99,19 @@ class Notices(private val context: Context) {
     private fun summary(server: Server, items: Collection<PendingItem>, kind: PendingKind, silent: Boolean): Notification {
         val title = context.resources.getQuantityString(R.plurals.notice_sessions, items.size, items.size)
         val lines = NotificationCompat.InboxStyle().setBigContentTitle(title).setSummaryText(server.name)
-        items.forEach { lines.addLine(it.title) }
+        // Android shows no more lines than that, and a relay may list thousands of items.
+        val first = items.sortedWith(MOST_URGENT_FIRST).take(LINES)
+        first.forEach { lines.addLine(it.title) }
         return builder(Channel.of(kind))
             .setContentTitle(title)
-            .setContentText(items.joinToString { it.title })
+            .setContentText(first.joinToString { it.title })
             .setStyle(lines)
             .setGroup(server.id)
             .setGroupSummary(true)
             .setSilent(silent)
             .setAutoCancel(true)
             .setContentIntent(open(OpenLink(server.id, session = null)))
+            .setDeleteIntent(DismissReceiver.intent(context, server.id, key = null))
             .build()
     }
 
@@ -163,6 +171,7 @@ class Notices(private val context: Context) {
         const val ID_SUMMARY = 3
         const val ID_SIGN_IN = 4
         const val ID_TEST = 5
+        private const val LINES = 6
     }
 }
 
