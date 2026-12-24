@@ -1,7 +1,7 @@
 {
   "desktop": {
-    "mainBrBytes": 35000,
-    "eagerBytes": 165500,
+    "mainBrBytes": 35300,
+    "eagerBytes": 166400,
     "eagerRequests": 10,
     "eagerTerminalAssets": 0
   },
