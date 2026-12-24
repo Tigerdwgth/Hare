@@ -16,11 +16,19 @@ settings:
     MARKETING_VERSION: ${HARE_VERSION}
     CURRENT_PROJECT_VERSION: ${HARE_BUILD}
 
+packages:
+  HareMenuBar:
+    path: ../menubar-macos
+
 targets:
   Hare:
     type: application
     platform: iOS
     sources: [Hare]
+    dependencies:
+      # 与菜单栏共用的登录票存取
+      - package: HareMenuBar
+        product: HareTicketStore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(HARE_BUNDLE_ID)$(HARE_BUNDLE_SUFFIX)
@@ -39,6 +47,10 @@ targets:
         buildPhase: resources
     dependencies:
       - target: Hare
+      # app 里已经链了一份，测试用那一份
+      - package: HareMenuBar
+        product: HareTicketStore
+        link: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(HARE_BUNDLE_ID).tests
