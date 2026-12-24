@@ -195,8 +195,7 @@ class NotificationServiceTest {
         device.openNotification()
         waitFor("it to go") {
             // Again when the shade was still opening.
-            // As slowly as a person: a busy emulator draws no frame in the middle of a quicker swipe, and the notification stays.
-            device.wait(Until.findObject(By.textStartsWith("build ")), 1000)?.visibleCenter?.let { device.swipe(device.displayWidth / 10, it.y, device.displayWidth * 9 / 10, it.y, 50) }
+            device.wait(Until.findObject(By.textStartsWith("build ")), 1000)?.visibleCenter?.let { flick(device.displayWidth / 10, device.displayWidth * 9 / 10, it.y) }
             Thread.sleep(1000)
             notice(build, PendingKind.PERMISSION) == null
         }

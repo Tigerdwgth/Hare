@@ -4,7 +4,10 @@ import android.Manifest
 import android.app.NotificationManager
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.SystemClock
 import android.service.notification.StatusBarNotification
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityEvent
 import androidx.datastore.dataStoreFile
 import androidx.test.platform.app.InstrumentationRegistry
@@ -89,6 +92,25 @@ data class LiveRelay(
 fun screenshot(name: String) {
     val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: app.getExternalFilesDir("pictures")?.path
     File(directory, "$name.png").outputStream().use { instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
+}
+
+/**
+ * Flicks sideways as a finger does, in a fifth of a second. UiDevice.swipe waits until every touch has been dealt with: on a slow
+ * emulator it creeps along for seconds and stops before it lets go, and Android puts a notification back that is let go like that.
+ */
+fun flick(from: Int, to: Int, y: Int) {
+    val start = SystemClock.uptimeMillis()
+    fun touch(action: Int, part: Int) {
+        val at = start + part * 10L
+        SystemClock.sleep(maxOf(0, at - SystemClock.uptimeMillis()))
+        val event = MotionEvent.obtain(start, at, action, from + (to - from) * part / 20f, y.toFloat(), 0)
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        check(instrumentation.uiAutomation.injectInputEvent(event, false))
+        event.recycle()
+    }
+    touch(MotionEvent.ACTION_DOWN, 0)
+    for (part in 1..20) touch(MotionEvent.ACTION_MOVE, part)
+    touch(MotionEvent.ACTION_UP, 20)
 }
 
 fun waitFor(what: String, condition: () -> Boolean) {

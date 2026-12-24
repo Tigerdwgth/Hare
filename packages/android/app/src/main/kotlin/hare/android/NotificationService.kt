@@ -138,10 +138,13 @@ class DismissReceiver : BroadcastReceiver() {
     companion object {
         /**
          * What it is about is in the address, because Android tells two of these apart by that.
+         * In the foreground queue: the other one can be behind by half a minute, after a restart of the phone for example.
          * @param key null for the summary
          */
         fun intent(context: Context, server: String, key: String?): PendingIntent = PendingIntent.getBroadcast(
-            context, 0, Intent(context, DismissReceiver::class.java).setData(Uri.fromParts("hare", listOfNotNull(server, key).joinToString(" "), null)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            context, 0,
+            Intent(context, DismissReceiver::class.java).setData(Uri.fromParts("hare", listOfNotNull(server, key).joinToString(" "), null)).addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
 }
