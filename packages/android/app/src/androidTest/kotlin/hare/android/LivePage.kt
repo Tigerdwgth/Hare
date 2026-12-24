@@ -192,6 +192,8 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
     fun enter(command: String) {
         tap(COMPOSER)
         waitForPage("the focus", "document.activeElement === $COMPOSER")
+        // While it opens, Android connects the keyboard anew and drops what was typed before.
+        waitFor("the keyboard") { keyboardHeight() > 0 }
         type(command)
         waitForPage("the typed command", "$COMPOSER.value === ${JsonPrimitive(command)}")
         tap("document.querySelector('.mobile-terminal-keys [aria-label^=\"Send the text\"]')")
