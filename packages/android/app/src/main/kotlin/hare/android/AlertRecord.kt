@@ -67,9 +67,7 @@ data class AlertRecord(
         val last = seen[item.key]?.soundedAt ?: return false
         return now - last in 0 until COOLDOWN.inWholeMilliseconds
     }
-
-    private companion object {
-        val COOLDOWN = 30.seconds
-        val MEMORY = 1.days
-    }
 }
+
+private val COOLDOWN = 30.seconds
+private val MEMORY = 1.days
