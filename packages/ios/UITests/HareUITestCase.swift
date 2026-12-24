@@ -22,8 +22,7 @@ class HareUITestCase: XCTestCase {
     let field = app.textFields["server-address"]
     assertAppears(field)
     // Behind the old text: a tap on it would put the cursor in the middle.
-    field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
-    assertAppears(app.keyboards.firstMatch)
+    bringUpKeyboard { field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap() }
     field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + address)
     XCTAssertTrue(becomes(field, "value == %@", address), field.debugDescription)
     field.typeText("\n")
@@ -107,8 +106,19 @@ class HareUITestCase: XCTestCase {
   }
 
   func type(_ text: String, into field: XCUIElement) {
-    field.tap()
+    bringUpKeyboard { field.tap() }
     field.typeText(text)
+  }
+
+  /// On a busy test machine the simulator's keyboard sometimes gives up on its way in and takes the focus with it. A person
+  /// would tap again.
+  func bringUpKeyboard(tap: () -> Void, line: UInt = #line) {
+    let keyboard = app.keyboards.firstMatch
+    for _ in 0..<4 {
+      tap()
+      if keyboard.waitForExistence(timeout: 15) { return }
+    }
+    assertAppears(keyboard, line: line)
   }
 
   func assertAppears(_ element: XCUIElement, line: UInt = #line) {
