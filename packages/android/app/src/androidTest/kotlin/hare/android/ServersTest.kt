@@ -277,7 +277,7 @@ class ServersTest {
         assertEquals(entry, merged.current)
         assertEquals(relay.username, merged.username)
         assertNotEquals("the record of the open page stays", first.id, merged.id)
-        assertNull("the other record's ticket is gone", savedTicket(first))
+        waitFor("the other record's ticket to go") { savedTicket(first) == null }
         assertNotNull(savedTicket(merged))
         live.openSession(relay)
 
