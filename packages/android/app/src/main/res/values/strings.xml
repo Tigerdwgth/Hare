@@ -21,6 +21,7 @@
     <string name="confirm_title">Use %1$s?</string>
     <string name="confirm_action">Use this address</string>
     <string name="origin_moved">The server sends you on to %1$s. Continue only if you know this address: you will sign in there.</string>
+    <string name="origin_moved_signed_in">The server sends you on to %1$s. Continue only if this address is yours: your sign-in is sent there right away.</string>
     <string name="origin_plain">The connection to %1$s is not encrypted, and this is not a Tailscale address. Others on the same network or on the way can read your password and everything in your terminals.</string>
     <string name="certificate_not_trusted">This phone does not trust the certificate of this server, so the app does not connect.</string>
     <string name="unreachable_hint">Check that the server is running. If you reach it through Tailscale, is Tailscale on?</string>
@@ -33,6 +34,13 @@
     <string name="silent_title">%1$s does not know this app</string>
     <string name="silent_hint">It may be an older version of Hare, or not Hare at all. You can still use its page, but the page then keeps your sign-in itself instead of in the phone\'s secure storage, and the app cannot notify you.</string>
     <string name="silent_continue">Use the page anyway</string>
+
+    <string name="join_title">Is this the same server?</string>
+    <string name="join_claim">The server of this page says it is one you already have, at another address. This page is from:</string>
+    <string name="join_other">The one you already have:</string>
+    <string name="join_hint">If you join them, one sign-in is used for all these addresses and sent to each of them. Do this only if all of them are yours.</string>
+    <string name="join_action">Join</string>
+    <string name="join_keep_apart">Keep apart</string>
 
     <string name="servers_title">Servers</string>
     <string name="server_open">Open now</string>

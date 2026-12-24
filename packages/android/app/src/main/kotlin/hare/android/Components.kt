@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -47,10 +48,13 @@ fun MessageScreen(title: String, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-/** Why the app asks before it uses [origin]. */
+/**
+ * Why the app asks before it uses [origin].
+ * @param signedIn the app holds a sign-in for this server and gives it to the page at [origin]
+ */
 @Composable
-fun OriginWarnings(origin: ServerOrigin, moved: Boolean) {
-    if (moved) Text(stringResource(R.string.origin_moved, origin.text))
+fun OriginWarnings(origin: ServerOrigin, moved: Boolean, signedIn: Boolean = false) {
+    if (moved) Text(stringResource(if (signedIn) R.string.origin_moved_signed_in else R.string.origin_moved, origin.text))
     if (origin.readableOnTheWay) Text(stringResource(R.string.origin_plain, origin.text), color = MaterialTheme.colorScheme.error)
 }
 
@@ -66,3 +70,28 @@ fun ConfirmDialog(title: String, action: String, onConfirm: () -> Unit, onDismis
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
+
+/** [server] claims to be [known]. Any server can, so both are shown with all their addresses, and only the user can say yes. */
+@Composable
+fun JoinDialog(server: Server, known: Server, onJoin: () -> Unit, onKeepApart: () -> Unit) {
+    AlertDialog(
+        // Not by a touch beside it: the answer lasts.
+        onDismissRequest = {},
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
+        title = { Text(stringResource(R.string.join_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.join_claim))
+                Addresses(server)
+                Text(stringResource(R.string.join_other))
+                Addresses(known)
+                Text(stringResource(R.string.join_hint))
+            }
+        },
+        confirmButton = { TextButton(onClick = onJoin, modifier = Modifier.testTag("join")) { Text(stringResource(R.string.join_action)) } },
+        dismissButton = { TextButton(onClick = onKeepApart, modifier = Modifier.testTag("keep-apart")) { Text(stringResource(R.string.join_keep_apart)) } },
+    )
+}
+
+@Composable
+private fun Addresses(server: Server) = server.origins.forEach { Text(it.text, fontWeight = FontWeight.Bold) }

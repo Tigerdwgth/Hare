@@ -85,6 +85,29 @@ class NotificationsTest {
         waitFor("the tapped notification to go") { notice(docs, PendingKind.ASK) == null }
     }
 
+    /** The user adds a second address of a server whose notifications are on. */
+    @Test
+    fun whatWaitsStaysWhenTwoRecordsBecomeOne() = watched { live, first ->
+        relay.put("docs", "question")
+        val key = PendingItem.key(docs, PendingKind.ASK)
+        waitForNotice(docs, PendingKind.ASK)
+        val sounded = record(first)?.seen?.get(key)?.soundedAt
+        assertNotNull(sounded)
+        live.onActivity { it.add() }
+        live.connect(relay.entryOrigin)
+        live.evaluate("localStorage.clear()")
+        live.reopen()
+        live.signIn(relay)
+        live.tapTag("join")
+        waitFor("one record") { savedServers().size == 1 }
+        val joined = savedServers().single()
+        waitForLink(joined, LinkState.CONNECTED)
+        waitFor("the notification under the new record") { notice(docs, PendingKind.ASK)?.tag?.startsWith(joined.id) == true }
+        assertEquals("no second sound", sounded, record(joined)?.seen?.get(key)?.soundedAt)
+        relay.put("build", "question")
+        waitForNotice(build, PendingKind.ASK)
+    }
+
     @Test
     fun signingOutOnThePageEndsTheConnection() = watched { live, server ->
         fun sendTest() = relay.api("POST", "/api/notify/test", relay.login(), """{"channel":"app"}""").first

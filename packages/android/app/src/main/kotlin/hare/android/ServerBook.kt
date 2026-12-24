@@ -22,6 +22,8 @@ data class Server(
     val streams: Boolean = false,
     /** The user turned notifications on. */
     val notify: Boolean = false,
+    /** Records that say they are this server too, but the user said no. */
+    val apartFrom: Set<String> = emptySet(),
 ) {
     val name: String get() = label ?: current.name
 
@@ -58,30 +60,46 @@ data class ServerBook(val servers: List<Server> = emptyList(), val last: String?
         return ServerBook(if (saved in servers) servers.map { if (it.id == server.id) updated else it } else servers + updated, last = server.id)
     }
 
-    /**
-     * The relay said who it is. Other records of the same server and user are the same server at another address, so they
-     * become one. The record of the open page stays: the page and its ticket belong to it.
-     */
-    fun identified(id: String, info: ServerInfo): ServerBook {
-        val open = get(id) ?: return this
-        val (same, others) = servers.partition { it.id == id || (it.serverId == info.serverId && it.username == info.username) }
-        val merged = open.copy(
-            label = open.label ?: same.firstNotNullOfOrNull { it.label },
+    private fun changed(id: String, change: (Server) -> Server) = copy(servers = servers.map { if (it.id == id) change(it) else it })
+
+    /** The page of this record said who its server is. That is only its word, so it changes no other record. */
+    fun identified(id: String, info: ServerInfo): ServerBook = changed(id) {
+        it.copy(
             serverId = info.serverId,
             username = info.username,
-            origins = (open.origins + same.flatMap { it.origins }).distinct(),
             entries = info.entries.mapNotNull(ServerOrigin::parse).distinct().take(MAX_ENTRIES),
             streams = NOTIFY_STREAM in info.features,
-            notify = same.any { it.notify },
         )
-        // It takes the place of the first of them, and nothing before that one goes away.
-        return copy(servers = others.toMutableList().apply { add(servers.indexOf(same.first()), merged) })
     }
 
-    fun renamed(id: String, label: String): ServerBook =
-        copy(servers = servers.map { if (it.id == id) it.copy(label = label.trim().ifEmpty { null }) else it })
+    /** Another record with the same server and user: the same server at another address, or one that only claims to be it. */
+    fun twinOf(id: String): Server? {
+        val one = get(id)?.takeIf { it.serverId != null } ?: return null
+        return servers.find { it.id != id && it.serverId == one.serverId && it.username == one.username && it.id !in one.apartFrom && id !in it.apartFrom }
+    }
 
-    fun notifying(id: String, on: Boolean): ServerBook = copy(servers = servers.map { if (it.id == id) it.copy(notify = on) else it })
+    fun keptApart(id: String, other: String): ServerBook = changed(id) { it.copy(apartFrom = it.apartFrom + other) }
+
+    /**
+     * The user said that both records are one server: from now on one sign-in goes to the addresses of both. [id] stays, the
+     * record of the open page, because the page and its ticket belong to it.
+     */
+    fun joined(id: String, other: String): ServerBook {
+        val open = get(id) ?: return this
+        val absorbed = get(other) ?: return this
+        val both = open.copy(
+            label = open.label ?: absorbed.label,
+            origins = (open.origins + absorbed.origins).distinct(),
+            notify = open.notify || absorbed.notify,
+            apartFrom = open.apartFrom + absorbed.apartFrom,
+        )
+        // It takes the place of the first of the two.
+        return copy(servers = servers.map { if (it == open || it == absorbed) both else it }.distinct(), last = if (last == other) id else last)
+    }
+
+    fun renamed(id: String, label: String): ServerBook = changed(id) { it.copy(label = label.trim().ifEmpty { null }) }
+
+    fun notifying(id: String, on: Boolean): ServerBook = changed(id) { it.copy(notify = on) }
 
     fun without(id: String): ServerBook = ServerBook(servers.filter { it.id != id }, last.takeIf { it != id })
 }

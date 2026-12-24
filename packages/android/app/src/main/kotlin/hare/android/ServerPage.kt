@@ -259,10 +259,8 @@ class ServerPage(
     }
 
     override suspend fun identify(info: ServerInfo) {
-        // Any server can claim any serverId. Records become one only around a sign-in of this user at this address, and the
-        // tickets of the other records are dropped, never handed to this page.
         if (app.tickets.read(server.id)?.username != info.username) return
-        app.servers.identified(server.id, info, app.tickets::forget)
+        app.servers.identified(server.id, info)
     }
 
     override fun show(appearance: Appearance) {

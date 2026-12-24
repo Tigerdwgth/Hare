@@ -62,7 +62,7 @@ fun ServerPageScreen(page: ServerPage, saved: Server?, actions: ServerPageAction
             SwitchServerButton(actions)
         }
         is ServerPage.Phase.Moved -> MessageScreen(stringResource(R.string.confirm_title, phase.to.text)) {
-            OriginWarnings(phase.to, moved = true)
+            OriginWarnings(phase.to, moved = true, signedIn = page.signedIn)
             Button(onClick = { actions.useEntry(server, phase.to) }, modifier = Modifier.testTag("confirm")) { Text(stringResource(R.string.confirm_action)) }
             SwitchServerButton(actions)
         }

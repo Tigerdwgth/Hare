@@ -33,43 +33,60 @@ class ServerBookTest {
     }
 
     @Test
-    fun theSameServerAndUserBecomeOneRecordUnderTheOpenPage() {
+    fun aPageSpeaksOnlyForItsOwnRecord() {
+        val known = server("a", plain, "cluster", "alice").copy(label = "Work", notify = true, streams = true)
+        val book = ServerBook(listOf(known, server("b", https)), last = "b")
+        val after = book.identified("b", info(entries = listOf("https://laptop-a.example.com", "not an address", "https://laptop-a.example.com/")))
+        assertEquals("whoever claims to be a server of the user gets nothing from it", known, after["a"])
+        assertEquals(server("b", https, "cluster", "alice").copy(entries = listOf(third)), after["b"])
+        assertEquals(book, book.identified("gone", info()))
+        assertEquals("b", after.twinOf("a")?.id)
+        assertEquals("a", after.twinOf("b")?.id)
+    }
+
+    @Test
+    fun anotherUserOrAnotherServerIsNoTwin() {
+        val book = ServerBook(listOf(server("a", plain, "cluster", "bob"), server("x", third, "other", "alice"), server("n", https), server("b", https)))
+        assertNull(book.identified("b", info()).twinOf("b"))
+        assertNull("two that have not said who they are", book.twinOf("n"))
+        assertEquals("the user of a record may change", "a", book.identified("b", info(username = "bob")).twinOf("b")?.id)
+    }
+
+    @Test
+    fun theUserMakesTwoRecordsOneUnderTheOpenPage() {
         val book = ServerBook(
-            listOf(server("a", plain, "cluster", "alice").copy(label = "Work"), server("x", third, "other", "alice"), server("b", https)),
+            listOf(server("a", plain, "cluster", "alice").copy(label = "Work"), server("x", third, "other", "alice"), server("b", https, "cluster", "alice")),
             last = "a",
         )
-        val merged = book.identified("b", info(entries = listOf("https://laptop-a.example.com", "not an address", "https://laptop-a.example.com/")))
-        assertEquals(listOf("b", "x"), merged.servers.map { it.id })
-        val one = merged.servers.first()
+        val joined = book.joined("b", "a")
+        assertEquals(listOf("b", "x"), joined.servers.map { it.id })
+        assertEquals("b", joined.last)
+        val one = joined.servers.first()
         assertEquals("Work", one.label)
         assertEquals(listOf(https, plain), one.origins)
         assertEquals(https, one.current)
-        assertEquals(listOf(third), one.entries)
-        assertEquals(listOf(plain, third), one.othersThan(https))
+        assertEquals(book, book.joined("b", "gone"))
+        assertEquals(book, book.joined("gone", "b"))
     }
 
     @Test
-    fun anotherUserOrAnotherServerStaysApart() {
-        val book = ServerBook(listOf(server("a", plain, "cluster", "bob"), server("x", third, "other", "alice"), server("n", https), server("b", https)))
-        assertEquals(listOf("a", "x", "n", "b"), book.identified("b", info()).servers.map { it.id })
-        assertEquals(book, book.identified("gone", info()))
-    }
-
-    @Test
-    fun aRecordFollowsTheUserWhoSignsIn() {
-        val book = ServerBook(listOf(server("a", plain, "cluster", "alice"), server("b", https, "cluster", "bob")))
-        val merged = book.identified("a", info(username = "bob"))
-        assertEquals(listOf("a"), merged.servers.map { it.id })
-        assertEquals("bob", merged.servers.single().username)
+    fun recordsTheUserKeepsApartStayApart() {
+        val book = ServerBook(listOf(server("a", plain, "cluster", "alice"), server("b", https, "cluster", "alice"))).keptApart("b", "a")
+        assertNull(book.twinOf("a"))
+        assertNull(book.identified("b", info()).twinOf("b"))
+        val third = book.copy(servers = book.servers + server("c", third, "cluster", "alice"))
+        assertEquals("the answer was about these two", "c", third.twinOf("b")?.id)
     }
 
     @Test
     fun notificationsStayOnWhenRecordsBecomeOne() {
         val book = ServerBook(listOf(server("a", plain, "cluster", "alice"), server("b", https))).notifying("a", true)
-        val merged = book.identified("b", info().copy(features = listOf("show/1", NOTIFY_STREAM))).servers.single()
-        assertTrue(merged.watched)
-        assertFalse("not with a relay that cannot", book.identified("a", info())["a"]?.watched == true)
-        assertFalse(ServerBook(listOf(merged)).notifying("b", false).servers.single().watched)
+        val identified = book.identified("b", info().copy(features = listOf("show/1", NOTIFY_STREAM)))
+        assertFalse("not before the user has said so", identified["b"]?.watched == true)
+        val one = identified.joined("b", "a").servers.single()
+        assertTrue(one.watched)
+        assertFalse("not with a relay that cannot", book.identified("b", info()).joined("b", "a").servers.single().watched)
+        assertFalse(ServerBook(listOf(one)).notifying("b", false).servers.single().watched)
     }
 
     @Test

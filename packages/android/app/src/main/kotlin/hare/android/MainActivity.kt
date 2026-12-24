@@ -254,6 +254,16 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
         }
     }
 
+    /** The user said that [other] is the server of the open page at another address. */
+    private fun join(server: Server, other: Server) {
+        app.scope.launch {
+            app.servers.join(server.id, other.id) {
+                app.alerts.move(other.id, server.id)
+                app.tickets.forget(listOf(other.id))
+            }
+        }
+    }
+
     override fun rename(server: Server, label: String) {
         app.scope.launch { app.servers.rename(server.id, label) }
     }
@@ -334,6 +344,10 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
                 },
                 onDismiss = { risky = null },
             ) { OriginWarnings(origin, moved = false) }
+        }
+        val shown = open?.takeIf { screen == Screen.PAGE && it.signedIn && it.phase == ServerPage.Phase.Shown }?.let { book[it.server.id] }
+        shown?.let { book.twinOf(it.id) }?.let { twin ->
+            JoinDialog(shown, twin, onJoin = { join(shown, twin) }, onKeepApart = { app.scope.launch { app.servers.keepApart(shown.id, twin.id) } })
         }
         if (picker.sources.isNotEmpty()) SourceDialog(picker)
         SystemBars(dark = pageColors(open)?.dark ?: isSystemInDarkTheme())

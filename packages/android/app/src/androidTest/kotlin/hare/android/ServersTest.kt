@@ -12,6 +12,8 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import com.google.zxing.client.android.Intents
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -84,6 +86,25 @@ class ServersTest {
             live.waitForPage(relay.origin)
             waitFor("the record") { savedServers().singleOrNull()?.origins == listOf(old, origin) }
             assertEquals(origin, savedServers().single().current)
+        }
+    }
+
+    @Test
+    fun theUserIsToldWhenTheSignInGoesToTheNewAddress() {
+        forgetServers()
+        val old = checkNotNull(ServerOrigin.parse(relay.redirectOrigin))
+        val server = Server.at(old).copy(username = relay.username)
+        runBlocking {
+            app.tickets.save(server.id, relay.login())
+            app.servers.opened(server, old)
+        }
+        LivePage.start { live ->
+            live.assertShown("The server sends you on to ${relay.origin}")
+            live.assertShown("your sign-in is sent there right away")
+            screenshot("moved-signed-in")
+            live.tapTag("confirm")
+            live.waitForPage(relay.origin)
+            live.waitForPage("the session list without signing in", "document.querySelector('.mobile-session-row')")
         }
     }
 
@@ -169,6 +190,12 @@ class ServersTest {
         live.evaluate("localStorage.clear()")
         live.reopen()
         live.signIn(relay)
+        live.assertShown("Is this the same server?")
+        live.assertShown(relay.origin)
+        live.assertShown(relay.entryOrigin)
+        screenshot("same-server")
+        assertEquals("until the user says so, both stay", 2, savedServers().size)
+        live.tapTag("join")
         waitFor("one record") { savedServers().size == 1 }
         val merged = savedServers().single()
         assertEquals(setOf(origin, entry), merged.origins.toSet())
@@ -194,6 +221,47 @@ class ServersTest {
         } finally {
             relay.control("/entry/open")
         }
+    }
+
+    /** Whoever has an account on a server knows its number and its users, and can put up a page that says it is that server. */
+    @Test
+    fun aServerThatPretendsToBeAnotherGetsNothingOfIt() = LivePage.open(relay) { live ->
+        live.signIn(relay)
+        waitFor("the relay's identity") { savedServers().singleOrNull()?.serverId != null }
+        val real = savedServers().single()
+        val ticket = checkNotNull(savedTicket(real)).token
+        live.onActivity { it.add() }
+        live.connect(relay.silentOrigin)
+        fun pretend() = live.run(
+            """
+            const replies = [];
+            hareNative.onmessage = (event) => replies.push(JSON.parse(event.data).ok);
+            const username = '${relay.username}';
+            const messages = [['hello', { api: 1, capabilities: [] }], ['ticket.set', { token: 'made-up', username }],
+              ['server.info', { serverId: '${real.serverId}', username, features: ['$NOTIFY_STREAM'], entries: [] }]];
+            messages.forEach(([type, payload], i) => hareNative.postMessage(JSON.stringify({ v: 1, id: String(i), type, payload })));
+            for (let i = 0; i < 100 && replies.length < messages.length; i += 1) await new Promise((r) => setTimeout(r, 100));
+            return replies;
+            """,
+        ).let { Json.decodeFromJsonElement<List<Boolean>>(it) }
+        assertEquals(listOf(true, true, true), pretend())
+        live.assertShown("Is this the same server?")
+        live.assertShown(relay.origin)
+        live.assertShown(relay.silentOrigin)
+        screenshot("pretender")
+        fun assertUntouched() {
+            assertEquals(real, savedServers().find { it.id == real.id })
+            assertEquals(ticket, savedTicket(real)?.token)
+            assertEquals(listOf(checkNotNull(ServerOrigin.parse(relay.silentOrigin))), savedServers().single { it.id != real.id }.notifyOrigins)
+        }
+        assertUntouched()
+        device.pressBack()
+        live.tapTag("keep-apart")
+        waitFor("the answer to be kept") { savedServers().any { real.id in it.apartFrom } }
+        pretend()
+        Thread.sleep(2000)
+        assertNull("it does not ask again", device.findObject(By.res("join")))
+        assertUntouched()
     }
 
     @Test

@@ -18,6 +18,7 @@
     <string name="confirm_title">使用 %1$s？</string>
     <string name="confirm_action">使用这个地址</string>
     <string name="origin_moved">服务器让你转到 %1$s。认得这个地址再继续：接下来会在那里登录。</string>
+    <string name="origin_moved_signed_in">服务器让你转到 %1$s。确定这是你的地址再继续：你的登录信息会马上发到那里。</string>
     <string name="origin_plain">到 %1$s 的连接没有加密，它也不是 Tailscale 地址。同一网络里或途中的人能看到你的密码和终端里的全部内容。</string>
     <string name="certificate_not_trusted">手机不信任这台服务器的证书，所以没有连接。</string>
     <string name="unreachable_hint">请确认服务器在运行。经 Tailscale 访问的话，Tailscale 开着吗？</string>
@@ -30,6 +31,13 @@
     <string name="silent_title">%1$s 不认识这个 app</string>
     <string name="silent_hint">它可能是较旧的 Hare，也可能不是 Hare。仍然可以用它的网页，但登录信息由网页自己保存，不在手机的安全存储里，app 也不能给你发通知。</string>
     <string name="silent_continue">仍然使用网页</string>
+
+    <string name="join_title">是同一台服务器吗？</string>
+    <string name="join_claim">这个网页的服务器说，它就是你已经添加过的那台，只是地址不同。这个网页来自：</string>
+    <string name="join_other">已经添加过的那台：</string>
+    <string name="join_hint">合并后，这些地址共用一份登录信息，每个地址都会收到它。确定全部是你的地址再合并。</string>
+    <string name="join_action">合并</string>
+    <string name="join_keep_apart">分开保留</string>
 
     <string name="servers_title">服务器</string>
     <string name="server_open">正在使用</string>
