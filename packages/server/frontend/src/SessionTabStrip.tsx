@@ -129,7 +129,12 @@ export default function SessionTabStrip(props: Props) {
   const tabButton = (key: string) => [...list.current!.querySelectorAll<HTMLElement>('[role=tab]')].find(el => el.dataset.key === key);
   // 焦点所在的标签关掉、改完名之后，焦点接着落在哪个标签上（渲染完才有那个按钮）
   const focusNext = useRef<string | null>(null);
+  const lastKeys = useRef<string[]>([]);
   useLayoutEffect(() => {
+    // 开发机回话说改好名了：同一个位置换了 key，按钮重建，焦点就没了。当前标签不用管：它的终端这时会来拿焦点
+    const keys = tabs.map(tab => tab.key), at = focused === null || keys.includes(focused) ? -1 : lastKeys.current.indexOf(focused);
+    if (at >= 0 && keys.length === lastKeys.current.length && keys[at] !== activeKey) focusNext.current = keys[at];
+    lastKeys.current = keys;
     const key = focusNext.current;
     if (key === null) return;
     focusNext.current = null;
@@ -146,6 +151,13 @@ export default function SessionTabStrip(props: Props) {
     onSelect(tab.term);
   }
 
+  /** 关标签都走这里。焦点正在要关的标签上（按 Delete、键盘打开的菜单）：挪到留下的或旁边的那个 */
+  function close(terms: Term[], keep?: Term) {
+    const at = tabs.findIndex(tab => tab.key === (document.activeElement as HTMLElement).dataset.key);
+    if (at >= 0 && terms.includes(tabs[at].term)) focusNext.current = keep ? keyOf(keep) : (tabs[at + 1] ?? tabs[at - 1])?.key ?? null;
+    onClose(terms, keep);
+  }
+
   function onKeyDown(event: KeyboardEvent) {
     const target = event.target as HTMLElement;
     if (target.getAttribute('role') !== 'tab' || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -158,8 +170,7 @@ export default function SessionTabStrip(props: Props) {
       // 不等浏览器把它变成一次点击：那时焦点已经进了终端，这个键会接着打进去
       select(tabs[at]);
     } else if (event.key === 'Delete') {
-      focusNext.current = (tabs[at + 1] ?? tabs[at - 1])?.key ?? null;
-      onClose([tabs[at].term]);
+      close([tabs[at].term]);
     } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
       const { left, bottom } = target.getBoundingClientRect();
       setMenu({ x: left, y: bottom, key: tabs[at].key });
@@ -220,9 +231,9 @@ export default function SessionTabStrip(props: Props) {
     const actions = { ...props, ...props.taskActions, ...props.migrationActions, folderPaths, onShare: setSharing, onTransfer: isAdmin ? setTransferring : undefined };
     return [
       ...(session ? [...sessionMenuItems(actions, session, term.machineId, () => setEditing(key)), null] : []),
-      { label: t('docs.closeTab'), icon: 'close', onClick: () => onClose([term]) },
-      ...(rest.length ? [{ label: t('sessions.closeOtherTabs'), onClick: () => onClose(rest, term) }] : []),
-      ...(right.length ? [{ label: t('sessions.closeTabsToRight'), onClick: () => onClose(right, term) }] : []),
+      { label: t('docs.closeTab'), icon: 'close', onClick: () => close([term]) },
+      ...(rest.length ? [{ label: t('sessions.closeOtherTabs'), onClick: () => close(rest, term) }] : []),
+      ...(right.length ? [{ label: t('sessions.closeTabsToRight'), onClick: () => close(right, term) }] : []),
       null,
       toSidebar,
     ];
@@ -254,10 +265,11 @@ export default function SessionTabStrip(props: Props) {
       <div className="session-tabs-list" role="tablist" aria-label={t('sessions.openTabs')} ref={list}
         data-more-before={before} data-more-after={after} data-dragging={!!dragging} onScroll={onScroll} onKeyDown={onKeyDown}
         onFocus={event => setFocused((event.target as HTMLElement).dataset.key ?? null)}
-        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null); }}>
+        // 切到别的窗口也会触发，那时焦点其实还在这个标签上
+        onBlur={event => { if (event.target !== document.activeElement && !event.currentTarget.contains(event.relatedTarget)) setFocused(null); }}>
         {tabs.map((tab, i) => <Tab key={tab.key} tab={tab} active={shown && tab.key === activeKey} current={tab.key === activeKey}
           stop={tab.key === stop} style={shiftOf(i)} held={!!dragging && i === from}
-          onSelect={() => select(tab)} onClose={() => onClose([tab.term])} onMenu={event => openMenu(event, tab.key)}
+          onSelect={() => select(tab)} onClose={() => close([tab.term])} onMenu={event => openMenu(event, tab.key)}
           rename={editing !== tab.key ? undefined : (name, refocus) => {
             setEditing(null);
             if (refocus) focusNext.current = tab.key;

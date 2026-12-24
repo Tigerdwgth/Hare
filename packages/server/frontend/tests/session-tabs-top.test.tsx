@@ -165,6 +165,23 @@ describe('标签条', () => {
     expect(document.activeElement).not.toBe(tab('three'));
   });
 
+  test('键盘打开的菜单里关标签：和 Delete 一样，焦点留在标签上；用鼠标关别的标签不动焦点', async () => {
+    await boot();
+    await click(tab('three'));
+    act(() => tab('one').focus());
+    await fire(tab('one'), new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
+    await pick('关闭标签');
+    expect(names()).toEqual(['two', 'three']);
+    expect(document.activeElement).toBe(tab('two'));
+    expect(selected()).toEqual(['three']);
+
+    act(() => tab('two').blur());
+    await rightClick(tab('two'));
+    await pick('关闭标签');
+    expect(names()).toEqual(['three']);
+    expect(document.activeElement).not.toBe(tab('three'));
+  });
+
   test('Alt+Shift+↓ 按标签的顺序走，不展开侧栏；到头就停', async () => {
     saved(['workbox', 'three'], ['workbox', 'one'], ['workbox', 'two']);
     localStorage.setItem('sidebar-collapsed', 'true');
@@ -230,6 +247,39 @@ describe('标签条', () => {
       { type: 'active_sessions', machineId: 'workbox', sessions: [S('one'), S('second-try'), S('three')] });
     expect(names()).toEqual(['one', 'second-try', 'three']);
     expect(openIds()).toEqual(['one', 'second-try', 'three']);
+  });
+
+  test('键盘改名：焦点在标签上，开发机回话换了会话名也还在；等回话时切走过窗口也一样', async () => {
+    const renamed = (from: string, to: string, ids: string[]) => emit(
+      { type: 'session_renamed', machineId: 'workbox', oldSessionId: from, newSessionId: to },
+      { type: 'active_sessions', machineId: 'workbox', sessions: ids.map(id => S(id)) });
+    const rename = async (from: string, to: string) => {
+      act(() => tab(from).focus());
+      await fire(tab(from), new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
+      await pick('重命名');
+      const input = $(host, '[data-session-tabs] input', HTMLInputElement);
+      input.value = to;
+      await key(input, 'Enter');
+      expect(document.activeElement).toBe(tab(to));
+    };
+    await boot();
+    await click(tab('one'));
+    await rename('two', 'second');
+    await renamed('two', 'second', ['one', 'second', 'three']);
+    expect(document.activeElement).toBe(tab('second'));
+    expect(selected()).toEqual(['one']);
+
+    await rename('three', 'third');
+    // 窗口失去焦点：浏览器发 blur，document.activeElement 不变
+    await fire(tab('third'), new FocusEvent('focusout', { bubbles: true }));
+    await renamed('three', 'third', ['one', 'second', 'third']);
+    expect(document.activeElement).toBe(tab('third'));
+
+    // 焦点不在标签上时，别处改了名不抢焦点
+    act(() => tab('third').blur());
+    await renamed('second', 'two', ['one', 'two', 'third']);
+    expect(names()).toEqual(['one', 'two', 'third']);
+    expect(document.activeElement!.closest('[data-session-tabs]')).toBeNull();
   });
 
   test('状态写在标签上：等人处理的标出来，结束的、离线的留着', async () => {
