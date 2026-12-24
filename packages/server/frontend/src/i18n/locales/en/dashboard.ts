@@ -13,7 +13,7 @@ const en: DomainShape<typeof zh> = {
   launchTimeout: 'Dev machine {name} did not respond. The session may not have started. You can try again.',
   expandSidebar: 'Expand sidebar',
   collapseSidebar: 'Collapse sidebar',
-  messagesTitle: 'Messages between sessions (what agents send each other, read-only)',
+  messagesTitle: 'Messages between sessions (what agents send each other)',
   messages: 'Messages',
   messagesUnreadAria: { other: 'Messages, {count} unread' },
   changePassword: 'Change password',

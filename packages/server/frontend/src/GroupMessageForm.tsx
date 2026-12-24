@@ -54,11 +54,14 @@ export default function GroupMessageForm({ token, folders, sessions, notify }: P
   };
   const field = { ...makeInputBase(T), minWidth: 0 };
   return <form onSubmit={submit} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: T.space2, padding: '8px 12px', borderBottom: `1px solid ${T.border}` }}>
-    <select aria-label={t('messages.recipient')} value={to} onChange={e => setTo(e.target.value)} style={{ ...field, gridColumn: '1 / -1' }}>
-      <option value="@pinned">{t('messages.pinnedGroup')}</option>
-      {[...options].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      {sessions.map(s => { const ref = `${s.machineId}/${s.sessionId}`; return <option key={ref} value={ref}>{ref}</option>; })}
-    </select>
+    <label style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: T.space2, color: T.textSecondary, fontSize: T.fontCaption }}>
+      {t('messages.recipient')}
+      <select aria-label={t('messages.recipient')} value={to} onChange={e => setTo(e.target.value)} style={{ ...field, flex: 1 }}>
+        <option value="@pinned">{t('messages.pinnedGroup')}</option>
+        {[...options].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        {sessions.map(s => { const ref = `${s.machineId}/${s.sessionId}`; return <option key={ref} value={ref}>{ref}</option>; })}
+      </select>
+    </label>
     <textarea aria-label={t('messages.messageText')} placeholder={t('messages.messageText')} value={text} onChange={e => setText(e.target.value)} rows={2} style={field} />
     <button disabled={pending || !text.trim()} type="submit" style={{ ...field, cursor: 'pointer' }}>{t('messages.send')}</button>
   </form>;

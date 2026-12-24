@@ -16,7 +16,7 @@ export default {
   presetRose: '玫红',
   presetAmber: '琥珀',
   presetGraphite: '石墨',
-  brandNote: '与 Hare 标志同色',
+  brandNote: 'Hare 标志色',
   defaultNote: '默认',
   custom: '自定义',
   customPicker: '用取色器选强调色',

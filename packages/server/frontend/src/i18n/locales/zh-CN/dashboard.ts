@@ -14,7 +14,7 @@ export default {
   // ── 侧栏 ──
   expandSidebar: '展开侧边栏',
   collapseSidebar: '折叠侧边栏',
-  messagesTitle: '会话间消息（agent 之间互发的消息，只读）',
+  messagesTitle: '会话间消息（agent 之间互发的消息）',
   messages: '消息',
   messagesUnreadAria: { other: '消息，{count} 条未读' },
   changePassword: '修改密码',

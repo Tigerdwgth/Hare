@@ -644,8 +644,8 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
       </div>
 
       <div style={{
-        position: 'absolute', bottom: 0, left: 0, right: 0, fontSize: T.fontCaption,
-        color: T.textMuted, textAlign: 'center', padding: '2px', background: 'rgba(0,0,0,0.5)',
+        flexShrink: 0, fontSize: T.fontCaption,
+        color: T.textMuted, textAlign: 'center', padding: '2px', background: T.bgPanel, borderTop: `1px solid ${T.border}`,
       }}>
         Pixel art inspired by{' '}
         <a href="https://github.com/georgetrad/pixel-agents" target="_blank" rel="noreferrer" style={{ color: T.accent }}>Pixel Agents</a>

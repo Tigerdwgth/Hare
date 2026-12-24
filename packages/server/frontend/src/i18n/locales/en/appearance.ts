@@ -17,7 +17,7 @@ const en: DomainShape<typeof zh> = {
   presetRose: 'Rose',
   presetAmber: 'Amber',
   presetGraphite: 'Graphite',
-  brandNote: 'Matches the Hare logo',
+  brandNote: 'Hare logo',
   defaultNote: 'Default',
   custom: 'Custom',
   customPicker: 'Pick an accent color',

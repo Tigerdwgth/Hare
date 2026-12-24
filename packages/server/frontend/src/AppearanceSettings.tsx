@@ -127,7 +127,7 @@ function PresetSwatch({ id, checked, onPick }: { id: AccentPresetId; checked: bo
         boxShadow: checked ? `0 0 0 2px ${T.bgPanel}, 0 0 0 4px ${shown.accent}` : 'none',
       }}>{checked && <Icon name="check" size={14} strokeWidth={2.25} />}</span>
       <span style={{ fontSize: T.fontCaption, color: checked ? T.textPrimary : T.textSecondary, fontWeight: checked ? 600 : 500, whiteSpace: 'nowrap' }}>{name}</span>
-      <span style={{ fontSize: T.fontCaption, color: T.textMuted, minHeight: '0.8rem', whiteSpace: 'nowrap' }}>{note}</span>
+      <span style={{ fontSize: T.fontCaption, color: T.textMuted, minHeight: '0.8rem', textAlign: 'center' }}>{note}</span>
     </button>
   );
 }

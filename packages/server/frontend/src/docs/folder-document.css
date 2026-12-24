@@ -61,7 +61,12 @@
 .project-todo-check { display: grid; place-items: center; flex: none; cursor: pointer; }
 .project-todo-edit {
   min-width: 0;
+  min-height: var(--hare-control-size);
   flex: 1;
+  box-sizing: border-box;
+  field-sizing: content;
+  resize: none;
+  overflow-wrap: anywhere;
   color: inherit;
   font: inherit;
   border: 1px solid transparent;

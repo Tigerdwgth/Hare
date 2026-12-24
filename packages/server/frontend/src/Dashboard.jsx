@@ -1055,7 +1055,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   visible={viewMode === 'terminal' && isSameSession(active, term.machineId, term.sessionId)}
                 />
               ))}</LazyPanel>
-              {!active && (
+              {/* 消息列表到了才画：待答问题排在它前面到，先画出来会被问题卡片顶下去 */}
+              {!active && messaging.available && (
                 <div style={{
                   flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
                   flexDirection: 'column', gap: '0.75rem',

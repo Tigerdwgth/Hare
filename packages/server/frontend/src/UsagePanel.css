@@ -1,5 +1,6 @@
 .usage-panel { flex: 1; min-width: 0; overflow: auto; padding: 24px; font-size: 13px; }
 .usage-panel header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.usage-panel header button { flex-shrink: 0; }
 .usage-panel h2 { margin: 0 0 6px; font-size: 22px; }
 .usage-panel p { color: var(--usage-muted); margin: 0; }
 .usage-panel h3 { font-size: 12px; color: var(--usage-muted); font-weight: 600; margin: 0 0 12px; }

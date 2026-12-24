@@ -40,7 +40,7 @@ const en: DomainShape<typeof zh> = {
   skillsLoading: 'Loading…',
   skillsNoMatches: 'No matches',
   composerPlaceholder: 'Type here, press Enter to send',
-  inputDisconnected: 'Connection lost. Input will resume after reconnecting.',
+  inputDisconnected: 'Offline until reconnected',
   sessionEnded: 'This session has ended or is hidden',
   permissionAnswers: 'Permission choices',
   keyDirections: 'Navigation',

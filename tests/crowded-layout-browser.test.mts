@@ -22,7 +22,7 @@ const LONG_NAME = '修复购物车合计差一分并补上三件商品的回归�
 
 describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
   const cleanup = new FixtureCleanup();
-  let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>, browser: Browser;
+  let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>, browser: Browser, folderId: string;
 
   before(async () => {
     relay = await taskRelay.startTaskRelay({ users: [['alice', 'password', 'admin']], machines: ['workbox', LONG_MACHINE] });
@@ -33,8 +33,8 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     for (const session of ['shop-api', 'deploy']) relay.owners.setOwner('workbox', session, 'alice');
     const second = await relay.machine(LONG_MACHINE, [taskRelay.S(LONG_NAME), taskRelay.S('nightly', { phase: 'running' })]);
     for (const session of [LONG_NAME, 'nightly']) relay.owners.setOwner(LONG_MACHINE, session, 'alice');
-    const folder = createFolder('alice', 'Checkout service')!.id;
-    for (const [id, session] of [['workbox', 'deploy'], [LONG_MACHINE, LONG_NAME], [LONG_MACHINE, 'nightly']]) assignSession('alice', id, session, folder);
+    folderId = createFolder('alice', 'Checkout service')!.id;
+    for (const [id, session] of [['workbox', 'deploy'], [LONG_MACHINE, LONG_NAME], [LONG_MACHINE, 'nightly']]) assignSession('alice', id, session, folderId);
     cleanup.defer(() => second.terminate());
     machine.on('message', (data: Buffer) => {
       const m = JSON.parse(String(data));
@@ -45,6 +45,7 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
       provider: 'claude', accountKey: name, accountLabel: `${name}.with.a.long.name@example.com`, plan: 'Max', fetchedAt: Date.now(),
       windows: [{ id: 'seven_day', minutes: 10080, label: '', remainingPercent: 60, resetsAt: Date.now() + 1e8 }],
     })) }));
+    second.call('nightly', 'agent_send', { to: [{ machineId: 'workbox', sessionId: 'shop-api' }], text: 'The preview is up' }).catch(() => {});
     machine.call('shop-api', 'agent_ask', { question: 'Which branch should the pull request target? '.repeat(6), options: ['main', 'develop'], timeoutMs: 600_000 }).catch(() => {});
     browser = await cdp.launch(['--no-proxy-server']);
     cleanup.defer(() => browser.close());
@@ -198,5 +199,120 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[role=dialog] button > span:not([data-menu-icon]):not([title])')]
       .filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent)`), []);
     await page.close();
+  });
+
+  /** The parts of a page whose text is cut off or sticks out of its box */
+  const cut = (page: Page, selector: string) => page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})]
+    .filter(e => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight + 1).map(e => e.textContent || e.placeholder)`) as Promise<string[]>;
+  const focused = (page: Page) => page.evaluate(`document.activeElement.textContent || document.activeElement.tagName`) as Promise<string>;
+  /** One key press as a keyboard sends it */
+  async function press(page: Page, key: string) {
+    for (const type of ['keyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: { Escape: 27, Enter: 13 }[key] });
+  }
+
+  test('task board: the tree fits a small phone, and each page of it has one header', async t => {
+    const alice = await relay.browser('alice');
+    const parent = (await alice.req('create_task', { title: 'Work out why the cart total is off by one cent after three discounts and write a regression test' })).task.id;
+    const child = (await alice.req('create_task', { title: 'Check the rounding', parentId: parent })).task.id;
+    assert.equal((await alice.req('assign_task', { taskId: child, machineId: LONG_MACHINE, sessionId: LONG_NAME })).type, 'task_result');
+    const page = await open('/m', 320, 568, t.signal);
+    await page.clickEl(button('Board'));
+    await page.waitForEl('[data-tree-task]');
+    assert.equal(await page.evaluate(`(() => { const e = document.querySelector('section[aria-label="Task tree"]'); return e.scrollWidth - e.clientWidth; })()`), 0);
+    assert.match(await page.evaluate(`document.querySelector('[data-tree-task]').innerText`), /Created just now/);
+    const closers = `[...document.querySelectorAll('[role=dialog] button')].filter(b => /close/i.test(b.getAttribute('aria-label') || '')).length`;
+    for (const [opens, back] of [['New task', button('Close new task')], ['Fan out', button('Close')], [parent, button('Back to tasks')]]) {
+      await page.evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim().startsWith(${JSON.stringify(opens)})).click(); true`);
+      await page.waitForEl(back);
+      assert.equal(await page.evaluate(closers), 1, opens);
+      await reachable(t, page, [back], opens);
+      await page.clickEl(back);
+      await page.waitForEl('[data-tree-task]');
+    }
+    await page.close();
+  });
+
+  test('desktop: Escape in a form gives the focus back to what opened it', async t => {
+    const page = await open('/', 1300, 900, t.signal);
+    await page.waitForEl('.sess-name');
+    await page.clickEl(button('Tasks'));
+    for (const opens of ['New task', 'Fan out']) {
+      await page.waitForEl('[aria-label="Task board"] button');
+      await page.evaluate(`(() => { const b = [...document.querySelectorAll('[aria-label="Task board"] button')].find(b => b.textContent === ${JSON.stringify(opens)}); b.focus(); b.click(); return true; })()`);
+      await page.waitForEl('form[role=dialog]');
+      await press(page, 'Escape');
+      await t.waitFor(async () => assert.equal(await focused(page), opens), { timeout: 3000 });
+    }
+    for (const key of ['Escape', 'Enter']) {
+      const row = '[data-session-key*="shop-api"]';
+      await page.evaluate(`document.querySelector('${row}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 90, clientY: 200 })); true`);
+      await page.clickEl('[role=menuitem]', 'Rename');
+      await page.waitForEl(row + ' input');
+      await press(page, key);
+      await t.waitFor(async () => assert.match(await focused(page), /shop-api/), { timeout: 3000 });
+    }
+    await page.close();
+  });
+
+  test('desktop: a long to-do is shown whole, and the start page does not move while it loads', async t => {
+    const todo = 'Compare the totals of the old and the new checkout for three discounts at once and write down where they differ';
+    const folder = await fetch(`http://127.0.0.1:${relay.port}/api/project-folders/${folderId}/items`, { method: 'POST',
+      headers: { Authorization: `Bearer ${relay.jwts.alice}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ collection: 'todos', action: 'add', text: todo }) });
+    assert.equal(folder.status, 200);
+    const page = await open('/', 900, 800, t.signal);
+    // Where the text in the middle of the start page is in every frame, from the first one it is drawn in
+    await page.s('Page.addScriptToEvaluateOnNewDocument', { source: `window.tops = new Set(); (function look() {
+      const text = document.body && document.evaluate("//div[text()='Select or start a session']", document.body, null, 9).singleNodeValue;
+      if (text) tops.add(Math.round(text.getBoundingClientRect().top));
+      requestAnimationFrame(look);
+    })()` });
+    await page.goto(`http://127.0.0.1:${relay.port}/`, 0);
+    await page.waitForEl('[data-question-dock] button');
+    await t.waitFor(async () => assert.ok(await page.evaluate('tops.size') > 0));
+    assert.equal(await page.evaluate('tops.size'), 1, 'the text moves while the page loads');
+    await page.clickEl('.folder-name');
+    await page.waitForEl('.project-todo-edit');
+    assert.deepEqual(await cut(page, '.project-todo-edit'), []);
+    await page.close();
+  });
+
+  test('desktop: names of the accent colours stay in their cells, and the credit of the pixel view is not covered', async t => {
+    const page = await open('/', 900, 800, t.signal);
+    await page.clickEl(button('Settings'));
+    await page.waitForEl('[role=tab]');
+    await page.clickEl('[role=tab]', 'Appearance');
+    await page.waitForEl('[data-accent]');
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[data-accent]')].filter(e => e.scrollWidth > e.clientWidth).map(e => e.innerText)`), []);
+    await press(page, 'Escape');
+    await page.clickEl(button('Pixel'));
+    await page.waitForEl('a[href*="pixel-agents"]');
+    await page.waitForEl('.pixel-town-scope canvas');
+    const [credit, toolbar] = await page.evaluate(`(() => {
+      const box = e => { const { left, top, right, bottom } = e.getBoundingClientRect(); return { left, top, right, bottom }; };
+      return [box(document.querySelector('a[href*="pixel-agents"]').parentElement), box([...document.querySelectorAll('.pixel-town-scope button')].find(b => b.textContent === 'Settings').parentElement)]; })()`) as Rect[];
+    assert.ok(toolbar.bottom <= credit.top, JSON.stringify({ credit, toolbar }));
+    await page.close();
+  });
+
+  test('phone: messages, usage and the input show their texts whole at 320px', async t => {
+    const page = await open('/m', 320, 568, t.signal);
+    await page.clickEl('.mobile-header-more');
+    await page.clickEl('[role=dialog] button', 'Usage');
+    await page.waitForEl('.usage-panel header button');
+    assert.deepEqual(await cut(page, '.usage-panel header button'), []);
+    await page.close();
+    const messages = await open('/m', 320, 568, t.signal);
+    await messages.clickEl('button[aria-label^="Messages"]');
+    await messages.waitForEl('[data-thread-id]');
+    assert.equal(await messages.evaluate(`document.querySelector('[data-thread-id] svg + span').textContent`), 'workbox/shop-api');
+    assert.deepEqual(await cut(messages, '[data-thread-id] svg + span'), [], 'the recipient is cut');
+    await messages.close();
+    const terminal = await open('/m?open=workbox%3A%3Ashop-api', 320, 568, t.signal);
+    await terminal.waitForEl('[data-terminal-composer]');
+    assert.deepEqual(await cut(terminal, '[data-terminal-composer]'), []);
+    await disconnect(terminal);
+    await terminal.waitForEl('[data-terminal-composer][aria-disabled]');
+    assert.deepEqual(await cut(terminal, '[data-terminal-composer]'), []);
+    await terminal.close();
   });
 });

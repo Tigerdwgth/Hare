@@ -42,6 +42,19 @@ const drag = (from: Element, to: Element) => act(async () => {
   must(common, 'common ancestor').dispatchEvent(new MouseEvent('click', { bubbles: true }));
 });
 
+test('Add user puts the cursor in the name of the new account and gives the focus back when it closes', async () => {
+  const opener = document.createElement('button');
+  document.body.append(opener);
+  opener.focus();
+  await render(<AddUser token="t" onClose={() => {}} />);
+  const username = $(host, '#add-username') as HTMLInputElement;
+  expect(document.activeElement).toBe(username);
+  expect(username.placeholder).toBe('新账号的用户名');
+  await render(null);
+  expect(document.activeElement).toBe(opener);
+  opener.remove();
+});
+
 describe('an overlay closes only on a press that starts and ends beside the dialog', () => {
   const loads = { available: false } as never;
   const dialogs: [string, (onClose: () => void) => ReactNode][] = [
