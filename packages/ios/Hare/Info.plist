@@ -26,9 +26,11 @@
 		<key>NSAllowsArbitraryLoadsInWebContent</key>
 		<true/>
 	</dict>
-	<!-- The page's image button offers the camera. Translated in InfoPlist.xcstrings. -->
+	<!-- WebKit offers the camera for the page's image button, and the photo library for an image held down. Translated in InfoPlist.xcstrings. -->
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo to send to a session.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save an image you pressed and held on the page.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

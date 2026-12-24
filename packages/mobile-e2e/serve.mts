@@ -5,7 +5,7 @@
 //   node packages/mobile-e2e/serve.mts --state <文件> [--host 127.0.0.1] [--public-host <host>]
 //
 //   --host         relay 监听的本机地址（iOS 模拟器：给 lo0 加好的 100.64.0.10）
-//   --public-host  app 用来访问的主机名，默认同 --host（Android 模拟器：10.0.2.2 就是宿主机的 127.0.0.1）
+//   --public-host  app 用来访问的 IP 地址，默认同 --host（Android 模拟器：10.0.2.2 就是宿主机的 127.0.0.1）
 //   --state        准备好以后把连接信息写进这个文件（只有本人可读：里面有测试账号和预览凭据）
 //
 // 收到 SIGTERM / SIGINT 时结束会话与 daemon、删掉临时目录再退出。端口都由系统分配。
