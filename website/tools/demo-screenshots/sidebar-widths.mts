@@ -50,7 +50,6 @@ try {
     const compact = sidebar.classList.contains('sidebar-compact');
     const failures: string[] = [];
     const views = one('.view-pill').parentElement!;
-    const toolbar = one('.sidebar-create-actions');
     const tabs = one('.tab-btn').parentElement!;
     const checkRow = (row: Element, singleLine = true) => {
       const children = Array.from(row.children).filter(e => e.getClientRects().length);
@@ -67,7 +66,7 @@ try {
       if (row.scrollWidth > row.clientWidth + 1) failures.push('overflows: ' + row.textContent);
     };
     checkRow(views, compact);
-    for (const row of [toolbar, tabs, one('.sidebar-create-actions'), one('.pinned-toggle'),
+    for (const row of [tabs, one('.sidebar-create-actions'), one('.pinned-toggle'),
       ...sidebar.querySelectorAll('.folder-row, .sess-item > div:first-child')]) checkRow(row);
     if (sidebar.scrollWidth > sidebar.clientWidth) failures.push('sidebar overflows');
     for (const el of sidebar.querySelectorAll('.tab-btn, .pinned-toggle span')) {
