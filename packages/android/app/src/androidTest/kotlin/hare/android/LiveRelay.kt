@@ -115,7 +115,7 @@ fun assertToast(text: String, action: () -> Unit) {
 fun withoutRoomFor(store: String, test: () -> Unit) {
     // DataStore writes a new file next to the old one first. A folder with something in it is in the way there.
     val inTheWay = File(app.dataStoreFile("$store.json").path + ".tmp")
-    check(File(inTheWay, "x").mkdirs())
+    waitFor("a write of $store to end") { File(inTheWay, "x").mkdirs() }
     try {
         test()
     } finally {
