@@ -63,7 +63,10 @@ class SharedIntent private constructor(val texts: List<String>, private val file
         }
 
         /** This app could open a `file:` address or one of its own provider itself, and would hand its private files to the page. */
-        private fun belongsToAnotherApp(context: Context, uri: Uri): Boolean =
-            uri.scheme == ContentResolver.SCHEME_CONTENT && uri.host.orEmpty().let { it.isNotEmpty() && !it.startsWith(context.packageName) }
+        private fun belongsToAnotherApp(context: Context, uri: Uri): Boolean {
+            // Android finds the provider by what follows the last @ of the decoded name; before it is the number of a user.
+            val provider = uri.authority.orEmpty().substringAfterLast('@')
+            return uri.scheme == ContentResolver.SCHEME_CONTENT && provider.isNotEmpty() && !provider.startsWith(context.packageName)
+        }
     }
 }

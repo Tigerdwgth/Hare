@@ -155,7 +155,8 @@ class ShareTest {
         val own = File(app.cacheDir, "camera/own.png").apply { checkNotNull(parentFile).mkdirs() }.also { it.writeText("private") }
         fun of(address: Uri) = SharedIntent.of(app, Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, address))
         assertNull(of(FileProvider.getUriForFile(app, "${app.packageName}.files", own)))
-        assertNull(of("content://0@${app.packageName}.files/camera/own.png".toUri()))
+        // The first names the user of the phone in front of the provider; in the others the @ is written as its code.
+        for (user in listOf("0@", "0%40", "1%400%40")) assertNull(user, of("content://$user${app.packageName}.files/camera/own.png".toUri()))
         assertNull(of(Uri.fromFile(File(app.filesDir, "datastore/tickets.json"))))
         assertNull(of("https://example.com/a.png".toUri()))
         assertNull(SharedIntent.of(app, Intent(Intent.ACTION_SEND).setType("text/plain")))

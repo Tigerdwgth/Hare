@@ -39,6 +39,9 @@ class AddressInputTest {
             "hare://add?url=https%3A%2F%2Fhare.example.com%2Fm%3Fopen%3Da" to "https://hare.example.com",
             "hare://add?url=https://hare.example.com/m" to "https://hare.example.com",
             "hare://add/?url=workbox:3000" to "workbox:3000",
+            "hare://add?url=hare.example.org/hare.example.com" to "hare.example.org",
+            "hare://add?url=h%D0%B0re.example.com" to "xn--hre-6cd.example.com",
+            "hare://add?url=https://h%D0%B0re.example.com" to "https://xn--hre-6cd.example.com",
             "hare://add?url=https://hare.example.com.example.org/hare.example.com" to "https://hare.example.com.example.org",
         ).forEach { (link, filled) -> assertEquals(link, filled, AddressInput.fromLink(link)) }
         listOf(
