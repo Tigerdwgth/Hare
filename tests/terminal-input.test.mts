@@ -21,12 +21,15 @@ const iso = skip ? null! : createIsolatedZmx('hzin-')!;
 if (iso) iso.useInProcess();
 after(() => iso?.kill());
 
-/** A full-screen program: raw mode, records every byte it reads, prints its size when it changes. */
-function program(name: string) {
+/** A full-screen program: raw mode, records every byte it reads, prints its size when it changes. Each read costs it `work` ms. */
+function program(name: string, work = 0) {
   const log = path.join(iso.dir, `${name}.in`);
   fs.writeFileSync(log, '');
   const source = `process.stdin.setRawMode(true);
-    process.stdin.on('data', d => require('fs').appendFileSync(${JSON.stringify(log)}, d));
+    process.stdin.on('data', d => {
+      for (const until = performance.now() + ${work}; performance.now() < until;);
+      require('fs').appendFileSync(${JSON.stringify(log)}, d);
+    });
     process.stdout.on('resize', () => process.stdout.write('size ' + process.stdout.columns + 'x' + process.stdout.rows + '\\r\\n'));
     process.stdout.write('READY\\r\\n')`;
   return { argv: [process.execPath, '-e', source], received: () => fs.readFileSync(log, 'utf8'), clear: () => fs.writeFileSync(log, '') };
@@ -180,21 +183,63 @@ test('switching to a session that does not exist yet opens it in the directory o
   await t.waitFor(() => assert.ok(shown.includes(`[cc-brandnew|${cwd}]`), shown), { timeout: 5000 });
 });
 
-test('a long paste arrives whole, and what follows it stays behind it', { skip }, async t => {
-  const app = program('paste');
-  iso.start('cc-paste', app.argv);
+/** Every line differs, so that a missing piece shows where it was. */
+const paste = (bytes: number) => {
+  let text = '\x1b[200~';
+  for (let line = 0; text.length < bytes; line++) text += `${line} lorem ipsum dolor sit amet\r`;
+  return `${text}\x1b[201~`;
+};
+
+/** zmx holds 256 KiB for a program that has not read them yet, and only its log tells when it drops the rest. */
+const arrivesWhole = async (t: TestContext, name: string, received: () => string, expected: string) => {
+  // Input is paced at 200 KB/s: 1 MB takes 5 s
+  await t.waitFor(() => assert.ok(received().endsWith(expected.slice(-20))), { timeout: 20_000 });
+  const got = received();
+  const dropped = fs.readFileSync(path.join(iso.dir, 'logs', `cc-${name}.log`), 'utf8').match(/input dropped/g);
+  assert.equal(dropped, null, `${got.length} of ${expected.length} arrived`);
+  assert.ok(got === expected, `${got.length} of ${expected.length} arrived`);
+};
+
+for (const [title, bytes, work, frame] of [
+  ['a paste of 1 MB arrives whole, and what follows it stays behind it', 1 << 20, 0, Infinity],
+  ['a long paste in many small parts arrives whole in a program that needs time for each', 336_000, 1, 1000],
+] as const) test(title, { skip }, async t => {
+  const name = `paste${work}`;
+  const app = program(name, work);
+  iso.start(`cc-${name}`, app.argv);
   const mgr = manager(t);
   let shown = '';
-  mgr.create('paste', { cols: 80, rows: 24, attachOnly: true, onData: d => { shown += d; } });
+  mgr.create(name, { cols: 80, rows: 24, attachOnly: true, onData: d => { shown += d; } });
   await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
-  const text = `\x1b[200~${'一二三四五 lorem ipsum\r'.repeat(12000)}\x1b[201~`;
-  mgr.write('paste', text);
-  mgr.write('paste', '尾');
-  mgr.write('paste', '\r');
-  await t.waitFor(() => assert.equal(app.received().length, text.length + 2), { timeout: 15_000 });
-  const got = app.received(), want = `${text}尾\r`;
-  const at = [...want].findIndex((ch, i) => got[i] !== ch);
-  assert.equal(at, -1, `differs at ${at}: ${JSON.stringify(got.slice(at - 5, at + 20))}`);
+  const text = paste(bytes);
+  for (let at = 0; at < text.length; at += frame) mgr.write(name, text.slice(at, at + frame));
+  mgr.write(name, '尾');
+  mgr.write(name, '\r');
+  await arrivesWhole(t, name, app.received, `${text}尾\r`);
+});
+
+test('a long paste still arrives whole when the tab closes or the session is renamed, before what is typed next', { skip }, async t => {
+  const app = program('cut');
+  iso.start('cc-cut', app.argv);
+  const mgr = manager(t);
+  const open = async (name: string) => {
+    let shown = '';
+    mgr.create(name, { cols: 80, rows: 24, attachOnly: true, onData: d => { shown += d; } });
+    await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
+  };
+  const text = paste(400_000);
+  await open('cut');
+  mgr.write('cut', text);
+  mgr.destroy('cut');
+  await open('cut');
+  mgr.write('cut', '再打开\r');
+  await arrivesWhole(t, 'cut', app.received, `${text}再打开\r`);
+  app.clear();
+  mgr.write('cut', text);
+  assert.equal(mgr.renameSession('cut', '改名').ok, true);
+  await open('改名');
+  mgr.write('改名', '改名后\r');
+  await arrivesWhole(t, 'cut', app.received, `${text}改名后\r`);
 });
 
 test('keys typed just before the tab closes or the session is renamed are delivered by a busy session', { skip }, async t => {

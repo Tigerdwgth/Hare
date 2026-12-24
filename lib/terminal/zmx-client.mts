@@ -8,17 +8,13 @@
 import net from 'node:net';
 import { StringDecoder } from 'node:string_decoder';
 import { sessionSocket } from './zmx-exec.mts';
+import { PIECE_BYTES, SessionInput } from './zmx-input.mts';
+import type { InputClient } from './zmx-input.mts';
 
 const PROTOCOL_VERSION = 1;
 const HEADER_BYTES = 8;
 const TAG = { Input: 0, Output: 1, Resize: 2, Init: 7, Switch: 11, LabelGet: 14, LabelData: 17, Send: 18 } as const;
 type Tag = typeof TAG[keyof typeof TAG];
-
-/**
- * zmx drops what does not fit into its 256 KiB buffer of input that the program has not read yet. A long paste goes in pieces,
- * each after zmx has answered for the one before, so that zmx gets to pass them on in between.
- */
-const PIECE_BYTES = 4096;
 
 /** zmx recognises typing by the first byte of these, whatever follows, and hands the lead (and the size) to the client. */
 const TAKES_LEAD = /^[\t\n\r\x20-\x7e]/;
@@ -42,7 +38,7 @@ export interface ZmxClientEvents {
   onClose(): void;
 }
 
-export class ZmxClient {
+export class ZmxClient implements InputClient {
   readonly real: string;
   #size: Size;
   #events: ZmxClientEvents;
@@ -52,9 +48,7 @@ export class ZmxClient {
   #newborn: boolean;
   /** Called one by one as zmx answers our LabelGet requests, which it handles in order with everything else we send. */
   #answered: (() => void)[] = [];
-  #input: [Tag, Buffer][] = [];
-  /** A full piece is on its way; the rest of the input waits. */
-  #busy = false;
+  #input: SessionInput;
   // the message being read
   #header = Buffer.alloc(HEADER_BYTES);
   #headerRead = 0;
@@ -73,7 +67,11 @@ export class ZmxClient {
     this.#socket = net.connect(sessionSocket(real));
     this.#socket.on('data', chunk => this.#read(chunk));
     this.#socket.on('error', () => {});   // 'close' follows
-    this.#socket.on('close', () => events.onClose());
+    this.#input = SessionInput.join(real, this);
+    this.#socket.on('close', () => {
+      this.#input.leave(this);
+      events.onClose();
+    });
     this.#post(TAG.Init, this.#sizeBytes());
     // A session that has printed nothing yet has nothing to replay
     this.#afterwards(() => this.#replay());
@@ -93,20 +91,16 @@ export class ZmxClient {
     const reply = !this.#newborn && REPLIES.test(data);
     for (let at = 0; at < bytes.length; at += PIECE_BYTES) {
       const input = reply || (at === 0 && TAKES_LEAD.test(data));
-      this.#input.push([input ? TAG.Input : TAG.Send, bytes.subarray(at, at + PIECE_BYTES)]);
+      this.#input.type(this, input ? TAG.Input : TAG.Send, bytes.subarray(at, at + PIECE_BYTES));
     }
-    this.#type();
   }
 
-  #type(): void {
-    while (!this.#busy && this.#input.length) {
-      const [tag, bytes] = this.#input.shift()!;
-      this.#post(tag, bytes);
-      if (bytes.length < PIECE_BYTES) continue;
-      this.#busy = true;
-      this.#afterwards(() => { this.#busy = false; this.#type(); });
-    }
+  sendInput(tag: Tag, bytes: Uint8Array, read?: () => void): void {
+    this.#post(tag, bytes);
+    if (read) this.#afterwards(read);
   }
+
+  endInput(): void { this.#socket.end(); }
 
   /** zmx follows the size of the leader, and gives the lead to the first client that reports a size when nobody has it. */
   resize(size: Size): void {
@@ -122,11 +116,8 @@ export class ZmxClient {
     });
   }
 
-  /** Everything written so far still arrives; onClose follows when zmx has read it. */
-  close(): void {
-    for (const [tag, bytes] of this.#input.splice(0)) this.#post(tag, bytes);
-    this.#socket.end();
-  }
+  /** Everything written so far still arrives, a long paste at its own pace. onClose follows when zmx has read it. */
+  close(): void { this.#input.end(this); }
 
   #afterwards(then: () => void): void {
     this.#answered.push(then);
