@@ -8,7 +8,6 @@ import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -70,7 +69,7 @@ class NotificationServiceTest {
         assertEquals("permission", permission.channelId)
         assertTrue(title(permission), title(permission).startsWith("build"))
         assertNull("what waited before is old news", notice(docs, PendingKind.PERMISSION))
-        assertNotNull(summary(server))
+        waitFor("the summary") { summary(server) != null }
         device.openNotification()
         waitFor("it in the shade") { device.hasObject(By.textContains("build")) }
         screenshot("notification")
@@ -119,7 +118,9 @@ class NotificationServiceTest {
         relay.put("build", "permission")
         waitForNotice(build, PendingKind.PERMISSION)
         val key = PendingItem.key(build, PendingKind.PERMISSION)
-        val before = checkNotNull(record(server)?.seen?.get(key)?.soundedAt)
+        // It is written down just after it is shown.
+        waitFor("the record of it") { record(server)?.seen?.get(key)?.soundedAt != null }
+        val before = record(server)?.seen?.get(key)?.soundedAt
         relay.control("/relay/restart")
         val back = System.currentTimeMillis()
         waitFor("a list from the new relay") { (record(server)?.heardAt ?: 0) > back }
@@ -159,7 +160,7 @@ class NotificationServiceTest {
         runBlocking { app.tickets.clear(server.id, ticket.token) }
         waitFor("the relay to have no app connected") { sendTest(other) == 404 }
         waitForLink(server, LinkState.SIGNED_OUT)
-        assertNull("what it said is gone too", notice(build, PendingKind.PERMISSION))
+        waitFor("what it said to go too") { notice(build, PendingKind.PERMISSION) == null }
 
         runBlocking { app.tickets.save(server.id, relay.login()) }
         waitForLink(server, LinkState.CONNECTED)

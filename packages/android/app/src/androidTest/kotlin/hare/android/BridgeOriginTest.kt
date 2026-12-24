@@ -61,7 +61,8 @@ class BridgeOriginTest {
 
     // The reply holds the ticket once someone is signed in, so failures do not print it.
     private fun assertAnswered(live: LivePage, moment: String) {
-        val probe = probe(live)
+        // Answered as soon as the app gets to it, which on a busy emulator takes longer than a refusal has to wait.
+        val probe: Probe = Json.decodeFromJsonElement(live.run("return hareBridgeProbe(20000)"))
         assertTrue("$moment: present ${probe.present}, error ${probe.error}", probe.reply.orEmpty().contains("\"platform\":\"android\""))
         assertTrue("$moment: the ticket", probe.reply.orEmpty().contains("\"username\":\"${relay.username}\""))
     }
