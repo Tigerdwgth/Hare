@@ -12,9 +12,9 @@ export const PIECE_BYTES = 4096;
 const BURST_BYTES = 128 * 1024;
 
 /**
- * Pace after that. The slowest reader measured was a here-document in bash on a busy Linux server, at 113 KB/s of a paste;
- * bash and zsh line editing took 150 KB/s there and vim 200 KB/s or more. A program that stays slower than this still loses
- * input once zmx's buffer is full.
+ * Pace after that. Measured on a busy Linux server: vim, and zsh and bash line editing, keep up with it. A here-document in bash
+ * reads about 75 KB/s and still gets 1.25 MB whole, but not 1.5 MB. A program that stays slower than this pace loses input
+ * once zmx's buffer is full.
  */
 const BYTES_PER_MS = 100;
 
