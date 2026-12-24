@@ -3,7 +3,7 @@
 //
 // 配置放在 relay 数据目录（users.db 所在目录）的 cluster.json，每台 relay 一份，除 self 外内容相同：
 //   { "self": "a", "secret": "<共享密钥>", "nodes": [{ "id": "a", "url": "http://100.64.0.1:3000" }, …] }
-// nodes 的顺序就是优先级：没有主的时候，排在最前、手里有数据、还活着的那台当主。
+// nodes 的顺序就是优先级：没有主的时候，活着的节点里数据最新的当主，一样新就是排在最前的那台。
 // 没有这个文件就是单机 relay，行为和以前完全一样。
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -19,10 +19,15 @@ export interface ClusterConfig {
   nodes: ClusterNode[];
   /** 问一轮其他节点状态、跟一轮数据的间隔。 */
   pollMs: number;
-  /** 这么久没看到主，就由排在最前的可用节点接任。 */
+  /**
+   * 一台节点这么久不答话就算失联；主失联之后再等这么久才换主（等它重启回来）。
+   * 所以从主最后一次答话到接任大约是两倍，默认 15 秒左右。
+   */
   failoverMs: number;
-  /** 刚启动时先等这么久收集其他节点的状态，再决定当主还是跟随。 */
+  /** 刚启动、每台都答过话但没有主时，先等这么久再接任。 */
   startupMs: number;
+  /** 刚启动、还有节点没答话时，等这么久再接任：可能是网络还没起来，或者主正好在重启。默认 2 × failoverMs + startupMs。 */
+  isolatedMs: number;
 }
 
 export const CLUSTER_FILE = 'cluster.json';
@@ -68,10 +73,11 @@ export function parseClusterConfig(raw: unknown): ClusterConfig {
     throw new Error(member ? 'cluster.json 的 self（加入的开发机）不能和 nodes 里的固定节点同名' : 'cluster.json 的 self 必须是 nodes 里的一个 id');
   }
   const pollMs = positive(r.pollMs, 1000, 'pollMs');
+  const failoverMs = positive(r.failoverMs, 8000, 'failoverMs');
+  const startupMs = positive(r.startupMs, 3000, 'startupMs');
   return {
-    self, member, secret: r.secret, nodes, pollMs,
-    failoverMs: positive(r.failoverMs, 8000, 'failoverMs'),
-    startupMs: positive(r.startupMs, 3000, 'startupMs'),
+    self, member, secret: r.secret, nodes, pollMs, failoverMs, startupMs,
+    isolatedMs: positive(r.isolatedMs, 2 * failoverMs + startupMs, 'isolatedMs'),
   };
 }
 
