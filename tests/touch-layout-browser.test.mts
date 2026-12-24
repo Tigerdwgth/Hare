@@ -77,7 +77,12 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await page.waitForEl(share);
     assert.ok(await covers(page, share));
     await page.clickEl('button[aria-label="Close sharing settings"]');
-    await page.clickEl('button[aria-label="Dev machines"]');
+    await page.clickEl('button.sidebar-btn[aria-label="Settings"]');
+    const settings = '[role=dialog][aria-label="Settings"]';
+    await page.waitForEl(settings + ' [role=tab]');
+    await t.waitFor(async () => assert.ok(await covers(page, settings)));
+    await page.clickEl(settings + ' [role=tab]', 'Admin');
+    await page.clickEl(settings + ' button', 'Manage machines');
     const machines = '[role=dialog][aria-label="Dev machines"]';
     await page.waitForEl(machines);
     await t.waitFor(async () => assert.ok(await covers(page, machines)));
