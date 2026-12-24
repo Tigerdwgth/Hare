@@ -298,6 +298,10 @@ describe('空列表', () => {
   test('没有会话时给的是下一步动作，不是一片空白', () => {
     render({ sessions: [], openSessionKeys: new Set(), activeSessionKey: null });
     expect(host.textContent).toContain('暂无会话');
+    expect(host.textContent).toContain('点「新建」开始第一个');
+    expect(host.textContent).not.toContain('邀请码');
+    render({ machines: [], sessions: [], openSessionKeys: new Set(), activeSessionKey: null });
+    expect(host.textContent).toContain('没有在线的开发机');
     expect(host.textContent).toContain('请让管理员发一个邀请码');
   });
 });

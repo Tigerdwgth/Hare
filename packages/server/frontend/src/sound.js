@@ -5,7 +5,7 @@
 // 提示音开关按「浏览器」记忆（localStorage），不是全局设置：
 // Dashboard 是同一个远程服务，两台机器各开一个页面，谁想响谁自己开。
 // 默认关闭 —— 工作机（workbox）常驻页面时每条 hook 事件都响会很吵，
-// 想听提醒的那台（laptop-a）在顶栏点一下 🔕 打开即可。
+// 想听提醒的那台（laptop-a）在「设置 → 通知」里打开即可。
 
 const SOUND_PREF_KEY = 'hare:soundEnabled';
 
@@ -19,8 +19,17 @@ export function isSoundEnabled() {
   return localStorage.getItem(SOUND_PREF_KEY) === 'on';
 }
 
+const listeners = new Set();
+
 export function setSoundEnabled(enabled) {
   localStorage.setItem(SOUND_PREF_KEY, enabled ? 'on' : 'off');
+  for (const listener of listeners) listener();
+}
+
+/** 设置里的提示音和像素小镇的开关是同一个值：改了哪个，两处一起变（useSoundEnabled.ts）。 */
+export function subscribeSound(listener) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
 }
 
 function playTone(freq, startTime, duration, gainVal, ctx) {

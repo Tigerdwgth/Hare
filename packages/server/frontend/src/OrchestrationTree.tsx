@@ -3,7 +3,7 @@ import { Icon } from './icons';
 import { useT } from './i18n/react';
 import { SessionChip, PriorityTag } from './TaskParts';
 import { compareTasks, taskStatusLabel } from './tasks';
-import { formatDuration } from './i18n';
+import { formatDuration, formatRelativeTime } from './i18n';
 import { useTheme } from './theme';
 
 export interface SessionRef { machineId: string; sessionId: string }
@@ -62,7 +62,7 @@ export default function OrchestrationTree({ tasks, visible, now, onOpen, onOpenS
     const expanded = !collapsed.has(task.id);
     return <li key={task.id} data-tree-task={task.id} style={{ listStyle: 'none', marginLeft: depth ? (large ? 9 : 20) : 0,
       paddingLeft: depth ? 8 : 0, borderLeft: depth ? `1px solid ${T.borderAccent}` : undefined }}>
-      <div style={{ padding: large ? '5px 2px' : '7px 8px', borderBottom: `1px solid ${T.border}`, display: 'grid', gap: 3 }}>
+      <div style={{ padding: large ? '5px 2px' : '7px 8px', borderBottom: `1px solid ${T.border}`, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           {nested && <button type="button" style={button} aria-expanded={expanded} aria-label={t('tasks.toggleChildren', { id: task.id })}
             onClick={() => toggle(task.id)}><Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={14} /></button>}
@@ -78,7 +78,7 @@ export default function OrchestrationTree({ tasks, visible, now, onOpen, onOpenS
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '3px 12px', color: T.textMuted }}>
           {task.assignee ? <SessionChip target={task.assignee} session={tasks.findSession(task.assignee)}
             label={tasks.sessionLabel(task.assignee)} onOpenSession={onOpenSession} /> : t('tasks.unassigned')}
-          <span>{t('tasks.elapsed', { time: formatDuration((task.doneAt ?? now) - task.createdAt, { withSeconds: true }) })}</span>
+          <span>{task.status === 'todo' ? t('tasks.createdAgo', { when: formatRelativeTime(task.createdAt, { now }) }) : t('tasks.elapsed', { time: formatDuration((task.doneAt ?? now) - task.createdAt, { withSeconds: true }) })}</span>
           {!!blockers?.length && <span style={{ color: T.warning }}>{t('tasks.blockedBy', { ids: blockers.join(t('common.listSeparator')) })}</span>}
         </div>
         {report && <div style={{ color: T.textSecondary, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t('tasks.latestReport', { report })}</div>}

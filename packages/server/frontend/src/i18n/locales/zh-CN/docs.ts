@@ -77,6 +77,7 @@ export default {
   legacyLimits: 'HTML 按单文件方式显示：页面脚本取不到同目录的数据文件，相对模块、CSS 里的图片和字体也加载不了',
   legacyRelay: 'Dashboard 服务器（relay）是旧版本，{limits}。relay 升级后自动换成直接浏览',
   legacyDaemon: '这台开发机的 daemon 是旧版本（或 Node 低于 22.18），{limits}。升级并重启 daemon 后自动换成直接浏览',
+  openFailed: '打不开 {path}：{error}',
   previewFailed: '预览准备失败：{error}',
   preparingPage: '正在准备页面…',
   notInlined: '这类引用不会内联（只内联图片、样式表、脚本）',

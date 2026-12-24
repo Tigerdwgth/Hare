@@ -121,7 +121,7 @@ test('a Feishu document stays open when the ticket is renewed or the connection 
   const { asked, restore } = answerRequests({ '/api/feishu/embed': { src: 'https://workbox.feishu.cn/embed', auth: {} } });
   Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
   const render = (token: string, connection?: FeishuState['connection']) => act(async () => root.render(
-    <FeishuEmbed hideHeader url="https://workbox.feishu.cn/docx/Report" token={token} connection={connection} name="Report" onBack={() => {}} />));
+    <FeishuEmbed hideHeader url="https://workbox.feishu.cn/docx/Report" token={token} account={connection && { enabled: true, connection, machines: [], bindings: [] }} name="Report" onBack={() => {}} />));
   try {
     await render('one');
     await render('two');

@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { removeDir } from './remove-dir.mts';
 import type { SpawnSyncOptions, SpawnSyncReturns } from 'node:child_process';
 import pty from 'node-pty';
 import versionCompare from '../../lib/version-compare.js';
@@ -170,7 +171,7 @@ export function createIsolatedZmx(prefix: string = 'hzx-'): IsolatedZmx | null {
     /** 结束本目录里的全部会话（逐个按名字 `zmx kill`），删目录，还原环境。 */
     kill(): void {
       endSessions();
-      fs.rmSync(dir, { recursive: true, force: true });
+      removeDir(dir);
       if (saved) {
         for (const [k, v] of Object.entries(saved)) {
           if (v === undefined) delete process.env[k];

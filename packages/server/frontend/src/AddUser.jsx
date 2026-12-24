@@ -1,6 +1,6 @@
 import { useDialogFocus, useOverlayClose } from './useDialogFocus';
 import { DIALOG_LAYER } from './layers';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
@@ -8,6 +8,8 @@ import { Icon } from './icons';
 
 export default function AddUser({ token, onClose }) {
   const dialogRef = useDialogFocus(onClose);
+  const usernameRef = useRef(null);
+  useEffect(() => { usernameRef.current.focus(); }, []);
   const T = useTheme();
   const t = useT();
   const inputBase = makeInputBase(T);
@@ -102,8 +104,8 @@ export default function AddUser({ token, onClose }) {
           <div style={{ marginBottom: '0.75rem' }}>
             <label htmlFor="add-username" style={{ display: 'block', color: T.textSecondary, fontSize: '0.75rem', marginBottom: '0.3rem', fontWeight: 500 }}>{t('auth.username')}</label>
             <input
-              id="add-username" className="modal-input"
-              placeholder={t('auth.usernamePlaceholder')}
+              id="add-username" ref={usernameRef} className="modal-input"
+              placeholder={t('auth.newUsernamePlaceholder')}
               value={username}
               onChange={e => setUsername(e.target.value)}
               style={{ ...inputBase, border: `1px solid ${focused === 'u' ? T.borderAccent : T.border}` }}

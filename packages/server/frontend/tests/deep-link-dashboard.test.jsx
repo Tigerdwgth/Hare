@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
 import MobileShell from '../src/mobile/MobileShell.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
-import { DEEP_LINK_TIMEOUT_MS, useDeepLinkOpen } from '../src/deep-link.js';
+import { DEEP_LINK_NOTICE_MS, DEEP_LINK_TIMEOUT_MS, useDeepLinkOpen } from '../src/deep-link.js';
 import { MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY } from '../src/machine-prefs.js';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
 
@@ -69,6 +69,16 @@ describe('桌面版深链接', () => {
     expect(notices()).toEqual([]);
   });
 
+  test('会话来得晚：先说正在找，打开之后那条提示就收掉', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await boot(link('mB', 'main'));
+    await act(async () => { vi.advanceTimersByTime(DEEP_LINK_NOTICE_MS); });
+    expect(notices()).toEqual(['正在 mB 上找会话「main」…']);
+    await feedTwoMachines();
+    expect(notices()).toEqual([]);
+    expect(window.location.search).toBe('');
+  });
+
   test('已经开着的标签：切过去，不再开第二个', async () => {
     await boot('/');
     await feedTwoMachines();
@@ -92,8 +102,10 @@ describe('桌面版深链接', () => {
     await boot(link('mA', 'gone'));
     await feedTwoMachines();
     expect(notices()).toEqual([]);
+    await act(async () => { vi.advanceTimersByTime(DEEP_LINK_NOTICE_MS); });
+    expect(notices()).toEqual(['正在 mA 上找会话「gone」…']);
     await act(async () => { vi.advanceTimersByTime(DEEP_LINK_TIMEOUT_MS); });
-    expect(notices().join('')).toContain('没找到会话「gone」：可能已经关掉，或不属于你');
+    expect(notices()).toEqual(['没找到会话「gone」：可能已经关掉，或不属于你']);
     expect(window.location.search).toBe('');
     expect(sent('open_terminal')).toEqual([]);
   });
@@ -161,7 +173,7 @@ describe('手机版深链接', () => {
     const opened = [];
     function SessionList({ sessions }) {
       useDeepLinkOpen({ activeSessions: sessions, onlineMachines: [], ready: true,
-        onOpen: s => opened.push(s.sessionId), onFail: message => { throw new Error(message); } });
+        onOpen: s => opened.push(s.sessionId), notify: message => { throw new Error(message); }, dismiss: () => {} });
       useLayoutEffect(() => {
         if (!sessions.length) return;
         window.history.replaceState(null, '', '/m#open=workbox%3A%3Abeta');

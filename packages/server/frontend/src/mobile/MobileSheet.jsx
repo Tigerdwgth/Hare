@@ -42,7 +42,7 @@ function Shell({ title, subtitle, onClose, children, closeButton = true }) {
           borderTopLeftRadius: T.radiusLg, borderTopRightRadius: T.radiusLg,
           borderTop: `1px solid ${T.border}`,
           // 底部横条区域要让位，否则最后一行按钮被系统手势条压住
-          paddingBottom: 'calc(8px + env(safe-area-inset-bottom, 0px))',
+          paddingBottom: 'calc(8px + var(--safe-bottom))',
           maxHeight: 'min(84%, var(--app-height))', display: 'flex', flexDirection: 'column', overflowY: 'auto',
           outline: 'none',
         }}
@@ -105,13 +105,13 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
               </span>
             )}
             <span style={{
-              flex: 1, minWidth: 0,
+              flex: item.hint ? '1 0 auto' : 1, minWidth: 0,
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             }}>{item.label}</span>
-            {/* 提示最多占一半多一点，放不下就省略（英文提示普遍比中文长，不能把左边的动作名挤没） */}
+            {/* 提示最多占一半多一点。放不下时先省略提示，动作名写全（英文提示普遍比中文长） */}
             {item.hint && (
               <span title={item.hint} style={{
-                color: T.textMuted, fontSize: '0.72rem', flexShrink: 1, minWidth: 0, maxWidth: '60%',
+                color: T.textMuted, fontSize: T.fontCaption, minWidth: 0, maxWidth: '60%',
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>{item.hint}</span>
             )}

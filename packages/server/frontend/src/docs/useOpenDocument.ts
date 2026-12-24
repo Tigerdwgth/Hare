@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { basename, parentDir } from '../path-utils';
 import { grantEarly, peekDoc, prefetchDoc, type DocClient } from './doc-store';
+import { displayPath } from './doc-paths';
+import { useT } from '../i18n/react';
 import type { Visit } from './doc-tabs';
 import type { SiteSupport } from './site-preview';
 import { useShow, type ShowSession } from './useSessionShow';
@@ -14,10 +16,10 @@ const MARKDOWN = /\.(md|markdown)$/i, HTML = /\.html?$/i;
 
 export type Open = (target: string, hash?: string, search?: string, title?: string) => void;
 
-export default function useOpenDocument({ machineId, sessionId }: ShowSession, { client, visible, sitePreview, onOpen }: {
-  client: DocClient; visible: boolean; sitePreview: SiteSupport; onOpen: (visit: Visit) => void;
+export default function useOpenDocument({ machineId, sessionId }: ShowSession, { client, cwd, visible, sitePreview, onOpen }: {
+  client: DocClient; cwd: string; visible: boolean; sitePreview: SiteSupport; onOpen: (visit: Visit) => void;
 }) {
-  const { open, acknowledge } = useShow()!;
+  const { open, acknowledge } = useShow()!, t = useT();
   const [pending, setPending] = useState<string | null>(null), [error, setError] = useState('');
   const latest = useRef(0);
   const direct = sitePreview.mode === 'site';
@@ -32,20 +34,21 @@ export default function useOpenDocument({ machineId, sessionId }: ShowSession, {
     const generation = ++latest.current, ref = { machineId, sessionId };
     const current = () => latest.current === generation;
     const shown = open(ref, target, title, hash, search);
+    const failed = (err: Error) => setError(t('docs.openFailed', { path: displayPath(target, cwd), error: err.message }));
     setError('');
     const local = target.startsWith('/');
     const kept = local && MARKDOWN.test(target) ? peekDoc(client, machineId, target) : undefined;
     if (kept?.realPath) {
       setPending(null);
       deliver.current({ item: { target: kept.realPath, title: title || basename(target), kind: 'md', at: Date.now(), pinned: false }, hash, search });
-      shown.then(({ presentationId }) => { if (presentationId) acknowledge(ref, presentationId, true); }, (err: Error) => setError(err.message));
+      shown.then(({ presentationId }) => { if (presentationId) acknowledge(ref, presentationId, true); }, failed);
       return;
     }
     if (local && MARKDOWN.test(target)) prefetchDoc(client, machineId, target, { sessionId, includeProjectRoot: true });
     if (local && HTML.test(target) && direct) grantEarly(client, machineId, { path: target, cwd: parentDir(target), sessionId, annotated: false });
     setPending(target);
     shown.then(visit => { if (current()) { setPending(null); deliver.current(visit); } },
-      (err: Error) => { if (current()) { setPending(null); setError(err.message); } });
-  }, [open, acknowledge, client, machineId, sessionId, direct]);
+      (err: Error) => { if (current()) { setPending(null); failed(err); } });
+  }, [open, acknowledge, client, cwd, machineId, sessionId, direct, t]);
   return { openDocument, pending, error, setError };
 }

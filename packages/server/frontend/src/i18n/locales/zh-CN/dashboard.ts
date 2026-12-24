@@ -14,14 +14,11 @@ export default {
   // ── 侧栏 ──
   expandSidebar: '展开侧边栏',
   collapseSidebar: '折叠侧边栏',
-  messagesTitle: '会话间消息（agent 之间互发的消息，只读）',
+  messagesTitle: '会话间消息（agent 之间互发的消息）',
   messages: '消息',
   messagesUnreadAria: { other: '消息，{count} 条未读' },
-  changePassword: '修改密码',
   addUser: '添加用户',
-  settingsTitle: '设置（账号 / 外观 / 通知 / 开发机负载）',
   settings: '设置',
-  machinesTitle: '开发机（装机邀请码 / 撤销 / 信任共用账号）',
   machines: '开发机',
   logoutConfirm: '退出登录？下次打开要重新输密码。',
   logout: '退出登录',
@@ -54,20 +51,13 @@ export default {
   openSidebar: '打开侧栏',
 
   // ── 顶栏 ──
-  hideOthersOnTitle: '当前：只看我的会话。服务端已停止下发他人会话的列表、终端数据与提示音（无主会话仍显示）。点击查看全部',
-  hideOthersOffTitle: '当前：查看全部会话（管理员视图）。点击隐藏其他用户的会话',
-  onlyMine: '只看我的',
-  allSessions: '全部会话',
-  soundOnTitle: '提示音：开（只影响此浏览器，点此静音）',
-  soundOffTitle: '提示音：关（只影响此浏览器，点此开启）',
-  toLight: '切换到日间模式',
-  toDark: '切换到夜间模式',
   awaitingSession: '正在连接会话',
   modelSwitch: '切换到 {model}',
 
   // ── 空状态 ──
   emptyTitle: '选择或新建会话',
   emptyHint: '从左侧选择会话，也可以从目录启动',
+  emptyHintTabs: '从上方的标签选择会话',
 
   // ── 行内提示 ──
   newBuild: '前端有新版本已上线',
@@ -79,6 +69,7 @@ export default {
   sessionGone: '这个会话已经不在了',
   migratedNotListed: '新会话还没出现在列表里，稍等几秒再试',
   passwordChanged: '密码已修改，其他设备需要重新登录',
+  deepLinkSearching: '正在 {machine} 上找会话「{session}」…',
   deepLinkNoSession: '没找到会话「{session}」：可能已经关掉，或不属于你',
   deepLinkOffline: '开发机「{machine}」不在线，打不开会话「{session}」',
   noticeDismissTitle: '点一下关掉',

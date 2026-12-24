@@ -8,7 +8,7 @@ import { FeishuError, feishuErrorMessage } from './FeishuSync';
 import type { FeishuProject, FeishuState, Failure } from './feishu';
 import { connectFeishu, feishuRequest, failureOf } from './feishu-client';
 import { feishuDocumentUrl, loadDocComponent, componentFailure, embedUnavailableCode, projectHttpsUrl, type ComponentAuth, type DocComponent } from './feishu-embed';
-export default function FeishuEmbed({ project, session, hideHeader, connection, url, name, token, onBack, actions, historyControls, onDocumentLink }: { project?: FeishuProject; session?: {machineId: string; sessionId: string}; hideHeader?: boolean; connection?: FeishuState['connection']; url: string; name: string; token: string; onBack: () => void; actions?: ReactNode; historyControls?: ReactNode; onDocumentLink?: (url: string) => void }) {
+export default function FeishuEmbed({ project, session, hideHeader, account, url, name, token, onBack, actions, historyControls, onDocumentLink }: { project?: FeishuProject; session?: {machineId: string; sessionId: string}; hideHeader?: boolean; account?: FeishuState | null; url: string; name: string; token: string; onBack: () => void; actions?: ReactNode; historyControls?: ReactNode; onDocumentLink?: (url: string) => void }) {
   const t = useT(), T = useTheme(), mount = useRef<HTMLDivElement>(null);
   const docs = useContext(Docs);
   const publicHttpsOrigin = docs?.publicHttpsOrigin;
@@ -16,11 +16,16 @@ export default function FeishuEmbed({ project, session, hideHeader, connection, 
   const [loadError, setError] = useState<Failure | null>(null), [ready, setReady] = useState(false), [attempt, setAttempt] = useState(0);
   const error: Failure | null = unavailableCode ? { code: unavailableCode, params: {} } : loadError;
   const [connecting, setConnecting] = useState(false), [connectError, setConnectError] = useState<Failure | null>(null);
-  // 只有真的重新连上飞书才重新加载；连接状态刚读到、登录票续期都不算
-  const [known, setKnown] = useState(connection);
-  if (connection && connection !== known) {
-    setKnown(connection);
-    if (known && connection === 'connected') setAttempt(n => n + 1);
+  const connection = account?.connection;
+  const needsConnection = error?.code === 'embed_connect' || error?.code === 'sync_reauthorize';
+  // 只有真的重新连上飞书才重新加载：连接状态刚读到、登录票续期都不算。
+  // 签名可能比账号状态先到，两者之间连上的账号，第一次读到就是「已连接」：签名说没连上、之后读到的状态说连上了，也重新加载。
+  // 每读到一次状态最多重来一次，授权又失效时不会一直重试。
+  const [seen, setSeen] = useState(account), [known, setKnown] = useState(connection);
+  if (account !== seen) {
+    setSeen(account);
+    if (connection) setKnown(connection);
+    if (connection === 'connected' && (needsConnection || (known && known !== 'connected'))) setAttempt(n => n + 1);
   }
   const ticket = useRef(token), followLink = useRef(onDocumentLink);
   useEffect(() => { ticket.current = token; followLink.current = onDocumentLink; }, [token, onDocumentLink]);
@@ -83,7 +88,6 @@ export default function FeishuEmbed({ project, session, hideHeader, connection, 
     return () => { disposed = true; target.remove(); if (mountedComponent) mountedComponent.destroy(); };
   }, [url, attempt, T.mode, name, unavailableCode]);
   const setupCode = error?.code;
-  const needsConnection = setupCode === 'embed_connect' || setupCode === 'sync_reauthorize';
   const reauthorize = connection === 'reauthorize' || setupCode === 'sync_reauthorize';
   const canReload = setupCode === 'embed_timeout' || setupCode === 'embed_load' || setupCode === 'embed_sdk' || setupCode === 'sync_failed'
     || setupCode === 'sync_api_error' || setupCode === 'sync_connection_changed';

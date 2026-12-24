@@ -6,6 +6,7 @@ export default {
   username: '用户名',
   password: '密码',
   usernamePlaceholder: '输入用户名',
+  newUsernamePlaceholder: '新账号的用户名',
   passwordPlaceholder: '输入密码',
   signIn: '登录',
   signingIn: '登录中…',

@@ -88,13 +88,31 @@ function gpuFreeText(g) {
   return `GPU ${g.index}${g.name ? `（${g.name}）` : ' '}空闲显存 ${Math.round(g.freeMB / 1024)}GB`;
 }
 
-/** GPU 要求的硬条件：返回 blocker 文本或 null。 */
-function gpuBlocker(stats, gpuReq) {
-  if (!gpuReq) return null;
-  if (!stats) return '没有负载数据，无法确认 GPU';
-  if (stats.gpuError) return `GPU 不可用：${stats.gpuError}`;
+/**
+ * 记一条理由（reason）或硬条件（blocker）。中文句子给 CLI 和旧页面；同一位置的 code / params 给页面按自己的语言显示
+ * （词条在前端 errors 功能域，同 docs/i18n.md 第 5 节）。
+ */
+function note(c, kind, text, code, params) {
+  c[`${kind}s`].push(text);
+  c[`${kind}Codes`].push(params ? { code, params } : { code });
+}
+
+/** 给 agent 的推荐只留中文句子：code 是给页面翻译用的，会白占它的上下文。 */
+const withoutCodes = (candidates) => candidates.map(({ reasonCodes, blockerCodes, ...c }) => c);
+
+function noteGpuFree(c, g) {
+  note(c, 'reason', gpuFreeText(g), 'place_gpu_free', { gpu: [g.index, g.name].filter(x => x != null && x !== '').join(' · '), size: Math.round(g.freeMB / 1024) });
+}
+
+/** GPU 要求的硬条件：不满足就记一条并返回 true。 */
+function noteGpuMissing(c, stats, gpuReq) {
+  if (!gpuReq) return false;
   const min = num(gpuReq.minFreeMB) ?? 0;
-  return bestGpu(stats, min) ? null : `没有空闲显存 ≥ ${min}MB 的 GPU`;
+  if (!stats) note(c, 'blocker', '没有负载数据，无法确认 GPU', 'place_gpu_unknown');
+  else if (stats.gpuError) note(c, 'blocker', `GPU 不可用：${stats.gpuError}`, 'place_gpu_error', { detail: stats.gpuError });
+  else if (!bestGpu(stats, min)) note(c, 'blocker', `没有空闲显存 ≥ ${min}MB 的 GPU`, 'place_gpu_busy', { size: min });
+  else return false;
+  return true;
 }
 
 function trimSlash(p) {
@@ -114,7 +132,7 @@ function pathRelation(a, b) {
 }
 
 const DIR_SCORE = { same: 40, sub: 25, parent: 25, repo: 10 };
-const DIR_REASON = { same: '目录相同', sub: '在要求目录的子目录里', parent: '在要求目录的上级目录', repo: '同名仓库' };
+const DIR_REASON = { same: ['目录相同', 'place_dir_same'], sub: ['在要求目录的子目录里', 'place_dir_sub'], parent: ['在要求目录的上级目录', 'place_dir_parent'], repo: ['同名仓库', 'place_dir_repo'] };
 
 function byCandidate(a, b) {
   if (!!a.blockers.length !== !!b.blockers.length) return a.blockers.length ? 1 : -1;
@@ -132,38 +150,36 @@ function byCandidate(a, b) {
 function rankSessions({ sessions, requirements = {}, principal, now }) {
   const req = requirements || {};
   const out = sessions.map((s) => {
-    const blockers = [];
-    const reasons = [];
+    const c = { machineId: s.machineId, sessionId: s.sessionId, score: 0, reasons: [], blockers: [], reasonCodes: [], blockerCodes: [] };
     let score = 0;
-    if (!AGENT_KINDS.has(s.agent)) blockers.push('不是 agent 会话');
-    if (s.phase !== 'idle') blockers.push(`会话不空闲（${s.phase || 'unknown'}）`);
+    if (!AGENT_KINDS.has(s.agent)) note(c, 'blocker', '不是 agent 会话', 'place_not_agent');
+    if (s.phase !== 'idle') note(c, 'blocker', `会话不空闲（${s.phase || 'unknown'}）`, 'place_not_idle');
     const caps = s.capabilities || [];
-    if (!PURPOSE_CAPS.task.every(c => caps.includes(c))) blockers.push('这台机器的 daemon 不支持任务（缺 tasks/1）');
-    if (s.owner !== principal) blockers.push('会话的主人不是任务主人');
-    if (s.busy) blockers.push('已有进行中的任务');
-    if (req.machine && req.machine !== s.machineId) blockers.push(`不在要求的机器 ${req.machine} 上`);
-    if (req.agent && req.agent !== s.agent) blockers.push(`agent 不是 ${req.agent}`);
+    if (!PURPOSE_CAPS.task.every(cap => caps.includes(cap))) note(c, 'blocker', '这台机器的 daemon 不支持任务（缺 tasks/1）', 'place_daemon_old');
+    if (s.owner !== principal) note(c, 'blocker', '会话的主人不是任务主人', 'place_other_owner');
+    if (s.busy) note(c, 'blocker', '已有进行中的任务', 'place_has_task');
+    if (req.machine && req.machine !== s.machineId) note(c, 'blocker', `不在要求的机器 ${req.machine} 上`, 'place_wrong_machine', { machineId: req.machine });
+    if (req.agent && req.agent !== s.agent) note(c, 'blocker', `agent 不是 ${req.agent}`, 'place_wrong_agent', { agent: req.agent });
     if (req.cwd) {
       const rel = pathRelation(s.cwd, req.cwd);
-      if (!rel) blockers.push(`目录与 ${req.cwd} 无关`);
-      else { score += DIR_SCORE[rel]; reasons.push(DIR_REASON[rel]); }
+      if (!rel) note(c, 'blocker', `目录与 ${req.cwd} 无关`, 'place_wrong_dir', { path: req.cwd });
+      else { score += DIR_SCORE[rel]; note(c, 'reason', ...DIR_REASON[rel]); }
     }
-    const gpuB = gpuBlocker(s.stats, req.gpu);
-    if (gpuB) blockers.push(gpuB);
+    const gpuMissing = noteGpuMissing(c, s.stats, req.gpu);
     const { cpuFree, memFree } = headroom(s.stats);
-    if (cpuFree != null) { score += cpuFree * 15; reasons.push(`${s.machineId} CPU 空闲 ${pct(cpuFree)}`); }
-    if (memFree != null) { score += memFree * 10; reasons.push(`内存可用 ${pct(memFree)}`); }
-    if (!s.stats) reasons.push(`${s.machineId} 没有负载数据`);
-    if (req.gpu && !gpuB) {
+    if (cpuFree != null) { score += cpuFree * 15; note(c, 'reason', `${s.machineId} CPU 空闲 ${pct(cpuFree)}`, 'place_cpu_free', { percent: pct(cpuFree) }); }
+    if (memFree != null) { score += memFree * 10; note(c, 'reason', `内存可用 ${pct(memFree)}`, 'place_memory_free', { percent: pct(memFree) }); }
+    if (!s.stats) note(c, 'reason', `${s.machineId} 没有负载数据`, 'place_no_stats');
+    if (req.gpu && !gpuMissing) {
       const g = bestGpu(s.stats, num(req.gpu.minFreeMB) ?? 0);
       score += clamp01(g.freeMB / g.memTotalMB) * 20;
-      reasons.push(gpuFreeText(g));
+      noteGpuFree(c, g);
     }
     if (s.phase === 'idle' && Number.isFinite(s.idleSince)) {
       const minutes = Math.max(0, Math.floor((now - s.idleSince) / 60_000));
-      if (minutes > 0) { score += Math.min(15, minutes); reasons.push(`空闲 ${minutes} 分钟`); }
+      if (minutes > 0) { score += Math.min(15, minutes); note(c, 'reason', `空闲 ${minutes} 分钟`, 'place_idle_for', { minutes }); }
     }
-    return { machineId: s.machineId, sessionId: s.sessionId, score: round1(score), reasons, blockers };
+    return { ...c, score: round1(score) };
   });
   return out.sort(byCandidate);
 }
@@ -181,54 +197,52 @@ function rankMachines({ machines, purpose, requirements = {}, mineOnly = false, 
   const out = [];
   for (const m of machines) {
     if (mineOnly && !m.mine) continue;
-    const blockers = [];
-    const reasons = [];
+    const c = { machineId: m.machineId, score: 0, reasons: [], blockers: [], reasonCodes: [], blockerCodes: [] };
     let score = 0;
     const stats = m.stats || null;
-    if (!m.online) blockers.push('离线');
+    if (!m.online) note(c, 'blocker', '离线', 'place_offline');
     const caps = m.capabilities || [];
-    const missing = PURPOSE_CAPS[purpose].filter(c => !caps.includes(c));
-    if (missing.length) blockers.push(`daemon 不支持（缺 ${missing.join('、')}）`);
-    if (req.machine && req.machine !== m.machineId) blockers.push(`不是要求的机器 ${req.machine}`);
+    const missing = PURPOSE_CAPS[purpose].filter(cap => !caps.includes(cap));
+    if (missing.length) note(c, 'blocker', `daemon 不支持（缺 ${missing.join('、')}）`, 'place_daemon_old');
+    if (req.machine && req.machine !== m.machineId) note(c, 'blocker', `不是要求的机器 ${req.machine}`, 'place_wrong_machine', { machineId: req.machine });
     if (req.agent && stats) {
       const v = stats.agents?.[req.agent];
-      if (!v) blockers.push(`没装 ${req.agent}`);
+      if (!v) note(c, 'blocker', `没装 ${req.agent}`, 'place_agent_missing', { agent: req.agent });
       else if (purpose === 'migrate' && source?.agentVersion && compareVersions(v, source.agentVersion) < 0) {
-        blockers.push(`${req.agent} 版本 ${v} 低于源机的 ${source.agentVersion}`);
+        note(c, 'blocker', `${req.agent} 版本 ${v} 低于源机的 ${source.agentVersion}`, 'place_agent_old', { agent: req.agent, version: v, source: source.agentVersion });
       }
     }
-    const gpuB = gpuBlocker(stats, req.gpu);
-    if (gpuB) blockers.push(gpuB);
+    const gpuMissing = noteGpuMissing(c, stats, req.gpu);
     if (stats?.disk?.length) {
       const freeGB = Math.max(...stats.disk.map(d => d.freeGB ?? 0));
       const need = MIN_DISK_GB + (purpose === 'migrate' ? num(source?.sizeGB) ?? 0 : 0);
-      if (freeGB < need) blockers.push(`磁盘可用 ${round1(freeGB)}GB，不足 ${round1(need)}GB`);
+      if (freeGB < need) note(c, 'blocker', `磁盘可用 ${round1(freeGB)}GB，不足 ${round1(need)}GB`, 'place_disk_low', { free: round1(freeGB), need: round1(need) });
     }
     if (stats) {
       const { cpuFree, memFree } = headroom(stats);
-      const g = req.gpu && !gpuB ? bestGpu(stats, num(req.gpu.minFreeMB) ?? 0) : null;
+      const g = req.gpu && !gpuMissing ? bestGpu(stats, num(req.gpu.minFreeMB) ?? 0) : null;
       // 没有 GPU 要求时，GPU 的 25 分按比例摊给 CPU 与内存
       const wCpu = req.gpu ? 30 : 30 + 25 * 30 / 55;
       const wMem = req.gpu ? 25 : 25 + 25 * 25 / 55;
-      if (cpuFree != null) { score += cpuFree * wCpu; reasons.push(`CPU 空闲 ${pct(cpuFree)}`); }
-      if (memFree != null) { score += memFree * wMem; reasons.push(`内存可用 ${pct(memFree)}`); }
+      if (cpuFree != null) { score += cpuFree * wCpu; note(c, 'reason', `CPU 空闲 ${pct(cpuFree)}`, 'place_cpu_free', { percent: pct(cpuFree) }); }
+      if (memFree != null) { score += memFree * wMem; note(c, 'reason', `内存可用 ${pct(memFree)}`, 'place_memory_free', { percent: pct(memFree) }); }
       if (g) {
         score += clamp01(g.freeMB / g.memTotalMB) * 25;
-        reasons.push(gpuFreeText(g));
+        noteGpuFree(c, g);
       }
       const cores = num(stats.cpu?.cores);
       if (cores) {
         const running = m.running || 0;
         score += 20 * (1 - Math.min(1, running / cores));
-        reasons.push(`在跑 ${running} 个 agent 会话`);
+        note(c, 'reason', `在跑 ${running} 个 agent 会话`, 'place_running', { count: running });
       }
     } else {
-      reasons.push('没有负载数据');
+      note(c, 'reason', '没有负载数据', 'place_no_stats');
     }
-    if (purpose === 'migrate' && m.hasRepo) { score += 15; reasons.push('已有同一仓库'); }
-    if (purpose === 'new_session' && req.cwd && (m.cwds || []).includes(req.cwd)) { score += 10; reasons.push('已有同目录的会话'); }
-    if (!m.mine) reasons.push('不是我的机器');
-    out.push({ machineId: m.machineId, score: round1(score), reasons, blockers, _noStats: !stats, _notMine: !m.mine });
+    if (purpose === 'migrate' && m.hasRepo) { score += 15; note(c, 'reason', '已有同一仓库', 'place_has_repo'); }
+    if (purpose === 'new_session' && req.cwd && (m.cwds || []).includes(req.cwd)) { score += 10; note(c, 'reason', '已有同目录的会话', 'place_has_dir'); }
+    if (!m.mine) note(c, 'reason', '不是我的机器', 'place_not_mine');
+    out.push({ ...c, score: round1(score), _noStats: !stats, _notMine: !m.mine });
   }
   out.sort((a, b) => {
     if (!!a.blockers.length !== !!b.blockers.length) return a.blockers.length ? 1 : -1;
@@ -240,6 +254,6 @@ function rankMachines({ machines, purpose, requirements = {}, mineOnly = false, 
 }
 
 module.exports = {
-  sanitizeStats, headroom, recordPressure, bestGpu, pathRelation, rankSessions, rankMachines, compareVersions,
+  sanitizeStats, headroom, recordPressure, bestGpu, pathRelation, rankSessions, rankMachines, compareVersions, note, withoutCodes,
   AGENT_KINDS, PURPOSES, MIN_DISK_GB,
 };

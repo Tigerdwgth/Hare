@@ -61,7 +61,12 @@
 .project-todo-check { display: grid; place-items: center; flex: none; cursor: pointer; }
 .project-todo-edit {
   min-width: 0;
+  min-height: var(--hare-control-size);
   flex: 1;
+  box-sizing: border-box;
+  field-sizing: content;
+  resize: none;
+  overflow-wrap: anywhere;
   color: inherit;
   font: inherit;
   border: 1px solid transparent;
@@ -99,7 +104,7 @@
 @keyframes doc-progress-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 @media (prefers-reduced-motion: reduce) { .doc-progress::before { width: 100%; animation: none; } }
 .doc-error { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: .4rem .8rem; padding: 1.2rem 1.6rem; color: var(--hare-danger); font-size: .85rem; overflow-wrap: anywhere; }
-.doc-error[data-compact="true"] { padding: 4px 10px; font-size: .7rem; }
+.doc-error[data-compact="true"] { padding: 4px 10px; font-size: var(--hare-caption); }
 .doc-error button { font: inherit; padding: .2rem .7rem; color: var(--hare-primary); background: transparent; border: 1px solid var(--hare-border); border-radius: var(--hare-radius-sm); cursor: pointer; }
 .doc-error button:hover { background: var(--hare-hover); }
 @media (pointer: coarse) { .doc-error button { min-height: 40px; } }

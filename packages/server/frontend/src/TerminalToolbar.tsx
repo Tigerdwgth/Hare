@@ -7,7 +7,7 @@ import TerminalMoreKeys from './TerminalMoreKeys';
 
 type Props = {
   shell: boolean; disabled: boolean;
-  sendKey: (key: string) => void; sendLine: () => void; insertNewline: () => void;
+  sendKey: (key: string) => void; sendLine: () => void; sendNow?: () => void; insertNewline: () => void;
   scrollToBottom: () => void; resume: () => void; slash: (cmd: string) => void;
   copy: () => void; copyCommand: () => void; paste: () => void;
 };
@@ -30,6 +30,7 @@ export default function TerminalToolbar(props: Props) {
     action(1, 3, 'Esc', 'Escape', () => props.sendKey(esc)),
     action(1, 4, '^C', t('mobile.ctrlCTitle'), () => props.sendKey(ctrlC)),
     action(1, 5, '⏎', t('terminal.enterTitle'), props.sendLine),
+    ...(props.sendNow ? [action(1, 5.5, 'Alt M', t('terminal.sendNowTitle'), props.sendNow)] : []),
     action(1, 12, '⇥', 'Tab', () => props.sendKey(tab)),
     action(1, 13, t('terminal.newline'), t('terminal.newlineTitle'), props.insertNewline),
     ...(props.shell ? [] : [

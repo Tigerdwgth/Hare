@@ -1,9 +1,10 @@
 import { hareActions, type HareAction } from './composer-hare-actions';
-import { translate, type MessageKey, type Locale } from './i18n';
+import type { Locale } from './i18n';
+import { interpolate } from './i18n/catalog';
 import zhActions from './i18n/locales/zh-CN/composerActions';
 import enActions from './i18n/locales/en/composerActions';
 
-// 两种语言的名字都能搜到：另一种语言的词条分块不一定加载了，这一个功能域直接带上两份
+// 两种语言的名字都能搜到，所以两份都带上。只有这里用到它们：不放进首屏要下载的词条（locales/*/index.ts）
 const ACTIONS: Readonly<Record<Locale, Readonly<Record<string, string>>>> = { 'zh-CN': zhActions, en: enActions };
 
 export interface HareSkill {
@@ -27,15 +28,11 @@ function toolSignature({ tool, args }: HareAction): string {
 export function getHareSkills(locale: Locale): HareSkill[] {
   const otherLocale = locale === 'en' ? 'zh-CN' : 'en';
   return hareActions.map(row => {
-    const nameKey: MessageKey = `composerActions.${row.id}`;
-    const hintKey: MessageKey = `composerActions.${row.id}Hint`;
-    const name = translate(locale, nameKey);
-    const description = translate(locale, hintKey);
-    const command = row.cli.replace(/\{(\w+)\}/g, (_, key: string) => translate(locale, `composerActions.${key}`));
-    const template = translate(locale, row.id === 'migrationStart' ? 'composerActions.startMigration' : 'composerActions.useTool', {
-      name, tool: toolSignature(row), command,
-    });
-    const search = [name, description, ACTIONS[otherLocale][row.id], ACTIONS[otherLocale][`${row.id}Hint`], row.tool, row.cli].join(' ');
+    const texts = ACTIONS[locale], other = ACTIONS[otherLocale];
+    const name = texts[row.id], description = texts[`${row.id}Hint`];
+    const command = interpolate(row.cli, texts);
+    const template = interpolate(row.id === 'migrationStart' ? texts.startMigration : texts.useTool, { name, tool: toolSignature(row), command });
+    const search = [name, description, other[row.id], other[`${row.id}Hint`], row.tool, row.cli].join(' ');
     return { id: row.id, group: row.group, name, description, template, search };
   });
 }

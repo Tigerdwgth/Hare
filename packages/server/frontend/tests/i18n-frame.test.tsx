@@ -17,6 +17,7 @@ import { stopSessionPrompt, stopErrorText, getSessionGitLabel } from '../src/ses
 import { deepLinkFailureMessage } from '../src/deep-link.js';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { openSettings } from './support/settings';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -233,10 +234,18 @@ describe('desktop Dashboard frame in English', () => {
       ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ sessionId: 'api', cwd: '/srv/api', tool: 'claude' }] });
       ws().emit({ type: 'active_sessions', machineId: 'gpubox1', sessions: [{ sessionId: 'train', cwd: '/data/train', tool: 'bash' }, { sessionId: 'eval', cwd: '/data/eval', tool: 'bash' }] });
     });
+    // The text waits for the messages, which come after the questions: cards on top would push it down
+    expect(host.textContent).not.toContain('Select or start a session');
+    await act(async () => { ws().emit({ type: 'session_messages', messages: [] }); });
 
     expect(host.textContent).toContain('Select or start a session');
-    expect(host.querySelector('button[aria-label="Change password"]')).not.toBeNull();
-    expect(host.querySelector('button[aria-label="Sign out"]')).not.toBeNull();
+    const settings = await openSettings(host);
+    for (const name of ['Change password', 'Sign out']) expect(buttonWithText(name)).toBeTruthy();
+    for (const section of settings.querySelectorAll<HTMLElement>('[role=tab]')) {
+      await click(section);
+      expect(settings.textContent!.replace('简体中文', '')).not.toMatch(HAN);   // the name of the language itself
+    }
+    await click(buttonWithText('Close')!);
     expect(host.querySelector('[role="group"][aria-label="Views"]')?.textContent).toBe('DocsTerminalPixelUsage');
     expect(buttonWithText('Docs')?.getAttribute('title')).toBe('Open a session first');
     expect(host.querySelector('select')).toBeNull();

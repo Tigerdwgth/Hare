@@ -2,7 +2,7 @@
 // against packages/mobile-contract/bridge-v1.json. Its ticket and its shares live in this process, so they outlast the page the
 // way the app's own storage does. The address is plain http on another host: a page there has no navigator.clipboard.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test, type TestContext } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
@@ -41,11 +41,12 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
   let h: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>;
   let machine: Awaited<ReturnType<typeof h.machine>>;
   let browser: Awaited<ReturnType<typeof cdp.launch>>;
+  let dist: string;
 
   before(async () => {
     h = await taskRelay.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox'] });
     cleanup.defer(() => h.stop());
-    await serveFrontend(h.server, h.dataDir);
+    dist = await serveFrontend(h.server, h.dataDir);
     for (const [session, owner] of [['notes', 'alice'], ['site', 'alice'], ['draft', 'bob']]) h.owners.setOwner('workbox', session, owner);
     machine = await h.machine('workbox', ['notes', 'site', 'draft'].map(id => taskRelay.S(id)));
     machine.on('message', raw => {
@@ -108,10 +109,32 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
   test('Android: sign in, reload, use the clipboard, go back, take a share, sign out', async t => {
     const app = new StandInApp('android');
     const p = await openApp(t, app);
+    // The app's tests try the bridge on the page while the page uses it: each gets its own answers. Here the page connects, in a
+    // script it fetches on its own, after the probe has started and before the app has answered the probe.
+    const held = new Promise<string>(resolve => { p.page.on('Fetch.requestPaused', (e: { requestId: string }) => resolve(e.requestId)); });
+    const assets = path.join(dist, 'assets');
+    const connects = readdirSync(assets).filter(name => /^shared-.*\.js$/.test(name) && readFileSync(path.join(assets, name), 'utf8').includes('hareNative'));
+    assert.equal(connects.length, 1);
+    await p.page.s('Fetch.enable', { patterns: [{ urlPattern: `*/assets/${connects[0]}` }] });
     await p.load();
-    // The app's tests try the bridge on the page while the page uses it: each gets its own answers
-    const probe = await p.page.evaluate('hareBridgeProbe()');
+    const requestId = await held;
+    await p.page.evaluate(`(() => {
+      const deliver = fromApp;
+      let pageConnected;
+      const connected = new Promise(resolve => { pageConnected = resolve; });
+      fromApp = text => {
+        if (JSON.parse(text).id === 'probe') { connected.then(() => deliver(text)); return; }
+        deliver(text);
+        pageConnected();
+      };
+    })()`);
+    const probing = p.page.evaluate('hareBridgeProbe()');
+    await p.page.evaluate('new Promise(requestAnimationFrame)');
+    await p.page.s('Fetch.continueRequest', { requestId });
+    const probe = await probing;
+    assert.equal(probe.error, null);
     assert.equal(JSON.parse(probe.reply).id, 'probe');
+    await p.page.s('Fetch.disable');
     await p.signIn('alice');
     assert.equal(app.ticket?.username, 'alice');
     const first = app.ticket.token;
@@ -191,6 +214,56 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     assert.deepEqual(p.urls.filter(url => url.includes(renewed) || url.includes(first)), []);
     assert.deepEqual(app.problems, []);
     assert.deepEqual(p.page.logs.filter(entry => entry.type === 'exception'), []);
+    await p.page.close();
+  });
+
+  test('Android: the page fills the screen, its header beside the camera', async t => {
+    const app = new StandInApp('android');
+    const p = await openApp(t, app);
+    await p.load();
+    await p.signIn('alice');
+    await p.tap('notes');
+    await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('.mobile-terminal-keys')`), true));
+    const layout = () => p.page.evaluate(`(() => {
+      const box = e => { const { left, top, right, bottom } = e.getBoundingClientRect(); return { left, top, right, bottom }; };
+      const seen = s => [...document.querySelectorAll(s)].filter(e => e.checkVisibility());
+      const [header] = seen('.mobile-header'), [keys] = seen('.mobile-terminal-keys');
+      return { header: box(header), title: box(seen('.mobile-header strong')[0]), keys: box(keys),
+        parts: [...seen('.mobile-header button, .mobile-header strong, .quota-strip')].map(box),
+        keyLabels: seen('.mobile-terminal-keys button > *').map(box) };
+    })()`);
+    type Box = { left: number; top: number; right: number; bottom: number };
+    const above = (await layout()).header;
+    assert.equal(above.top, 0);
+
+    const hole = { left: 184, right: 207 };
+    await p.emit(app.event('edges', { top: 48, right: 0, bottom: 20, left: 0, hole }));
+    await p.eventually(async () => assert.equal((await layout()).header.bottom, 48));
+    const beside = await layout();
+    for (const part of beside.parts as Box[]) {
+      assert.ok(part.bottom <= 48 && (part.right <= hole.left || part.left >= hole.right), JSON.stringify(part));
+    }
+    assert.ok(beside.title.right > beside.title.left, 'the title has room');
+    assert.equal(beside.keys.bottom, 844, 'the keys reach the edge');
+    // The gesture handle is a thin line inside those 20 px; the labels stay above it
+    for (const label of beside.keyLabels as Box[]) assert.ok(label.bottom <= 844 - 14, JSON.stringify(label));
+
+    // One row, everything in sight, and each key big enough for a finger
+    const keyButtons = await p.page.evaluate(`[...document.querySelectorAll('.mobile-terminal-keys button')].filter(e => e.checkVisibility())
+      .map(e => { const { left, top, right, bottom } = e.getBoundingClientRect(); return { left, top, right, bottom }; })`) as Box[];
+    assert.equal(keyButtons.length, 9);
+    for (const key of keyButtons) {
+      assert.equal(key.top, keyButtons[0].top);
+      assert.ok(key.bottom === 844 && key.bottom - key.top >= 48 && key.right - key.left >= 40 && key.right <= 390, JSON.stringify(key));
+    }
+
+    // A notch too wide to sit beside: the header's color fills its row, the content stays below
+    await p.emit(app.event('edges', { top: 48, right: 0, bottom: 0, left: 0, hole: { left: 90, right: 300 } }));
+    await p.eventually(async () => assert.equal((await layout()).header.bottom, 48 + above.bottom));
+    const below = await layout();
+    assert.equal(below.header.top, 0);
+    assert.ok(below.title.top >= 48);
+    assert.deepEqual(app.problems, []);
     await p.page.close();
   });
 

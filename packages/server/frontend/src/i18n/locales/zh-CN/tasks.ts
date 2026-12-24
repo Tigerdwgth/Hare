@@ -22,6 +22,7 @@ export default {
   toggleChildren: "展开或折叠 {id} 的子任务",
   childrenDone: "{done}/{total} 已完成",
   elapsed: "耗时 {time}",
+  createdAgo: "{when}创建",
   blockedBy: "等待 {ids}",
   latestReport: "最新汇报：{report}",
   parentTask: "父任务",

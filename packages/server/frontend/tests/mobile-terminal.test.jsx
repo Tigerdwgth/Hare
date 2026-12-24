@@ -248,9 +248,11 @@ describe('相册选图 → 上传 → 路径敲进终端', () => {
     act(() => { picker.dispatchEvent(new window.Event('change', { bubbles: true })); });
 
     // 读文件是异步的（FileReader），等它落地
-    await new Promise(r => setTimeout(r, 50));
-    const upload = ws.sent.find(m => m.type === 'upload_file');
-    expect(upload).toBeTruthy();
+    const upload = await vi.waitFor(() => {
+      const sent = ws.sent.find(m => m.type === 'upload_file');
+      expect(sent).toBeTruthy();
+      return sent;
+    });
     expect(upload.name).toBe('IMG_0042.PNG');
     expect(upload.machineId).toBe('workbox');
     expect(upload.sessionId).toBe('s-1');

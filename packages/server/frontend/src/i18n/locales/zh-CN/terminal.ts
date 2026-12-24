@@ -16,6 +16,7 @@ export default {
   scrollLatest: '⤓ 最新',
   scrollLatestTitle: '回到最新输出',
   enterTitle: '发送输入框里的内容，留空时只发回车',
+  sendNowTitle: 'Alt+M：立刻发送输入框里的内容，不排队。AGY 设成立刻发送时则改为排队',
   newline: '换行',
   newlineTitle: '在输入框里换行（不发送）',
   continue: '继续',

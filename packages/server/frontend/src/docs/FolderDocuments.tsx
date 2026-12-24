@@ -7,6 +7,7 @@ import { describeServerMessage } from '../i18n/server-errors';
 import { useLaunchMachine } from '../DefaultMachine';
 import { shortMachineId } from '../machine-name';
 import { useTheme } from '../theme';
+import ErrorText from '../ErrorText';
 const DocViewer = lazy(() => import('./DocViewer'));
 import { siteSupport } from './site-preview';
 import { AnnotationPanel } from './AnnotationPanel';
@@ -78,7 +79,7 @@ function LocalForm({ context, folderId }: { context: FolderDocsContext; folderId
         </details>
         {!machineId && <p>{t('errors.annotation_offline')}</p>}
         <button disabled={busy || !machineId || !path}>{t('project.add')}</button>
-        {error && <p role="alert">{error}</p>}
+        {error && <ErrorText>{error}</ErrorText>}
       </form>
     </details>
   );
@@ -120,7 +121,7 @@ export function AddToFolder({ machineId, path, showItem, sessionId }: { machineI
           ))}
         </select>
       )}
-      {error && <span role="alert">{error}</span>}
+      {error && <ErrorText compact>{error}</ErrorText>}
     </span>
   );
 }

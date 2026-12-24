@@ -18,6 +18,8 @@ import { t } from './i18n';
 
 export const OPEN_PARAM = 'open';
 export const DEEP_LINK_TIMEOUT_MS = 10_000;
+// 会话多半一两百毫秒就到，过了这么久还没到才说「正在找」，免得一闪而过
+export const DEEP_LINK_NOTICE_MS = 600;
 
 /**
  * @param {string} search location.search
@@ -58,21 +60,22 @@ export function deepLinkFailureMessage(target, onlineMachines) {
 }
 
 /**
- * 深链接的接线：读一次 location.search，等会话出现就 onOpen(会话)，超时就 onFail(提示语)。
+ * 深链接的接线：读一次 location.search，等会话出现就 onOpen(会话)，超时就 notify(提示语)。等的时候挂一条「正在找」。
  * @param {object} opts
  * @param {object[]} opts.activeSessions 合并后的会话列表（relay 已按归属过滤）
  * @param {object[]} opts.onlineMachines machine_list 里的在线机器
  * @param {boolean} opts.ready 已连上 relay：超时从这一刻算，断线 / 还在登录时不计时
  * @param {(session: object) => void} opts.onOpen
- * @param {(message: string) => void} opts.onFail
+ * @param {(message: string, kind?: string, options?: object) => string | null} opts.notify
+ * @param {(id: string) => void} opts.dismiss
  * @param {number} [opts.timeoutMs]
  */
-export function useDeepLinkOpen({ activeSessions, onlineMachines, ready, onOpen, onFail, timeoutMs = DEEP_LINK_TIMEOUT_MS }) {
+export function useDeepLinkOpen({ activeSessions, onlineMachines, ready, onOpen, notify, dismiss, timeoutMs = DEEP_LINK_TIMEOUT_MS }) {
   const [target, setTarget] = useState(() => parseOpenTarget(window.location.search, window.location.hash));
   const [expiredTarget, setExpiredTarget] = useState(null);
   const pending = useRef(target);
-  const callbacks = useRef({ onOpen, onFail });
-  useEffect(() => { callbacks.current = { onOpen, onFail }; });
+  const callbacks = useRef({ onOpen, notify, dismiss });
+  useEffect(() => { callbacks.current = { onOpen, notify, dismiss }; });
 
   // 页面开着时菜单栏改 hash：换成新目标，重新等它出现、重新计时
   useEffect(() => {
@@ -111,8 +114,18 @@ export function useDeepLinkOpen({ activeSessions, onlineMachines, ready, onOpen,
     const found = activeSessions.find(s => isSameSession(s, target.machineId, target.sessionId));
     if (!found && expiredTarget !== target) return;
     pending.current = null;
+    setTarget(null);
     window.history.replaceState(window.history.state, '', urlWithoutOpenParam(window.location.href));
     if (found) callbacks.current.onOpen(found);
-    else callbacks.current.onFail(deepLinkFailureMessage(target, onlineMachines));
+    else callbacks.current.notify(deepLinkFailureMessage(target, onlineMachines), 'error');
   }, [activeSessions, onlineMachines, expiredTarget, target]);
+
+  useEffect(() => {
+    if (!target) return undefined;
+    let id;
+    const timer = setTimeout(() => {
+      id = callbacks.current.notify(t('dashboard.deepLinkSearching', { machine: target.machineId, session: target.sessionId }), 'info', { sticky: true });
+    }, DEEP_LINK_NOTICE_MS);
+    return () => { clearTimeout(timer); if (id) callbacks.current.dismiss(id); };
+  }, [target]);
 }

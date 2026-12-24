@@ -89,6 +89,7 @@ describe('桌面版', () => {
 
     await act(async () => {
       ws().emit({ type: 'session_questions', questions: [question()] });
+      ws().emit({ type: 'session_messages', messages: [] });
       ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: sessions(true) });
     });
     expect(cards()).toHaveLength(1);

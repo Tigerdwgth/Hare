@@ -42,24 +42,17 @@
   margin-left: 5px !important;
   padding-left: 0 !important;
 }
-/* Covers the session count instead of taking room, so pointing at a row never wraps it. */
+/* Cover the end of the row's first line instead of taking room: the name has the whole width, and pointing at a row never wraps it. */
 .folder-row { position: relative; }
-.folder-add { position: absolute; inset: 0 3px 0 auto; margin-block: auto; opacity: 0; pointer-events: none; }
-.folder-row:hover .folder-add, .folder-add:focus-visible { opacity: 1; pointer-events: auto; }
+.folder-actions { position: absolute; top: 0.3rem; right: 3px; display: flex; opacity: 0; pointer-events: none; }
+.folder-row:hover .folder-actions, .folder-actions:has(:focus-visible) { opacity: 1; pointer-events: auto; }
+.folder-actions button { display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
 .sidebar-compact .folder-row,
 .sidebar-compact .sess-item { padding-inline: 3px !important; }
 .sidebar-compact .folder-row:not(:hover):not(:focus-within) button:not(.folder-name),
 .sidebar-compact .sess-item:not(:hover):not(:focus-within) .sess-stop { display: none !important; }
-.sidebar-compact .folder-row:focus-within .folder-launch { opacity: 1; pointer-events: auto; }
 .sidebar-compact .sess-item > div:first-child { gap: 3px !important; }
 .sidebar-compact .sess-name { min-width: 0; }
-.sidebar-compact .sess-meta .sess-machine { flex: 0 1 auto !important; }
 .sidebar-compact .sess-meta .sess-cwd { flex-basis: 2rem !important; }
-.sidebar-compact .sess-machine {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .sidebar-compact .folder-row:hover > svg,
 .sidebar-compact .folder-row:focus-within > svg { display: none !important; }

@@ -10,6 +10,7 @@ import {
 } from './tasks';
 import { priorityColor } from './task-ui';
 import { useT } from './i18n/react';
+import { describeNotes } from './i18n/server-notes';
 import { Icon } from './icons';
 import { useConfirm } from './useConfirm';
 
@@ -178,7 +179,7 @@ const smallBtn = (T, tone) => ({
 function CandidateRow({ candidate, label, onPick, large }) {
   const T = useTheme();
   const t = useT();
-  const blocked = candidate.blockers?.length > 0;
+  const blockers = describeNotes(candidate.blockers, candidate.blockerCodes), blocked = blockers.length > 0;
   return (
     <button
       type="button"
@@ -186,7 +187,7 @@ function CandidateRow({ candidate, label, onPick, large }) {
       data-candidate={candidate.sessionId ? `${candidate.machineId}/${candidate.sessionId}` : candidate.machineId}
       disabled={blocked || !onPick}
       onClick={onPick}
-      title={blocked ? t('tasks.cannotAssign', { reasons: candidate.blockers.join(t('tasks.reasonSeparator')) }) : undefined}
+      title={blocked ? t('tasks.cannotAssign', { reasons: blockers.join(t('tasks.reasonSeparator')) }) : undefined}
       style={{
         display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '2px', width: '100%', textAlign: 'left',
         padding: large ? '8px 10px' : '5px 8px', background: 'none', border: 'none', borderTop: `1px solid ${T.border}`,
@@ -198,8 +199,8 @@ function CandidateRow({ candidate, label, onPick, large }) {
         <span style={{ flex: 1, minWidth: 0, fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
         <span style={{ color: T.textMuted, fontSize: T.fontCaption }}>{t('tasks.score', { score: Math.round(candidate.score ?? 0) })}</span>
       </span>
-      {candidate.reasons?.length > 0 && <span className="task-candidate-reasons" style={{ fontSize: T.fontCaption, color: T.textSecondary }}>{candidate.reasons.join(' · ')}</span>}
-      {blocked && <span className="task-candidate-blockers" style={{ fontSize: T.fontCaption, color: T.textMuted }}>{candidate.blockers.join(' · ')}</span>}
+      {candidate.reasons?.length > 0 && <span className="task-candidate-reasons" style={{ fontSize: T.fontCaption, color: T.textSecondary }}>{describeNotes(candidate.reasons, candidate.reasonCodes).join(' · ')}</span>}
+      {blocked && <span className="task-candidate-blockers" style={{ fontSize: T.fontCaption, color: T.textMuted }}>{blockers.join(' · ')}</span>}
     </button>
   );
 }

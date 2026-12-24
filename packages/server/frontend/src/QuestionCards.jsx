@@ -73,10 +73,10 @@ function QuestionCard({ q, state, onAnswer, sessionLabel, onOpenSession, size })
         {onOpenSession ? (
           <button
             type="button" onClick={() => onOpenSession(q.from)} title={t('messages.openAskerTerminal')}
-            style={{ background: 'none', border: 'none', padding: 0, color: T.accent, cursor: 'pointer', fontSize: 'inherit', fontFamily: 'inherit' }}
+            style={{ background: 'none', border: 'none', padding: 0, color: T.accent, cursor: 'pointer', fontSize: 'inherit', fontFamily: 'inherit', textAlign: 'left' }}
           >{sessionLabel(q.from)}</button>
         ) : <span>{sessionLabel(q.from)}</span>}
-        <span>{t('messages.asksYou')}</span>
+        <span style={{ whiteSpace: 'nowrap' }}>{t('messages.asksYou')}</span>
       </div>
       <div style={{ fontSize: md ? '0.92rem' : '0.82rem', lineHeight: 1.5, whiteSpace: 'pre-wrap', maxHeight: '12em', overflowY: 'auto' }}>
         {q.question}

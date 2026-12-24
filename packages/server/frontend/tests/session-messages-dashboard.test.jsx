@@ -9,6 +9,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { openSettings, settingOption, settingValue } from './support/settings';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -215,8 +216,8 @@ describe('新 relay', () => {
     await boot();
     await act(async () => { ws().emit({ type: 'whoami', role: 'admin', username: 'admin' }); });
     await act(async () => { ws().emit(list([])); });
-    const toggle = buttons().find(b => b.textContent === '只看我的');
-    await click(toggle);
+    const settings = await openSettings(host, '管理');
+    await click(settingOption(settings, 'sessions-shown', settingValue(settings, 'sessions-shown') === 'true' ? 'false' : 'true'));
     const types = ws().sent.map(m => m.type);
     const scopeAt = types.lastIndexOf('set_visibility_scope');
     expect(scopeAt).toBeGreaterThan(-1);

@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import nodePty from 'node-pty';
 import WebSocket from 'ws';
 import { stopChild } from './helpers/stop-child.mts';
 import type { ChildProcess } from 'node:child_process';
@@ -160,6 +161,19 @@ const ptyText = (sessionId: string, from: number = 0): string => browser.msgs.sl
 const toRelay = (m: Record<string, unknown>): void => browser.send(JSON.stringify({ machineId: MACHINE, ...m }));
 const viaOf = (messageId: string): string | null | undefined => relayEnv.relay._agents.store.get(messageId)?.via;
 const agentCommand = [process.execPath, FIXTURE];
+
+/** 用户自己的终端也接着这个 shell 会话，而且刚在里面敲过命令：zmx 的 leader 是它，不是网页终端。 */
+async function whileOwnTerminalLeads(name: string, run: () => Promise<void>): Promise<void> {
+  const own = nodePty.spawn(zmxEnv.real, ['attach', name], { name: 'xterm-256color', cols: 90, rows: 25, env: { ...childEnv(), ZMX_DIR: zmxEnv.dir } });
+  let shown = '';
+  own.onData((d) => { shown += d; });
+  try {
+    await until(() => shown, '自己的终端接上了');
+    own.write('echo own-$((50+5))\r');
+    await until(() => shown.includes('own-55'), '自己的终端里敲的命令执行了');
+    await run();
+  } finally { own.kill(); }
+}
 
 before(async () => {
   if (skip) return;
@@ -320,6 +334,12 @@ test('网页终端经 relay：新建会话落在 zmx 里并立刻进列表，输
   await until(async () => (await ask('stty size', /(\d+) (\d+)/))[0] === '28 96', '调尺寸生效');
 
   assert.equal((await ask('echo still-$((20+3))', /still-(\d+)/))[1], '23', '调整尺寸后输入照常');
+
+  await whileOwnTerminalLeads('cc-webby', async () => {
+    const at = browser.msgs.length;
+    for (const data of ['经中继', '\r']) toRelay({ type: 'terminal_input', sessionId: 'webby', data: Buffer.from(data).toString('base64') });
+    await until(() => /经中继: .*not found/.test(ptyText('webby', at)), '用户自己的终端领着会话时，网页上打的中文照样送到');
+  });
 });
 
 test('终端直连：凭 relay 签的票直连 daemon，输入输出不经 relay、daemon 停发；退回 relay 时收回订阅、恢复发送', { skip }, async () => {
@@ -354,6 +374,11 @@ test('终端直连：凭 relay 签的票直连 daemon，输入输出不经 relay
     machineWs.off('message', count);
     assert.equal(reachedRelay, 0, '停发后这个会话的输出没再发到 relay');
     assert.equal(ptyText('zshell', relayAt), '', 'relay 没有再把这个会话的输出转给这个浏览器');
+
+    await whileOwnTerminalLeads('cc-zshell', async () => {
+      for (const data of ['走直连', '\r']) direct.send(JSON.stringify({ type: 'terminal_input', subId: granted.subId, data: Buffer.from(data).toString('base64') }));
+      await until(() => /走直连: .*not found/.test(directText()), '用户自己的终端领着会话时，直连打的中文照样送到');
+    });
 
     // 直连断了退回 relay：恢复发送，整屏重放经 relay 到浏览器
     const backAt = browser.msgs.length;

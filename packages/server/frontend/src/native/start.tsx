@@ -6,6 +6,7 @@ import type { TicketStore } from '../session-ticket';
 import { setNativeApp } from './app';
 import { AppLayer } from './AppLayer';
 import { BridgeFailure } from './BridgeFailure';
+import { applyEdges } from './edges';
 import { BRIDGE_VERSION, connectHost, type PageMessage, type PageToApp, type Request } from './host';
 import { savePower } from './power';
 import { offerShare } from './share';
@@ -77,12 +78,13 @@ export async function startNative(): Promise<ReactElement | null> {
     // 换网：与浏览器自己的 online 事件同一个意思，relay-reconnect.ts 会探一次连接
     network: () => { window.dispatchEvent(new Event('online')); },
     share: offerShare,
+    edges: applyEdges,
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let app: PageToApp['hello']['result'];
   try {
     app = await Promise.race([
-      request('hello', { api: BRIDGE_VERSION, capabilities: ['back', 'network', 'share'] }),
+      request('hello', { api: BRIDGE_VERSION, capabilities: ['back', 'network', 'share', 'edges'] }),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), HANDSHAKE_TIMEOUT_MS); }),
     ]);
   } catch (error) {

@@ -1,5 +1,4 @@
 import sessionStatus from '../../../../../i18n/session-status.json';
-import composerActions from './composerActions';
 import project from './project';
 // 英文词条：整份的形状必须与简体中文那份一致（缺一个功能域或键，类型检查就报错）
 import type { CatalogShape } from '../../types';
@@ -29,7 +28,6 @@ import errors from './errors';
 
 const en: CatalogShape<typeof zhCN> = {
   status: sessionStatus['en'],
-  composerActions,
   project,
   common,
   feishu,

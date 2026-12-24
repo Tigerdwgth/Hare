@@ -119,7 +119,7 @@ test('反复 attach / 关闭不漏 PTY：观众全关后打开的 PTY 回到起�
   const before = initialPtmxCount;
   try {
     for (let i = 0; i < 4; i++) {
-      mgr.create(id, opts);           // 重复 attach：每次换一个新的 attach 客户端
+      mgr.create(id, opts);           // 第一次新建，之后重复打开
       await sleep(400);
     }
     for (let i = 0; i < 3; i++) {
@@ -151,12 +151,12 @@ test('刚接上（或还没接上）就打的字：一字不差只到一次，�
   owner.create(id, { command: [process.execPath, '-e', program], onData: (d) => { screen += d; } });
   await t.waitFor(() => assert.ok(screen.includes('READY')), { timeout: 10_000 });
 
-  for (const when of ['接上之后', '接上之前', '换客户端时']) {
+  for (const when of ['接上之后', '接上之前', '再次打开时']) {
     const viewer = new PtyManager();
     let shown = '';
     const open = () => viewer.create(id, { attachOnly: true, onData: (d) => { shown += d; } });
     fs.writeFileSync(log, '');
-    if (when === '换客户端时') {
+    if (when === '再次打开时') {
       open();
       await t.waitFor(() => assert.ok(shown.includes('READY')), { timeout: 5000 });
     }
@@ -171,34 +171,6 @@ test('刚接上（或还没接上）就打的字：一字不差只到一次，�
     assert.ok(!shown.includes('你好'), `${when}：程序没有回显，屏幕上不该出现这些字`);
     viewer.destroyAll();
   }
-});
-
-test('刚打的字，attach 客户端还没读走就换了客户端或关了标签：照样送到', { skip }, async (t) => {
-  const name = `cc-hare-late-${process.pid}`;
-  const log = path.join(iso.dir, 'late.log');
-  fs.writeFileSync(log, '');
-  const program = `process.stdin.setRawMode(true);process.stdin.on('data',d=>require('fs').appendFileSync(${JSON.stringify(log)},d));process.stdout.write('ready')`;
-  iso.start(name, [process.execPath, '-e', program]);
-  await t.waitFor(() => assert.match(iso.screen(name), /ready/), { timeout: 5000 });
-  const mgr = new PtyManager();
-  t.after(() => { mgr.destroyAll(); iso.zmx(['kill', name]); });
-  const open = async () => {
-    mgr.create(name, { cols: 80, rows: 24, attachOnly: true, onData() {}, onExit() {} });
-    await t.waitFor(() => assert.ok(mgr._sessions.get(name).ready), { timeout: 5000 });
-    return mgr._sessions.get(name).pty.pid;
-  };
-  // 机器忙的时候客户端排不上 CPU：停住它，写完、换掉之后再放开
-  const late = async (text, replace) => {
-    const pid = await open();
-    process.kill(pid, 'SIGSTOP');
-    mgr.write(name, text);
-    replace();
-    process.kill(pid, 'SIGCONT');
-    await t.waitFor(() => assert.ok(fs.readFileSync(log, 'utf8').includes(text)), { timeout: 2000 });
-    await t.waitFor(() => assert.throws(() => process.kill(pid, 0)), { timeout: 2000 });   // 之后照样结束
-  };
-  await late('<另一台设备打开了它>', () => mgr.create(name, { cols: 90, rows: 24, attachOnly: true, onData() {}, onExit() {} }));
-  await late('<关了标签>', () => mgr.destroy(name));
 });
 
 test('buildLoginShellScript：cwd 带空格时整段脚本仍只是一个 argv 词', () => {

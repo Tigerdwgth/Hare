@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { getTheme, useTheme } from './theme';
+import SegmentSetting from './SegmentSetting';
+import { saveHidden, useQuotaHidden } from './quota-hidden';
 import { useT } from './i18n/react';
 import type { PlainMessageKey } from './i18n';
 import { Icon } from './icons';
@@ -76,28 +78,22 @@ export function AccountAccentSync({ token, profile, onProfileSaved }: AccountPro
 
 const rowLabel = (T: ReturnType<typeof useTheme>): CSSProperties => ({ flex: 1, minWidth: 0, fontSize: '0.8rem', color: T.textSecondary });
 
-/** 设置里的一行：主题 [深色][浅色]。主题只记在这台设备上（localStorage 'theme'，和原来顶栏的切换按钮同一份）。 */
+/** 设置里的一行：主题 [深色][浅色]。主题只记在这台设备上（localStorage 'theme'）。 */
 export function ThemeModeSetting({ isDark, onToggleTheme }: { isDark: boolean; onToggleTheme: () => void }) {
-  const T = useTheme();
   const t = useT();
-  const modes = [[true, 'appearance.themeDark', 'moon'], [false, 'appearance.themeLight', 'sun']] as const;
-  return (
-    <div data-testid="theme-setting" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-      <span id="hare-theme-label" style={rowLabel(T)}>{t('appearance.themeLabel')}</span>
-      <div role="radiogroup" aria-labelledby="hare-theme-label" className="hare-segment">
-        {modes.map(([dark, label, icon]) => {
-          const on = dark === isDark;
-          return (
-            <button
-              key={label} type="button" role="radio" aria-checked={on} data-theme-mode={dark ? 'dark' : 'light'}
-              onClick={() => { if (!on) onToggleTheme(); }}
+  return <SegmentSetting name="theme" label={t('appearance.themeLabel')} value={isDark} onChange={onToggleTheme} options={[
+    { value: true, label: t('appearance.themeDark'), icon: 'moon' },
+    { value: false, label: t('appearance.themeLight'), icon: 'sun' },
+  ]} />;
+}
 
-            ><Icon name={icon} size={14} />{t(label)}</button>
-          );
-        })}
-      </div>
-    </div>
-  );
+/** 设置里的一行：顶部的额度条 [显示][隐藏]。只记在这台设备上。 */
+export function QuotaBarSetting() {
+  const t = useT();
+  return <SegmentSetting name="quota-bar" label={t('quota.barLabel')} value={!useQuotaHidden().bar} onChange={shown => saveHidden({ bar: !shown })} options={[
+    { value: true, label: t('quota.barShown'), icon: 'eye' },
+    { value: false, label: t('quota.barHidden'), icon: 'eye-off' },
+  ]} />;
 }
 
 type Note = { kind: 'saved' } | { kind: 'deviceOnly' } | { kind: 'error'; message: string };
@@ -127,7 +123,7 @@ function PresetSwatch({ id, checked, onPick }: { id: AccentPresetId; checked: bo
         boxShadow: checked ? `0 0 0 2px ${T.bgPanel}, 0 0 0 4px ${shown.accent}` : 'none',
       }}>{checked && <Icon name="check" size={14} strokeWidth={2.25} />}</span>
       <span style={{ fontSize: T.fontCaption, color: checked ? T.textPrimary : T.textSecondary, fontWeight: checked ? 600 : 500, whiteSpace: 'nowrap' }}>{name}</span>
-      <span style={{ fontSize: T.fontCaption, color: T.textMuted, minHeight: '0.8rem', whiteSpace: 'nowrap' }}>{note}</span>
+      <span style={{ fontSize: T.fontCaption, color: T.textMuted, minHeight: '0.8rem', textAlign: 'center' }}>{note}</span>
     </button>
   );
 }

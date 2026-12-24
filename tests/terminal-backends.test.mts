@@ -119,15 +119,15 @@ test('网页终端（PtyManager）在 zmx 下：新建 / 输出 / 输入 / 调�
   pm.resize('web', 90, 25);
   await until(async () => (await ask('stty size', /(\d+) (\d+)/))[0] === '25 90', '调尺寸生效');
 
-  // 第二个观众：换新 attach 客户端。老观众先收到 RIS（清掉自己那份历史），两个观众都拿到回放（历史 + 当前屏）
+  // 第二个观众：老观众先收到 RIS（清掉自己那份历史），两个观众都拿到回放（历史 + 当前屏）
   pm.write('web', 'echo marker-$((40+2))\r');
   await until(() => out1.includes('marker-42'), '标记行输出');
-  const at = out1.length;
   let out2 = '';
   assert.deepEqual(pm.create('web', { cols: 80, rows: 24, onData: (d: string) => { out2 += d; } }), { isNew: false });
   await until(() => out2.includes('marker-42'), '新观众拿到回放（含历史）');
-  assert.equal(out1.slice(at).startsWith('\x1bc'), true, '老观众先收到 RIS：清掉自己那份历史，回放不会叠成两份');
-  await until(async () => (await ask('stty size', /(\d+) (\d+)/, () => out2))[0] === '24 80', '新客户端认领了尺寸');
+  assert.equal(out2.slice(0, out2.indexOf('\x1bc')).includes('marker-42'), false, '回放之前先收到 RIS：清掉已经在看的那份历史，回放不会叠成两份');
+  assert.equal(out2.split('marker-42').length - 1, 1, '历史只放一遍');
+  await until(async () => (await ask('stty size', /(\d+) (\d+)/, () => out2))[0] === '24 80', '会话换成新观众的尺寸');
 
   // 关掉网页终端：会话照常活着；再开是 attach 不是新建
   pm.destroy('web');
