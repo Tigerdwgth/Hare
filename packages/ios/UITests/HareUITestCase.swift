@@ -1,0 +1,93 @@
+import XCTest
+
+/// The app as a person uses it, against a real relay.
+@MainActor
+class HareUITestCase: XCTestCase {
+  /// CI simulators can take tens of seconds to show a screen.
+  let patience: TimeInterval = 60
+  let app = XCUIApplication()
+  var web: XCUIElement { app.webViews.firstMatch }
+
+  // MARK: Starting
+
+  /// Starts the app as after the first install, or with what it has stored.
+  func launch(fresh: Bool = true, language: String = "en", locale: String = "en_US") {
+    continueAfterFailure = false
+    app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locale] + (fresh ? ["-fresh"] : [])
+    app.launch()
+  }
+
+  func submit(address: String, replacing old: String = "") {
+    let field = app.textFields["server-address"]
+    assertAppears(field)
+    type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + address, into: field)
+    let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", address), object: field)
+    XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: patience), .completed, "the field holds \(String(describing: field.value))")
+    field.typeText("\n")
+  }
+
+  func signIn(to relay: LiveRelay) {
+    // A button that carries aria-pressed is a switch to the accessibility tree.
+    let english = web.switches["English"]
+    assertAppears(english)
+    english.tap()
+    let username = web.textFields.firstMatch
+    assertAppears(username)
+    // The field takes focus by itself; the page must stay at its own size.
+    XCTAssertTrue(app.frame.contains(username.frame), "\(username.frame) is outside \(app.frame)")
+    type(relay.username, into: username)
+    type(relay.password + "\n", into: web.secureTextFields.firstMatch)
+    assertAppears(web.buttons[relay.sessionId].firstMatch)
+  }
+
+  // MARK: In the page
+
+  var composer: XCUIElement { web.textViews["Terminal input box"] }
+  var send: XCUIElement { web.buttons["Send the text in the box, or press Enter if it is empty"] }
+
+  func openSession(of relay: LiveRelay) {
+    web.buttons[relay.sessionId].firstMatch.tap()
+    assertAppears(composer)
+  }
+
+  /// Types a command that writes `text` into a file, sends it, and looks for the file: what the terminal shows is hidden
+  /// from the accessibility tree.
+  func run(writing text: String, to file: String, on relay: LiveRelay) async throws {
+    type("echo \(text) > \(file)", into: composer)
+    send.tap()
+    var content = ""
+    for _ in 0..<30 {
+      content = try await relay.projectFile(file)
+      if content.contains(text) { return }
+      try await Task.sleep(for: .seconds(1))
+    }
+    screenshot("no-\(file)")
+    XCTFail("the session did not run the command: \(content.prefix(200))")
+  }
+
+  // MARK: Tools
+
+  func type(_ text: String, into field: XCUIElement) {
+    field.tap()
+    field.typeText(text)
+  }
+
+  func assertAppears(_ element: XCUIElement, line: UInt = #line) {
+    XCTAssertTrue(element.waitForExistence(timeout: patience), app.debugDescription, line: line)
+  }
+
+  func assertGoes(_ element: XCUIElement, line: UInt = #line) {
+    XCTAssertTrue(element.waitForNonExistence(timeout: patience), app.debugDescription, line: line)
+  }
+
+  func text(startingWith text: String) -> XCUIElement {
+    app.staticTexts.element(matching: NSPredicate(format: "label BEGINSWITH %@", text))
+  }
+
+  func screenshot(_ name: String) {
+    let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    screenshot.name = name
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+  }
+}

@@ -1,0 +1,177 @@
+import XCTest
+
+final class JourneyUITests: HareUITestCase {
+  override func tearDown() async throws {
+    XCUIDevice.shared.orientation = .portrait
+    XCUIDevice.shared.appearance = .light
+  }
+
+  func testFromTheFirstStartToTypingAndBackAgain() async throws {
+    let relay = try LiveRelay.fromEnvironment()
+    launch()
+    submit(address: "ftp://workbox")
+    assertAppears(text(startingWith: "This is not a server address"))
+    submit(address: relay.origin, replacing: "ftp://workbox")
+    assertAppears(app.buttons["switch-server"])
+    signIn(to: relay)
+    assertGoes(app.buttons["switch-server"])
+    screenshot("signed-in")
+
+    openSession(of: relay)
+    composer.tap()
+    let keyboard = app.keyboards.firstMatch
+    assertAppears(keyboard)
+    screenshot("keyboard")
+    XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY + 1, "the keys are behind the keyboard")
+    XCTAssertGreaterThan(send.frame.maxY, keyboard.frame.minY - 120, "room is made for the keyboard once, not twice")
+    try await run(writing: "typed-42", to: "typed.txt", on: relay)
+
+    assertTheEdgeClosesTheDrawer()
+    assertTheScreenTurns()
+
+    // The relay goes away while the app is in the background.
+    XCUIDevice.shared.press(.home)
+    XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience))
+    try await relay.control("/relay/restart")
+    app.activate()
+    assertAppears(composer)
+    try await run(writing: "resumed-43", to: "resumed.txt", on: relay)
+
+    XCUIDevice.shared.press(.home)
+    XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience))
+    app.terminate()
+    launch(fresh: false)
+    assertAppears(composer)
+    XCTAssertFalse(web.secureTextFields.firstMatch.exists)
+    try await run(writing: "again-44", to: "again.txt", on: relay)
+    screenshot("after-restart")
+  }
+
+  /// A swipe from the left edge closes what is open in the page, and does nothing else.
+  private func assertTheEdgeClosesTheDrawer() {
+    web.buttons["Sessions"].firstMatch.tap()
+    let drawer = web.buttons["New folder"].firstMatch
+    assertAppears(drawer)
+    screenshot("drawer")
+    swipeFromTheEdge()
+    assertGoes(drawer)
+    assertAppears(composer)
+    swipeFromTheEdge()
+    assertAppears(composer)
+  }
+
+  private func swipeFromTheEdge() {
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.4)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4)))
+  }
+
+  private func assertTheScreenTurns() {
+    XCUIDevice.shared.orientation = .landscapeLeft
+    let isWide = XCTNSPredicateExpectation(predicate: NSPredicate { [app] _, _ in MainActor.assumeIsolated { app.frame.width > app.frame.height } }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [isWide], timeout: patience), .completed)
+    assertAppears(composer)
+    XCTAssertGreaterThan(composer.frame.width, app.frame.height * 0.6, "the page did not turn with the screen")
+    XCTAssertTrue(app.frame.contains(composer.frame), "\(composer.frame) is outside \(app.frame)")
+    screenshot("landscape")
+    XCUIDevice.shared.orientation = .portrait
+    assertAppears(composer)
+  }
+
+  func testTheListOfServers() throws {
+    let relay = try LiveRelay.fromEnvironment()
+    launch()
+    XCUIDevice.shared.appearance = .dark
+    submit(address: relay.origin)
+    assertAppears(app.buttons["switch-server"])
+    screenshot("sign-in")
+    app.buttons["switch-server"].tap()
+    assertAppears(app.buttons["server"].firstMatch)
+    app.buttons["server-actions"].firstMatch.tap()
+    app.buttons["Rename"].firstMatch.tap()
+    let name = app.alerts.textFields.firstMatch
+    assertAppears(name)
+    name.typeText("Home")
+    app.alerts.buttons["Save"].tap()
+    assertAppears(app.staticTexts["Home"].firstMatch)
+    screenshot("servers-dark")
+    XCUIDevice.shared.appearance = .light
+    screenshot("servers-light")
+
+    app.buttons["close"].tap()
+    assertAppears(web)
+    app.buttons["switch-server"].tap()
+    app.buttons["server-actions"].firstMatch.tap()
+    app.buttons["Remove"].firstMatch.tap()
+    assertAppears(app.alerts.firstMatch)
+    app.alerts.buttons["Remove"].tap()
+    assertAppears(app.textFields["server-address"])
+  }
+
+  /// Any app or web page can send such a link, so nothing is opened before the user taps Connect.
+  func testALinkFillsInTheForm() throws {
+    let relay = try LiveRelay.fromEnvironment()
+    launch()
+    assertAppears(app.textFields["server-address"])
+    app.open(try XCTUnwrap(URL(string: "hare://add?url=\(relay.redirectOrigin)/m")))
+    let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", relay.redirectOrigin), object: app.textFields["server-address"])
+    XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: patience), .completed)
+    XCTAssertFalse(web.exists)
+    app.buttons["connect"].tap()
+    assertAppears(text(startingWith: "The server sends you on to \(relay.origin)"))
+    screenshot("moved")
+    app.buttons["confirm"].tap()
+    assertAppears(web.switches["English"])
+  }
+
+  func testInChineseAnUnreachableServerIsExplained() async throws {
+    let relay = try LiveRelay.fromEnvironment()
+    launch(language: "zh-Hans", locale: "zh_CN")
+    assertAppears(app.navigationBars["添加服务器"])
+    // Nothing listens there, so the loopback address refuses at once.
+    submit(address: "http://127.0.0.1:47123")
+    assertAppears(text(startingWith: "没有应答"))
+    // A documentation address: nobody answers, so the app is still trying when the person gives up.
+    submit(address: "http://192.0.2.1", replacing: "http://127.0.0.1:47123")
+    assertAppears(app.buttons["取消"])
+    app.buttons["取消"].tap()
+    submit(address: relay.entryOrigin, replacing: "http://192.0.2.1")
+    assertAppears(web.switches["English"])
+
+    try await relay.control("/entry/close")
+    app.terminate()
+    launch(fresh: false, language: "zh-Hans", locale: "zh_CN")
+    let failure = text(startingWith: "打不开 \(relay.entryOrigin)")
+    let isExplained = failure.waitForExistence(timeout: patience)
+    try await relay.control("/entry/open")
+    XCTAssertTrue(isExplained, app.debugDescription)
+    screenshot("unreachable")
+    XCTAssertTrue(app.buttons["切换服务器"].exists)
+    app.buttons["重试"].tap()
+    assertAppears(web.switches["English"])
+  }
+
+  /// packages/mobile-e2e/page/dialogs.html: each button asks one question and writes down the answer. The page does not
+  /// know the app, like that of an old relay.
+  func testAServerThatDoesNotKnowTheAppCanStillAsk() throws {
+    launch()
+    submit(address: try LiveRelay.fromEnvironment().otherOrigin)
+    assertAppears(app.buttons["keep"])
+    screenshot("silent")
+    app.buttons["keep"].tap()
+    let dialog = app.alerts.firstMatch
+    let questions = [
+      ("alert", "Saved", "OK", "undefined"),
+      ("confirm", "Delete the folder?", "OK", "true"),
+      ("confirm", "Delete the folder?", "Cancel", "false"),
+      ("prompt", "New name", "OK", "notes"),
+      ("prompt", "New name", "Cancel", "null"),
+    ]
+    for (kind, message, button, answer) in questions {
+      assertAppears(web.buttons["Run \(kind)"])
+      web.buttons["Run \(kind)"].tap()
+      assertAppears(dialog.staticTexts[message])
+      dialog.buttons[button].tap()
+      assertAppears(web.staticTexts["\(kind) answered \(answer)"])
+    }
+    XCTAssertTrue(app.buttons["switch-server"].exists)
+  }
+}

@@ -1,35 +1,117 @@
 import SwiftUI
+import WebKit
 
-/// The relay's page over the whole screen, or why it could not be opened.
+/// The relay's page over the whole screen, or why it is not there.
 struct ServerPageView: View {
   let page: ServerPage
-  let changeServer: () -> Void
+  let model: AppModel
 
   var body: some View {
     switch page.phase {
     case .loading, .shown:
+      if page.isSilent, saved == nil { silent } else { webPage }
+    case .failed(let reason): failed(reason)
+    case .moved(let origin): moved(to: origin)
+    case .crashed: crashed
+    }
+  }
+
+  /// The server's record; nil until the page has said hello or the user kept the server anyway.
+  private var saved: Server? { model.servers.book[page.server.id] }
+
+  private var server: Server { saved ?? page.server }
+
+  private var webPage: some View {
+    VStack(spacing: 0) {
+      if page.needsBar { bar }
       WebViewHost(webView: page.webView)
-        .ignoresSafeArea()
-        .overlay {
-          // An address nobody answers on takes a minute to fail, so there is a way back meanwhile.
-          if page.phase == .loading {
-            VStack(spacing: 24) {
-              ProgressView()
-              Button("page.change", action: changeServer)
-            }
-          }
+        .ignoresSafeArea(edges: page.needsBar ? [.horizontal, .bottom] : .all)
+    }
+    .overlay {
+      // An address nobody answers on takes a minute to fail, so there is a way out meanwhile.
+      if page.phase == .loading {
+        VStack(spacing: 24) {
+          ProgressView()
+          switchServer
         }
-    case .failed(let reason):
-      ContentUnavailableView {
-        Label("page.failed \(page.origin.text)", systemImage: "wifi.exclamationmark")
-      } description: {
-        Text(verbatim: reason)
-        Text("page.failed.hint")
-      } actions: {
-        Button("page.retry") { page.load() }
-          .buttonStyle(.borderedProminent)
-        Button("page.change", action: changeServer)
       }
     }
   }
+
+  /// The page offers "switch server" only to people who are signed in, and an old relay's page never does.
+  private var bar: some View {
+    HStack {
+      if page.isAway { Button("page.back", action: page.goBack).accessibilityIdentifier("back") }
+      Text(verbatim: server.name).lineLimit(1)
+      Spacer()
+      if page.isSilent { Button("page.retry", action: page.load) }
+      switchServer
+    }
+    .padding(.horizontal)
+    .padding(.vertical, 8)
+  }
+
+  private var switchServer: some View {
+    Button("page.switch", action: model.openServers).accessibilityIdentifier("switch-server")
+  }
+
+  private var retry: some View {
+    Button("page.retry", action: page.load).buttonStyle(.borderedProminent).accessibilityIdentifier("retry")
+  }
+
+  private func failed(_ reason: String) -> some View {
+    Notice(title: String(localized: "page.failed \(page.origin.text)"), systemImage: "wifi.exclamationmark") {
+      Text(verbatim: reason)
+      Text("unreachable.hint")
+    } actions: {
+      retry
+      ForEach(server.others(than: page.origin), id: \.self) { origin in
+        Button { model.choose(.init(server: server, origin: origin)) } label: {
+          Text(verbatim: String(localized: "server.use \(origin.text)"))
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("entry")
+      }
+      switchServer
+    }
+  }
+
+  private func moved(to origin: ServerOrigin) -> some View {
+    Notice(title: String(localized: "confirm.title \(origin.text)"), systemImage: "arrow.triangle.turn.up.right.diamond") {
+      OriginWarnings(origin: origin, isMoved: true)
+    } actions: {
+      Button("confirm.action") { model.use(.init(server: server, origin: origin)) }
+        .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("confirm")
+      switchServer
+    }
+  }
+
+  private var crashed: some View {
+    Notice(title: String(localized: "page.crashed"), systemImage: "exclamationmark.triangle") {
+      Text("page.crashed.hint")
+    } actions: {
+      retry
+      switchServer
+    }
+  }
+
+  private var silent: some View {
+    Notice(title: String(localized: "silent.title \(page.origin.text)"), systemImage: "questionmark.circle") {
+      Text("silent.hint")
+    } actions: {
+      Button("silent.continue") { model.keep(page) }
+        .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("keep")
+      switchServer
+    }
+  }
+}
+
+/// While another screen is in front the web view is in no window, so the page knows it is hidden.
+private struct WebViewHost: UIViewRepresentable {
+  let webView: WKWebView
+
+  func makeUIView(context: Context) -> WKWebView { webView }
+  func updateUIView(_ uiView: WKWebView, context: Context) {}
 }

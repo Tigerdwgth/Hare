@@ -47,3 +47,11 @@ struct TicketVault {
     TokenStore(service: service, account: account, label: "Hare", access: .afterFirstUnlockThisDeviceOnly)
   }
 }
+
+extension TokenStore.StoreError: @retroactive LocalizedError {
+  public var errorDescription: String? {
+    switch self {
+    case .keychain(let status): String(localized: "problem.keychain \(Int(status))")
+    }
+  }
+}

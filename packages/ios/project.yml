@@ -41,6 +41,7 @@ targets:
     platform: iOS
     sources:
       - Tests
+      - TestSupport
       - path: ../mobile-contract/bridge-v1.json
         buildPhase: resources
       - path: ../mobile-e2e/page
@@ -59,7 +60,7 @@ targets:
   HareUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [UITests]
+    sources: [UITests, TestSupport]
     dependencies:
       - target: Hare
     settings:

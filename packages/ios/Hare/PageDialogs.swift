@@ -43,8 +43,7 @@ extension ServerPage: WKUIDelegate {
   /// WebKit must always get an answer. `otherwise` gives it when nothing can be shown: the page is not on screen, or
   /// UIKit turned the dialog away in the middle of another transition.
   private func show(_ dialog: UIAlertController, otherwise: () -> Void) {
-    guard var top = webView.window?.rootViewController else { return otherwise() }
-    while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+    guard let top = webView.window?.topController else { return otherwise() }
     top.present(dialog, animated: true)
     if dialog.presentingViewController == nil { otherwise() }
   }
