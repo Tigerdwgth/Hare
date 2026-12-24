@@ -29,10 +29,21 @@ class HareUITestCase: XCTestCase {
     field.typeText("\n")
   }
 
+  // A button that carries aria-pressed is a switch to the accessibility tree.
+  var english: XCUIElement { web.switches["English"] }
+
+  /// Waits for the server whose address was submitted. On a busy test machine WebKit may need longer to start than the app
+  /// waits for an answer. A person would try again.
+  func waitForSignInPage(line: UInt = #line) {
+    let isLate = text(startingWith: "No answer: the server took too long")
+    for _ in 0..<4 where !english.waitForExistence(timeout: 20) {
+      if isLate.exists { app.buttons["connect"].tap() }
+    }
+    assertAppears(english, line: line)
+  }
+
   func signIn(to relay: LiveRelay) {
-    // A button that carries aria-pressed is a switch to the accessibility tree.
-    let english = web.switches["English"]
-    assertAppears(english)
+    waitForSignInPage()
     english.tap()
     let username = web.textFields.firstMatch
     assertAppears(username)

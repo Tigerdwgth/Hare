@@ -11,6 +11,7 @@ final class JourneyUITests: HareUITestCase {
     submit(address: "ftp://workbox")
     assertAppears(text(startingWith: "This is not a server address"))
     submit(address: relay.origin, replacing: "ftp://workbox")
+    waitForSignInPage()
     assertAppears(app.buttons["switch-server"])
     signIn(to: relay)
     assertGoes(app.buttons["switch-server"])
@@ -91,7 +92,7 @@ final class JourneyUITests: HareUITestCase {
     let relay = try LiveRelay.fromEnvironment()
     launch()
     submit(address: relay.origin)
-    assertAppears(web.switches["English"])
+    waitForSignInPage()
     screenshot("sign-in")
     app.buttons["switch-server"].tap()
     assertAppears(app.buttons["server"].firstMatch)
@@ -105,7 +106,7 @@ final class JourneyUITests: HareUITestCase {
     try assertTheListFollowsThePhonesLook()
 
     app.buttons["close"].tap()
-    assertAppears(web.switches["English"])
+    assertAppears(english)
     app.buttons["switch-server"].tap()
     app.buttons["server-actions"].firstMatch.tap()
     app.buttons["Remove"].firstMatch.tap()
@@ -134,7 +135,7 @@ final class JourneyUITests: HareUITestCase {
     assertAppears(text(startingWith: "The server sends you on to \(relay.origin)"))
     screenshot("moved")
     app.buttons["confirm"].tap()
-    assertAppears(web.switches["English"])
+    assertAppears(english)
   }
 
   func testInChineseAnUnreachableServerIsExplained() throws {
@@ -149,7 +150,7 @@ final class JourneyUITests: HareUITestCase {
     assertAppears(app.buttons["取消"])
     app.buttons["取消"].tap()
     submit(address: relay.entryOrigin, replacing: "http://192.0.2.1")
-    assertAppears(web.switches["English"])
+    assertAppears(english)
 
     try finish { try await relay.control("/entry/close") }
     app.terminate()
@@ -161,7 +162,7 @@ final class JourneyUITests: HareUITestCase {
     screenshot("unreachable")
     XCTAssertTrue(app.buttons["切换服务器"].exists)
     app.buttons["重试"].tap()
-    assertAppears(web.switches["English"])
+    assertAppears(english)
   }
 
   /// packages/mobile-e2e/page/dialogs.html: each button asks one question and writes down the answer. The page does not

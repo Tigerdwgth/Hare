@@ -141,14 +141,6 @@ jobs:
         timeout-minutes: 40
         run: xcrun simctl bootstatus "$SIMULATOR_UDID"
 
-      # 界面测试从「照片」里分享它：系统截的一张 PNG，两三 MB
-      - name: 给模拟器的相册放一张图
-        run: |
-          xcrun simctl io "$SIMULATOR_UDID" screenshot --type=png "$RUNNER_TEMP/photo.png"
-          xcrun simctl addmedia "$SIMULATOR_UDID" "$RUNNER_TEMP/photo.png"
-          ls -l "$RUNNER_TEMP/photo.png"
-          echo "TEST_RUNNER_HARE_PHOTO_SHA256=$(shasum -a 256 "$RUNNER_TEMP/photo.png" | cut -d' ' -f1)" >> "$GITHUB_ENV"
-
       - name: 起真 relay（监听加在 lo0 上的 100.64.0.10）
         run: |
           sudo ifconfig lo0 alias "$RELAY_HOST/32"
@@ -190,9 +182,14 @@ jobs:
             return 1
           }
           failed=0
-          ui_tests light HareUITests || failed=1
+          ui_tests light HareUITests/JourneyUITests || failed=1
           xcrun simctl ui "$SIMULATOR_UDID" appearance dark
           TEST_RUNNER_HARE_PHONE_IS_DARK=1 ui_tests dark HareUITests/JourneyUITests/testTheListOfServers || failed=1
+          # 要分享的图：系统截的一张 PNG。相册里加了新图以后模拟器会变慢（大概在后台分析它），所以排在最后
+          xcrun simctl ui "$SIMULATOR_UDID" appearance light
+          xcrun simctl io "$SIMULATOR_UDID" screenshot --type=png "$RUNNER_TEMP/photo.png"
+          xcrun simctl addmedia "$SIMULATOR_UDID" "$RUNNER_TEMP/photo.png"
+          TEST_RUNNER_HARE_PHOTO_SHA256="$(shasum -a 256 "$RUNNER_TEMP/photo.png" | cut -d' ' -f1)" ui_tests share HareUITests/ShareUITests || failed=1
           exit $failed
 
       # WebSocket 的地址里有票，系统组件会把连不上的地址写进日志。只报有没有，不打印那几行
