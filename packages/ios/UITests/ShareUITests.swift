@@ -41,9 +41,13 @@ final class ShareUITests: HareUITestCase {
     let pictures = photos.images.matching(identifier: "PXGGridLayout-Info")
     assertAppears(pictures.firstMatch, in: photos)
     note("photos", of: photos)
-    // Photos calls its pictures "not hittable", so the tap goes to the place.
-    pictures.element(boundBy: pictures.count - 1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     let share = photos.buttons["Share"].firstMatch
+    // On a busy test machine the first-time questions come after the pictures, and swallow the tap.
+    for _ in 0..<4 where !share.exists {
+      // Photos calls its pictures "not hittable", so the tap goes to the place.
+      pictures.element(boundBy: pictures.count - 1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+      if !share.waitForExistence(timeout: 15) { passWelcome(of: photos) }
+    }
     assertAppears(share, in: photos)
     share.tap()
     chooseHare(in: photos)
