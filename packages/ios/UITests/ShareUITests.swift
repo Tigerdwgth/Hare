@@ -26,7 +26,7 @@ final class ShareUITests: HareUITestCase {
     app.terminate()
     launch(fresh: false)
     assertAppears(web.staticTexts[link])
-    pick(relay.sessionId)
+    pickTheSession()
     assertAppears(composer)
     XCTAssertTrue(becomes(composer, "value == %@", link), composer.debugDescription)
   }
@@ -41,14 +41,15 @@ final class ShareUITests: HareUITestCase {
     let pictures = photos.images.matching(identifier: "PXGGridLayout-Info")
     assertAppears(pictures.firstMatch, in: photos)
     note("photos", of: photos)
-    pictures.element(boundBy: pictures.count - 1).tap()
+    // Photos calls its pictures "not hittable", so the tap goes to the place.
+    pictures.element(boundBy: pictures.count - 1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     let share = photos.buttons["Share"].firstMatch
     assertAppears(share, in: photos)
     share.tap()
     chooseHare(in: photos)
 
     app.activate()
-    pick(relay.sessionId)
+    pickTheSession()
     assertAppears(composer)
     var uploads: [LiveRelay.Upload] = []
     for _ in 0..<30 {
@@ -128,9 +129,9 @@ final class ShareUITests: HareUITestCase {
 
   // MARK: Back in Hare
 
-  /// Picks a session in the page's question. The list of sessions under it has the same names.
-  private func pick(_ session: String) {
-    let choice = web.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'workbox'", session)).firstMatch
+  /// Picks the only session in the page's question. Its name is in two pieces, so the machine's name tells the button.
+  private func pickTheSession() {
+    let choice = web.buttons.matching(NSPredicate(format: "label CONTAINS 'workbox'")).firstMatch
     assertAppears(choice)
     choice.tap()
   }
