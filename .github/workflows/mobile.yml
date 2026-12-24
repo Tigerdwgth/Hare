@@ -120,10 +120,11 @@ jobs:
           ditto -c -k --keepParent build/simulator/Build/Products/Debug-iphonesimulator/Hare.app "$RUNNER_TEMP/Hare-simulator.zip"
           xcodebuild build -project Hare.xcodeproj -scheme Hare -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO -quiet
-          mkdir -p build/ipa/Payload
-          cp -R build/device/Build/Products/Release-iphoneos/Hare.app build/ipa/Payload/
-          (cd build/ipa && zip -qry "$RUNNER_TEMP/Hare-unsigned.ipa" Payload)
-          plutil -p build/ipa/Payload/Hare.app/Info.plist | grep -E 'CFBundleIdentifier|ShortVersion|CFBundleVersion|MinimumOSVersion|UsageDescription'
+          ./package-ipa.sh build/device/Build/Products/Release-iphoneos/Hare.app "$RUNNER_TEMP/Hare-unsigned.ipa"
+          plutil -p build/device/Build/Products/Release-iphoneos/Hare.app/Info.plist | grep -E 'CFBundleIdentifier|ShortVersion|CFBundleVersion|MinimumOSVersion|UsageDescription'
+
+      - name: 核对 ipa 里 app 和分享扩展的签名与 App Group
+        run: packages/ios/check-ipa.sh "$RUNNER_TEMP/Hare-unsigned.ipa"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -139,6 +140,14 @@ jobs:
       - name: 等模拟器就绪
         timeout-minutes: 40
         run: xcrun simctl bootstatus "$SIMULATOR_UDID"
+
+      # 界面测试从「照片」里分享它：系统截的一张 PNG，两三 MB
+      - name: 给模拟器的相册放一张图
+        run: |
+          xcrun simctl io "$SIMULATOR_UDID" screenshot --type=png "$RUNNER_TEMP/photo.png"
+          xcrun simctl addmedia "$SIMULATOR_UDID" "$RUNNER_TEMP/photo.png"
+          ls -l "$RUNNER_TEMP/photo.png"
+          echo "TEST_RUNNER_HARE_PHOTO_SHA256=$(shasum -a 256 "$RUNNER_TEMP/photo.png" | cut -d' ' -f1)" >> "$GITHUB_ENV"
 
       - name: 起真 relay（监听加在 lo0 上的 100.64.0.10）
         run: |
