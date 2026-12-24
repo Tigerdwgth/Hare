@@ -1,6 +1,7 @@
 import AppKit
 import Network
 import HareMenuCore
+import HareTicketStore
 
 /// 菜单栏应用的接线：钥匙串里的票 → relay 连接 → SessionTracker（灯色状态机）→ 图标与下拉菜单。
 /// 只显示灯与「机器:会话名」，任何消息 / 回答内容都不显示（relay 下发的那些字段根本不解码）。
@@ -39,7 +40,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     do {
       let loaded = try ConfigStore.loadOrCreate()
       config = loaded
-      if let auth = try TokenStore(account: loaded.serverURL).load() {
+      if let auth = try TokenStore.menuBar(account: loaded.serverURL).load() {
         startConnection(auth, config: loaded)
       } else {
         promptLogin(for: loaded)
@@ -76,7 +77,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
       defer { loginInFlight = false }
       do {
         let auth = try await AuthClient(config: target).login(username: creds.username, password: creds.password)
-        try TokenStore(account: target.serverURL).save(auth)
+        try TokenStore.menuBar(account: target.serverURL).save(auth)
         startConnection(auth, config: target)
       } catch {
         let message = error is URLError ? connectionProblem(error) : error.localizedDescription
@@ -87,7 +88,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   private func startConnection(_ auth: AuthSession, config: MenuBarConfig) {
     self.config = config
-    tokenStore = TokenStore(account: config.serverURL)
+    tokenStore = TokenStore.menuBar(account: config.serverURL)
     connection?.stop()
     tracker.updateConfig(config)
     tracker.reset()
@@ -349,7 +350,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
       let loaded = try ConfigStore.loadOrCreate()
       if let conn = connection, conn.state != .unauthorized, loaded.serverURL == config.serverURL {
         startConnection(conn.auth, config: loaded)
-      } else if let ticket = try TokenStore(account: loaded.serverURL).load() {
+      } else if let ticket = try TokenStore.menuBar(account: loaded.serverURL).load() {
         startConnection(ticket, config: loaded)
       } else {
         promptLogin(for: loaded)

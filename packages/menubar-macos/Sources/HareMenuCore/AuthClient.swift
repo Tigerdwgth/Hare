@@ -1,15 +1,5 @@
 import Foundation
-
-/// 登录态：relay 签的 JWT（packages/server/auth.js，30 天有效，滑动续期）与它对应的用户名。
-public struct AuthSession: Codable, Equatable, Sendable {
-  public var token: String
-  public var username: String
-
-  public init(token: String, username: String) {
-    self.token = token
-    self.username = username
-  }
-}
+import HareTicketStore
 
 public enum AuthError: Error, Equatable, LocalizedError {
   case unauthorized

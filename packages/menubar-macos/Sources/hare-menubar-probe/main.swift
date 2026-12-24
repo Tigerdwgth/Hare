@@ -9,6 +9,7 @@
 
 import Foundation
 import HareMenuCore
+import HareTicketStore
 
 struct ProbeArgs {
   var server: String?

@@ -1,4 +1,5 @@
 import Foundation
+import HareTicketStore
 
 /// 与 relay 的浏览器协议连接（`ws://host/ws?token=<JWT>&ownOnly=1`），用 URLSessionWebSocketTask，不引第三方依赖。
 ///
