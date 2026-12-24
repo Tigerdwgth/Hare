@@ -1,8 +1,9 @@
 // packages/server/tests/fixtures/cluster-sim.mts
 // 选主规则的确定性模拟，给 cluster-simulation.test.mts 用（docs/multi-relay.md 第 3 节）：2–5 个节点，随机的崩溃、重启、网络隔开与恢复、慢启动、接任失败，
 // 每个节点跑新规则（cluster-state.mts，和 cluster.mts 用的同一份代码）或旧规则（fixtures/old-cluster-election.mts）。
-// 网络、磁盘、时间都在这里模拟；数据是真的写入历史（谁当主时写了多久），所以「旧数据盖掉新数据」是按内容查的，不是按印记查的。
-// 种子固定，失败信息里带种子：SIM_SEED=<模式>:<种子> 单独重放那一次并打印过程；SIM_RUNS=20 把段数放大 20 倍。
+// 网络、磁盘、时间都在这里模拟；数据是真的写入历史（谁当主时写了多久、那时几台在用它），所以「旧数据盖掉新数据」是按内容查的，不是按印记查的。
+// 事故先从种子里整段排好（plan）再放给集群（play），所以同一个种子在新旧两种规则上出的是同样的事，可以直接比谁丢得多。
+// 种子固定，失败信息里带种子：SIM_SEED=<模式>:<种子> 单独重放那一次并打印过程；SIM_RUNS=20 把段数放大 20 倍，SIM_FIRST 从第几个种子开始。
 import { parseClusterConfig } from '../../cluster-config.mts';
 import type { ClusterConfig } from '../../cluster-config.mts';
 import type { NodeStatus, PeerView } from '../../cluster-election.mts';
@@ -26,6 +27,7 @@ const STEP = 100;
 const QUIET = ISOLATED + 2 * FAILOVER;
 export const REPLAY = process.env.SIM_SEED;
 const RUNS = Number(process.env.SIM_RUNS ?? 1);
+const FIRST = Number(process.env.SIM_FIRST ?? 1);
 
 function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -37,8 +39,10 @@ function rng(seed: number): () => number {
   };
 }
 
-/** 数据 = 一段段写入：第几次当主写的、写了多久。前面一样的部分是共同的历史。 */
-export type Data = ReadonlyArray<{ lead: number; ms: number }>;
+/** 数据 = 一段段写入：第几次当主写的、写了多久、乘上那时有几台在用它（主自己和跟着它的）。前面一样的部分是共同的历史。 */
+export type Data = ReadonlyArray<{ lead: number; ms: number; used?: number }>;
+
+const worth = (d: Data): number => d.reduce((sum, w) => sum + (w.used ?? 0), 0);
 
 /** a 有、b 没有的写入一共多久。 */
 export function exclusive(a: Data, b: Data): number {
@@ -49,11 +53,8 @@ export function exclusive(a: Data, b: Data): number {
   return ms;
 }
 
-/** mine 是 theirs 换主之前的旧数据：theirs 接着它往下写过，它自己只多出没来得及同步的最后几秒。 */
-const replaced = (mine: Data, theirs: Data) => exclusive(theirs, mine) > ISOLATED && exclusive(mine, theirs) <= 3 * POLL && mine.at(-1)!.lead !== theirs.at(-1)!.lead;
-
 /** 磁盘：进程没了还在的东西。state 是 cluster-state.json 的原文，新旧版本都从这里读。full：状态文件和备份都写不进去。 */
-interface Disk { data: Data | null; state: string | null; backups: Data[]; full: boolean; misdescribed: boolean }
+interface Disk { data: Data | null; state: string | null; backups: Data[]; full: boolean }
 
 interface Runner {
   serving: boolean;
@@ -67,11 +68,15 @@ interface Runner {
   /** 跟 from 对齐了一轮；false = 备份做不成，没有覆盖本机的 */
   sync(from: NodeStatus, data: Data, now: number): boolean;
   /** 有节点来取清单 */
-  pulled(): void;
+  pulled(id: string): void;
   /** 正常停服务 */
   stop(): void;
   /** 定时器响了：每 pollMs 一次，不管上一轮问完没有 */
   beat(now: number): void;
+  /** 挂起了 gap 毫秒醒来，或系统时间往前跳了 gap */
+  woke(now: number, gap: number): void;
+  /** 这一刻问出去的一轮还算不算数 */
+  counts(askedAt: number): boolean;
 }
 
 /** 旧版 cluster.mts 的行为：一决定接任就报 leader；每次接任届数 +1；状态文件只有 term；接任失败后停在那里。 */
@@ -103,6 +108,8 @@ class OldRunner implements Runner {
   pulled() {}
   stop() {}
   beat() {}
+  woke() {}
+  counts() { return true; }
   apply(now: number) {
     const self = { role: this.#role, leader: this.#leader, hasData: this.status().hasData, bootAt: this.#bootAt, leaderSeenAt: this.#seenAt };
     const d = oldDecide(this.#cfg, self, this.#peers, now);
@@ -130,8 +137,6 @@ class OldRunner implements Runner {
   sync(from: NodeStatus, data: Data) {
     this.#disk.data = data;
     if (from.term > this.#term) this.#save(from.term);
-    // 回退之前新版写的来历还在，说的却不是这份数据了
-    this.#disk.misdescribed = !!JSON.parse(this.#disk.state ?? '{}').history;
     return true;
   }
 }
@@ -140,14 +145,15 @@ class NewRunner implements Runner {
   readonly #e: Election;
   readonly #disk: Disk;
   #now: number;
+  #resumedAt = 0;
 
-  constructor(cfg: ClusterConfig, disk: Disk, now: number) {
+  constructor(cfg: ClusterConfig, disk: Disk, now: number, clock: () => number) {
     this.#disk = disk;
     this.#now = now;
     this.#e = new Election({
       cfg, now, state: parseState(disk.state && JSON.parse(disk.state), cfg.self), hasData: () => !!disk.data,
       save: (s: ClusterState) => { if (!disk.full) disk.state = JSON.stringify(s); return !disk.full; },
-      stamp: () => ({ wall: this.#now, up: this.#now }),
+      stamp: () => ({ wall: this.#now + clock(), up: this.#now }),
     });
   }
 
@@ -177,13 +183,17 @@ class NewRunner implements Runner {
     }
     this.#e.overwriting();
     this.#disk.data = data;
-    this.#disk.misdescribed = false;
     this.#e.synced(from, from.term, now);
     return true;
   }
-  pulled() { this.#e.pulled(); }
+  pulled(id: string) { this.#e.pulled(id); }
   stop() { this.#e.stop(); }
   beat(now: number) { this.#now = now; this.#e.beat(); }
+  woke(now: number, gap: number) {
+    this.#now = now;
+    if (gap > FAILOVER) { this.#resumedAt = now; this.#e.resumed(now, gap); }
+  }
+  counts(askedAt: number) { return askedAt >= this.#resumedAt; }
 }
 
 export interface Node {
@@ -202,10 +212,11 @@ export interface Node {
   /** 让位之后进程还要一小会儿才退出，这期间照样答状态 */
   exitAt: number;
   beatAt: number;
-  /** 这次接任之前没跟着谁 */
-  booted: boolean;
-  /** 这次接任时有跟随者还认它是主：算原来的主接着写，不算拿着旧数据 */
-  attested: boolean;
+  /** 系统时间比真的快多少 */
+  clock: number;
+  /** 挂起到什么时候 */
+  asleepUntil: number;
+  pausedFor: number;
   readyAt: number;
   slowMs: number;
   /** 接任会失败（盘满 / 数据载不进来），直到同步过别人的数据或被修好 */
@@ -231,10 +242,6 @@ export class Sim {
   crashes = 0;
   /** 只有一个方向不通：「a>b」是 a 问不到 b */
   readonly blocked = new Set<string>();
-  /** 每一任主：接任时手里是不是换主之前的旧数据（已经有别的节点接着这份数据往下写了，也没有跟随者还认它）；是不是刚启动就当的，不是从跟随者接的 */
-  readonly reigns: Array<{ stale: boolean; booted: boolean }> = [{ stale: false, booted: false }];
-  /** 当过主的里面有旧版节点，或刚从旧版升上来、还没同步过就接任的（数据有多新无从知道，或状态文件说的不是手里这份） */
-  unmarkedLed = false;
   /** 上一次有节点停、起、接任成败，或网络变了 */
   #lastEvent = 0;
   /** 出现过旧版节点：旧版不报印记，跟随者手里比主新的那点数据认不出来，备份只查接任失败过的 */
@@ -242,8 +249,6 @@ export class Sim {
   problems: string[] = [];
   /** 有一次是一直等不到裁定、预告之后按排名让的，不比数据 */
   byRank = false;
-  /** 没和每台核对过就碰到旧版的主、让给了它的：谁，那时手里的数据（docs/multi-relay.md 第 3 节：分不清那台是不是正当接过班） */
-  readonly loneToOld: Array<{ id: string; data: Data }> = [];
   demotions: Array<{ at: number; from: string; to: string; old: boolean }> = [];
   readonly log: string[] = [];
 
@@ -253,7 +258,7 @@ export class Sim {
     const ids = o.oldNodes.map((_, i) => String.fromCharCode(97 + i));
     this.net = ids.map(() => 0);
     this.nodes = ids.map((id, i) => ({
-      id, old: o.oldNodes[i]!, disk: { data: null, state: null, backups: [], full: false, misdescribed: false }, run: null, bootAt: this.now, nextTick: 0, applyAt: 0, askedAt: 0, answers: [], exitAt: 0, beatAt: 0, booted: false, attested: false, readyAt: 0,
+      id, old: o.oldNodes[i]!, disk: { data: null, state: null, backups: [], full: false }, run: null, bootAt: this.now, nextTick: 0, applyAt: 0, askedAt: 0, answers: [], exitAt: 0, beatAt: 0, clock: 0, asleepUntil: 0, pausedFor: 0, readyAt: 0,
       slowMs: 0, broken: false, sawHealthy: false, lead: 0, deadLeadSince: 0,
       cfg: parseClusterConfig({
         self: id, secret: 's'.repeat(40), pollMs: POLL, failoverMs: FAILOVER, startupMs: STARTUP,
@@ -269,6 +274,8 @@ export class Sim {
   bad(line: string) { this.problems.push(`${((this.now - 1_000_000) / 1000).toFixed(1)}s ${line}`); this.say(`!! ${line}`); }
   int(min: number, max: number) { return Math.floor(min + this.random() * (max - min)); }
   up(n: Node) { return n.run !== null; }
+  /** 答得了话 */
+  awake(n: Node) { return n.run !== null && this.now >= n.asleepUntil; }
   /** a 问得到 b */
   linked(a: Node, b: Node) { return this.net[this.nodes.indexOf(a)] === this.net[this.nodes.indexOf(b)] && !this.blocked.has(`${a.id}>${b.id}`); }
   serving(): Node[] { return this.nodes.filter((n) => n.run?.serving && !n.exitAt); }
@@ -279,13 +286,26 @@ export class Sim {
     if (why === '重启' || why === '升级' || why === '回退') n.run?.stop();
     this.say(`${n.id} 停（${why}），${(bootIn / 1000).toFixed(1)}s 后起来`);
     n.run = null;
-    n.readyAt = n.applyAt = n.exitAt = 0;
+    n.readyAt = n.applyAt = n.exitAt = n.asleepUntil = 0;
     n.bootAt = this.now + bootIn;
+  }
+
+  /** 进程停住 ms 毫秒（SIGSTOP、卡住），之后接着跑。 */
+  pause(n: Node, ms: number) {
+    this.say(`${n.id} 停住 ${ms / 1000}s`);
+    n.asleepUntil = this.now + ms;
+  }
+
+  /** 系统时间往前跳。往回跳不模拟：旧版用系统时间计时，跳了多久就停多久，谁也帮不了它。 */
+  jump(n: Node, ms: number) {
+    this.say(`${n.id} 的系统时间跳了 ${ms / 1000}s`);
+    n.clock += ms;
+    if (this.awake(n)) n.run!.woke(this.now, ms);
   }
 
   #boot(n: Node) {
     this.say(`${n.id} 启动${n.old ? '（旧版）' : ''} ${n.disk.state ?? ''}`);
-    n.run = n.old ? new OldRunner(n.cfg, n.disk, this.now) : new NewRunner(n.cfg, n.disk, this.now);
+    n.run = n.old ? new OldRunner(n.cfg, n.disk, this.now + n.clock) : new NewRunner(n.cfg, n.disk, this.now, () => n.clock);
     n.nextTick = this.now + this.int(0, POLL / STEP) * STEP;
     n.deadLeadSince = 0;
   }
@@ -296,34 +316,32 @@ export class Sim {
     n.askedAt = this.now;
     n.sawHealthy = false;
     for (const p of this.nodes) {
-      if (p === n || !p.run || !this.linked(n, p)) continue;
+      if (p === n || !p.run || !this.awake(p) || !this.linked(n, p)) continue;
       n.sawHealthy ||= !!p.disk.data && !(p.run instanceof NewRunner && p.run.failed);
       n.answers.push([p.run.status(n.id, this.now), p.run.serving]);
     }
     // 有一台答得慢，这一轮就都晚用上：最多两次请求各等 2 秒（有连不上的才会等满）
-    const cutOff = this.nodes.some((p) => p !== n && !this.linked(n, p));
+    const cutOff = this.nodes.some((p) => p !== n && (!this.linked(n, p) || (p.run && !this.awake(p))));
     n.applyAt = this.now + (this.random() < 0.05 ? this.int(5, cutOff ? 40 : 20) : this.int(0, 3)) * STEP;
   }
 
   #apply(n: Node) {
     n.applyAt = 0;
     const run = n.run!;
-    for (const [status, serving] of n.answers) run.observe(status, serving, this.now, n.askedAt);
+    // 旧版用系统时间计时
+    const clock = n.old ? this.now + n.clock : this.now;
+    for (const [status, serving] of n.answers) run.observe(status, serving, clock, n.askedAt);
+    if (!run.counts(n.askedAt)) return;
     const failed = run instanceof NewRunner && run.failed;
     const leaving = this.nodes.some((p) => run.status(p.id, this.now).leaving);
-    const following = run.following;
-    const lone = run instanceof NewRunner && run.lone;
-    const d = run.apply(this.now);
+    const d = run.apply(clock);
     if (d?.action === 'promote') {
       if (failed && n.sawHealthy) this.bad(`R3 ${n.id} 上次接任失败，能接任的节点就在旁边，还没同步过又去接任`);
       this.say(`${n.id} 接任`);
-      n.booted = !following;
-      n.attested = this.nodes.some((o) => o !== n && o.run?.following === n.id && this.linked(n, o));
       n.readyAt = this.now + n.slowMs + this.int(5, 20) * STEP;
     } else if (d?.action === 'demote') {
       this.say(`${n.id} 让位给 ${d.leader}`);
       this.byRank ||= leaving;
-      if (lone && this.node(d.leader).old) this.loneToOld.push({ id: n.id, data: n.disk.data! });
       const back = this.demotions.find((x) => x.from === d.leader && x.to === n.id && this.now - x.at < FAILOVER);
       // 那台让位之后换成了旧版的不算：旧版不记得自己让过位，看不出来
       if (back && back.old === this.node(d.leader).old) this.bad(`R4 ${n.id} 和 ${d.leader} 互相让位`);
@@ -334,13 +352,13 @@ export class Sim {
 
   #sync(n: Node, leader: string) {
     const l = this.node(leader);
-    if (!l.run || !this.linked(n, l)) return;
+    if (!l.run || !this.awake(l) || !this.linked(n, l)) return;
     const from = l.run.status(n.id, this.now);
     if (from.role !== 'leader') return;
     const before = n.disk.data;
     const after = l.disk.data!;
     const failed = n.run instanceof NewRunner && n.run.failed;
-    l.run.pulled();
+    l.run.pulled(n.id);
     if (!n.run!.sync(from, after, this.now)) return;
     n.broken = false;
     if (before) {
@@ -357,16 +375,22 @@ export class Sim {
     this.now += STEP;
     for (const n of this.nodes) {
       if (!n.run) { if (this.now >= n.bootAt) this.#boot(n); continue; }
+      if (n.asleepUntil) {
+        if (!this.awake(n)) { n.pausedFor += STEP; continue; }
+        n.asleepUntil = 0;
+        this.say(`${n.id} 醒来`);
+        n.run.woke(this.now, n.pausedFor);
+        n.pausedFor = 0;
+      }
       if (n.exitAt) { if (this.now >= n.exitAt) this.down(n, RESPAWN - EXIT, '让位'); continue; }
       if (this.now >= n.beatAt) { n.beatAt = this.now + POLL; n.run.beat(this.now); }
       if (n.run.serving) {
         const last = n.disk.data!.at(-1)!;
-        n.disk.data = [...n.disk.data!.slice(0, -1), { lead: last.lead, ms: last.ms + STEP }];
+        n.disk.data = [...n.disk.data!.slice(0, -1), { lead: last.lead, ms: last.ms + STEP, used: (last.used ?? 0) + STEP * this.#users(n) }];
       }
       if (n.readyAt) {
         if (this.now < n.readyAt) continue;
         n.readyAt = 0;
-        const unmarked = n.old || n.disk.misdescribed || JSON.parse(n.disk.state!).history?.some((h: { old?: true; cold?: true }) => h.old && h.cold);
         const bad = n.broken || n.disk.full;
         n.run.promoted(!bad, this.now);
         if (bad) {
@@ -376,8 +400,6 @@ export class Sim {
           continue;
         }
         n.lead = ++this.leads;
-        this.reigns.push({ booted: n.booted, stale: !n.attested && this.nodes.some((o) => o !== n && o.disk.data && replaced(n.disk.data!, o.disk.data)) });
-        this.unmarkedLed ||= unmarked;
         n.disk.data = [...n.disk.data!, { lead: n.lead, ms: 0 }];
         this.say(`${n.id} 开始服务`);
         continue;
@@ -389,11 +411,14 @@ export class Sim {
     this.#checkServing();
   }
 
+  /** 有几台在用这台主：自己和跟着它的。 */
+  #users(l: Node): number { return 1 + this.nodes.filter((n) => n !== l && n.run?.following === l.id && this.awake(n) && this.linked(n, l)).length; }
+
   /** 一阵子没再出事之后，每一块网络里只要有能接任的节点就得有主在服务。 */
   #checkServing() {
     if (this.now - this.#lastEvent !== QUIET) return;
     for (const group of new Set(this.net)) {
-      const nodes = this.nodes.filter((n, i) => n.run && this.net[i] === group);
+      const nodes = this.nodes.filter((n, i) => this.awake(n) && this.net[i] === group);
       const able = nodes.filter((n) => n.disk.data && !(n.run instanceof NewRunner && n.run.failed));
       if (able.length && !nodes.some((n) => n.run!.serving)) this.bad(`R2 ${QUIET / 1000} 秒没再出事，[${nodes.map((n) => n.id)}] 里还没有主`);
     }
@@ -403,7 +428,7 @@ export class Sim {
   #checkFollowing() {
     for (const n of this.nodes) {
       const l = n.run?.following ? this.node(n.run.following) : null;
-      const dead = !n.old && l && l.run && this.linked(n, l) && !l.run.serving && l.run.status(n.id, this.now).role === 'leader';
+      const dead = !n.old && this.awake(n) && l && l.run && this.awake(l) && this.linked(n, l) && !l.run.serving && l.run.status(n.id, this.now).role === 'leader';
       if (!dead) { n.deadLeadSince = 0; continue; }
       n.deadLeadSince ||= this.now;
       // 旧版一决定接任就报自己是主：新节点给它 isolatedMs 起好
@@ -413,11 +438,7 @@ export class Sim {
 
   run(ms: number) { for (const end = this.now + ms; this.now < end;) this.step(); }
   heal() { this.net = this.nodes.map(() => 0); this.blocked.clear(); this.say('网络全通'); }
-  split() {
-    const groups = this.int(2, 4);
-    this.net = this.nodes.map(() => this.int(0, groups));
-    this.say(`网络隔开 ${this.net.join('')}`);
-  }
+  split(net: number[]) { this.net = net; this.say(`网络隔开 ${net.join('')}`); }
 
   /** 全部连通、不再出事之后：限定时间内只剩一台在服务，其余都跟着它，之后不再变。返回留下的那台。 */
   settle(within: number): Node | null {
@@ -449,84 +470,106 @@ export function cluster(o: Options, first = 0): Sim {
   return sim;
 }
 
-/** 随机出一阵事：崩溃、长短不一的停机、网络隔开与恢复、慢启动、接任失败。 */
-export function chaos(sim: Sim, events: number, upgrades = false) {
+type Event =
+  | { what: '停'; n: number; ms: number; why: '重启' | '崩溃' }
+  | { what: '换版本'; n: number; ms: number }
+  | { what: '断电'; ms: Array<number | null> }
+  | { what: '隔开'; net: number[] }
+  | { what: '全通' }
+  | { what: '单向'; from: number; to: number }
+  | { what: '停住' | '跳时间' | '起得慢'; n: number; ms: number }
+  | { what: '接任会失败' | '盘满'; n: number }
+  | { what: '过'; ms: number };
+
+/** 出哪些种类的事：failures 接任失败、盘满（旧版接任失败后谁也救不了，和旧规则比的时候不能有）；upgrades 边跑边升级回退。 */
+interface Kinds { failures?: boolean; upgrades?: boolean }
+
+/** 从种子里排出一段事故：崩溃、长短不一的停机、断电、网络隔开与恢复、单向不通、挂起、系统时间跳变、慢启动。 */
+export function plan(seed: number, size: number, events: number, { failures, upgrades }: Kinds = {}): Event[] {
+  const random = rng(seed * 104_729);
+  const int = (min: number, max: number) => Math.floor(min + random() * (max - min));
+  const long = () => { const r = random(); return (r < 0.4 ? int(1, 16) : r < 0.75 ? int(10, 120) : int(120, 3600)) * 1000; };
+  const list: Event[] = [];
   for (let i = 0; i < events; i++) {
-    const n = sim.nodes[sim.int(0, sim.nodes.length)]!;
-    const r = sim.random();
-    if (upgrades && r < 0.15 && sim.up(n)) { n.old = !n.old; sim.hadOld = true; n.broken = n.disk.full = false; sim.down(n, sim.int(2, 20) * 1000, n.old ? '回退到旧版' : '升级到新版'); }
-    else if (r < 0.3 && sim.up(n)) sim.down(n, sim.random() < 0.5 ? RESPAWN : sim.int(1, 120) * 1000, sim.random() < 0.3 ? '重启' : '崩溃');
-    else if (r < 0.4) for (const each of sim.nodes) { if (sim.up(each)) sim.down(each, RESPAWN + sim.int(0, 60) * STEP, '断电'); }
-    else if (r < 0.65) sim.split();
-    else if (r < 0.85) sim.heal();
+    const n = int(0, size);
+    const r = random();
+    if (upgrades && r < 0.15) list.push({ what: '换版本', n, ms: int(2, 20) * 1000 });
+    else if (r < 0.3) list.push({ what: '停', n, ms: random() < 0.4 ? RESPAWN : long(), why: random() < 0.3 ? '重启' : '崩溃' });
+    else if (r < 0.4) { const all = random() < 0.4; list.push({ what: '断电', ms: Array.from({ length: size }, () => (all || random() < 0.7 ? RESPAWN + int(0, 60) * STEP : null)) }); }
+    else if (r < 0.62) { const groups = int(2, 4); const one = random() < 0.4 ? n : -1; list.push({ what: '隔开', net: Array.from({ length: size }, (_, k) => (one < 0 ? int(0, groups) : Number(k === one))) }); }
+    else if (r < 0.78) list.push({ what: '全通' });
+    else if (r < 0.82) list.push({ what: '单向', from: n, to: (n + int(1, size)) % size });
+    else if (r < 0.87) list.push({ what: '停住', n, ms: long() });
+    else if (r < 0.9) list.push({ what: '跳时间', n, ms: long() });
+    else if (r < 0.95 && failures) list.push({ what: '接任会失败', n });
+    else if (r < 0.965 && failures) list.push({ what: '盘满', n });
+    else list.push({ what: '起得慢', n, ms: int(0, 12) * 1000 });
+    list.push({ what: '过', ms: random() < 0.85 ? int(1, 45) * 1000 : long() });
+  }
+  return list;
+}
+
+/** 把排好的事故放给这个集群。正好停着的就不再停一次。 */
+export function play(sim: Sim, events: readonly Event[]) {
+  for (const e of events) {
+    const n = 'n' in e ? sim.nodes[e.n]! : sim.nodes[0]!;
+    if (e.what === '过') sim.run(e.ms);
+    else if (e.what === '停') { if (sim.up(n)) sim.down(n, e.ms, e.why); }
+    else if (e.what === '换版本') { if (sim.up(n)) { n.old = !n.old; sim.hadOld = true; n.broken = n.disk.full = false; sim.down(n, e.ms, n.old ? '回退' : '升级'); } }
+    else if (e.what === '断电') e.ms.forEach((ms, i) => { if (ms !== null && sim.up(sim.nodes[i]!)) sim.down(sim.nodes[i]!, ms, '断电'); });
+    else if (e.what === '隔开') sim.split(e.net);
+    else if (e.what === '全通') sim.heal();
+    else if (e.what === '单向') { sim.blocked.add(`${sim.nodes[e.from]!.id}>${sim.nodes[e.to]!.id}`); sim.say(`${sim.nodes[e.from]!.id} 问不到 ${sim.nodes[e.to]!.id}`); }
+    else if (e.what === '停住') { if (sim.awake(n)) sim.pause(n, e.ms); }
+    else if (e.what === '跳时间') sim.jump(n, e.ms);
+    else if (e.what === '起得慢') { n.slowMs = e.ms; sim.say(`${n.id} 起得慢 ${e.ms}`); }
     // 旧版接任失败后会一直报自己是主，谁也救不了，单独一条用例说明
-    else if (r < 0.91 && !n.old) { n.broken = true; sim.say(`${n.id} 此后接任会失败`); }
-    else if (r < 0.95) { const p = sim.nodes[sim.int(0, sim.nodes.length)]!; if (p !== n) { sim.blocked.add(`${n.id}>${p.id}`); sim.say(`${n.id} 问不到 ${p.id}`); } }
-    else if (r < 0.965 && !n.old) { n.disk.full = true; sim.say(`${n.id} 磁盘满了`); }
-    else { n.slowMs = sim.int(0, 12) * 1000; sim.say(`${n.id} 起得慢 ${n.slowMs}`); }
-    sim.run(sim.int(1, 45) * 1000);
+    else if (n.old) continue;
+    else if (e.what === '接任会失败') { n.broken = true; sim.say(`${n.id} 此后接任会失败`); }
+    else { n.disk.full = true; sim.say(`${n.id} 磁盘满了`); }
   }
 }
 
 /**
- * 按写入的内容核对该不该留下 kept（不看印记）。lost 是另一台手里的，before 是收尾之前每一任各写了多久：之后写的不算 kept 的分量。
- * 每条都是 docs/multi-relay.md 第 3 节写明的取舍，超出来的才是错：
- *   - kept 是从换主之前的旧数据写起来的、另一边不是：另一边写得不到它的一半才行；
- *   - lost 是原来那任主没停过、接着写的：kept 写得有它的两倍久才行；
- *   - 其余的（两边都是正当接任，或原来的主中间停过）：最多差四倍。
- * 有过只有一个方向连得上、按排名让的就不比了。
+ * 收尾：网络恢复、都起来、坏的修好，看最后留下谁。
+ * kept：留下的数据里一共有多少写入（写了多久 × 那时几台在用）。单看它说明不了规则对不对，要和旧规则在同样的事故里比；
+ * dwarfed：被丢掉的那份里，有留下的两倍还多的写入（文档说这时一定留下它）。
  */
-function wrong(sim: Sim, lost: Data, kept: Data, before: ReadonlyMap<number, number>): string | null {
-  if (sim.byRank) return null;
-  const then = kept.flatMap(({ lead, ms }) => (before.has(lead) ? [{ lead, ms: Math.min(ms, before.get(lead)!) }] : []));
-  let i = 0;
-  while (i < lost.length && i < then.length && lost[i]!.lead === then[i]!.lead && lost[i]!.ms === then[i]!.ms) i++;
-  const same = lost[i]?.lead === then[i]?.lead;
-  const more = same ? (lost[i]?.ms ?? 0) - (then[i]?.ms ?? 0) : 0;
-  const theirs = exclusive(lost, then);
-  const own = exclusive(then, lost);
-  const first = then[same ? i + 1 : i];
-  const rival = lost[same ? i + 1 : i];
-  // 原来的主停一次少写的那一段，分量翻倍；另外，发现那台主更旧到自己接任之间，它还在往下写
-  const slack = ISOLATED + 2 * FAILOVER + 2 * POLL * sim.crashes;
-  if (Math.abs(more) <= 1.5 * FAILOVER && first && sim.reigns[first.lead]!.stale && !(rival && sim.reigns[rival.lead]!.booted) && theirs > own / 2 + slack) return `旧数据写了 ${own} ms，盖掉了 ${theirs} ms`;
-  if (more > 1.5 * FAILOVER && own < 2 * more - slack) return `原来的主接着写了 ${more} ms，被写了 ${own} ms 的盖掉`;
-  if (theirs > 4 * own + slack) return `写了 ${own} ms 的盖掉了 ${theirs} ms`;
-  return null;
-}
-
-const reignsOf = (n: Node): string[] => ((n.disk.state && JSON.parse(n.disk.state).history) || []).map((r: { id: string }) => r.id);
-
-/** 收尾：网络恢复、都起来、坏的修好，看最后留下谁、该不该留它。 */
-export function finish(sim: Sim, whose: (n: Node) => boolean = () => true): { leader: Node | null; wrong: string[] } {
+export function finish(sim: Sim): { leader: Node | null; kept: number; dwarfed: string[] } {
   sim.heal();
-  // 接任失败过的不接任，它的数据只能留在备份里（#sync 里查）；刚从旧版升上来、还没同步过的只有届数，排在有来历的后面
-  const had = sim.nodes.filter((n) => n.disk.data && whose(n) && !n.broken && !n.disk.full && !(!n.old && n.disk.state && JSON.parse(n.disk.state).strikes >= 2)).map((n) => ({ id: n.id, data: n.disk.data!, reigns: reignsOf(n), bare: !n.old && !reignsOf(n).length }));
-  for (const n of sim.nodes) { n.broken = n.disk.full = false; if (!n.run) n.bootAt = Math.min(n.bootAt, sim.now + RESPAWN); }
+  // 接任失败过的不接任，它的数据只能留在备份里（#sync 里查）
+  const had = sim.nodes.filter((n) => n.disk.data && !n.broken && !n.disk.full && !(!n.old && n.disk.state && JSON.parse(n.disk.state).strikes >= 2)).map((n) => ({ id: n.id, data: n.disk.data! }));
+  for (const n of sim.nodes) { n.broken = n.disk.full = false; n.asleepUntil &&= sim.now; if (!n.run) n.bootAt = Math.min(n.bootAt, sim.now + RESPAWN); }
+  // 收尾之前每一任各写了多久：之后写的不算
   const before = new Map<number, number>();
   for (const n of sim.nodes) for (const w of n.disk.data ?? []) before.set(w.lead, Math.max(w.ms, before.get(w.lead) ?? 0));
   const leader = sim.settle(180_000);
-  if (!leader) return { leader, wrong: [] };
-  const kept = reignsOf(leader);
-  const judged = had.filter(({ id, data, reigns, bare }) =>
-    !bare && !sim.loneToOld.some((x) => x.id === id && x.data.some((d) => d.lead === data.at(-1)!.lead))
-    // 来历里没有共同的一任（经过旧版主）：按届数比，不看写了多久
-    && !(reigns.length && kept.length && !reigns.some((r) => kept.includes(r))));
-  return { leader, wrong: judged.flatMap(({ id, data }) => { const w = wrong(sim, data, leader.disk.data!, before); return w ? [`R1 ${id} 的数据输给 ${leader.id}：${w}`] : []; }) };
+  if (!leader) return { leader, kept: 0, dwarfed: [] };
+  const then = leader.disk.data!.flatMap((w) => (before.has(w.lead) ? [{ ...w, ms: Math.min(w.ms, before.get(w.lead)!) }] : []));
+  // 主停一次最多少记一步，加上发现那台主更旧到自己接任之间它还在往下写
+  const slack = ISOLATED + 2 * FAILOVER + 2 * POLL * sim.crashes;
+  const dwarfed = sim.byRank ? [] : had.flatMap(({ id, data }) => {
+    const [theirs, own] = [exclusive(data, then), exclusive(then, data)];
+    return theirs > 2 * own + slack ? [`R1 ${id} 写了 ${theirs} ms，被 ${leader.id} 写了 ${own} ms 的盖掉`] : [];
+  });
+  return { leader, kept: worth(leader.disk.data!), dwarfed };
 }
 
-type Mode = 'new' | 'mixed' | 'rolling' | 'old';
+export type Mode = 'new' | 'mixed' | 'rolling' | 'old';
 
-export function* runs(mode: Mode, seeds: number, first = 1): Generator<{ sim: Sim; seed: number }> {
-  for (let seed = first; seed <= (REPLAY ? 1e6 : seeds * RUNS); seed++) {
-    if (REPLAY && REPLAY !== `${mode}:${seed}`) continue;
-    const pick = rng(seed * 7919);
-    const oldNodes = Array.from({ length: 2 + Math.floor(pick() * 4) }, () => mode === 'old' || (mode !== 'new' && pick() < 0.5));
-    if (mode === 'mixed') oldNodes[0] = !oldNodes[1];
-    yield { sim: cluster({ oldNodes, seed }), seed };
-  }
+/** 第 seed 段：2–5 台（size 指定几台），各是哪个版本，和从同一个种子排出的事故。 */
+export function setup(mode: Mode, seed: number, size?: number): { sim: Sim; size: number } {
+  const pick = rng(seed * 7919);
+  const count = size ?? 2 + Math.floor(pick() * 4);
+  const oldNodes = Array.from({ length: count }, () => mode === 'old' || (mode !== 'new' && pick() < 0.5));
+  if (mode === 'mixed') oldNodes[0] = !oldNodes[1];
+  return { sim: cluster({ oldNodes, seed }), size: count };
 }
 
-export function report(sim: Sim, mode: Mode, seed: number): string {
+export function* seeds(mode: string, count: number): Generator<number> {
+  for (let seed = FIRST; seed < (REPLAY ? 1e7 : FIRST + count * RUNS); seed++) if (!REPLAY || REPLAY === `${mode}:${seed}`) yield seed;
+}
+
+export function report(sim: Sim, mode: string, seed: number): string {
   return `${mode}:${seed}（${sim.nodes.map((n) => `${n.id}${n.old ? ' 旧' : ' 新'}`).join('，')}）\n${[...sim.problems, ...sim.log].join('\n')}`;
 }

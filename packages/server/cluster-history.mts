@@ -5,6 +5,7 @@
 // 跟随者每次同步完抄主的。每段有自己的 id，所以拿两份来历一对就知道它们是一前一后，还是从哪一段分了岔、岔开之后各写了多久。
 // 里面只有 id、届数和时长，没有时刻，几台机器的时钟差多少都不影响。
 import type { ClusterConfig } from './cluster-config.mts';
+import { rankOf } from './cluster-config.mts';
 
 export interface Reign {
   /** 每一任一个。旧版主的是「节点@届数」（oldReignId）：谁跟过它都写得出同一个。 */
@@ -20,6 +21,8 @@ export interface Reign {
    * 每台都核对过、没有更新的数据之后去掉；只有届数的旧状态文件（parseState）里那一段也先记成这样。
    */
   cold?: true;
+  /** 跟过这一任的节点 → 它第一次来取数据时这一任写了多久。 */
+  with?: Readonly<Record<string, number>>;
 }
 export type History = readonly Reign[];
 
@@ -54,6 +57,7 @@ function shared(x: History, y: History): [number, number] | null {
 }
 
 interface Side { /** 共同的那一任里多写的 */ extra: number; tail: History }
+const written = ({ extra, tail }: Side): number => tail.reduce((ms, r) => ms + r.ms, extra);
 
 function sides(x: History, y: History): [Side, Side] | null {
   const at = shared(x, y);
@@ -67,41 +71,46 @@ function sides(x: History, y: History): [Side, Side] | null {
 }
 
 /**
- * 岔开之后的分量：接着写原来那一任的（原来的主）加倍，从 cold 那一任起减半，其余按写了多久。
- * 岔开后先正当接过任的，后来自己单独重启过也不减：可疑的只是它之后有没有别人接它的班，不是它比另一边旧。
+ * 岔开之后先看是哪一种：接着写原来那一任的（原来的主），或不少于一半的节点（至少两台）都在这一边的，2；其余正当接任的，1；
+ * 单独启动的，0：它手里可能是换主之前的旧数据。
+ * 跟着写了满 failoverMs 的才算在这一边：刚连通时别的节点可能已经转过来跟它了。
  */
-function weight({ extra, tail }: Side): number {
-  const sum = (part: History) => part.reduce((ms, r) => ms + r.ms, 0);
-  if (!extra && !tail[0]!.cold) return sum(tail);
-  const cold = tail.findIndex((r) => r.cold);
-  const solid = extra + sum(cold < 0 ? tail : tail.slice(0, cold));
-  return (extra ? 2 : 1) * solid + (cold < 0 ? 0 : 0.5 * sum(tail.slice(cold)));
+function standing({ extra, tail }: Side, cfg: ClusterConfig): number {
+  const side = new Set(tail.flatMap((r) => [r.by, ...Object.entries(r.with ?? {}).filter(([, at]) => r.ms - at >= cfg.failoverMs).map(([id]) => id)]));
+  const count = cfg.nodes.filter((n) => side.has(n.id)).length;
+  if (extra || (count > 1 && 2 * count >= cfg.nodes.length)) return 2;
+  return tail[0]!.cold ? 0 : 1;
 }
 
 /**
  * > 0：x 比 y 新，该留下 x；0：一样新。
  *   - 一份是另一份接着往下写的：接着写的新，不管各写了多久；
- *   - 分了岔：按 weight。所以隔开时原来的主留下，中间重启几次都一样；拿着换主之前的旧数据、自己开机当了主的，
- *     只有写得比另一边的两倍还久才留下（另一边整个停着，只有它在服务）；
+ *   - 分了岔：一边写得比另一边的两倍还久就留下它；否则先看是哪一种（standing），再看最后写它的那台的排名。
+ *     不看谁手里拿着：n3 手里是 n2 写的，就按 n2 算；
  *   - 没有共同的任期（中间经过旧版主，或早就掐掉了）：核对过的届数大的新。
+ * ranked = false：不看排名，那时 0 是分不出（在服务的主不会只因为排名就被回来的节点换下，cluster-election.mts）。
  * 分岔不止两边时这个比较可能绕成圈，挑一台要用 cluster-election.mts 的 freshest，不能只看两两结果。
  */
-export function compareHistory(x: History, y: History, slackMs: number): number {
+export function compareHistory(x: History, y: History, cfg: ClusterConfig, ranked = true): number {
   const both = sides(x, y);
   if (!both) return solidTerm(x) - solidTerm(y) || (x.at(-1)?.term ?? 0) - (y.at(-1)?.term ?? 0) || x.length - y.length;
   const [a, b] = both;
   if (!a.tail.length && !b.tail.length) return a.extra - b.extra;
+  const slackMs = forkSlackMs(cfg);
   const [sx, sy] = both.map((s) => ({ extra: s.extra > slackMs ? s.extra : 0, tail: s.tail })) as [Side, Side];
   if (!sx.extra && !sx.tail.length) return -1;
   if (!sy.extra && !sy.tail.length) return 1;
-  return weight(sx) - weight(sy);
+  const [mx, my] = [written(sx), written(sy)];
+  if (mx > 2 * my || my > 2 * mx) return mx - my;
+  const rank = (h: History) => { const at = rankOf(cfg, h.at(-1)!.by); return at < 0 ? Infinity : at; };
+  return standing(sx, cfg) - standing(sy, cfg) || (ranked ? Math.sign(rank(y) - rank(x)) || mx - my : 0);
 }
 
 /** x 里有、y 里没有的写入一共多久；对不上共同任期、又不是空的，算无穷。 */
 export function exclusiveMs(x: History, y: History): number {
   const both = sides(x, y);
   if (!both) return x.length ? Infinity : 0;
-  return both[0].tail.reduce((ms, r) => ms + r.ms, both[0].extra);
+  return written(both[0]);
 }
 
 /** 用 y 盖掉 x 会丢掉 y 没有的写入：多写了一点也算，多出一整任（哪怕刚开始）也算。 */

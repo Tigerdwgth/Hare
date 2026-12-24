@@ -89,6 +89,8 @@ export class Cluster {
   #stateError: string | null = null;
   /** 跟上这台主之后是否已经同步过一轮：第一轮记下同步了哪些文件，之后的日常变化不记。 */
   #syncedOnce = false;
+  /** 上一次记下的「还没和谁核对过」 */
+  #unchecked = '';
   /** 上一次从这台主取到并已对齐的清单：主在 status 里报的 manifestHash 和它一样就不再取清单。换主时清掉。 */
   #synced: { leader: string; manifest: Manifest & { hash: string } } | null = null;
 
@@ -280,7 +282,7 @@ export class Cluster {
     }
     if (!leads) return json(409, { code: 'not_leader', leader: this.leader });
     if (u.pathname === '/api/cluster/manifest') {
-      this.#election.pulled();
+      this.#election.pulled(requester);
       return json(200, this.#leaderFiles.manifest(this.term));
     }
     if (u.pathname === '/api/cluster/file') {
@@ -304,6 +306,7 @@ export class Cluster {
   async #apply(): Promise<void> {
     const before = this.leader;
     const d = this.#election.step(steadyNow());
+    this.#noteUnchecked();
     if (d.action === 'follow' && before !== d.leader) {
       this.#log(`跟随 ${d.leader}`);
       this.#dropProxied();
@@ -322,7 +325,8 @@ export class Cluster {
     try {
       await this.#opts.onPromote();
       this.#election.serving(steadyNow());
-      this.#log(`本节点当主（第 ${this.term} 届）${this.#election.lone ? '，还没和别的节点核对过' : ''}`);
+      this.#log(`本节点当主（第 ${this.term} 届）`);
+      this.#noteUnchecked();
     } catch (error) {
       this.#election.promoteFailed(steadyNow());
       this.#log(`接任失败，不再当主，退出后重新加入：${(error as Error).stack}`);
@@ -338,7 +342,7 @@ export class Cluster {
     this.#log({
       rank: `${leader} 排得更前、也在当主：让位`,
       older: `${leader} 也在当主，留下的是它：让位`,
-      stale: `本节点启动时没有别的节点作证就当了主，${leader} 那边有接着往下写的数据：让位`,
+      stale: `本节点当主没有别的节点作证（单独启动，或停过一阵），${leader} 那边可能接着往下写过：让位`,
     }[why]);
     this.#halt();
     let backup: string | null = null;
@@ -351,6 +355,14 @@ export class Cluster {
       this.#log(`让位前备份失败，同步新主的数据之前会再备份：${(error as Error).message}`);
     }
     this.#opts.onDemote(leader, backup);
+  }
+
+  /** 当主之后数据还没和谁核对过：每次变化记一行。 */
+  #noteUnchecked(): void {
+    const ids = this.serving ? this.#election.unchecked.join('、') : '';
+    if (ids === this.#unchecked) return;
+    this.#unchecked = ids;
+    if (this.serving) this.#log(ids ? `数据还没和 ${ids} 核对过` : '数据和每台都核对过了');
   }
 
   #leaderReachable(): boolean {

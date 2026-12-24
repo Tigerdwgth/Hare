@@ -2,55 +2,234 @@
 // 选主规则（docs/multi-relay.md 第 3 节）的模拟测试：先是几千段随机故障，再是逐个列出的情形。模拟器在 fixtures/cluster-sim.mts。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FAILOVER, ISOLATED, POLL, REPLAY, RESPAWN, Sim, chaos, cluster, exclusive, finish, report, runs } from './fixtures/cluster-sim.mts';
-import type { Data, Node } from './fixtures/cluster-sim.mts';
+import { FAILOVER, ISOLATED, POLL, REPLAY, RESPAWN, Sim, cluster, exclusive, finish, plan, play, report, seeds, setup } from './fixtures/cluster-sim.mts';
+import type { Data, Mode, Node } from './fixtures/cluster-sim.mts';
 import { compareHistory } from '../cluster-history.mts';
 import type { History } from '../cluster-history.mts';
 
-test('全是新版：2000 段随机故障之后都只剩一台主；留下的数据都该留；被覆盖的都有备份', () => {
+const MINUTE = 60_000;
+
+test('随机故障（全是新版、新旧混跑、边跑边升级回退，各几千段）：最后都只剩一台主；不会一起让位；写得多两倍的不会被盖掉；新版节点被覆盖的都有备份', () => {
   const seen = { demoted: 0, failed: 0, backups: 0 };
-  for (const { sim, seed } of runs('new', 2000)) {
-    chaos(sim, 10);
-    const left = finish(sim);
-    if (REPLAY) console.log(report(sim, 'new', seed));
-    assert.deepEqual([...sim.problems, ...left.wrong], [], report(sim, 'new', seed));
-    seen.demoted += sim.demotions.length;
-    seen.failed += sim.failures;
-    seen.backups += sim.nodes.reduce((sum, n) => sum + n.disk.backups.length, 0);
+  for (const mode of ['new', 'mixed', 'rolling'] as const) {
+    for (const seed of seeds(mode, mode === 'new' ? 2000 : 1500)) {
+      const { sim, size } = setup(mode, seed);
+      play(sim, plan(seed, size, 10, { failures: true, upgrades: mode === 'rolling' }));
+      const { dwarfed } = finish(sim);
+      if (REPLAY) console.log(report(sim, mode, seed));
+      // 旧版只看届数和排名，不管写了多久：有它在时留下的可能写得少，和旧规则比（下一条）
+      assert.deepEqual([...sim.problems, ...(sim.hadOld ? [] : dwarfed)], [], report(sim, mode, seed));
+      seen.demoted += sim.demotions.length;
+      seen.failed += sim.failures;
+      seen.backups += sim.nodes.reduce((sum, n) => sum + n.disk.backups.length, 0);
+    }
   }
   if (!REPLAY) assert.ok(seen.demoted > 500 && seen.failed > 200 && seen.backups > 500, `这些情形都真的发生过：${JSON.stringify(seen)}`);
 });
 
-test('新旧混跑（版本固定、边跑边升级回退）：不会一起让位、不会长期两台主、没人一直跟着不在服务的主', (t) => {
-  let marked = 0;
-  let all = 0;
-  for (const mode of ['mixed', 'rolling'] as const) {
-    for (const { sim, seed } of runs(mode, 1500)) {
-      all++;
-      chaos(sim, 10, mode === 'rolling');
-      // 每一任主的数据都有来历的那些段，新版节点手里的数据和全是新版时一样查；其余的见下面逐个列出的情形
-      const left = finish(sim, (n) => !n.old);
-      if (!sim.unmarkedLed) {
-        marked++;
-        assert.deepEqual(left.wrong, [], report(sim, mode, seed));
-      }
-      if (REPLAY) console.log(report(sim, mode, seed));
-      assert.deepEqual(sim.problems, [], report(sim, mode, seed));
+/** 和旧规则比，留下的明显少的就这几段，每段看过原因。 */
+const ONE_WAY = '主冷启动后一直问不到 d，没核对过就不让它跟：d 这段时间不能用，没有丢数据';
+const UNSURE = '新版的主冷启动后还没核对过旧版的主，分不清它是不是正当接过班，让给它；都升级之后没有这种情况';
+const OLD_RANK = '两台主里有旧版：旧版只按排名让，不管写了多久';
+const WORSE: Record<string, string> = {
+  'new4:311': ONE_WAY, 'rolling4:311': ONE_WAY,
+  'mixed4:29': UNSURE, 'mixed4:108': UNSURE, 'mixed4:178': UNSURE, 'mixed4:873': UNSURE,
+  'rolling4:29': UNSURE, 'rolling4:115': UNSURE, 'rolling4:978': UNSURE,
+  'rolling4:924': OLD_RANK,
+};
+
+test('同样的事故跑一遍旧规则：留下的数据不比旧规则明显少，除了列出来的；总的算更多', (t) => {
+  const total = { better: 0, worse: 0, now: 0, before: 0 };
+  const worse: string[] = [];
+  for (const mode of ['new', 'mixed', 'rolling'] as const) {
+    for (const seed of seeds(`${mode}4`, 1000)) {
+      const events = plan(seed, 4, 8, { upgrades: mode === 'rolling' });
+      const run = (m: Mode) => {
+        const { sim } = setup(m, seed, 4);
+        // 旧规则那边照样重启，只是不换版本
+        play(sim, m === 'old' ? events.map((e) => (e.what === '换版本' ? { what: '停', n: e.n, ms: e.ms, why: '重启' } : e)) : events);
+        const { kept } = finish(sim);
+        if (REPLAY) console.log(report(sim, m === mode ? `${m}4` : m, seed));
+        return kept;
+      };
+      const [now, before] = [run(mode), run('old')];
+      total.now += now;
+      total.before += before;
+      if (now > before + 10 * MINUTE) total.better++;
+      if (before > now + 10 * MINUTE) { total.worse++; if (!WORSE[`${mode}4:${seed}`]) worse.push(`${mode}4:${seed}：留下 ${Math.round(now / MINUTE)}，旧规则 ${Math.round(before / MINUTE)}（分钟 × 台数）`); }
     }
   }
-  t.diagnostic(`${all} 段里有 ${marked} 段每一任主都有来历，查了留下的数据该不该留；其余的只查别的几条`);
-  if (!REPLAY) assert.ok(marked > 100, `每一任主都有来历的只有 ${marked} 段`);
+  t.diagnostic(`明显更好 ${total.better} 段，更差 ${total.worse} 段；一共留下 ${Math.round(total.now / MINUTE)}，旧规则 ${Math.round(total.before / MINUTE)}`);
+  assert.deepEqual(worse, []);
+  if (!REPLAY) assert.ok(total.better > 2 * total.worse && total.now > total.before, JSON.stringify(total));
 });
 
-test('同样的模拟跑旧规则：查得出旧数据盖掉新数据（说明上面的检查不是空的）', { skip: !!REPLAY }, () => {
-  let lost = 0;
-  for (const { sim } of runs('old', 600)) { chaos(sim, 10); if (finish(sim).wrong.length) lost++; }
-  assert.ok(lost > 5, `600 段里只查出 ${lost} 段`);
+// ── 四台：a 是主，b、c 是固定节点，d 是排在最后的成员。都从旧版逐台升上来（先入口、最后主）──────────────
+
+/** old 里的几台留在旧版。 */
+function four(seed: number, old: readonly string[] = []): { sim: Sim; a: Node; b: Node; c: Node; d: Node } {
+  const sim = cluster({ oldNodes: [true, true, true, true], seed });
+  const [a, b, c, d] = sim.nodes as [Node, Node, Node, Node];
+  for (const n of [b, c, d, a]) if (!old.includes(n.id)) { n.old = false; sim.down(n, 3000, '升级'); sim.run(30_000); }
+  assert.deepEqual([sim.serving(), sim.demotions], [[a], []]);
+  return { sim, a, b, c, d };
+}
+/** d 在另一边：连通之后留下的是 team 这台（那时）的数据，d 单独写的在备份里。 */
+function teamStays(sim: Sim, d: Node, name: string) {
+  const team = sim.serving().find((n) => n !== d)!;
+  const [had, alone] = [team.disk.data!, d.disk.data!];
+  sim.heal();
+  sim.run(5 * POLL);
+  const left = sim.settle(3 * MINUTE)!;
+  assert.deepEqual(sim.problems, [], name);
+  assert.ok(left !== d && exclusive(had, left.disk.data!) === 0, `${name}：留下的是 ${left.id}`);
+  assert.ok(d.disk.backups.some((x) => exclusive(alone, x) <= 5 * POLL), `${name}：d 写的在备份里`);
+}
+
+test('d 被单独隔开几小时，另一边的主这时换人、一起重启、系统时间跳了、卡住过：留下的都是另一边的数据', { skip: !!REPLAY }, () => {
+  const HOURS = 4 * 60 * MINUTE;
+  for (let seed = 1; seed <= 3; seed++) {
+    // 主在断开前后各种时刻崩溃，十分钟后回来；换成 b 当主
+    for (const after of [-20, -5, 0, 5, 10, 15, 30]) {
+      const { sim, a, d } = four(seed);
+      if (after < 0) sim.down(a, 10 * MINUTE, '崩溃');
+      sim.run(Math.max(0, -after) * 1000);
+      sim.split([0, 0, 0, 1]);
+      sim.run(Math.max(0, after) * 1000);
+      if (after >= 0) sim.down(a, 10 * MINUTE, '崩溃');
+      sim.run(HOURS);
+      teamStays(sim, d, `断开 ${after} 秒后主崩溃，种子 ${seed}`);
+    }
+    // 三台一起停一阵再起来（那边整个断电）
+    for (const down of [5, 20, 60]) {
+      for (const after of [-60, -20, -5, 0, 10, 15, 300, 3600]) {
+        const { sim, a, b, c, d } = four(seed);
+        const off = () => { for (const n of [a, b, c]) sim.down(n, down * 1000, '断电'); };
+        if (after < 0) off();
+        sim.run(Math.max(0, -after) * 1000);
+        sim.split([0, 0, 0, 1]);
+        sim.run(Math.max(0, after) * 1000);
+        if (after >= 0) off();
+        sim.run(HOURS);
+        teamStays(sim, d, `断开 ${after} 秒后三台一起停 ${down} 秒，种子 ${seed}`);
+      }
+    }
+    // 什么都没停：系统时间往前跳，或进程卡住
+    for (const how of ['jump', 'pause'] as const) {
+      for (const ms of [10_000, 14_000, 14_500, 30_000]) {
+        const { sim, a, d } = four(seed);
+        sim.split([0, 0, 0, 1]);
+        sim.run(5 * MINUTE);
+        sim[how](a, ms);
+        sim.run(HOURS);
+        if (how === 'jump') assert.deepEqual(sim.serving(), [a, d]);
+        teamStays(sim, d, `${how} ${ms}，种子 ${seed}`);
+      }
+    }
+  }
+});
+
+test('d 被隔开几小时，另一边的主正好在重启或停着时连通：跟着它的入口不去跟 d', { skip: !!REPLAY }, () => {
+  for (const down of [3000, RESPAWN, 10 * MINUTE]) {
+    for (let seed = 1; seed <= 5; seed++) {
+      const { sim, a, b, d } = four(seed);
+      sim.split([0, 0, 0, 1]);
+      sim.run(10_000);
+      sim.down(a, Infinity, '崩溃');
+      sim.run(4 * 60 * MINUTE);
+      assert.deepEqual(sim.serving(), [b, d]);
+      const had = b.disk.data!;
+      sim.down(b, down, '崩溃');
+      sim.run(1000);
+      sim.heal();
+      sim.run(3 * MINUTE);
+      const [left, ...more] = sim.serving() as [Node];
+      assert.deepEqual([...sim.problems, ...more], []);
+      assert.ok(left !== d && exclusive(had, left.disk.data!) <= 3 * POLL, `b 停 ${down}，种子 ${seed}：留下的是 ${left.id}`);
+    }
+  }
+});
+
+test('关了一阵才回来的节点不顶掉在服务的主，哪怕它排得更前、单独当过主', { skip: !!REPLAY }, () => {
+  for (let seed = 1; seed <= 5; seed++) {
+    // a 一台隔在外面当主，另外三台换成 b；a 停了，连通之后很久才回来
+    const { sim, a, b } = four(seed);
+    sim.split([1, 0, 0, 0]);
+    sim.run(30 * MINUTE);
+    sim.down(a, Infinity, '关机');
+    sim.heal();
+    sim.run(20 * MINUTE);
+    const had = b.disk.data!;
+    a.bootAt = sim.now;
+    sim.run(2 * MINUTE);
+    assert.deepEqual([sim.serving().map((n) => n.id), sim.demotions, sim.problems], [['b'], [], []]);
+    assert.ok(exclusive(had, b.disk.data!) === 0 && a.disk.backups.length > 0);
+  }
+});
+
+test('刚连通才转过来跟它的节点不算在它那一边', { skip: !!REPLAY }, () => {
+  // b 一台隔在外面几小时；a 带着 c、d，断线前刚换成 c。旧版的 d 一连通就按排名改跟 b
+  for (let seed = 1; seed <= 5; seed++) {
+    const { sim, a, b, c } = four(seed, ['d']);
+    sim.split([0, 1, 0, 0]);
+    sim.run(2 * 60 * MINUTE);
+    sim.down(a, Infinity, '崩溃');
+    sim.run(20 * POLL);
+    assert.deepEqual(sim.serving().map((n) => n.id), ['b', 'c']);
+    const had = c.disk.data!;
+    sim.heal();
+    sim.run(2 * MINUTE);
+    assert.deepEqual(sim.serving().map((n) => n.id), ['c'], `种子 ${seed}`);
+    assert.ok(exclusive(had, c.disk.data!) === 0);
+  }
+});
+
+test('错过升级的旧版 d 关了几天，回来时先隔着网络单独当了主：a 这两天断过电、跳过时间、卡住过都留得下；全停之后 d 先开机也一样。d 单独启动过几次的留不下，都有备份', { skip: !!REPLAY }, () => {
+  const upgradedWithout = (seed: number) => {
+    const sim = cluster({ oldNodes: [true, true, true, true], seed });
+    const [a, b, c, d] = sim.nodes as [Node, Node, Node, Node];
+    sim.down(d, Infinity, '关机');
+    sim.run(MINUTE);
+    for (const n of [b, c, a]) { n.old = false; sim.down(n, 3000, '升级'); sim.run(30_000); }
+    sim.run(2 * 60 * MINUTE);
+    return { sim, abc: [a, b, c] as const, a, d };
+  };
+  for (let seed = 1; seed <= 5; seed++) {
+    for (const [what, happens, boots] of [
+      ['没出事', () => {}, 1],
+      ['断电', (sim: Sim, abc: readonly Node[]) => { for (const n of abc) sim.down(n, 5 * MINUTE, '断电'); }, 1],
+      ['跳时间', (sim: Sim, [a]: readonly Node[]) => sim.jump(a!, 30_000), 1],
+      ['卡住', (sim: Sim, [a]: readonly Node[]) => sim.pause(a!, 14_500), 1],
+      ['断电', (sim: Sim, abc: readonly Node[]) => { for (const n of abc) sim.down(n, 5 * MINUTE, '断电'); }, 3],
+    ] as Array<[string, (sim: Sim, abc: readonly Node[]) => void, number]>) {
+      const { sim, abc, d } = upgradedWithout(seed);
+      happens(sim, abc);
+      sim.run(2 * 60 * MINUTE);
+      const had = sim.serving()[0]!.disk.data!;
+      sim.split([0, 0, 0, 1]);
+      for (let i = 0; i < boots; i++) { if (sim.up(d)) sim.down(d, Infinity, '关机'); d.bootAt = sim.now; sim.run(15_000); }
+      sim.heal();
+      sim.run(5 * POLL);
+      const left = sim.settle(3 * MINUTE)!;
+      assert.deepEqual(sim.problems, []);
+      assert.equal(left !== d && exclusive(had, left.disk.data!) === 0, boots === 1, `${what}，d 启动 ${boots} 次，种子 ${seed}`);
+      if (left === d) assert.ok(sim.nodes.some((n) => n.disk.backups.some((x) => exclusive(had, x) <= 5 * POLL)));
+    }
+    // a、b、c 全停，d 早几秒启动、自己当了主：a 不跟它
+    for (const lead of [2, 5, 10, 60]) {
+      const { sim, abc, a, d } = upgradedWithout(seed);
+      const had = a.disk.data!;
+      for (const n of abc) sim.down(n, (30 + lead) * 1000, '断电');
+      d.bootAt = sim.now + 30_000;
+      sim.run(3 * MINUTE);
+      assert.equal(sim.settle(3 * MINUTE), a, `d 早 ${lead} 秒`);
+      assert.ok(exclusive(had, a.disk.data!) <= POLL);
+    }
+  }
 });
 
 // ── 逐个列出的情形：每种新旧搭配、每种排名都跑一遍，做不到的列在期望里 ─────────────────────────
 
-const MINUTE = 60_000;
 /** 名字按排名写：'新旧' = a 新、b 旧 */
 const label = (oldNodes: boolean[]) => oldNodes.map((o) => (o ? '旧' : '新')).join('');
 const versions = (size: number) => Array.from({ length: 2 ** size }, (_, bits) => Array.from({ length: size }, (_, i) => !!(bits >> i & 1)));
@@ -486,7 +665,7 @@ test('三台都在当主、三份数据两两比较是一个圈：让位的不�
     sim.net = [0, 1, 2];
     sim.run(9 * POLL);
     assert.equal(sim.serving().length, 3);
-    const newer = (i: number, k: number) => compareHistory(...([i, k].map((x) => JSON.parse(at(x).disk.state!).history) as [History, History]), 1.5 * FAILOVER) > 0;
+    const newer = (i: number, k: number) => compareHistory(...([i, k].map((x) => JSON.parse(at(x).disk.state!).history) as [History, History]), at(0).cfg) > 0;
     assert.ok(newer(0, 1) && newer(1, 2) && newer(2, 0), '两两比较是一个圈');
     sim.heal();
     sim.run(5 * MINUTE);

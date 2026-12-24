@@ -38,8 +38,6 @@ export interface ClusterState {
   lost: boolean;
   /** 现在这份数据已经备份好：不用再备份。 */
   saved: boolean;
-  /** 最后一段是自己没人作证的任期，而且有节点来同步过它。 */
-  shared: boolean;
   /** 当主时每 pollMs 记下本机的时钟，和那时最后一任写了多久：重启时知道停了多久、停之前写到哪。 */
   led?: Stamp & { ms: number };
 }
@@ -51,7 +49,10 @@ const count = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 function parseReign(raw: unknown): Reign | null {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   if (typeof r.id !== 'string' || typeof r.by !== 'string' || !count(r.term) || !count(r.ms)) return null;
-  return { id: r.id, by: r.by, term: r.term, ms: r.ms, ...(r.old === true && { old: true }), ...(r.cold === true && { cold: true }) };
+  return {
+    id: r.id, by: r.by, term: r.term, ms: r.ms, ...(r.old === true && { old: true }), ...(r.cold === true && { cold: true }),
+    ...(!!r.with && typeof r.with === 'object' && { with: Object.fromEntries(Object.entries(r.with).filter(([, at]) => count(at))) }),
+  };
 }
 
 /** raw 是 cluster-state.json 解析出来的内容，没有这个文件传 null。 */
@@ -65,7 +66,7 @@ export function parseState(raw: unknown, self: string): ClusterState {
     : [{ id: oldReignId(self, term), by: self, term, ms: 0, old: true, ...(term > 0 && { cold: true }) }];
   const led = (r.led && typeof r.led === 'object' ? r.led : {}) as Record<string, unknown>;
   return {
-    term, history, strikes: count(r.strikes) ? r.strikes : 0, yielded: r.yielded === true, lost: r.lost === true, saved: r.saved === true, shared: r.shared === true,
+    term, history, strikes: count(r.strikes) ? r.strikes : 0, yielded: r.yielded === true, lost: r.lost === true, saved: r.saved === true,
     ...(count(led.wall) && count(led.up) && count(led.ms) && { led: { wall: led.wall, up: led.up, ms: led.ms } }),
   };
 }
@@ -143,6 +144,8 @@ export class Election {
   get ready(): boolean { return this.#ready; }
   /** 当着主，数据还没和每台核对过。 */
   get lone(): boolean { return this.#role === 'leader' && isLone(this.#state.history); }
+  /** 当着主，数据还没和这几台核对过。 */
+  get unchecked(): string[] { return this.lone ? this.#cfg.nodes.map((n) => n.id).filter((id) => id !== this.#cfg.self && !this.#cleared.has(id)) : []; }
   get term(): number { return this.#state.term; }
   /** 上次接任失败了（没有时是 0）；数字越大失败得越多。 */
   get failed(): number { return this.#state.strikes >= FAILED ? this.#state.strikes : 0; }
@@ -209,9 +212,10 @@ export class Election {
     this.#peers.set(status.id, { status: seen, seenAt: now, askedAt });
   }
 
-  /** 有节点来取清单：没人作证的这一任从此有了别的副本，下次再单独启动要另记一任（#begin）。 */
-  pulled(): void {
-    if (this.#last?.cold && !this.#state.shared) this.#put({ shared: true });
+  /** id 来取清单了：记在这一任里。 */
+  pulled(id: string): void {
+    const last = this.#last!;
+    if (last.with?.[id] === undefined) this.#put({ history: this.#ended({ with: { ...last.with, [id]: last.ms + this.#unsaved } }) });
   }
 
   /** 移出节点表的不再算数。 */
@@ -259,7 +263,7 @@ export class Election {
       this.#over = d.over ?? [];
       for (const id of this.#over) this.#held.set(id, now);
       for (const p of alive) this.#cleared.add(p.id);
-      if (!alive.some((p) => p.role === 'leader')) this.#vouch();
+      if (!alive.some((p) => p.role === 'leader' || p.promoting)) this.#vouch();
       this.#number(alive);
     }
     return d;
@@ -297,10 +301,10 @@ export class Election {
     if (now - this.#rival.since >= this.#cfg.isolatedMs) this.#rival.leavingSince ??= now;
   }
 
-  /** 节点表里每台都核对过、没有另外的主：这份数据就是最新的，不再是没人作证的。 */
+  /** 节点表里每台都核对过、没有另外的主或正在接任的：这份数据就是最新的，不再是没人作证的。 */
   #vouch(): void {
     if (!isLone(this.#state.history) || !this.#cfg.nodes.every((n) => n.id === this.#cfg.self || this.#cleared.has(n.id))) return;
-    this.#put({ history: this.#state.history.map(({ cold: _, ...r }) => r), shared: false });
+    this.#put({ history: this.#state.history.map(({ cold: _, ...r }) => r) });
   }
 
   /**
@@ -388,7 +392,7 @@ export class Election {
     this.#fresh = true;
     this.#heir = false;
     const next: ClusterState = {
-      term: Math.max(s.term, term, from.term), history, strikes: 0, yielded: false, lost: false, saved: false, shared: false,
+      term: Math.max(s.term, term, from.term), history, strikes: 0, yielded: false, lost: false, saved: false,
     };
     if (JSON.stringify(next) !== JSON.stringify(s)) { this.#state = next; this.#save(next); }
   }
@@ -419,7 +423,7 @@ export class Election {
   /** 没人作证就当主。上次也是这样当的主、期间没有别的节点同步过：还是那一任，不另记。 */
   #coldReign(): 'same' | 'cold' {
     const last = this.#last;
-    return last?.by === this.#cfg.self && last.cold && !last.old && !this.#state.shared ? 'same' : 'cold';
+    return last?.by === this.#cfg.self && last.cold && !last.old && !last.with ? 'same' : 'cold';
   }
 
   /** relay 起好了，开始服务。 */
@@ -439,7 +443,7 @@ export class Election {
     if (this.#reign !== 'same') {
       // 届数等见到别的节点再领（#number）；在那之前沿用手里的
       const reign: Reign = { id: `${by}-${crypto.randomBytes(6).toString('hex')}`, by, term, ms: 0, ...(cold && { cold: true }) };
-      this.#state = { ...this.#state, history: append(history, reign), shared: false };
+      this.#state = { ...this.#state, history: append(history, reign) };
     }
     this.#state = { ...this.#state, strikes: 0, yielded: false, lost: false, saved: false };
     this.#persistServed();
