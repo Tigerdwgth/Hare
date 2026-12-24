@@ -344,7 +344,8 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
             title={t('sessions.machineChipTitle', { machine: machineId })}
             style={{
               color: T.textSecondary, border: `1px solid ${T.border}`, borderRadius: '3px',
-              padding: '0 3px', fontSize: T.fontCaption, fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
+              padding: '0 3px', fontSize: T.fontCaption, fontFamily: T.fontSans, whiteSpace: 'nowrap',
+              maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis',
             }}>{shortMachineId(machineId)}</span>
         )}
         {!compact && <>
@@ -527,6 +528,11 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
   const t = useT();
   // 搜索里点了这个文件夹：定位过来后亮一下
   const revealed = useContext(RevealContext) === node.id;
+  const actions = [
+    { className: 'folder-launch', icon: 'plus', label: t('sessions.launchInFolderButton'), color: T.accent, run: onLaunchFolder },
+    ...node.panel ? [{ icon: 'folder-open', label: t('project.title'), color: T.textSecondary, run: onOpenProject }] : [],
+    { className: 'folder-add', icon: 'folder-plus', label: t('sessions.menuNewSubfolder'), color: T.accent, run: onStartCreateFolder },
+  ];
 
   return (
       <div
@@ -569,17 +575,14 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
             onClick={e => { e.stopPropagation(); if (node.panel) onOpenProject(node.id); else toggle(node.id); }} style={{ background: 'none', padding: 0, border: 0, textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>{node.name}</button>
         )}
         <TodoBadge panel={node.panel} />
-        <button type="button" className="folder-launch" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
-          onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
-          onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onLaunchFolder(node.id); }}
-          style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: T.controlSize, minHeight: T.controlSize, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
-        {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
         <FolderStatus counts={{ permission, question, done, working, idle }} />
-        <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }}><Icon name="terminal" size={12} /> {total}</span>
-        {/* 指到这一行时盖在最右边的会话数上（sidebar.css） */}
-        <button type="button" className="folder-add" aria-label={t('sessions.menuNewSubfolder')} title={t('sessions.menuNewSubfolder')}
-          onPointerDown={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onStartCreateFolder(node.id); }}
-          style={{ background: T.bgCard, border: 'none', color: T.accent, cursor: 'pointer', padding: 3, height: T.controlSize, borderRadius: T.radiusSm }}><Icon name="folder-plus" size={14} /></button>
+        <span className="folder-count" title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 3 }}><Icon name="terminal" size={12} />{total}</span>
+        {/* 平时不占位置，名字用满这一行；指到这一行或用键盘走到时盖在右边（sidebar.css） */}
+        {!editing && <div className="folder-actions" onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
+          onKeyDown={e => e.stopPropagation()} style={{ background: T.bgCard, borderRadius: T.radiusSm }}>
+          {actions.map(({ className, icon, label, color, run }) => <button key={icon} type="button" className={className} aria-label={label} title={label}
+            onClick={e => { e.stopPropagation(); run(node.id); }} style={{ color, borderRadius: T.radiusSm }}><Icon name={icon} size={14} /></button>)}
+        </div>}
       </div>
   );
 });
@@ -886,7 +889,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
 
   return (
     <div ref={scrollerRef} className="session-scroller" style={{ flex: 1, overflowY: 'auto', padding: '0.5rem', background: T.bgPanel }}>
-      <style>{`.folder-launch { opacity: 0; pointer-events: none; } .folder-row:hover .folder-launch, .folder-launch:focus-visible { opacity: 1; pointer-events: auto; } .folder-launch:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 1px; } .owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .pinned-toggle:hover { border-color: ${T.accent} !important; } .pinned-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
+      <style>{`.folder-actions button:focus-visible { outline: 2px solid ${T.accent}; outline-offset: -2px; } .owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .pinned-toggle:hover { border-color: ${T.accent} !important; } .pinned-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
       <DndContext
         sensors={sensors}
         collisionDetection={detectCollision}
