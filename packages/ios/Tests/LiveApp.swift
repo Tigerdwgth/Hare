@@ -138,6 +138,18 @@ final class LiveApp {
     try await waitInPage(for: "\(text) in the terminal", "\(Self.terminal)?.textContent.includes('\(text)')")
   }
 
+  /// Whether the shell waits for a command and nothing is typed there yet.
+  func isAtAnEmptyPrompt() async throws -> Bool {
+    let line: String = try await run("return [...\(Self.terminal).children].map(row => row.textContent.trim()).filter(Boolean).at(-1) ?? ''")
+    return line.hasSuffix("$")
+  }
+
+  /// Ctrl+C: the session outlives the test, and what is left at its prompt would become part of the next command.
+  func clearPrompt() async throws {
+    try await click("[...document.querySelectorAll('.mobile-terminal-keys button')].find(b => b.textContent === '^C')")
+    try await wait(for: "the empty prompt") { try await isAtAnEmptyPrompt() }
+  }
+
   // MARK: Waiting
 
   func waitInPage(for what: String, _ condition: String) async throws {

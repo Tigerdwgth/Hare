@@ -1,3 +1,4 @@
+import SafariServices
 import SwiftUI
 import UIKit
 
@@ -21,6 +22,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
     #endif
     model.start(from: saved)
+    ShareGroup.listen()
+    NotificationCenter.default.addObserver(self, selector: #selector(shareArrived), name: ShareGroup.arrived, object: nil)
     if let link = options.urlContexts.first?.url { model.take(link) }
     window.rootViewController = UIHostingController(rootView: RootView(model: model) { [weak window] in window?.overrideUserInterfaceStyle = $0 })
     window.makeKeyAndVisible()
@@ -33,7 +36,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
 
   func sceneWillEnterForeground(_ scene: UIScene) {
-    model.page?.resume()
+    // A share is about the page, so the web view for other sites goes.
+    if model.resume(), window?.rootViewController?.presentedViewController is SFSafariViewController {
+      window?.rootViewController?.dismiss(animated: false)
+    }
+  }
+
+  @objc private func shareArrived() {
+    model.page?.offerShares()
   }
 
   func stateRestorationActivity(for scene: UIScene) -> NSUserActivity? {

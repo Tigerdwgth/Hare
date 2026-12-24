@@ -17,6 +17,8 @@ final class AppModel {
 
   let servers: ServerStore
   let tickets: TicketVault
+  /// What the share extension saved. Nil when whoever signed the app gave it no App Group.
+  let shares: ShareInbox?
   /// The open server. It stays loaded while the native screens are in front.
   private(set) var page: ServerPage?
   var screen = Screen.page
@@ -29,10 +31,13 @@ final class AppModel {
     isKnown: { [servers] in servers.book.server(at: $0) != nil },
     connect: { [weak self] in self?.connect(to: $0) })
   @ObservationIgnored private lazy var network = NetworkWatch { [weak self] in self?.page?.networkChanged() }
+  /// Shares the user has seen in front of them.
+  @ObservationIgnored private var shownShares: Set<String> = []
 
-  init(servers: ServerStore = ServerStore(), tickets: TicketVault = TicketVault()) {
+  init(servers: ServerStore = ServerStore(), tickets: TicketVault = TicketVault(), shares: ShareInbox? = ShareGroup.inbox) {
     self.servers = servers
     self.tickets = tickets
+    self.shares = shares
   }
 
   func start(from saved: SavedState?) {
@@ -43,7 +48,8 @@ final class AppModel {
       screen = saved.screen
       adding.type(saved.address)
     }
-    if screen != .page { return }
+    let hasShares = shares?.unfinished().isEmpty == false && servers.book.lastServer != nil
+    if screen != .page, !hasShares { return }
     if let server = servers.book.lastServer {
       open(server, at: server.current, session: saved?.server == server.id ? saved?.session : nil)
     } else {
@@ -59,6 +65,16 @@ final class AppModel {
   func take(_ link: URL) {
     adding.fill(AddressInput.fromLink(link.absoluteString))
     screen = .add
+  }
+
+  /// The app is in front again. True when the user comes from sharing something: the page asks which session it is for.
+  func resume() -> Bool {
+    page?.resume()
+    let new = (shares?.unfinished() ?? []).map(\.id).filter { shownShares.insert($0).inserted }
+    guard let page, !new.isEmpty else { return false }
+    screen = .page
+    page.offerShares()
+    return true
   }
 
   // MARK: Going to a server
@@ -160,6 +176,7 @@ final class AppModel {
     page?.close()
     page = nil
     for server in servers.book.servers { remove(server) }
+    attempt { try shares?.removeAll() }
     add()
   }
   #endif
@@ -172,8 +189,8 @@ struct SavedState: Codable, Equatable {
   var server: UUID?
   var session: SessionRef?
 
-  /// Named in Info.plist.
-  private static let activityType = "\(Bundle.main.bundleIdentifier!).screen"
+  /// Not made from the identifier of the running app: AltStore gives that a new one and leaves this list as it is.
+  private static let activityType = (Bundle.main.infoDictionary!["NSUserActivityTypes"] as! [String])[0]
   private static let key = "state"
 }
 

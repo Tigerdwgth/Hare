@@ -27,6 +27,8 @@ final class PageBridge: NSObject, WKScriptMessageHandlerWithReply {
     case backState = "back.state"
     case visibleSession = "session.visible"
     case openServers = "servers.open"
+    case readShare = "share.read"
+    case finishShare = "share.done"
   }
 
   /// WebKit keeps the bridge as long as the web view, and the page owns the web view.
@@ -65,6 +67,8 @@ final class PageBridge: NSObject, WKScriptMessageHandlerWithReply {
     } catch {
       reply(request.failed("invalid"))
     }
+    // After the reply: the page hears events from now on.
+    if message == .hello { page.offerShares() }
   }
 
   private func handle(_ message: Message, _ data: Data, on page: ServerPage) throws -> Any {
@@ -79,6 +83,11 @@ final class PageBridge: NSObject, WKScriptMessageHandlerWithReply {
     case .backState: page.depth = try (payload(data) as Depth).depth
     case .visibleSession: page.sessionOnScreen(try payload(data))
     case .openServers: page.model?.openServers()
+    case .readShare:
+      let part: SharePart = try payload(data)
+      let chunk = try page.readShare(part.id, part.index, from: part.offset)
+      return ["base64": chunk.bytes.base64EncodedString(), "done": chunk.isLast]
+    case .finishShare: try page.finishShare((payload(data) as ShareId).id)
     }
     return NSNull()
   }
@@ -106,6 +115,8 @@ final class PageBridge: NSObject, WKScriptMessageHandlerWithReply {
   private struct Token: Decodable { let token: String }
   private struct Text: Decodable { let text: String }
   private struct Depth: Decodable { let depth: Int }
+  private struct SharePart: Decodable { let id: String, index: Int, offset: Int }
+  private struct ShareId: Decodable { let id: String }
 
   private struct Request: Decodable {
     let v: Int
@@ -117,8 +128,12 @@ final class PageBridge: NSObject, WKScriptMessageHandlerWithReply {
     func failed(_ code: String) -> String { PageBridge.text(["v": v, "id": id, "ok": false, "error": ["code": code]]) }
   }
 
-  /// An event without content, such as `back`, as JSON text.
-  static func event(_ type: String) -> String { text(["v": version, "type": type, "payload": [String: String]()]) }
+  /// An event of the app as JSON text.
+  static func event(_ type: String, _ payload: some Encodable) -> String {
+    String(decoding: try! JSONEncoder().encode(Event(v: version, type: type, payload: payload)), as: UTF8.self)
+  }
+
+  private struct Event<Payload: Encodable>: Encodable { let v: Int, type: String, payload: Payload }
 
   private nonisolated static func text(_ object: [String: Any]) -> String {
     String(decoding: try! JSONSerialization.data(withJSONObject: object), as: UTF8.self)

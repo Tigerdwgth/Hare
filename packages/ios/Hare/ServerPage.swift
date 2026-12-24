@@ -127,11 +127,16 @@ final class ServerPage: NSObject {
 
   var handlesBack: Bool { phase == .shown && (isAway || depth > 0) }
 
-  private func send(_ event: String) {
+  /// Hands the page what other apps shared and no page has finished with. The same share again is fine.
+  func offerShares() {
+    for share in model?.shares?.unfinished() ?? [] { send("share", share) }
+  }
+
+  private func send(_ event: String, _ payload: some Encodable = [String: String]()) {
     guard isListening else { return }
     webView.callAsyncJavaScript(
       "window.dispatchEvent(new CustomEvent('hare-native', { detail }))",
-      arguments: ["detail": PageBridge.event(event)], in: nil, in: .page)
+      arguments: ["detail": PageBridge.event(event, payload)], in: nil, in: .page)
   }
 
   // MARK: What the page asks for or reports
@@ -175,6 +180,15 @@ final class ServerPage: NSObject {
     self.appearance = appearance
     webView.backgroundColor = appearance.background
     webView.underPageBackgroundColor = appearance.background
+  }
+
+  func readShare(_ id: String, _ index: Int, from offset: Int) throws -> ShareChunk {
+    guard let shares = model?.shares else { throw ShareError.missing }
+    return try shares.read(id, index, from: offset)
+  }
+
+  func finishShare(_ id: String) throws {
+    try model?.shares?.finish(id)
   }
 
   func sessionOnScreen(_ session: SessionRef?) {
