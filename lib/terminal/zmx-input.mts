@@ -50,8 +50,17 @@ export class SessionInput {
   /** Sent since zmx last confirmed that it keeps up. */
   #unconfirmed = 0;
   #confirming: InputClient | null = null;
+  /** Something had to wait for its turn since the queue was last empty. */
+  #paced = false;
+  #pacedAt = 0;
 
   private constructor(real: string) { this.#real = real; }
+
+  /** When the last part of a long paste went out, in ms since 1970. A paste under way sends one every few milliseconds. */
+  static pacedAt(real: string): number {
+    const input = SessionInput.#sessions.get(real);
+    return input ? input.#pacedAt : 0;
+  }
 
   type(client: InputClient, tag: number, bytes: Uint8Array): void {
     this.#queue.push({ client, message: { tag, bytes } });
@@ -82,6 +91,7 @@ export class SessionInput {
         this.#countedAt = now;
         const over = this.#unread + message.bytes.length - BURST_BYTES;
         if (over > 0) {
+          this.#paced = true;
           this.#timer = setTimeout(() => { this.#timer = undefined; this.#next(); }, Math.ceil(over / BYTES_PER_MS));
           return;
         }
@@ -95,6 +105,8 @@ export class SessionInput {
 
   #send(client: InputClient, tag: number, bytes: Uint8Array): void {
     client.sendInput(tag, bytes);
+    if (this.#paced) this.#pacedAt = Date.now();
+    if (!this.#queue.length) this.#paced = false;
     this.#unread += bytes.length;
     this.#unconfirmed += bytes.length;
     if (this.#unconfirmed >= PIECE_BYTES) this.#confirm(client);
@@ -105,6 +117,7 @@ export class SessionInput {
     this.#unconfirmed = 0;
     this.#confirming = client;
     client.confirmInput(() => {
+      if (this.#confirming !== client) return;   // it left in the meantime
       this.#confirming = null;
       // On a stalled machine zmx itself falls behind. The program reads nothing meanwhile, so this time does not count
       this.#countedAt = performance.now();

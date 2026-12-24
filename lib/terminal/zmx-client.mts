@@ -51,10 +51,72 @@ export function directoryOf(uri: string): string {
   return path.replace(/(?:%[0-9a-f]{2})+/gi, bytes => Buffer.from(bytes.replaceAll('%', ''), 'hex').toString());
 }
 
+/** What zmx reads from each of its clients in one pass over them (SocketBuffer.read in ipc.zig). */
+const READ_BYTES = 4096;
+const SIDE_IDLE_MS = 1000;
+
+/**
+ * Counts zmx's passes over its clients, on a connection of its own. zmx sends output only to those who asked for the screen, so
+ * an answer here does not wait behind it. On the client's own connection it does: seconds of it when a program floods the screen.
+ */
+class PassCounter {
+  #socket: net.Socket;
+  #reply = Buffer.alloc(0);
+  #left = 0;
+  #then: (() => void) | null = null;
+  #idle: NodeJS.Timeout | undefined;
+
+  constructor(socketPath: string, onClose: () => void) {
+    this.#socket = net.connect(socketPath);
+    this.#socket.on('data', chunk => this.#read(chunk));
+    this.#socket.on('error', () => {});   // 'close' follows
+    this.#socket.on('close', () => {
+      clearTimeout(this.#idle);
+      onClose();
+      this.#done();   // the session is over: nobody is left to read anything
+    });
+  }
+
+  /** Call `then` after so many passes, each of which began after this call. */
+  wait(passes: number, then: () => void): void {
+    clearTimeout(this.#idle);
+    this.#then = then;
+    this.#left = passes;
+    this.#socket.write(message(TAG.LabelGet));
+  }
+
+  close(): void { this.#socket.destroy(); }
+
+  /** One question at a time: zmx would answer several in the same pass. */
+  #read(chunk: Buffer): void {
+    this.#reply = Buffer.concat([this.#reply, chunk]);
+    if (this.#reply.length < HEADER_BYTES || this.#reply.length < HEADER_BYTES + this.#reply.readUInt32LE(4)) return;
+    this.#reply = Buffer.alloc(0);
+    if (--this.#left > 0) this.#socket.write(message(TAG.LabelGet));
+    else this.#done();
+  }
+
+  #done(): void {
+    const then = this.#then;
+    this.#then = null;
+    if (!this.#socket.destroyed) this.#idle = setTimeout(() => this.close(), SIDE_IDLE_MS);
+    then?.();
+  }
+}
+
+function message(tag: Tag, payload: Uint8Array = Buffer.alloc(0)): Buffer {
+  const header = Buffer.alloc(HEADER_BYTES);
+  header[0] = tag;
+  header[1] = PROTOCOL_VERSION;
+  header.writeUInt32LE(payload.length, 4);
+  return Buffer.concat([header, payload]);
+}
+
 export class ZmxClient implements InputClient {
   readonly real: string;
   #size: Size;
   #events: ZmxClientEvents;
+  #socketPath: string;
   #socket: net.Socket;
   #decoder = new StringDecoder('utf8');
   #replayed = false;
@@ -62,6 +124,9 @@ export class ZmxClient implements InputClient {
   /** Called one by one as zmx answers our LabelGet requests, which it handles in order with everything else we send. */
   #answered: (() => void)[] = [];
   #input: SessionInput;
+  /** Written since zmx was last known to have read everything. */
+  #sent = 0;
+  #passes: PassCounter | null = null;
   // the message being read
   #header = Buffer.alloc(HEADER_BYTES);
   #headerRead = 0;
@@ -77,11 +142,13 @@ export class ZmxClient implements InputClient {
     this.#newborn = newborn;
     this.#size = size;
     this.#events = events;
-    this.#socket = net.connect(sessionSocket(real));
+    this.#socketPath = sessionSocket(real);
+    this.#socket = net.connect(this.#socketPath);
     this.#socket.on('data', chunk => this.#read(chunk));
     this.#socket.on('error', () => {});   // 'close' follows
     this.#input = SessionInput.join(real, this);
     this.#socket.on('close', () => {
+      this.#passes?.close();
       this.#input.leave(this);
       events.onClose();
     });
@@ -110,7 +177,16 @@ export class ZmxClient implements InputClient {
 
   sendInput(tag: Tag, bytes: Uint8Array): void { this.#post(tag, bytes); }
 
-  confirmInput(then: () => void): void { this.#afterwards(then); }
+  confirmInput(then: () => void): void {
+    const passes = Math.ceil(this.#sent / READ_BYTES);
+    this.#sent = 0;
+    // First out of our own buffer into the socket, where zmx's next passes find it
+    this.#socket.write('', () => {
+      if (this.closed) return;
+      this.#passes ??= new PassCounter(this.#socketPath, () => { this.#passes = null; });
+      this.#passes.wait(passes, then);
+    });
+  }
 
   endInput(): void { this.#socket.end(); }
 
@@ -151,11 +227,8 @@ export class ZmxClient implements InputClient {
 
   #post(tag: Tag, payload: Uint8Array = Buffer.alloc(0)): void {
     if (!this.#socket.writable) return;
-    const header = Buffer.alloc(HEADER_BYTES);
-    header[0] = tag;
-    header[1] = PROTOCOL_VERSION;
-    header.writeUInt32LE(payload.length, 4);
-    this.#socket.write(Buffer.concat([header, payload]));
+    this.#sent += HEADER_BYTES + payload.length;
+    this.#socket.write(message(tag, payload));
   }
 
   #read(chunk: Buffer): void {

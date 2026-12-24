@@ -332,3 +332,45 @@ test('keys typed just before the tab closes or the session is renamed are delive
   await arrives(t, app.received, '改名前改名后\r');
   await t.waitFor(() => assert.match(shown, /size 64x24/), { timeout: 3000 });
 });
+
+test('Ctrl+C gets through at once while a program floods the screen, also right after a reload or a paste', { skip }, async t => {
+  const log = path.join(iso.dir, 'flood.in');
+  fs.writeFileSync(log, '');
+  iso.start('cc-flood', ['bash', '-c', 'stty raw -echo; yes "$(head -c 900 /dev/zero | tr "\\0" x)" & exec cat > "$0"', log]);
+  const mgr = manager(t);
+  let bytes = 0;
+  const open = () => mgr.create('flood', { cols: 80, rows: 24, attachOnly: true, onData: d => { bytes += d.length; } });
+  open();
+  await t.waitFor(() => assert.ok(bytes > 1e6), { timeout: 5000 });
+  const text = 'y'.repeat(5000);
+  for (const before of [() => { mgr.destroy('flood'); open(); }, () => mgr.write('flood', text)]) {
+    // The daemon is busy with something else for a second, and the output of that time waits in zmx
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+    const length = fs.statSync(log).size, pressed = performance.now();
+    before();
+    mgr.write('flood', '\x03');
+    while (!fs.readFileSync(log, 'latin1').slice(length).includes('\x03')) {
+      assert.ok(performance.now() - pressed < 2000, 'Ctrl+C waits behind the output');
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    t.diagnostic(`${Math.round(performance.now() - pressed)} ms`);
+  }
+});
+
+test('a paste that is still on its way counts as somebody typing', { skip }, async t => {
+  const app = program('typing');
+  iso.start('cc-typing', app.argv);
+  const mgr = manager(t);
+  let shown = '';
+  mgr.create('typing', { cols: 80, rows: 24, attachOnly: true, onData: d => { shown += d; } });
+  await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
+  mgr.write('typing', paste(100_000));
+  assert.equal(mgr.pastedAt('typing'), 0, 'what goes out at once is dated by whoever wrote it');
+  const written = Date.now();
+  mgr.write('typing', paste(200_000));
+  await t.waitFor(() => assert.equal(app.received().length, 300_000), { timeout: 10_000 });
+  assert.ok(mgr.pastedAt('typing') > written + 500, String(mgr.pastedAt('typing') - written));
+  const last = mgr.pastedAt('typing');
+  mgr.write('typing', 'a');
+  assert.equal(mgr.pastedAt('typing'), last);
+});
