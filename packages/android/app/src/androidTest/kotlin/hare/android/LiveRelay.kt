@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.graphics.Bitmap
 import android.os.Build
 import android.service.notification.StatusBarNotification
+import android.view.accessibility.AccessibilityEvent
+import androidx.datastore.dataStoreFile
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import kotlinx.coroutines.runBlocking
@@ -97,6 +99,27 @@ fun waitFor(what: String, condition: () -> Boolean) {
             throw AssertionError("timed out waiting for $what")
         }
         Thread.sleep(100)
+    }
+}
+
+/** Runs [action] and waits until the app says [text] in a toast. */
+fun assertToast(text: String, action: () -> Unit) {
+    instrumentation.uiAutomation.executeAndWaitForEvent(
+        action,
+        { event -> event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED && event.text.any { text in it } },
+        TIMEOUT_MS,
+    )
+}
+
+/** As with a full storage, the app can read [store] but not write it. */
+fun withoutRoomFor(store: String, test: () -> Unit) {
+    // DataStore writes a new file next to the old one first. A folder with something in it is in the way there.
+    val inTheWay = File(app.dataStoreFile("$store.json").path + ".tmp")
+    check(File(inTheWay, "x").mkdirs())
+    try {
+        test()
+    } finally {
+        inTheWay.deleteRecursively()
     }
 }
 

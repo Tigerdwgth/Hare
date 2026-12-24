@@ -61,6 +61,9 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
     /** An address of a server the user tapped, waiting for a second word because others can read what is sent there. */
     private var risky: Pair<Server, ServerOrigin>? by mutableStateOf(null)
 
+    /** The page whose question about a second record got an answer that could not be stored. It is asked again with the next page. */
+    private var unanswered: ServerPage? by mutableStateOf(null)
+
     private var opening: Job? = null
     private val picker = FilePicker(this)
     private val scanner = registerForActivityResult(ScanContract(), ::scanned)
@@ -77,6 +80,7 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
             return
         }
         setContent { Root { Content() } }
+        app.scope.launch { app.forgetStrayTickets() }
         network = NetworkWatch(this) { page?.networkChanged() }.also { it.start() }
         val link = if (savedInstanceState == null) take(intent) else null
         savedInstanceState?.let(::restore)
@@ -241,7 +245,7 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
     override fun useEntry(server: Server, origin: ServerOrigin) = open(server, origin, page?.takeIf { it.server.id == server.id }?.lastSession)
 
     override fun keep(server: Server, origin: ServerOrigin) {
-        app.scope.launch { app.servers.opened(server, origin) }
+        app.scope.launch { app.store { app.servers.opened(server, origin) } }
     }
 
     override fun choose(server: Server, origin: ServerOrigin) {
@@ -254,29 +258,34 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
     }
 
     /** The user said that [other] is the server of the open page at another address. */
-    private fun join(server: Server, other: Server) {
-        app.scope.launch {
-            app.servers.join(server.id, other.id) {
-                app.alerts.move(other.id, server.id)
-                app.tickets.forget(listOf(other.id))
-            }
-        }
+    private fun join(server: Server, other: Server) = answer {
+        app.servers.join(server.id, other.id) { app.alerts.move(other.id, server.id) }
+        // Not before: if the joined record cannot be written, the other server stays, and so must its sign-in.
+        app.forgetStrayTickets()
+    }
+
+    /** Stores the answer about a second record. Nothing else can be done while the question is up, so it goes in any case. */
+    private fun answer(change: suspend () -> Unit) {
+        val asked = page
+        app.scope.launch { if (!app.store(change)) unanswered = asked }
     }
 
     override fun rename(server: Server, label: String) {
-        app.scope.launch { app.servers.rename(server.id, label) }
+        app.scope.launch { app.store { app.servers.rename(server.id, label) } }
     }
 
     override fun remove(server: Server) {
         lifecycleScope.launch {
             // What its page sent before is stored first, or it would come back after the removal.
             if (page?.server?.id == server.id) closePage()?.join()
-            app.tickets.forget(listOf(server.id))
-            app.notices.clear(server.id)
-            if (app.servers.remove(server.id).servers.isEmpty()) {
-                WebStorage.getInstance().deleteAllData()
-                CookieManager.getInstance().removeAllCookies(null)
-                screen = Screen.ADD
+            app.store {
+                app.tickets.forget(listOf(server.id))
+                app.notices.clear(server.id)
+                if (app.servers.remove(server.id).servers.isEmpty()) {
+                    WebStorage.getInstance().deleteAllData()
+                    CookieManager.getInstance().removeAllCookies(null)
+                    screen = Screen.ADD
+                }
             }
         }
     }
@@ -344,9 +353,9 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
                 onDismiss = { risky = null },
             ) { OriginWarnings(origin, moved = false) }
         }
-        val shown = open?.takeIf { screen == Screen.PAGE && it.signedIn && it.phase == ServerPage.Phase.Shown }?.let { book[it.server.id] }
+        val shown = open?.takeIf { it != unanswered && screen == Screen.PAGE && it.signedIn && it.phase == ServerPage.Phase.Shown }?.let { book[it.server.id] }
         shown?.let { book.twinOf(it.id) }?.let { twin ->
-            JoinDialog(shown, twin, onJoin = { join(shown, twin) }, onKeepApart = { app.scope.launch { app.servers.keepApart(shown.id, twin.id) } })
+            JoinDialog(shown, twin, onJoin = { join(shown, twin) }, onKeepApart = { answer { app.servers.keepApart(shown.id, twin.id) } })
         }
         if (picker.sources.isNotEmpty()) SourceDialog(picker)
         SystemBars(dark = pageColors(open)?.dark ?: isSystemInDarkTheme())

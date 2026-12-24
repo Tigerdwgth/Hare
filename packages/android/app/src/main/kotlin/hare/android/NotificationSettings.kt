@@ -63,7 +63,7 @@ class NotificationSettings(private val activity: ComponentActivity) {
     /** The service follows the stored setting; [MainActivity] starts it when it is the first server. */
     private fun store(server: Server, on: Boolean) {
         tests -= server.id
-        app.scope.launch { app.servers.notify(server.id, on) }
+        app.scope.launch { app.store { app.servers.notify(server.id, on) } }
     }
 
     fun test(server: Server) {

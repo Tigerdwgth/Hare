@@ -256,21 +256,30 @@ class ServerPage(
     }
 
     override suspend fun hello(): Ticket? {
-        // Also when the ticket cannot be read now: the page then says so and offers another try.
+        // Also when this fails: the page then says so and offers another try.
         greeted = true
         silent = false
         val ticket = try {
-            app.tickets.read(server.id)
-        } catch (trouble: KeyStoreTrouble) {
+            app.tickets.read(server.id).also { remember() }
+        } catch (trouble: IOException) {
             // The page has no way to another server then, so the app's bar must offer it.
             signedIn = false
             throw trouble
         }
-        app.servers.opened(server, origin)
         recovering = false
         depth = 0
         signedIn = ticket != null
         return ticket
+    }
+
+    /** The app starts with this server and address from now on. When that cannot be written, a server the app has opens all the same. */
+    private suspend fun remember() {
+        try {
+            app.servers.opened(server, origin)
+        } catch (notWritten: IOException) {
+            // Without a record its sign-in would belong to nothing.
+            if (app.servers.current()[server.id] == null) throw notWritten
+        }
     }
 
     override suspend fun saveTicket(ticket: Ticket) {

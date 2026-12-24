@@ -16,9 +16,9 @@ class ServerStore(private val store: DataStore<ServerBook>) {
 
     suspend fun keepApart(id: String, other: String) = store.updateData { it.keptApart(id, other) }
 
-    /** Makes [other] part of [id]. [settle] runs while both records exist: a ticket, for one, must not outlive its record. */
-    suspend fun join(id: String, other: String, settle: suspend () -> Unit) = store.updateData { book ->
-        book.joined(id, other).also { if (it != book) settle() }
+    /** Makes [other] part of [id]. [prepare] runs before anyone sees the joined record; the write may still fail after it. */
+    suspend fun join(id: String, other: String, prepare: suspend () -> Unit) = store.updateData { book ->
+        book.joined(id, other).also { if (it != book) prepare() }
     }
 
     suspend fun rename(id: String, label: String) = store.updateData { it.renamed(id, label) }

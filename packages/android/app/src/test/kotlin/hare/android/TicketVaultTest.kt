@@ -18,6 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.security.InvalidKeyException
 import java.security.ProviderException
 import java.security.UnrecoverableKeyException
@@ -162,6 +163,22 @@ class TicketVaultTest {
             assertThrows(IllegalArgumentException::class.java) { Ticket(token, "alice") }
         }
         listOf("eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjF9.a-b_c", "abc+/==").forEach { assertEquals(it, Ticket(it, "alice").token) }
+    }
+
+    @Test
+    fun ticketsWithoutAServerAreForgotten() = runBlocking {
+        listOf("a", "b", "c").forEach { save(it, "ticket-$it") }
+        vault.keepOnly { setOf("a", "c", "d") }
+        assertEquals("ticket-a", token("a"))
+        assertNull(token("b"))
+        // Where DataStore writes the new file there is a folder with something in it, so nobody can write there.
+        val inTheWay = File(file.path + ".tmp")
+        assertTrue(File(inTheWay, "x").mkdirs())
+        assertThrows(IOException::class.java) { runBlocking { vault.keepOnly { setOf("a") } } }
+        assertEquals("ticket-c", token("c"))
+        inTheWay.deleteRecursively()
+        vault.keepOnly { setOf("a") }
+        assertNull(token("c"))
     }
 
     @Test

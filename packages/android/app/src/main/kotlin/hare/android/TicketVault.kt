@@ -107,6 +107,14 @@ class TicketVault(private val store: DataStore<Map<String, String>>, private val
         store.updateData { it - servers.toSet() }
     }
 
+    /**
+     * Forgets the tickets of all servers but these. [servers] is asked while no ticket can be saved. A server is saved before
+     * its ticket, so one that is being added meanwhile keeps its own.
+     */
+    suspend fun keepOnly(servers: suspend () -> Set<String>) {
+        store.updateData { all -> servers().let { known -> all.filterKeys { it in known } } }
+    }
+
     // The server's id is authenticated too, so a ticket moved to another server's place in the file does not open.
     private fun seal(server: String, ticket: Ticket): String = withKeyStore {
         val cipher = Cipher.getInstance(TRANSFORMATION)

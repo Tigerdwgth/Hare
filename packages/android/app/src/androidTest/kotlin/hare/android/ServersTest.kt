@@ -103,6 +103,86 @@ class ServersTest {
         }
     }
 
+    private fun signedInAt(origin: ServerOrigin): Server = runBlocking {
+        Server.at(origin).copy(username = relay.username).also {
+            app.servers.opened(it, origin)
+            app.tickets.save(it.id, relay.login())
+        }
+    }
+
+    /** The list of sessions, or the session that was open there before. */
+    private val signedInPage = "document.querySelector('.mobile-session-row, [data-terminal-composer]')"
+
+    @Test
+    fun aFullStorageLeavesTheWayToAnotherServer() {
+        forgetServers()
+        val first = signedInAt(origin)
+        val second = signedInAt(entry)
+        LivePage.start { live ->
+            live.waitForPage(relay.entryOrigin)
+            live.waitForPage("the second server", signedInPage)
+            withoutRoomFor("servers") {
+                live.onActivity { it.choose(first, origin) }
+                live.waitForPage(relay.origin)
+                live.waitForPage("the first server", signedInPage)
+                assertEquals("which one was last is not stored", second.id, runBlocking { app.servers.current().last })
+            }
+            runBlocking {
+                app.tickets.forget(listOf(second.id))
+                app.servers.remove(second.id)
+            }
+            withoutRoomFor("servers") {
+                live.onActivity { it.add() }
+                live.connect(relay.entryOrigin)
+                // The page of a server that cannot be added does not start, so the app offers another one.
+                live.tapTag("switch-server")
+                live.assertShown("Servers")
+                assertEquals(listOf(first.id), savedServers().map { it.id })
+            }
+        }
+    }
+
+    @Test
+    fun aFullStorageDoesNotEndTheAppWhenTheUserChangesServers() {
+        allowNotifications()
+        forgetServers()
+        val first = signedInAt(origin)
+        val second = signedInAt(entry)
+        fun saved(server: Server) = savedServers().find { it.id == server.id }
+        LivePage.start { live ->
+            live.waitForPage(relay.entryOrigin)
+            waitFor("the relay's identity") { saved(second)?.serverId != null }
+            runBlocking { app.servers.identified(first.id, ServerInfo(checkNotNull(saved(second)?.serverId), relay.username, listOf(NOTIFY_STREAM), emptyList())) }
+            live.assertShown("Is this the same server?")
+            withoutRoomFor("servers") {
+                assertToast("Not saved") { live.tapTag("join") }
+                assertTrue("the question makes room", device.wait(Until.gone(By.res("join")), TIMEOUT_MS))
+                assertEquals("both stay", setOf(first.id, second.id), savedServers().map { it.id }.toSet())
+                assertNotNull("with their sign-ins", savedTicket(first))
+                assertNotNull(savedTicket(second))
+                assertToast("Not saved") { live.onActivity { it.rename(first, "workbox") } }
+                assertToast("Not saved") { live.onActivity { it.keep(first, entry) } }
+                live.onActivity { it.openNotifications() }
+                assertToast("Not saved") { live.tapTag("notify") }
+                assertTrue(savedServers().none { it.notify || it.label != null })
+            }
+            withoutRoomFor("tickets") {
+                live.onActivity { it.useEntry(second, entry) }
+                live.tapTag("join")
+                waitFor("one record") { savedServers().size == 1 }
+                Thread.sleep(1000)
+                assertNotNull("the other sign-in could not be deleted", savedTicket(first))
+            }
+            live.recreate()
+            waitFor("the next start to delete it") { savedTicket(first) == null }
+            assertNotNull(savedTicket(second))
+            withoutRoomFor("servers") {
+                assertToast("Not saved") { live.onActivity { it.remove(second) } }
+                assertNotNull("still there to be removed again", saved(second))
+            }
+        }
+    }
+
     @Test
     fun aLinkOnlyFillsInTheForm() = LivePage.startFresh { live ->
         val link = "hare://add?url=${Uri.encode("${relay.origin}/m")}"
