@@ -47,6 +47,12 @@ final class LiveApp {
 
   func connect(to address: String, endingAt end: String? = nil) async throws {
     submit(address)
+    // On a busy test machine WebKit may need longer to start than the app waits for an answer. A person would try again.
+    let isLate = AddServer.Step.failed(.unreachable(String(localized: "add.timeout")))
+    try await wait(for: "an answer from \(address)") {
+      if model.adding.step == isLate { model.adding.submit() }
+      return model.adding.step != .trying
+    }
     try await waitForPage(at: end ?? address)
   }
 

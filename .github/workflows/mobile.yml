@@ -155,6 +155,7 @@ jobs:
           packages/mobile-e2e/start.sh "$RUNNER_TEMP/e2e.json" --host "$RELAY_HOST"
 
       - name: 单元测试（模拟器）
+        id: unit
         timeout-minutes: 40
         working-directory: packages/ios
         run: |
@@ -168,9 +169,11 @@ jobs:
             -parallel-testing-enabled NO \
             -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/results/unit.xcresult"
 
+      # 单元测试没过也跑：一轮要一个多小时，两边的问题一次看全。
       # 模拟器的辅助功能服务有时一分钟内起不来，这时一个测试都还没开始，只有这种情况再来一次。
       # 深色只再跑一遍服务器列表：网页有自己的主题，跟手机设置走的只有 app 自己的界面
       - name: 界面测试（模拟器）
+        if: ${{ !cancelled() && steps.unit.conclusion != 'skipped' }}
         timeout-minutes: 50
         working-directory: packages/ios
         run: |
