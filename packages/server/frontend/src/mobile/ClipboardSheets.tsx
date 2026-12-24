@@ -1,6 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type RefObject } from 'react';
 import { useT } from '../i18n/react';
 import { useTheme } from '../theme';
+import ErrorText from '../ErrorText';
 import { MobileSheetShell } from './MobileSheet';
 
 // 浏览器不让自动复制 / 读剪贴板时的两个面板：把文字摊出来自己长按拷贝；给个输入框自己长按粘贴。
@@ -50,7 +51,7 @@ export function PasteSheet({ value, error, onChange, onSend, onClose }: {
     <div style={{ padding: '0 16px 8px' }}>
       <Hint>{t('mobile.pasteBlockedHint')}</Hint>
       <ClipboardText label={t('mobile.pasteTextAria')} value={value} onChange={onChange} inputRef={input} />
-      {error && <div role="alert" style={{ color: T.danger }}>{error}</div>}
+      {error && <ErrorText>{error}</ErrorText>}
       <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
         <button type="button" onClick={onClose}
           style={{ ...button, border: `1px solid ${T.border}`, background: 'transparent', color: T.textSecondary }}>{t('common.cancel')}</button>

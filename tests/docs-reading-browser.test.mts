@@ -44,6 +44,7 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
     file = path.join(demo.project, 'long.md');
     fs.writeFileSync(file, long);
     fs.writeFileSync(path.join(demo.project, 'next.md'), '# Next\n\n[Far](long.md#part-120)\n');
+    fs.writeFileSync(path.join(demo.project, 'notes.md'), '# Notes\n\nSee [the plan](docs/plan.md).\n\n' + Array.from({ length: 6 }, (_, i) => `Remark number ${i + 1} goes here.\n`).join('\n'));
     await serveFrontend(demo.h.server, demo.dir);
     origin = `http://127.0.0.1:${demo.h.port}`;
     browser = await cdp.launch();
@@ -118,5 +119,55 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
     await until(page, heading(`Part ${SECTIONS}`));
     const text = await page.evaluate(`(() => { getSelection().selectAllChildren(${active('.md-body')}); return getSelection().toString(); })()`) as string;
     for (const part of [1, 80, SECTIONS]) assert.ok(text.includes(`Part ${part} opens here.`), `Part ${part} is missing from the copied text`);
+  });
+
+  it('says which linked file is missing, and the message can be closed', async t => {
+    const page = await open(t, 'notes.md');
+    await page.clickEl('.md-body a', 'the plan');
+    const error = '.session-show .form-error';
+    await until(page, `document.querySelector('${error}')`);
+    assert.match(await page.evaluate(`document.querySelector('${error}').textContent`), /^打不开 docs\/plan\.md：/);
+    await page.clickEl(error + ' button[aria-label="关闭"]');
+    assert.equal(await page.evaluate(`document.querySelector('${error}')`), null);
+  });
+
+  it('phone: the header buttons take a finger, and a new comment is shown and focused', async t => {
+    const page = await browser.newPage({ width: 390, height: 700, mobile: true, scale: 1, isolated: true, signal: t.signal });
+    t.after(() => page.close());
+    await page.goto(origin + '/favicon-32.png', 0);
+    await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: demo.h.jwts.alice, 'hare:locale': 'zh-CN' })})`);
+    await page.goto(origin + '/m', 0);
+    await until(page, `document.querySelector('button[aria-label="会话操作"]')`);
+    await page.evaluate(`document.querySelector('button[aria-label="会话操作"]').click()`);
+    await until(page, `document.querySelector('[role=dialog] button')`);
+    await page.evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.startsWith('项目文档')).click()`);
+    await until(page, `document.querySelector('[data-doc-path="notes.md"]')`);
+    const panel = '.doc-tab-panel[data-active=true]';
+    const small = () => page.evaluate(`[...document.querySelectorAll('${panel} :is(.show-open, .show-header) :is(button, a), .doc-tab-close')]
+      .filter(e => e.getClientRects().length && !e.closest('.folder-document-options') && (e.offsetWidth < 44 || e.offsetHeight < 44))
+      .map(e => (e.getAttribute('aria-label') || e.textContent) + ' ' + e.offsetWidth + 'x' + e.offsetHeight)`);
+    assert.deepEqual(await small(), []);
+    await page.clickEl('[data-doc-path="notes.md"]');
+    await until(page, `document.querySelector('${panel} .md-body h1') && document.querySelector('${panel} .show-header')`);
+    assert.deepEqual(await small(), []);
+
+    await page.goto(origin + '/?' + new URLSearchParams({ machine: 'workbox', document: path.join(demo.project, 'notes.md') }), 0);
+    await until(page, `document.querySelector('.annotation-list') && document.querySelector('.md-body h1')`);
+    for (const n of [1, 2, 3, 4]) {
+      const select = `(() => {
+        const node = [...document.querySelectorAll('.md-body p')].find(p => p.textContent.includes('number ${n} ')).firstChild;
+        const range = document.createRange(); range.setStart(node, 0); range.setEnd(node, 15);
+        getSelection().removeAllRanges(); getSelection().addRange(range); })()`;
+      // Selections count from the moment the comments have arrived
+      await t.waitFor(async () => { await page.evaluate(select); await cdp.sleep(100); assert.ok(await page.evaluate(`!!document.querySelector('.annotation-float')`), `no button for ${n}`); }, { timeout: 8000 });
+      await page.clickEl('.annotation-float');
+      await until(page, `document.querySelector('.annotation-list form blockquote')`);
+      await page.s('Input.insertText', { text: `Comment ${n}` });
+      await page.clickEl('.annotation-list form:has(blockquote) button', '添加');
+      await until(page, `document.activeElement.matches('article[data-thread]') && document.activeElement.textContent.includes('Comment ${n}')`);
+      const { top, bottom, list } = await page.evaluate(`(() => { const r = document.activeElement.querySelector('.annotation-comment').getBoundingClientRect();
+        const l = document.querySelector('.annotation-list').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, list: { top: l.top, bottom: l.bottom } }; })()`);
+      assert.ok(top >= list.top && bottom <= list.bottom + 1, `comment ${n} is out of view: ${JSON.stringify({ top, bottom, list })}`);
+    }
   });
 });

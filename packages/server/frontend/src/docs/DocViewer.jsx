@@ -162,9 +162,9 @@ function Document({
 
   const shown = displayPath(path, root);
   const tools = <>
-        {updated && <span role="status" style={{ color: T.success, background: T.successDim, borderRadius: T.radiusPill, padding: '1px 8px', fontSize: '0.7rem', flexShrink: 0 }}>{t('docs.updated')}</span>}
-        {direct && !online && !annotated && <span role="status" style={{ color: T.warning, fontSize: '0.7rem', flexShrink: 0 }}>{t('errors.annotation_offline')}</span>}
-        {refreshError && <span role="alert" title={refreshError} style={{ color: T.warning, fontSize: '0.7rem', flexShrink: 0 }}>{t('docs.refreshFailed', { error: refreshError })}</span>}
+        {updated && <span role="status" style={{ color: T.success, background: T.successDim, borderRadius: T.radiusPill, padding: '1px 8px', fontSize: T.fontCaption, flexShrink: 0 }}>{t('docs.updated')}</span>}
+        {direct && !online && !annotated && <span role="status" style={{ color: T.warning, fontSize: T.fontCaption, flexShrink: 0 }}>{t('errors.annotation_offline')}</span>}
+        {refreshError && <span role="alert" title={refreshError} style={{ color: T.warning, fontSize: T.fontCaption, flexShrink: 0 }}>{t('docs.refreshFailed', { error: refreshError })}</span>}
         {kind === 'md' && toc.length > 0 && (
           <button type="button" onClick={toggleToc} aria-pressed={tocOpen} title={t('docs.tocTitle')} style={headerBtn(T, touch, tocOpen)}>{t('docs.toc')}</button>
         )}
@@ -205,13 +205,13 @@ function Document({
       </div>}
 
       {legacyNote && (
-        <div role="note" data-site-legacy style={{ padding: '5px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgCard, color: T.textMuted, fontSize: '0.72rem', flexShrink: 0 }}>
+        <div role="note" data-site-legacy style={{ padding: '5px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgCard, color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }}>
           {legacyNote}
         </div>
       )}
 
       {skipped.length > 0 && (
-        <div role="alert" style={{ padding: '5px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgCard, color: T.warning, fontSize: '0.72rem', flexShrink: 0 }}>
+        <div role="alert" style={{ padding: '5px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgCard, color: T.warning, fontSize: T.fontCaption, flexShrink: 0 }}>
           <button type="button" onClick={() => setSkippedOpen(v => !v)} aria-expanded={skippedOpen} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, font: 'inherit', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
             <Icon name={skippedOpen ? 'chevron-down' : 'chevron-right'} size={12} />{t('docs.skippedResources', { count: skipped.length })}
           </button>

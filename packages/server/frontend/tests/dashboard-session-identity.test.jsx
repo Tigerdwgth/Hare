@@ -154,6 +154,7 @@ describe('关掉眼前的会话之后切到哪个', () => {
       ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA' }] });
       ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: SESSIONS });
     });
+    await act(async () => { ws().emit({ type: 'session_messages', messages: [] }); });
     for (const id of ['one', 'two', 'three', 'one', 'four']) await click(item(`/w/${id}`));
     await act(async () => {
       ws().emit({ type: 'session_renamed', machineId: 'mA', oldSessionId: 'one', newSessionId: 'uno' });

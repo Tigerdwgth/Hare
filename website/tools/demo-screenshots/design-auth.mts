@@ -24,7 +24,7 @@ export default async function auth({page, demoDir, mobile, before, click, wait, 
   await click('button[aria-label="设置"]');
   await wait("!!document.querySelector('#profile-nickname')");
   await shot('settings-account');
-  for (const [label,name] of [['外观','appearance'],['通知','notify'],['开发机负载','load']]) {
+  for (const [label,name] of [['外观','appearance'],['通知','notify'],['开发机负载','load'],['管理','admin']]) {
     await click('[role=tab]',label);
     await wait('document.querySelector(\'[role=tab][aria-selected=true]\').textContent === '+JSON.stringify(label));
     await shot('settings-'+name);

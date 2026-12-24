@@ -7,6 +7,7 @@ const en: DomainShape<typeof zh> = {
   username: 'Username',
   password: 'Password',
   usernamePlaceholder: 'Enter your username',
+  newUsernamePlaceholder: 'Username for the new account',
   passwordPlaceholder: 'Enter your password',
   signIn: 'Sign in',
   signingIn: 'Signing in…',

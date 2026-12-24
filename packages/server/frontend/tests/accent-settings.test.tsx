@@ -174,7 +174,7 @@ describe('桌面版：设置 → 外观 → 强调色', () => {
     expect(preset('indigo').getAttribute('aria-checked')).toBe('false');
     // 选中的页签下划线、主题切换里选中那格（实底 + 字色）、会话行的未读徽标、焦点环
     expect(tab('外观').style.borderBottomColor).toBe(rgb(B.accent));
-    const darkMode = $(dialog(), '[data-theme-mode="dark"]');
+    const darkMode = $(dialog(), '[data-setting=theme] [data-value=true]');
     expect(getComputedStyle(darkMode).backgroundColor).toBe(rgb(B.accentFill));
     expect(getComputedStyle(darkMode).color).toBe(rgb(B.onAccent));
     expect(getComputedStyle(unreadBadge()).backgroundColor).toBe(rgb(B.accentFill));

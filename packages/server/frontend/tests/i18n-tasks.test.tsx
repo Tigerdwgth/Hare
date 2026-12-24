@@ -14,6 +14,7 @@ import MigrateDialogJs from '../src/MigrateDialog.jsx';
 import MigrationBadge from '../src/MigrationBadge.jsx';
 import { sessionKey } from '../src/session-key.js';
 import { $, $$, must } from './support/dom';
+import { requireServer } from './support/server-source.js';
 import { ConfirmHost } from './support/confirm-host';
 import { confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
 
@@ -225,6 +226,43 @@ describe('migration in English', () => {
     expect(button('Migrate', dialog)).toBeTruthy();
     expect(button('Cancel migration', dialog)).toBeTruthy();
     expect($(host, '.sess-migration-badge').textContent).toBe('Pending → gpubox1');
+    expect(host.textContent).not.toMatch(CJK);
+  });
+
+  // 候选直接用 relay 的打分模块算：理由和不能选的原因是中文句子加 code，英文界面只显示英文；旧 relay 没有 code，照旧显示原句。
+  test('the reasons for each target machine are in English; an older relay without codes still shows its text', () => {
+    const machine = { online: true, capabilities: ['migrate/2'], running: 2, mine: true, hasRepo: true };
+    const stats = { cpu: { cores: 10, util: 0.2 }, mem: { totalMB: 1000, availMB: 600 }, agents: { claude: '2.1.0' }, gpus: [{ index: 3, name: 'L20', memTotalMB: 46080, memUsedMB: 1024 }] };
+    const machines: Msg[] = requireServer('placement.js').rankMachines({
+      purpose: 'migrate', requirements: { agent: 'claude' }, source: { agentVersion: '2.1.0' },
+      machines: [{ ...machine, machineId: 'gpubox1', stats }, { ...machine, machineId: 'laptop-a', stats: { ...stats, agents: {} } }],
+    });
+    act(() => root.render(<MigrationHarness migrationId="" />));
+    const reply = (list: Msg[]) => deliver({
+      type: 'migration_candidates', requestId: must(sent.findLast(m => m.type === 'migrate_candidates'), 'request').requestId,
+      machineId: 'workbox', sessionId: 'rover', agent: 'claude', conversationId: 'conv-1', machines: list,
+    });
+    reply(machines);
+    const reasons = must($(host, '[data-machine="gpubox1"] .migrate-candidate-reasons').textContent, 'reasons');
+    expect(reasons).toContain('CPU 80% free · Memory 60% free');
+    expect(reasons).toContain('2 agent sessions running');
+    expect($(host, '[data-machine="laptop-a"] .migrate-candidate-blockers').textContent).toBe('claude is not installed');
+    expect($(host, '[data-machine="laptop-a"]').title).toContain('claude is not installed');
+    expect(host.textContent).not.toMatch(CJK);
+
+    reply(machines.map(c => ({ ...c, reasonCodes: undefined, blockerCodes: undefined })));
+    expect($(host, '[data-machine="laptop-a"] .migrate-candidate-blockers').textContent).toBe('没装 claude');
+  });
+
+  test('a plan refused when it is confirmed says why in English', () => {
+    act(() => root.render(<MigrationHarness migrationId="mg-1" />));
+    deliver({ type: 'migrations', migrations: [migration({ state: 'blocked', plan: { ...PLAN,
+      blockers: ['共用账号机器（上面有多个人的会话），不能当迁移目标', '会话不存在', 'disk check failed'],
+      blockerCodes: [{ code: 'place_machine_shared' }, { code: 'not_found' }, {}] } })] });
+    const items = $$(host, '.migrate-blockers li').map(li => li.textContent);
+    expect(items[0]).toContain('Several people share one account');
+    expect(items[1]).not.toMatch(CJK);
+    expect(items[2]).toBe('disk check failed');
     expect(host.textContent).not.toMatch(CJK);
   });
 

@@ -2,7 +2,7 @@
 // 推荐打分（placement.js，设计 2.7 / 4.3 节）：纯函数 —— 硬条件逐条触发 blockers、每个加分项进 reasons、同输入同输出。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { rankSessions, rankMachines, sanitizeStats, pathRelation, compareVersions } = require('../placement.js');
+const { rankSessions, rankMachines, withoutCodes, sanitizeStats, pathRelation, compareVersions } = require('../placement.js');
 
 const NOW = 10_000_000;
 const stats = (extra = {}) => ({
@@ -145,4 +145,24 @@ test('sanitizeStats：只收已知字段、限个数；非对象为 null', () =>
   assert.equal(s.gpus.length, 16);
   assert.deepEqual(s.disk, [{ path: '/', freeGB: 3 }]);
   assert.deepEqual(s.agents, { claude: '1.0' });
+});
+
+test('每条理由和硬条件的同一位置都有 code（页面按它翻译）；给 agent 的那份只留句子', () => {
+  const sessions = rankSessions({
+    sessions: [sess('ok'), sess('bad', { agent: 'shell', phase: 'running', capabilities: [], owner: 'bob', busy: true, machineId: 'm2', cwd: '/x', stats: null })],
+    requirements: { machine: 'm1', agent: 'claude', cwd: '/w/rover', gpu: { minFreeMB: 1 } }, principal: 'alice', now: NOW,
+  });
+  const machines = rankMachines({
+    machines: [mach('a', { capabilities: ['migrate/2'] }), mach('b', { online: false, capabilities: [], stats: null, mine: false })],
+    purpose: 'migrate', requirements: { agent: 'claude', machine: 'a' },
+  });
+  for (const c of [...sessions, ...machines]) {
+    for (const kind of ['reason', 'blocker']) {
+      assert.equal(c[`${kind}Codes`].length, c[`${kind}s`].length, `${c.machineId} ${kind}`);
+      assert.ok(c[`${kind}Codes`].every(({ code }) => /^place_[a-z_]+$/.test(code)));
+    }
+  }
+  const [plain] = withoutCodes(machines);
+  assert.deepEqual(Object.keys(plain).filter((key) => key.endsWith('Codes')), []);
+  assert.deepEqual(plain.reasons, machines[0].reasons);
 });

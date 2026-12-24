@@ -64,13 +64,20 @@ async function usage(ctx: DesignContext) {
   await wait('document.querySelector(".usage-row-name strong")?.textContent === "Codex"');
 }
 
+async function openMachines({ click, wait }: DesignContext) {
+  await click('button[aria-label="设置"]');
+  await wait("!!document.querySelector('[role=dialog] [role=tab]')");
+  await click('[role=tab]', '管理');
+  await click('[role=dialog] button', '管理开发机');
+}
+
 async function answer(ctx: DesignContext) {
   const group = '[role="group"][aria-label$="的提问"]';
   // Each pass answers a real daemon question. Restore the fixture for the next viewport.
   await ctx.wait('document.querySelector(' + JSON.stringify(group) + ')');
   await ctx.shot('agent-question');
   if (!ctx.mobile) {
-    await ctx.click('button[aria-label="开发机"]');
+    await openMachines(ctx);
     await ctx.wait('document.querySelector("[data-machine=workbox]")');
     await ctx.shot('pending-question-modal');
     if (ctx.before) await ctx.click('.hare-pop button', '关闭');
@@ -106,7 +113,7 @@ async function machines(ctx: DesignContext) {
     page.on('Fetch.requestPaused', (request: { requestId: string }) => resolve(request.requestId));
   });
   await page.s('Fetch.enable', {patterns:[{urlPattern:ctx.base + '/api/machines'}]});
-  await click('button[aria-label="开发机"]');
+  await openMachines(ctx);
   const requestId = await paused;
   await wait('document.body.innerText.includes("读取中…")');
   await shot('machines-loading');
@@ -116,7 +123,7 @@ async function machines(ctx: DesignContext) {
   await shot('machines-error');
   if (ctx.before) {
     await click('.hare-pop button', '关闭');
-    await click('button[aria-label="开发机"]');
+    await openMachines(ctx);
   } else {
     await click('[role=alert] button', '重试');
   }

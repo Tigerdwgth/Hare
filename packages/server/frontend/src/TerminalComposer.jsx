@@ -1,6 +1,8 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import ComposerSkillMenu from './ComposerSkillMenu';
 import { tokenAt } from './composer-menu-data';
+import { isAgySendNow } from './agy-send-now';
+import { KEY_SEQUENCES } from './mobile/key-sequences';
 import { FULL_VIEWPORT_HEIGHT, TERMINAL_INPUT_FONT_SIZE } from './mobile-layout-config';
 import { formatTextBlock } from './terminal-io';
 import { isMacPlatform } from './terminal-clipboard-keys';
@@ -101,7 +103,7 @@ const IME_ENTER_ECHO_MS = 300;
  * @param {(text: string) => string|null} [props.composeLine] 回车时把框里的字变成真正要发的一行；null = 这次不发
  * @param {() => void} [props.onLineSent] 一行非空内容发出去之后
  * @param {React.ReactNode} [props.tray] 画在输入框正上方的内容（附件条）
- * @param {React.Ref} ref 暴露 { sendLine, insertNewline, insertText, focus, clear }，供外部「⏎」按钮调用
+ * @param {React.Ref} ref 暴露 { sendLine, sendNow, insertNewline, insertText, focus, clear }，供外部「⏎」按钮调用
  */
 const TerminalComposer = forwardRef(function TerminalComposer({
   draft,
@@ -209,7 +211,8 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   }
 
   // 把框里的内容 + 回车一次发出。空框回车 = 只发回车（等同在终端按一次 Enter）。
-  function sendLine() {
+  // submit 是代替回车的那个键（AGY 的 Alt+M）。
+  function sendLine(submit = '\r') {
     const el = inputRef.current;
     if (!el) return;
     const val = composeLine ? composeLine(el.value) : el.value;
@@ -220,7 +223,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
       setValue('');
       onLineSent?.();
     }
-    onSendText('\r');
+    onSendText(submit);
   }
 
   // 粘贴 / 拖入：有文件就交给调用方，纯文字走浏览器默认
@@ -247,6 +250,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
 
   useImperativeHandle(ref, () => ({
     sendLine,
+    sendNow: () => sendLine(KEY_SEQUENCES.altM),
     focus: () => inputRef.current?.focus(),
     // 从别处带进来的文字：放在光标处，不弹键盘、不弹菜单，也不发送
     insertText: (text) => { insertAtCursor(text); setMenuToken(null); },
@@ -278,6 +282,11 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     if (menuRef.current && !composing && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
         && menuRef.current.handleKey(e.key)) {
       e.preventDefault();
+      return;
+    }
+    if (!composing && isAgySendNow(e, skillContext?.harness)) {
+      e.preventDefault();
+      sendLine(KEY_SEQUENCES.altM);
       return;
     }
     if (e.key === 'Enter') {

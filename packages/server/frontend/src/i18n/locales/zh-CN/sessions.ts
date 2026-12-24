@@ -53,6 +53,15 @@ export default {
   unpinTitle: '取消置顶',
   unpinAria: '取消置顶 {title}',
   closeTabTitle: '关闭此标签页（会话继续运行）',
+
+  // ── 终端上方的标签 ──
+  openTabs: '打开的会话',
+  allTabs: { other: '全部标签（{count}）' },
+  tabsToLeft: '把标签放回左侧',
+  closeOtherTabs: '关闭其他标签',
+  closeTabsToRight: '关闭右侧标签',
+  tabEnded: '已结束',
+
   stopTitle: '停止此会话',
   stopAria: '停止 {target}',
   rowActions: '{title} 的操作',
@@ -65,6 +74,7 @@ export default {
   needsYou: { other: '需要你（{count}）' },
   selected: '已选中',
   opened: '已打开',
+  emptyStartHint: '点「新建」开始第一个。',
   emptyAdminHint: '用邀请码连接开发机，即可在这里查看它的会话。',
   emptyInviteHint: '请让管理员发一个邀请码。',
   pinFolder: '置顶文件夹',

@@ -1,4 +1,4 @@
-// 换成线性图标的那几排入口（桌面侧栏工具条、侧栏窄条、顶栏、手机顶栏、登录页）：
+// 换成线性图标的那几排入口（桌面侧栏、侧栏窄条、设置、手机顶栏、登录页）：
 // 每个入口仍然在、title / aria-label 原样、画的是 SVG 不是表情字符、点了照常生效。
 // App / Dashboard / MobileShell 都是真组件；替身只有宿主 API（tests/support/dashboard-harness.js）。
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -10,7 +10,8 @@ import MobileShell from '../src/mobile/MobileShell.jsx';
 import Login from '../src/Login.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { FakeWebSocket, installDashboardHost, confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
-import { $, must } from './support/dom';
+import { $, $$, must } from './support/dom';
+import { openSettings } from './support/settings';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,60 +51,62 @@ async function bootDashboard(role: 'admin' | 'user') {
   await act(async () => { ws().emit({ type: 'whoami', role, username: 'kai' }); });
 }
 
-describe('桌面侧栏工具条', () => {
-  test('五个入口都是 SVG 图标、名字原样、按钮里没有文字', async () => {
+const withText = (scope: ParentNode, text: string) => must($$(scope, 'button').find(b => b.textContent === text), text);
+
+describe('桌面侧栏', () => {
+  test('新建会话那一排只有设置一个入口，点击区 28 × 28；别的都在设置里', async () => {
     await bootDashboard('admin');
-    const row = [
-      ['修改密码', '修改密码', 'key'],
-      ['添加用户', '添加用户', 'user-plus'],
-      ['设置', '设置（账号 / 外观 / 通知 / 开发机负载）', 'settings'],
-      ['开发机', '开发机（装机邀请码 / 撤销 / 信任共用账号）', 'monitor'],
-      ['退出登录', '退出登录', 'power'],
-    ];
-    for (const [label, title, icon] of row) {
-      const b = byLabel(label);
-      expect(b.title).toBe(title);
-      expect(iconOf(b)).toBe(icon);
-      expect(b.textContent).toBe('');
-      // 点击区 28 × 28
-      expect([b.style.width, b.style.height]).toEqual(['28px', '28px']);
-    }
+    const gear = byLabel('设置');
+    expect(iconOf(gear)).toBe('settings');
+    expect(gear.textContent).toBe('');
+    expect([gear.style.width, gear.style.height]).toEqual(['28px', '28px']);
+    for (const gone of ['修改密码', '添加用户', '开发机', '退出登录']) expect(host.querySelector(`button[aria-label="${gone}"]`)).toBeNull();
+    expect($$(host, 'button').some(b => /提示音|切换到(日间|夜间)模式|只看我的/.test(b.title + b.textContent))).toBe(false);
   });
 
-  test('普通用户没有「添加用户」「开发机」', async () => {
+  test('折叠成窄条也有设置；窄条的页签与消息都是 SVG 图标', async () => {
     await bootDashboard('user');
-    expect(host.querySelector('button[aria-label="添加用户"]')).toBeNull();
-    expect(host.querySelector('button[aria-label="开发机"]')).toBeNull();
-    expect(iconOf(byLabel('设置'))).toBe('settings');
+    await act(async () => { ws().emit({ type: 'session_messages', machineId: null, sessionId: null, messages: [], hasMore: false, unread: [] }); });
+    await click(byTitle('折叠侧边栏'));
+    for (const [name, text, icon] of [['会话', '会话', 'sessions'], ['目录', '目录', 'folder'], ['消息', '消息', 'mail'], ['设置', '设置', 'settings']]) {
+      const b = byLabel(name);
+      expect(iconOf(b)).toBe(icon);
+      expect(b.textContent).toBe(text);
+    }
+    expect((await openSettings(host)).getAttribute('aria-label')).toBe('设置');
+  });
+});
+
+describe('设置里的入口', () => {
+  test('图标都是 SVG；普通用户没有「管理」', async () => {
+    await bootDashboard('admin');
+    const settings = await openSettings(host);
+    expect(iconOf(withText(settings, '修改密码'))).toBe('key');
+    expect(iconOf(withText(settings, '退出登录'))).toBe('power');
+    await openSettings(host, '通知');
+    expect($$(settings, '[data-setting=sound] button').map(iconOf)).toEqual(['bell', 'bell-off']);
+    await openSettings(host, '管理');
+    expect($$(settings, '[data-setting=sessions-shown] button').map(iconOf)).toEqual(['eye-off', 'users']);
+    expect(iconOf(withText(settings, '管理开发机'))).toBe('monitor');
+    expect(iconOf(withText(settings, '添加用户'))).toBe('user-plus');
+    await act(async () => { ws().emit({ type: 'whoami', role: 'user', username: 'kai' }); });
+    expect($$(settings, '[role=tab]').map(tab => tab.textContent)).not.toContain('管理');
   });
 
-  test('每个入口点了照常打开各自的面板', async () => {
+  test('修改密码、添加用户、开发机：设置收起，打开对应的面板', async () => {
     await bootDashboard('admin');
-    await openLazy(byLabel('修改密码'));
-    expect(must([...host.querySelectorAll('h3')].find(h => h.textContent?.includes('修改密码')), '修改密码弹窗')).toBeTruthy();
-    await click(must([...host.querySelectorAll('button')].find(b => b.textContent === '取消'), '取消'));
-
-    await click(byLabel('设置'));
-    await act(() => vi.dynamicImportSettled());
-    expect(host.querySelector('[role="dialog"][aria-label="设置"]')).toBeTruthy();
-  });
-
-  test('「添加用户」「开发机」点了打开对应的面板', async () => {
-    await bootDashboard('admin');
-    expect(host.textContent).not.toContain('添加用户');
-    await openLazy(byLabel('添加用户'));
-    expect(host.textContent).toContain('添加用户');
-    await act(async () => { document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-
-    expect([...host.querySelectorAll('strong')].some(el => el.textContent === '开发机')).toBe(false);
-    await openLazy(byLabel('开发机'));
-    await act(async () => { await new Promise(r => setTimeout(r, 0)); });
-    expect([...host.querySelectorAll('strong')].some(el => el.textContent === '开发机')).toBe(true);
+    for (const [section, entry, title] of [['账号', '修改密码', '修改密码'], ['管理', '添加用户', '添加用户'], ['管理', '管理开发机', '开发机']]) {
+      await openLazy(withText(await openSettings(host, section), entry));
+      expect(host.querySelector('[role=dialog] [role=tablist]')).toBeNull();
+      expect($(host, '[role=dialog]').textContent).toContain(title);
+      await act(async () => { document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      expect(host.querySelector('[role=dialog]')).toBeNull();
+    }
   });
 
   test('退出登录：确认后回到登录页（登录页的标志是新 logo 的 SVG）', async () => {
     await bootDashboard('admin');
-    await click(byLabel('退出登录'));
+    await click(withText(await openSettings(host), '退出登录'));
     // 应用内确认框（不是 window.confirm）：先问，确认后才退出
     expect(confirmDialog()?.textContent).toContain('退出登录？下次打开要重新输密码。');
     expect(host.querySelector('img[alt="Hare"]')).toBeNull();   // 还没退出，不在登录页
@@ -111,27 +114,6 @@ describe('桌面侧栏工具条', () => {
     const logo = $(host, 'img[alt="Hare"]', HTMLImageElement);
     expect(logo.getAttribute('src')).toMatch(/mark-dark\.svg$|^data:image\/svg\+xml/);
     expect(localStorage.getItem('token')).toBeNull();
-  });
-});
-
-describe('侧栏窄条与顶栏', () => {
-  test('窄条的页签与消息、顶栏的提示音 / 主题都是 SVG 图标', async () => {
-    await bootDashboard('user');
-    await act(async () => { ws().emit({ type: 'whoami', role: 'user', username: 'kai', features: { messaging: 1 } }); });
-    await click(byTitle('折叠侧边栏'));
-    for (const [name, icon] of [['会话', 'sessions'], ['目录', 'folder']]) {
-      const b = byLabel(name);
-      expect(iconOf(b)).toBe(icon);
-      expect(b.textContent).toBe(name);
-    }
-    const sound = must([...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.title.startsWith('提示音：')), '提示音按钮');
-    expect(iconOf(sound)).toMatch(/^bell(-off)?$/);
-    expect(sound.textContent).toBe('');
-    const before = iconOf(sound);
-    await click(sound);
-    expect(iconOf(sound)).not.toBe(before);
-    const theme = must([...host.querySelectorAll<HTMLButtonElement>('button')].find(b => /切换到(日间|夜间)模式/.test(b.title)), '主题按钮');
-    expect(iconOf(theme)).toMatch(/^(sun|moon)$/);
   });
 });
 

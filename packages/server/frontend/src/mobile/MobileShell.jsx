@@ -3,6 +3,7 @@ import { useReadSessionCompletion } from '../useReadSessionCompletion';
 import { hasSavedTabs, useOpenTerminals } from '../useOpenTerminals';
 import ReconnectBanner from '../ReconnectBanner';
 import ConfirmDialog from '../ConfirmDialog';
+import ErrorText from '../ErrorText';
 import { ConfirmContext } from '../useConfirm';
 import { PAGE_LAYER, SAFE_AREA_PADDING } from '../layers';
 import { useAccountProfile } from '../useAccountProfile';
@@ -186,7 +187,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   useDeepLinkOpen({
     activeSessions, onlineMachines, ready: wsReady,
     onOpen: (s) => openTerminal(s.machineId, s.sessionId, getRunningSessionCommand(s), s.cwd),
-    onFail: showActionError,
+    notify, dismiss,
   });
   useEffect(() => {
     if (active) {
@@ -364,7 +365,6 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
       paddingLeft: 'var(--safe-left)',
       paddingRight: 'var(--safe-right)',
     }}>
-      <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile onRefresh={refreshQuota}/>
       <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} connected={wsReady}
         profile={profile || { username }} isDark={isDark} questions={messaging.questions.length}
         collapsed={questionDock.collapsed} onQuestions={questionDock.toggle}
@@ -374,15 +374,16 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
         onUsage={() => { setDrawerOpen(false); setUsageOpen(true); }}
         onBoard={tasks.available ? () => { setUsageOpen(false); setDrawerOpen(false); setTasksOpen(true); } : undefined}
       />
+      <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile onRefresh={refreshQuota}/>
 
       {disconnected && <ReconnectBanner retryAt={retryAt} onRetry={reconnectNow} />}
-      {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
-      {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
+      {tabError && <ErrorText>{tabError}</ErrorText>}
+      {profileError && <ErrorText>{t('common.profileLoadFailed', { error: profileError })}</ErrorText>}
       <NoticeStack notices={notices} onDismiss={dismiss} mobile />
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
         {!questionDock.collapsed && <section data-question-dock aria-label={t('messages.pendingQuestions', { count: messaging.questions.length })} style={{
-          flex: '0 1 auto', minHeight: 0, maxHeight: '42%', overflowY: 'auto',
+          flex: '0 999 auto', minHeight: 0, maxHeight: '42%', overflowY: 'auto',
           display: 'grid', gap: 8, padding: 8, borderBottom: `1px solid ${T.border}`, background: T.bgPanel,
         }}>
           <QuestionCards size="md" questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}

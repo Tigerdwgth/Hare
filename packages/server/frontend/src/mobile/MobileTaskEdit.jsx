@@ -47,7 +47,7 @@ export default function MobileTaskEdit({ task, tasks, onClose }) {
   return (
     <form
       role="dialog" aria-label={t('mobile.editTaskAria', { id: task.id })} onSubmit={submit}
-      style={{ minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', display: 'flex', flexDirection: 'column', gap: '10px', padding: '0 14px 10px' }}
+      style={{ minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', display: 'flex', flexDirection: 'column', gap: '10px', padding: '8px 14px 10px' }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
         <button type="button" aria-label={t('mobile.backToTaskDetail')} onClick={onClose} style={{ minWidth: '44px', minHeight: '44px', background: 'none', border: 'none', color: T.textSecondary, fontSize: '1.2rem' }}>‹</button>

@@ -9,6 +9,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
 import { FakeWebSocket, confirmDialogButton, installDashboardHost } from './support/dashboard-harness.js';
+import { openSettings } from './support/settings';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -186,6 +187,10 @@ test('task tree expands across columns and opens a focused orchestration with re
   const tree = host.querySelector('[aria-label="任务树"]');
   expect(tree.textContent).toContain('Package ready');
   expect(tree.textContent).toContain('等待 T-2');
+  // 还没开始的只说什么时候建的，不算耗时
+  expect(host.querySelector('[data-tree-task="T-3"]').textContent).toMatch(/创建/);
+  expect(host.querySelector('[data-tree-task="T-3"]').textContent).not.toContain('耗时');
+  expect(host.querySelector('[data-tree-task="T-2"]').textContent).toContain('耗时');
   await click(byText('查看编排', tree));
   expect(host.querySelector('[aria-label="编排详情"]').textContent).toContain('协调者');
   await click(host.querySelector('[data-tree-task="T-2"] button[data-open-task]'));
@@ -239,7 +244,7 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
       ws().emit({ type: 'migrations', migrations: [] });
       ws().emit({ type: 'machine_list', machines: machinesNew(), rebalanceSuggestions: [{ machineId: 'mA', sessionId: 'api', to: 'mB' }] });
     });
-    await openLazy(host.querySelector('button[aria-label="开发机"]'));
+    await openLazy(buttons(await openSettings(host, '管理')).find(b => b.textContent === '管理开发机'));
     const machines = host.querySelector('[role="dialog"][aria-label="开发机"]');
     await openLazy(machines.querySelector('[aria-label="再均衡建议"] button'));
     const layer = el => Number(el.closest('[style*="z-index"]').style.zIndex);
@@ -262,7 +267,7 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     expect(account.querySelector('#profile-nickname').placeholder).toBe('alice');
     expect(account.textContent).toContain('登录账号 alice');
     // 界面语言、主题、强调色在「外观」页签（docs/appearance.md），账号页签只剩资料与密码
-    expect(buttons(account).map(b => b.textContent)).toEqual(['点击选择图片，或拖进来', '恢复默认头像', '保存', '修改密码']);
+    expect(buttons(account).map(b => b.textContent)).toEqual(['点击选择图片，或拖进来', '恢复默认头像', '保存', '修改密码', '退出登录']);
     await click(settingsTab('外观'));
     expect(settings.querySelector('[aria-label="外观"] [data-locale="en"]')).toBeTruthy();
     await click(settingsTab('账号'));
@@ -301,6 +306,7 @@ describe('看板', () => {
     expect(board().parentElement.style.position).toBe('absolute');
 
     expect(columnIds('todo')).toEqual(['T-1']);
+    expect(['todo', 'in_progress', 'in_review', 'done'].map(status => column(status).getAttribute('aria-label'))).toEqual(['待办', '进行中', '待审', '完成']);
     expect(columnIds('in_progress')).toEqual(['T-2']);
     expect(columnIds('in_review')).toEqual(['T-3']);
     expect(columnIds('done')).toEqual(['T-4']);

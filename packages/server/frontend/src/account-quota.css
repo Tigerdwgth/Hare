@@ -1,22 +1,21 @@
+/* Desktop: takes the free part of the top bar, left of its buttons. The panel is placed in the top bar (dashboard-topbar). */
 .account-quota {
-  position: fixed;
-  z-index: 48;
-  top: 6px;
-  width: max-content;
-  max-width: min(48rem, calc(100vw - 24px));
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  margin-block: -1px;
   font-family: var(--hare-font);
   font-size: var(--hare-body);
   color: var(--hare-primary);
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
 }
-.account-quota[data-position=center] { left: 50%; transform: translateX(-50%); }
-.account-quota[data-position=left] { left: 12px; }
-.account-quota[data-position=right] { right: 12px; }
-.account-quota[data-mobile=true] {
-  top: calc(var(--header-top) + var(--header-height) + 4px);
-  max-width: calc(100vw - 16px - 2 * max(var(--safe-left, 0px), var(--safe-right, 0px)));
-}
+.account-quota[data-position=center] { justify-content: center; }
+.account-quota[data-position=right] { justify-content: flex-end; }
+/* Narrow windows and the phone: a row of its own, below the top bar's buttons or below the phone's header. */
+.account-quota[data-mobile=true] { position: relative; flex: none; width: 100%; margin: 0; padding: 3px 8px; }
+.dashboard-topbar .account-quota[data-mobile=true] { order: 1; width: calc(100% + 44px); margin-left: -44px; padding: 0; }
+.dashboard-topbar .account-quota[data-mobile=true]:has(> .quota-strip[data-hidden=true]) { width: auto; margin: 0; }
 .quota-strip, .quota-panel {
   box-sizing: border-box;
   background: var(--quota-surface);
@@ -26,7 +25,8 @@
 .quota-strip {
   display: flex;
   align-items: center;
-  max-width: 100%;
+  min-width: 0;
+  max-width: min(48rem, 100%);
   border-radius: 999px;
   color: inherit;
   padding: 0 6px 0 3px;
@@ -84,20 +84,21 @@
 
 .quota-panel {
   position: absolute;
+  z-index: 48;
   top: calc(100% + 6px);
   display: flex;
   flex-direction: column;
-  width: min(26rem, calc(100vw - 24px));
-  max-height: calc(100dvh - 64px);
+  width: min(26rem, calc(100% - 24px));
+  max-height: calc(100dvh - 104px);
   overflow: hidden;
   border-radius: var(--hare-radius-lg);
   background: var(--hare-panel);
 }
 .account-quota[data-position=center] .quota-panel { left: 50%; transform: translateX(-50%); }
-.account-quota[data-position=left] .quota-panel { left: 0; }
-.account-quota[data-position=right] .quota-panel { right: 0; }
+.account-quota[data-position=left] .quota-panel { left: 12px; }
+.account-quota[data-position=right] .quota-panel { right: 12px; }
 .account-quota[data-mobile=true] .quota-panel {
-  width: min(26rem, calc(100vw - 16px - 2 * max(var(--safe-left, 0px), var(--safe-right, 0px))));
+  width: min(26rem, calc(100% - 16px));
   max-height: calc(var(--app-height, 100dvh) - 104px - var(--safe-top, 0px) - var(--safe-bottom, 0px));
 }
 .quota-panel header, .quota-account-heading { display: flex; align-items: baseline; gap: 8px; }
@@ -117,7 +118,7 @@
 .quota-group h3 svg { color: var(--hare-muted); }
 .quota-account { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--hare-border); border-radius: var(--hare-radius); background: var(--hare-input); }
 .quota-account h4 { font-size: 13px; overflow-wrap: anywhere; }
-.quota-plan { margin-left: auto; color: var(--hare-muted); font-size: 12px; overflow-wrap: anywhere; }
+.quota-plan { flex: none; max-width: 50%; margin-left: auto; color: var(--hare-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .quota-machines, .quota-updated, .quota-reset, .quota-credits { color: var(--hare-muted); font-size: var(--hare-caption); }
 .quota-machines { margin-top: 3px; overflow-wrap: anywhere; }
 .quota-machines svg { flex: none; }
@@ -131,21 +132,16 @@
 .quota-error { display: flex; align-items: baseline; gap: 5px; margin: 6px 0 0; font-size: 12px; overflow-wrap: anywhere; }
 .quota-error svg { flex: none; align-self: start; }
 .quota-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* On a phone the icon of a hidden bar sits in the header, so nothing covers the terminal. */
-@media (orientation: portrait) {
-  .account-quota[data-mobile=true]:has(> .quota-strip[data-hidden=true]) {
-    top: calc(var(--header-top) + (var(--header-height) - 44px) / 2);
-    left: auto;
-    right: calc(var(--safe-right, 0px) + 50px);
-    transform: none;
-  }
-  body:has(.mobile-question-count) .account-quota[data-mobile=true]:has(> .quota-strip[data-hidden=true]) { right: calc(var(--safe-right, 0px) + 96px); }
-  .account-quota[data-mobile=true] > .quota-strip[data-hidden=true] { width: 44px; height: 44px; border-color: transparent; background: none; box-shadow: none; }
-  .account-quota[data-mobile=true] > .quota-strip[data-hidden=true] + .quota-panel {
-    position: fixed; top: calc(var(--header-top) + var(--header-height) + 4px); left: 8px; right: 8px; width: auto; transform: none;
-  }
-  body:has(.account-quota[data-mobile=true] > .quota-strip[data-hidden=true]) .mobile-header-details { padding-right: var(--header-quota, 44px); }
+/* The icon of a hidden bar takes no row on the phone: it sits in the header above, left of the buttons there. */
+.mobile-header + .account-quota:has(> .quota-strip[data-hidden=true]) { height: 0; padding: 0; }
+.mobile-header + .account-quota > .quota-strip[data-hidden=true] {
+  position: absolute; z-index: 1; right: 50px; bottom: calc((var(--header-height) - 44px) / 2); width: 44px; height: 44px; border-color: transparent; background: none; box-shadow: none;
 }
-@media (orientation: landscape) {
-  .account-quota[data-mobile=true] { top: calc(var(--header-top) + 28px); }
+.mobile-header:has(.mobile-question-count) + .account-quota > .quota-strip[data-hidden=true] { right: 96px; }
+.mobile-header:has(+ .account-quota > .quota-strip[data-hidden=true]) .mobile-header-details { padding-right: var(--header-quota, 44px); }
+/* A terminal on its side folds the header to one 22px line without the menu button (mobile.html). */
+@media (orientation: landscape) and (max-height: 550px) {
+  .mobile-header[data-terminal=true][data-expanded=false] + .account-quota > .quota-strip[data-hidden=true] { right: 4px; height: 22px; min-height: 0; }
+  .mobile-header[data-terminal=true][data-expanded=false]:has(.mobile-question-count) + .account-quota > .quota-strip[data-hidden=true] { right: 50px; }
+  .mobile-header[data-terminal=true][data-expanded=false]:has(+ .account-quota > .quota-strip[data-hidden=true]) .mobile-landscape-heading { margin-right: 44px; }
 }

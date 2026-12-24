@@ -2,6 +2,7 @@ import { createContext, useCallback, useEffect, useRef, useState, type ReactNode
 import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
 import { useTheme } from '../theme';
+import ErrorText from '../ErrorText';
 import SessionHarnessBadge from '../SessionHarnessBadge';
 import { shortMachineId } from '../machine-name';
 import { getRunningSessionTitle } from '../session-list-utils';
@@ -169,7 +170,7 @@ function ThreadCard({
         {t('project.assign')}
       </button>
       {assigned && <small role="status">{t('project.assigned')}</small>}
-      {error && <p role="alert">{error}</p>}
+      {error && <ErrorText>{error}</ErrorText>}
     </article>
   );
 }
@@ -211,6 +212,17 @@ export function AnnotationPanel({
   const ranges = useRef(new Map<string, Range>()),
     pending = useRef(new Map<string, { resolve: (v: AnnotationResult) => void; reject: (e: Error) => void }>());
   const draftVersion = useRef(0);
+  // The threads there were when a new one was sent. It may arrive before or after its receipt
+  const beforeAdding = useRef<Thread[] | null>(null);
+  useEffect(() => {
+    if (composing) return;
+    const added = beforeAdding.current && threads.find(thread => !beforeAdding.current!.some(old => old.id === thread.id) && thread.comments[0].author.username === username);
+    if (!added) return;
+    beforeAdding.current = null;
+    const card = list.current!.querySelector<HTMLElement>(`[data-thread="${added.id}"]`)!;
+    card.focus({ preventScroll: true });
+    list.current!.scrollTop = card.offsetTop - list.current!.offsetTop;
+  }, [threads, composing, username]);
   const request: Request = useCallback(
     (fields) =>
       new Promise((resolve, reject) => {
@@ -442,14 +454,15 @@ export function AnnotationPanel({
       )}
       <aside className="annotation-list" ref={list}>
         <b>{t('project.annotations')}</b>
-        {subscriptionError && <p role="alert">{subscriptionError}</p>}
-        {error && <p role="alert">{error}</p>}
+        {subscriptionError && <ErrorText>{subscriptionError}</ErrorText>}
+        {error && <ErrorText>{error}</ErrorText>}
         {composing && (
           <form
             onSubmit={async (e) => {
               e.preventDefault();
               const submitted = draftVersion.current;
               setBusy(true);
+              beforeAdding.current = threads;
               try {
                 await request({ action: 'create', quote: composing, text: draft });
                 if (submitted === draftVersion.current) {
@@ -459,6 +472,7 @@ export function AnnotationPanel({
                 }
                 setError('');
               } catch (e) {
+                beforeAdding.current = null;
                 setError((e as Error).message);
               } finally {
                 setBusy(false);

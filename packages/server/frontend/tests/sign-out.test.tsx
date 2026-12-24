@@ -8,6 +8,7 @@ import MobileApp from '../src/mobile/MobileApp.jsx';
 import { readSessionToken } from '../src/session-ticket';
 import { SIGN_OUT_PUSH_TIMEOUT_MS } from '../src/signed-in-session';
 import { FakeWebSocket, confirmDialogButton, installDashboardHost } from './support/dashboard-harness.js';
+import { openSettings } from './support/settings';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,7 +51,7 @@ const button = (label: string) => [...document.querySelectorAll('button')].find(
 const loginShown = () => host.querySelector('input[type="password"]') !== null;
 
 describe.each([
-  ['桌面版', App as ComponentType, async () => {}],
+  ['桌面版', App as ComponentType, async () => { await openSettings(host); }],
   ['手机版', MobileApp as ComponentType, async () => { await click(button('个人信息')); await act(() => vi.dynamicImportSettled()); }],
 ])('%s', (_name, Entry, reach) => {
   async function signOut() {

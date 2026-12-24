@@ -75,6 +75,7 @@ const en: DomainShape<typeof zh> = {
   legacyLimits: "HTML is shown as a single file: page scripts can't load data files from the same folder, and relative modules and images or fonts referenced from CSS don't load either",
   legacyRelay: 'The Dashboard server (relay) is an older version. {limits}. Live browsing turns on by itself once the relay is upgraded',
   legacyDaemon: "This dev machine's daemon is an older version (or runs Node older than 22.18). {limits}. Live browsing turns on by itself after you upgrade and restart the daemon",
+  openFailed: "Couldn't open {path}: {error}",
   previewFailed: "Couldn't prepare the preview: {error}",
   preparingPage: 'Preparing the page…',
   notInlined: "References like this aren't inlined (only images, stylesheets and scripts are)",

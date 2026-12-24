@@ -44,7 +44,7 @@ function markdownCss(T) {
     .md-body a:hover { text-decoration: underline; }
     .md-body code { font-family: ${T.fontMono}; font-size: 0.85em; background: ${T.bgCard}; padding: 0.15em 0.4em; border-radius: 3px; }
     .md-body pre { background: ${T.bgCard}; border: 1px solid ${T.border}; border-radius: 6px; padding: 1em; overflow-x: auto; }
-    .md-body pre code { background: none; padding: 0; font-size: 0.82em; white-space: pre; }
+    .md-body pre code { background: none; padding: 0; font-size: 0.84em; white-space: pre; }
     .md-body blockquote { border-left: 3px solid ${T.border}; margin: 0.8em 0; padding: 0.4em 1em; color: ${T.textSecondary}; }
     .md-body ul, .md-body ol { padding-left: 1.5em; margin: 0.6em 0; }
     .md-body li { margin: 0.2em 0; }
@@ -56,14 +56,14 @@ function markdownCss(T) {
     .md-body tr:nth-child(even) { background: ${T.bgCard}; }
     .md-body hr { border: none; border-top: 1px solid ${T.border}; margin: 1.5em 0; }
     .md-body img { max-width: 100%; border-radius: 4px; }
-    .md-body .md-img-note { display: inline-block; color: ${T.textMuted}; font-size: 0.8em; border: 1px dashed ${T.border}; border-radius: 4px; padding: 0.2em 0.6em; }
+    .md-body .md-img-note { display: inline-block; color: ${T.textMuted}; font-size: ${T.fontCaption}; border: 1px dashed ${T.border}; border-radius: 4px; padding: 0.2em 0.6em; }
     .md-body .md-img-missing { color: ${T.warning}; border-color: ${T.warning}; }
-    .md-body .md-frontmatter { display: grid; grid-template-columns: max-content 1fr; gap: 0.25em 1em; margin: 0 0 1.2em; padding: 0.7em 1em; background: ${T.bgCard}; border: 1px solid ${T.border}; border-radius: 6px; font-size: 0.82em; }
+    .md-body .md-frontmatter { display: grid; grid-template-columns: max-content 1fr; gap: 0.25em 1em; margin: 0 0 1.2em; padding: 0.7em 1em; background: ${T.bgCard}; border: 1px solid ${T.border}; border-radius: 6px; font-size: 0.84em; }
     .md-body .md-frontmatter dt { color: ${T.textMuted}; font-family: ${T.fontMono}; }
     .md-body .md-frontmatter dd { margin: 0; color: ${T.textSecondary}; white-space: pre-wrap; overflow-wrap: anywhere; }
     .md-body .md-mermaid { margin: 1em 0; overflow-x: auto; text-align: center; }
     .md-body .md-mermaid pre { text-align: left; }
-    .md-body .md-mermaid-error { color: ${T.danger}; font-size: 0.8em; text-align: left; margin-bottom: 0.4em; }
+    .md-body .md-mermaid-error { color: ${T.danger}; font-size: ${T.fontCaption}; text-align: left; margin-bottom: 0.4em; }
     .md-body .hljs-comment, .md-body .hljs-quote, .md-body .hljs-meta { color: ${S.comment}; }
     .md-body .hljs-keyword, .md-body .hljs-selector-tag, .md-body .hljs-doctag, .md-body .hljs-section { color: ${S.keyword}; }
     .md-body .hljs-string, .md-body .hljs-regexp, .md-body .hljs-meta .hljs-string { color: ${S.string}; }

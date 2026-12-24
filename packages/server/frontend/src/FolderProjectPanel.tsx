@@ -21,13 +21,14 @@ const button: CSSProperties = { border: 'none', borderRadius: 'var(--hare-radius
 const input: CSSProperties = { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 12px', border: '1px solid var(--hare-border)', borderRadius: 'var(--hare-radius-sm)', background: 'var(--hare-input)', color: 'inherit', font: 'inherit' };
 function EditText({ value, label, save, busy }: { value: string; label: string; save: (value: string, expectedText: string) => Promise<boolean>; busy: boolean }) {
   const [draft, setDraft] = useState<{ text: string; base: string } | null>(null);
-  return <input aria-label={label} className="project-todo-edit" readOnly={busy} value={draft ? draft.text : value}
+  // 长待办折行显示全文；存的仍是一行：回车是保存，粘贴进来的换行变成空格
+  return <textarea rows={1} aria-label={label} className="project-todo-edit" readOnly={busy} value={draft ? draft.text : value}
     onFocus={() => setDraft(d => d && { ...d, base: value })}
-    onChange={e => setDraft({ text: e.target.value, base: draft ? draft.base : value })}
+    onChange={e => setDraft({ text: e.target.value.replace(/\s*\n\s*/g, ' '), base: draft ? draft.base : value })}
     onBlur={async () => {
       if (draft && (draft.text === draft.base || await save(draft.text, draft.base))) setDraft(null);
     }}
-    onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} />;
+    onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.blur(); } }} />;
 }
 function DocumentRow({ row, busy, save, controls, onOpen }: { onOpen: () => void; row: FeishuDocument; busy: boolean; save: (name: string) => Promise<boolean>; controls: ReactNode }) {
   const t = useT(), T = useTheme();

@@ -23,9 +23,11 @@ function* walk(dir) {
 export function loadKeys(root = ROOT) {
   const dir = join(root, 'src/i18n/locales/zh-CN');
   const phases = JSON.parse(readFileSync(join(root, '../i18n/session-status.json'), 'utf8'))['zh-CN'];
+  const index = readFileSync(join(dir, 'index.ts'), 'utf8');
   const keys = new Set(Object.keys(phases).map(phase => `status.${phase}`));
   for (const name of readdirSync(dir)) {
-    if (!name.endsWith('.ts') || name === 'index.ts') continue;
+    // 只认 index.ts 收进来的功能域：没收的（composerActions）由用它的模块直接引，t() 取不到
+    if (!name.endsWith('.ts') || !index.includes(`'./${basename(name, '.ts')}'`)) continue;
     for (const key of collectDomainKeys(basename(name, '.ts'), readFileSync(join(dir, name), 'utf8'))) keys.add(key);
   }
   return keys;

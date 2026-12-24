@@ -125,13 +125,14 @@ export const ThreadHeader = memo(function ThreadHeader({ thread, sessionLabel, o
   const t = useT();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: 1 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, fontSize: T.fontCaption }}>
+      {/* 两个名字一行放不下时收件人换到下一行，不截断 */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 5px', minWidth: 0, fontSize: T.fontCaption }}>
         <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden' }}>
           {thread.from ? <SessionName sessionRef={thread.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
             : <span>{senderLabel(thread.first, sessionLabel)}</span>}
         </span>
         <Icon name="arrow-right" size={12} style={{ color: T.textMuted }} />
-        <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden', flex: 1 }}>
+        <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden', flex: '1 1 auto' }}>
           <SessionName sessionRef={thread.to} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
         </span>
         <StateChip state={thread.state} />

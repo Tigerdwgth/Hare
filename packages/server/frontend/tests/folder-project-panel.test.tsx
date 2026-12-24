@@ -30,7 +30,7 @@ async function until(fn: () => boolean) {
 }
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); };
 async function fill(el: HTMLInputElement, value: string) {
-  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await act(async () => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); });
 }
 test('real panel + relay: add, completion, editing, sorting, deletion, preferences and disconnected links', async () => {
   const folder: Folder = store.createFolder('alice', 'Project');
@@ -43,7 +43,7 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     useEffect(() => { const receive = (raw: Uint8Array) => { const m = JSON.parse(String(raw)); if (m.type === 'project_folders') setCurrent(m.folders.find((f: Folder) => f.id === folder.id)); }; socket.on('message', receive); return () => { socket.off('message', receive); }; }, []);
     return <><TodoBadge panel={current.panel} /><FolderProjectPanel folder={current} token={h.jwts.alice} mobile onLaunch={() => setLaunched(current.id)} onClose={() => {}} /></>;
   }
-  const field = (label: string) => host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const field = (label: string) => host.querySelector<HTMLInputElement>(`:is(input, textarea)[aria-label="${label}"]`)!;
   const button = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent === label || b.getAttribute('aria-label') === label)!;
   const submit = async (index: number) => act(async () => { host.querySelectorAll('form')[index].dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
   const todos = () => store.listFolders('alice')[0].panel.todos;
@@ -98,10 +98,13 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     expect(todos()[0].text).toBe('Other tab');
     expect(edit.value).toBe('Local draft');
     await act(async () => edit.focus());
-    await fill(edit, 'Renamed');
-    await act(async () => { edit.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
-    await settled(() => !!host.querySelector('input[type=checkbox][aria-label="Renamed"]'));
-    expect(todos()[0].text).toBe('Renamed');
+    // 待办仍是一行：粘贴进来的换行变成空格，回车保存，输入法选词的回车不算
+    await fill(edit, 'Renamed \n  twice');
+    await act(async () => { edit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(edit);
+    await act(async () => { edit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+    await settled(() => !!host.querySelector('input[type=checkbox][aria-label="Renamed twice"]'));
+    expect(todos()[0].text).toBe('Renamed twice');
     await click(button('删除条目')); await settled(() => host.querySelectorAll('input[type=checkbox]').length === 1);
     await fill(field('网页或飞书文档链接'), 'https://workbox.feishu.cn/wiki/ABC');
     await fill(field('显示名（可选）'), 'Project notes'); await submit(1);

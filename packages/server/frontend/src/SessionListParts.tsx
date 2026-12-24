@@ -21,15 +21,16 @@ export function SessionLight({ phase }: { phase: AgentPhase }) {
   }}>{phase === 'done' && <Icon name="check" size={11} />}</span>;
 }
 
-/** Both fragments fit naturally at full width. Only the middle gets clipped in a narrow row. */
+/** Both fragments show whole while the name fits. In a narrow row only the first one is shortened. */
 export function SessionName({ name }: { name: string }) {
   const chars = Array.from(name);
-  const end = Math.ceil(chars.length * 2 / 3);
+  // The tail is the last third, but no more than four wide or eight narrow characters: those fit a narrow row uncut.
+  // No width in percent for it: on the phone that would count from the name's own width, and cut short names
+  let end = chars.length, room = 8;
+  while (end > chars.length * 2 / 3 && (room -= chars[end - 1] > '\u2e7f' ? 2 : 1) >= 0) end--;
   return <span style={{ display: 'flex', maxWidth: '100%', whiteSpace: 'nowrap' }}>
     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{chars.slice(0, end).join('')}</span>
-    <span style={{ flexShrink: 0, maxWidth: '43%', overflow: 'hidden', direction: 'rtl', textAlign: 'left' }}>
-      <bdi>{chars.slice(end).join('')}</bdi>
-    </span>
+    <span style={{ flexShrink: 0 }}>{chars.slice(end).join('')}</span>
   </span>;
 }
 
@@ -62,7 +63,7 @@ export function EmptySessions({ hasMachines, isAdmin, token }: { hasMachines: bo
   const [adding, setAdding] = useState(false);
   return <div className="empty-sessions" style={{ padding: '20px 12px', color: T.textSecondary, fontSize: '0.85rem' }}>
     <strong style={{ color: T.textPrimary }}>{t(hasMachines ? 'sessions.noRunning' : 'mobile.noOnlineMachines')}</strong>
-    <p>{t(isAdmin ? 'sessions.emptyAdminHint' : 'sessions.emptyInviteHint')}</p>
+    <p>{t(hasMachines ? 'sessions.emptyStartHint' : isAdmin ? 'sessions.emptyAdminHint' : 'sessions.emptyInviteHint')}</p>
     {isAdmin && <button type="button" onClick={() => setAdding(true)} style={{ background: T.accentDim, color: T.accent,
       font: 'inherit', fontWeight: 600, border: `1px solid ${T.borderAccent}`, borderRadius: T.radiusSm, minHeight: 44,
       padding: '4px 12px', cursor: 'pointer' }}>{t('machines.addMachine')}</button>}

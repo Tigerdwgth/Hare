@@ -7,6 +7,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
 import { FakeWebSocket, installDashboardHost, confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
+import { openSettings, settingOption, settingValue } from './support/settings';
 import { fireKey } from './setup-jsdom.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -89,8 +90,10 @@ describe('首屏连接中', () => {
       ws().emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/w' }] });
       ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ sessionId: 'main', cwd: '/w/a', owner: 'alice' }] });
     });
-    const toggle = [...host.querySelectorAll('button.view-pill')].find(b => /只看我的|全部会话/.test(b.textContent));
-    await act(async () => { toggle.click(); });
+    const settings = await openSettings(host, '管理');
+    const before = settingValue(settings, 'sessions-shown');
+    await act(async () => { settingOption(settings, 'sessions-shown', before === 'true' ? 'false' : 'true').click(); });
+    expect(settingValue(settings, 'sessions-shown')).not.toBe(before);
     expect(host.querySelector('.empty-sessions')).toBeNull();
     expect([...host.querySelectorAll('.sess-item')].some(row => row.textContent.includes('main'))).toBe(true);
   });

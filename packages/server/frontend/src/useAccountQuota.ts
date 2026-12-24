@@ -3,6 +3,8 @@ import { describeServerMessage } from './i18n/server-errors';
 import { t } from './i18n';
 import type { AccountQuota } from './account-quota';
 
+const SEEN_KEY = 'accountQuotaSeen';
+
 type QuotaMessage = { type: 'account_quota'; accounts: AccountQuota[] }
   | { type: 'account_quota_error'; code: 'quota_save_failed'; params: { machineId: string } };
 
@@ -13,6 +15,8 @@ type RefreshRequest = { type: 'account_quota_refresh'; force?: true };
 export function useAccountQuota(send: (msg: RefreshRequest) => boolean, notify: (text: string, kind: 'error') => void) {
   const [accounts, setAccounts] = useState<AccountQuota[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  // 额度条在桌面独占一行：上次打开时有账号就先把这一行留出来，快照到了页面不会往下跳、终端不用再变一次高
+  const [hasAccounts, setHasAccounts] = useState(() => localStorage.getItem(SEEN_KEY) === 'true');
   const ready = useRef(false);   // 收到过第一份快照：连接就绪，relay 也已经知道这个人能看哪些开发机
 
   const refreshQuota = useCallback((force = false) => {
@@ -31,6 +35,8 @@ export function useAccountQuota(send: (msg: RefreshRequest) => boolean, notify: 
   const handleQuotaMessage = useCallback((msg: QuotaMessage) => {
     if (msg.type === 'account_quota') {
       setAccounts(msg.accounts);
+      setHasAccounts(msg.accounts.length > 0);
+      localStorage.setItem(SEEN_KEY, String(msg.accounts.length > 0));
       setRefreshing(false);
       // 打开页面：第一份快照到了就拉一次（在后台打开的页面等切到前台再拉）；之后断线重连送来的快照不算互动
       if (!ready.current) {
@@ -42,5 +48,5 @@ export function useAccountQuota(send: (msg: RefreshRequest) => boolean, notify: 
     return true;
   }, [notify, refreshQuota]);
 
-  return { accounts, handleQuotaMessage, refreshQuota, quotaRefreshing: refreshing };
+  return { accounts, hasAccounts, handleQuotaMessage, refreshQuota, quotaRefreshing: refreshing };
 }

@@ -145,30 +145,23 @@ describe('非字节类的动作', () => {
   });
 });
 
+// 按键多大、排成一行、让开手势条，在真浏览器里量（tests/native-bridge-browser.test.mts）
 describe('手机上的可点性', () => {
-  test('每个按钮都不小于 44px（Apple HIG 的最小可点区域）', () => {
-    render();
-    for (const b of host.querySelectorAll('button')) {
-      expect(parseInt(b.style.minHeight, 10)).toBeGreaterThanOrEqual(44);
-      expect(parseInt(b.style.minWidth, 10)).toBeGreaterThanOrEqual(44);
-    }
-  });
-
   test('pointerdown 被 preventDefault —— 否则一点按键，输入框失焦、键盘就收了', () => {
     render();
     const ev = new window.Event('pointerdown', { bubbles: true, cancelable: true });
     act(() => { button('↑').dispatchEvent(ev); });
     expect(ev.defaultPrevented).toBe(true);
   });
+});
 
-  test('工具条单行横向滚动，不堆成多行被视口截断', () => {
-    render();
-    const bar = host.querySelector('.mobile-key-scroll');
-    expect(bar.style.overflowX).toBe('auto');
-    expect(bar.style.flexWrap).not.toBe('wrap');
-    // 底部横条（home indicator）不能压住工具条
-    expect(bar.closest('fieldset').style.paddingBottom).toContain('--safe-bottom');
-  });
+test('Alt M 只在 AGY 会话里有，点了发输入框里的内容', () => {
+  const now = () => calls.push(['now']);
+  render({ harness: 'claude', onSendNow: now });
+  expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent === 'Alt M')).toBe(false);
+  render({ harness: 'agy', onSendNow: now });
+  click('Alt M');
+  expect(calls).toEqual([['now']]);
 });
 
 test('「⤓」调的是回到最新，不是往 PTY 发字节', () => {

@@ -25,7 +25,7 @@ import ContextMenu from './ContextMenu';
 import { useConfirm } from './useConfirm';
 import ErrorText from './ErrorText';
 import { DIALOG_LAYER } from './layers';
-import { sessionActions } from './session-menu';
+import { moveToFolderItem, sessionMenuItems } from './session-row-menu';
 import { lazyPanel } from './lazy-chunk';
 import { LazyPanel } from './LazyPanel';
 import { MOUSE_DRAG_ACTIVATION, TOUCH_DRAG_ACTIVATION, DRAGGABLE_TOUCH_ACTION } from './dnd-activation';
@@ -45,25 +45,11 @@ import SessionMessageBadge from './SessionMessageBadge';
 import { ShowBadge } from './docs/ShowIndicators';
 import MigrationBadge from './MigrationBadge';
 import SessionGitChip from './SessionGitChip';
-import { canMigrate, isOpenMigration } from './migrations';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
-// 组件外的菜单项构造函数在调用那一刻取词（调用它们的分组组件都经 useT 订阅了语言）
-import { t as tNow } from './i18n';
 
 const mouseOptions = { activationConstraint: MOUSE_DRAG_ACTIVATION };
 const touchOptions = { activationConstraint: TOUCH_DRAG_ACTIVATION };
-
-// agent 跨机迁移（docs/agent-tasks.md 6.1）在会话右键菜单里的一项。relay 不支持迁移时 onMigrate 不给，这一项不出。
-// 这个会话有没结束的迁移 →「迁移中…」打开同一个对话框看进度；否则能迁（三家 agent、绑定了对话、自己的）才给「迁移到…」。
-function migrateMenuItems(callbacks, session, machineId) {
-  if (!callbacks.onMigrate) return [];
-  const sid = session.sessionId;
-  const open = callbacks.migrationFor(machineId, sid);
-  if (isOpenMigration(open)) return [{ label: tNow('sessions.menuMigrating'), icon: 'truck', onClick: () => callbacks.onMigrate(machineId, sid, open.id) }];
-  if (!canMigrate(session)) return [];
-  return [{ label: tNow('sessions.menuMigrateTo'), icon: 'truck', onClick: () => callbacks.onMigrate(machineId, sid, null) }];
-}
 
 // 状态灯旁的任务号：这个会话正在做的任务（进行中、认领者是它）。点一下在看板上打开那个任务。
 function SessionTaskBadge({ taskIds, onOpenTask, T }) {
@@ -113,10 +99,17 @@ function activateRow(e) {
 
 // ── 会话 Tab：置顶组 + 跨开发机的项目文件夹 + 未归类列表；重命名 + 拖拽 ──
 
-// inline 文本编辑（重命名会话/文件夹共用）。onSubmit / onBlur 的第二个参数是预填的文字：没改过就不该发改名。
-function EditableText({ value, onSubmit, onCancel, onBlur = undefined, ariaLabel = undefined, T }) {
+// inline 文本编辑（重命名会话/文件夹共用，顶部标签条也用它）。onSubmit / onBlur 的第二个参数是预填的文字：没改过就不该发改名。
+export function EditableText({ value, onSubmit, onCancel, onBlur = /** @type {((value: string, prefilled: string) => void) | undefined} */ (undefined), ariaLabel = /** @type {string | undefined} */ (undefined), T }) {
   const ref = useRef(null);
-  useEffect(() => { if (ref.current) { ref.current.focus(); ref.current.select(); } }, []);
+  const byKey = useRef(false);
+  // 用回车 / Esc 结束的，焦点交还这一行的名字（新建文件夹没有这一行，还给打开它的按钮）；点到别处结束的不抢焦点
+  useEffect(() => {
+    const opener = document.activeElement, row = ref.current.closest('.sess-item, .folder-row');
+    ref.current.focus();
+    ref.current.select();
+    return () => { if (byKey.current) (row?.querySelector('.sess-name, .folder-name') ?? opener).focus({ preventScroll: true }); };
+  }, []);
   return (
     <input
       ref={ref}
@@ -126,6 +119,7 @@ function EditableText({ value, onSubmit, onCancel, onBlur = undefined, ariaLabel
       onMouseDown={e => e.stopPropagation()}
       onKeyDown={e => {
         if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        byKey.current = e.key === 'Enter' || e.key === 'Escape';
         if (e.key === 'Enter') { e.preventDefault(); onSubmit(e.currentTarget.value, e.currentTarget.defaultValue); }
         else if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
       }}
@@ -138,39 +132,6 @@ function EditableText({ value, onSubmit, onCancel, onBlur = undefined, ariaLabel
       }}
     />
   );
-}
-
-// 会话右键菜单：置顶组、项目文件夹、未归类列表三处共用同一份；前面一段与手机版共用（session-menu.ts）。
-// 文件夹那几项在 relay 支持项目文件夹时才有（callbacks.folderPaths 为 null = 旧 relay）：
-// 文件夹树是这个人自己的、不分机器，所以哪台开发机上的会话、在不在置顶组里，都能直接挪。
-function sessionMenuItems(callbacks, session, machineId, onRename) {
-  const sid = session.sessionId;
-  const filed = Boolean(callbacks.folderPaths?.some(f => f.id === session.folderId));
-  const items = [
-    ...sessionActions({ ...session, machineId }, { ...callbacks, filed, onRename }),
-    ...migrateMenuItems(callbacks, session, machineId),
-  ];
-  if (!callbacks.folderPaths) return items;
-  // 「移动到文件夹」是一层子菜单：按树的层级缩进、能搜索（搜出来显示完整路径）。文件夹一多，平铺在主菜单末尾就找不到了
-  const folderItems = [
-    ...(filed ? [{ label: tNow('sessions.menuUnfile'), icon: 'folder-out', onClick: () => callbacks.onMoveSession(machineId, sid, null) }] : []),
-    ...moveToFolderItem(callbacks.folderPaths, session.folderId, id => callbacks.onMoveSession(machineId, sid, id)),
-  ];
-  return folderItems.length ? [...items, null, ...folderItems] : items;
-}
-
-/** 「移动到文件夹」子菜单，会话和文件夹的右键菜单共用。没有可选的文件夹时不出现。 */
-function moveToFolderItem(folderPaths, currentId, onMove) {
-  return folderPaths.length ? [{ label: tNow('sessions.menuMoveToFolder'), icon: 'folder', submenu: {
-    searchPlaceholder: tNow('sessions.searchFolders'),
-    emptyText: tNow('sessions.noFolderMatches'),
-    // 当前所在的文件夹用勾代替文件夹图标
-    items: folderPaths.map(f => ({
-      label: f.name, searchText: f.label, indent: f.depth,
-      icon: f.id === currentId ? 'check' : 'folder',
-      onClick: () => onMove(f.id),
-    })),
-  } }] : [];
 }
 
 // 拖动途中的落点提示：{ id: 放置目标的 droppable id, placement: 'before'|'after'|'inside' }，没在拖或松手不会有动作时为 null。
@@ -344,7 +305,8 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
             title={t('sessions.machineChipTitle', { machine: machineId })}
             style={{
               color: T.textSecondary, border: `1px solid ${T.border}`, borderRadius: '3px',
-              padding: '0 3px', fontSize: T.fontCaption, fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
+              padding: '0 3px', fontSize: T.fontCaption, fontFamily: T.fontSans, whiteSpace: 'nowrap',
+              maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis',
             }}>{shortMachineId(machineId)}</span>
         )}
         {!compact && <>
@@ -527,6 +489,11 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
   const t = useT();
   // 搜索里点了这个文件夹：定位过来后亮一下
   const revealed = useContext(RevealContext) === node.id;
+  const actions = [
+    { className: 'folder-launch', icon: 'plus', label: t('sessions.launchInFolderButton'), color: T.accent, run: onLaunchFolder },
+    ...node.panel ? [{ icon: 'folder-open', label: t('project.title'), color: T.textSecondary, run: onOpenProject }] : [],
+    { className: 'folder-add', icon: 'folder-plus', label: t('sessions.menuNewSubfolder'), color: T.accent, run: onStartCreateFolder },
+  ];
 
   return (
       <div
@@ -569,17 +536,14 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
             onClick={e => { e.stopPropagation(); if (node.panel) onOpenProject(node.id); else toggle(node.id); }} style={{ background: 'none', padding: 0, border: 0, textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>{node.name}</button>
         )}
         <TodoBadge panel={node.panel} />
-        <button type="button" className="folder-launch" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
-          onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
-          onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onLaunchFolder(node.id); }}
-          style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: T.controlSize, minHeight: T.controlSize, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
-        {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
         <FolderStatus counts={{ permission, question, done, working, idle }} />
-        <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }}><Icon name="terminal" size={12} /> {total}</span>
-        {/* 指到这一行时盖在最右边的会话数上（sidebar.css） */}
-        <button type="button" className="folder-add" aria-label={t('sessions.menuNewSubfolder')} title={t('sessions.menuNewSubfolder')}
-          onPointerDown={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onStartCreateFolder(node.id); }}
-          style={{ background: T.bgCard, border: 'none', color: T.accent, cursor: 'pointer', padding: 3, height: T.controlSize, borderRadius: T.radiusSm }}><Icon name="folder-plus" size={14} /></button>
+        <span className="folder-count" title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 3 }}><Icon name="terminal" size={12} />{total}</span>
+        {/* 平时不占位置，名字用满这一行；指到这一行或用键盘走到时盖在右边（sidebar.css） */}
+        {!editing && <div className="folder-actions" onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
+          onKeyDown={e => e.stopPropagation()} style={{ background: T.bgCard, borderRadius: T.radiusSm }}>
+          {actions.map(({ className, icon, label, color, run }) => <button key={icon} type="button" className={className} aria-label={label} title={label}
+            onClick={e => { e.stopPropagation(); run(node.id); }} style={{ color, borderRadius: T.radiusSm }}><Icon name={icon} size={14} /></button>)}
+        </div>}
       </div>
   );
 });
@@ -886,7 +850,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
 
   return (
     <div ref={scrollerRef} className="session-scroller" style={{ flex: 1, overflowY: 'auto', padding: '0.5rem', background: T.bgPanel }}>
-      <style>{`.folder-launch { opacity: 0; pointer-events: none; } .folder-row:hover .folder-launch, .folder-launch:focus-visible { opacity: 1; pointer-events: auto; } .folder-launch:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 1px; } .owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .pinned-toggle:hover { border-color: ${T.accent} !important; } .pinned-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
+      <style>{`.folder-actions button:focus-visible { outline: 2px solid ${T.accent}; outline-offset: -2px; } .owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .pinned-toggle:hover { border-color: ${T.accent} !important; } .pinned-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
       <DndContext
         sensors={sensors}
         collisionDetection={detectCollision}

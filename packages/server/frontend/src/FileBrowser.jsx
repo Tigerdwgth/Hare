@@ -14,6 +14,7 @@ import { docKindOf } from './docs/doc-paths';
 import useMachinePreference from './useMachinePreference';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
+import { describeNotes } from './i18n/server-notes';
 import { Icon } from './icons';
 
 // 目录树里的小幽灵按钮（启动 / vim / 上一级 / 家目录）同款
@@ -321,7 +322,7 @@ function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPre
       {machineSuggestion && (
         <div className="machine-suggestion" style={{ marginBottom: '0.5rem', fontSize: T.fontCaption, color: T.textMuted, lineHeight: 1.5 }}>
           {t.rich('terminal.browserSuggested', { machine: <span style={{ color: T.accent, fontWeight: 600 }}>{shortMachineId(machineSuggestion.machineId)}</span> })}
-          {machineSuggestion.reasons?.length > 0 && t('terminal.browserSuggestedReasons', { reasons: machineSuggestion.reasons.join(' · ') })}
+          {machineSuggestion.reasons?.length > 0 && t('terminal.browserSuggestedReasons', { reasons: describeNotes(machineSuggestion.reasons, machineSuggestion.reasonCodes).join(' · ') })}
           {machineSuggestion.machineId !== machineId && onSelectMachine && (
             <button
               type="button"

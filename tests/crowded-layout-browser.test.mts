@@ -1,0 +1,387 @@
+// Pages with everything on them at once: five quota accounts, open questions, long names, a lost connection.
+// Checks what gets a tap and which boxes overlap, in real Chrome against a real relay with acted machines.
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { after, before, describe, test, type TestContext } from 'node:test';
+import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import { createFolder, assignSession } from '../packages/server/session-folders.mts';
+import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
+import { serveFrontend } from './helpers/serve-frontend.mts';
+
+const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+type Browser = Awaited<ReturnType<typeof cdp.launch>>;
+type Page = Awaited<ReturnType<Browser['newPage']>>;
+type Rect = { left: number; top: number; right: number; bottom: number };
+
+const PROMPT = ['Permission needed', '', '  git push origin fix/cart-total', '', '  Do you want to proceed?',
+  '> 1. Yes', '  2. Yes, and don\'t ask again for git push', '  3. No, and tell Claude what to do differently (esc)'].join('\r\n');
+
+const LONG_MACHINE = 'gpubox-with-a-very-long-machine-name-01';
+const LONG_NAME = '修复购物车合计差一分并补上三件商品的回归测试用例';
+
+describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
+  const cleanup = new FixtureCleanup();
+  let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>, browser: Browser, folderId: string;
+
+  before(async () => {
+    relay = await taskRelay.startTaskRelay({ users: [['alice', 'password', 'admin']], machines: ['workbox', LONG_MACHINE, 'laptop-a'] });
+    cleanup.defer(() => relay.stop());
+    await serveFrontend(relay.server, relay.dataDir);
+    const machine = await relay.machine('workbox', [taskRelay.S('shop-api'), taskRelay.S('deploy', { phase: 'waiting' })],
+      { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'quota/1'] });
+    for (const session of ['shop-api', 'deploy']) relay.owners.setOwner('workbox', session, 'alice');
+    const second = await relay.machine(LONG_MACHINE, [taskRelay.S(LONG_NAME), taskRelay.S('nightly', { phase: 'running' })]);
+    for (const session of [LONG_NAME, 'nightly']) relay.owners.setOwner(LONG_MACHINE, session, 'alice');
+    folderId = createFolder('alice', 'Checkout service')!.id;
+    for (const [id, session] of [['workbox', 'deploy'], [LONG_MACHINE, LONG_NAME], [LONG_MACHINE, 'nightly']]) assignSession('alice', id, session, folderId);
+    cleanup.defer(() => second.terminate());
+    machine.on('message', (data: Buffer) => {
+      const m = JSON.parse(String(data));
+      if (m.type === 'pty_open' || m.type === 'pty_resize') machine.send(JSON.stringify({ type: 'pty_data', sessionId: m.sessionId, browserId: m.browserId,
+        data: Buffer.from('\x1b[2J\x1b[H' + (m.sessionId === 'deploy' ? PROMPT : 'ready')).toString('base64') }));
+    });
+    machine.send(JSON.stringify({ type: 'account_quota', accounts: ['alice', 'bob', 'carol', 'dave', 'erin'].map(name => ({
+      provider: 'claude', accountKey: name, accountLabel: `${name}.with.a.long.name@example.com`, plan: 'Max', fetchedAt: Date.now(),
+      windows: [{ id: 'seven_day', minutes: 10080, label: '', remainingPercent: 60, resetsAt: Date.now() + 1e8 }],
+    })) }));
+    second.call('nightly', 'agent_send', { to: [{ machineId: 'workbox', sessionId: 'shop-api' }], text: 'The preview is up' }).catch(() => {});
+    machine.call('shop-api', 'agent_ask', { question: 'Which branch should the pull request target? '.repeat(6), options: ['main', 'develop'], timeoutMs: 600_000 }).catch(() => {});
+    browser = await cdp.launch(['--no-proxy-server']);
+    cleanup.defer(() => browser.close());
+  });
+  after(() => cleanup.close());
+
+  async function open(pathname: string, width: number, height: number, signal: AbortSignal, storage: Record<string, string> = {}): Promise<Page> {
+    const page = await browser.newPage({ width, height, mobile: pathname.startsWith('/m'), scale: 1, isolated: true, signal });
+    const origin = `http://127.0.0.1:${relay.port}`;
+    await page.goto(origin + '/favicon-32.png', 0);
+    await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: relay.jwts.alice, 'hare:locale': 'en', ...storage })}); true`);
+    await page.goto(origin + pathname, 0);
+    await page.waitForEl('.quota-strip');
+    return page;
+  }
+  /** What a tap at the centre of each button hits, for the ones it does not reach */
+  const covered = (page: Page, buttons: string[]) => page.evaluate(`${JSON.stringify(buttons)}.flatMap(selector => {
+    const b = [...document.querySelectorAll(selector)].find(e => e.getClientRects().length);
+    if (!b) return [selector + ' is missing'];
+    const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return b.contains(hit) ? [] : [selector + ' is under ' + (hit ? hit.outerHTML.slice(0, 80) : 'nothing')];
+  })`) as Promise<string[]>;
+  /** Every one of these buttons gets the tap at its centre, once the page has settled */
+  const reachable = (t: TestContext, page: Page, buttons: string[], label?: string) =>
+    t.waitFor(async () => assert.deepEqual(await covered(page, buttons), [], label), { timeout: 5000 });
+  const rect = (page: Page, selector: string) => page.evaluate(`(() => {
+    const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })()`) as Promise<Rect>;
+  const button = (name: string) => `button[aria-label=${JSON.stringify(name)}]`;
+  /** Cuts the page off its relay: the banner with "Reconnect now" shows, and no new connection gets through */
+  async function disconnect(page: Page) {
+    await page.s('Network.setBlockedURLs', { urls: ['*/ws*'] });
+    for (const socket of relay.relay.browsers.values()) socket.ws.terminate();
+    await page.waitForEl('.reconnect-banner button');
+  }
+
+  test('phone: the quota bar has its own row, and nothing below or above it is covered', async t => {
+    for (const [width, height] of [[390, 844], [320, 568], [844, 390]]) {
+      const page = await open('/m', width, height, t.signal);
+      const newSession = button('New folder') + ' + button', messages = 'button[aria-label^="Messages"]';
+      await page.waitForEl(newSession);
+      await reachable(t, page, ['.quota-strip', messages, newSession, button('Sessions'), '[data-question-dock] button'], `${width}px`);
+      await page.clickEl(messages);
+      await page.waitForEl(button('Close messages'));
+      await reachable(t, page, [button('Close messages')], `Messages at ${width}px`);
+      await page.clickEl(button('Close messages'));
+      await page.clickEl('.mobile-header-more');
+      await page.clickEl('[role=dialog] button', 'Usage');
+      await page.waitForEl(button('Close'));
+      await reachable(t, page, [button('Close')], `Usage at ${width}px`);
+      await page.clickEl(button('Close'));
+      await disconnect(page);
+      await reachable(t, page, ['.reconnect-banner button', '.quota-strip', '.mobile-header-more'], `disconnected at ${width}px`);
+      await page.close();
+    }
+  });
+
+  test('phone: the icon of a hidden quota bar sits in the header without covering its buttons', async t => {
+    const hidden = { accountQuotaHidden: JSON.stringify({ bar: true, accounts: [] }) };
+    for (const [width, height] of [[390, 844], [844, 390]]) for (const terminal of [false, true]) {
+      const page = await open(terminal ? '/m?open=workbox%3A%3Ashop-api' : '/m', width, height, t.signal, hidden);
+      if (terminal) await page.waitForEl('.xterm-rows');
+      const folded = terminal && width > height;
+      await reachable(t, page, ['.quota-strip', '.mobile-question-count', ...folded ? ['.mobile-landscape-heading'] : ['.mobile-header-more', button('Sessions')]]);
+      const [icon, header] = [await rect(page, '.quota-strip'), await rect(page, '.mobile-header')];
+      assert.ok(icon.top >= header.top - 1 && icon.bottom <= header.bottom, JSON.stringify({ icon, header }));
+      await page.close();
+    }
+  });
+
+  test('desktop: the quota bar has the top bar to itself, in a narrow window with the view buttons', async t => {
+    for (const width of [600, 768, 900, 1024, 1300]) {
+      const page = await open('/', width, 800, t.signal);
+      await page.waitForEl('[data-question-dock] button');
+      const narrow = await page.evaluate(`!!document.querySelector('button[aria-label="Open sidebar"]')`);
+      const top = ['.quota-strip', ...['Docs', 'Terminal', 'Usage', 'Tasks'].map(button), narrow ? button('Open sidebar') : 'button[title="Collapse sidebar"]'];
+      await reachable(t, page, top, `${width}px`);
+      for (const position of ['left', 'center', 'right']) {
+        await page.evaluate(`document.querySelector('.account-quota').dataset.position = '${position}'; true`);
+        await reachable(t, page, top, `${position} at ${width}px`);
+        await page.clickEl('.quota-strip');
+        const panel = await rect(page, '.quota-panel');
+        assert.ok(panel.left >= (narrow ? 0 : 240) && panel.right <= width && panel.bottom <= 800, `panel ${position} at ${width}px: ${JSON.stringify(panel)}`);
+        await page.clickEl('.quota-strip');
+      }
+      await disconnect(page);
+      await reachable(t, page, ['.reconnect-banner button', '.reconnect-banner [role=status]', ...top], `disconnected at ${width}px`);
+      await page.close();
+    }
+  });
+
+  test('desktop: the buttons beside "New session" fit at every sidebar width, and Settings holds the rest', async t => {
+    const shot = async (page: Page, name: string) => { if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `${name}.png`)); };
+    for (const [sidebar, locale] of [['280', 'en'], ['196', 'en'], ['196', 'zh-CN'], ['collapsed', 'zh-CN']]) {
+      const page = await open('/', 1280, 800, t.signal, { 'hare:locale': locale, ...sidebar === 'collapsed' ? { 'sidebar-collapsed': 'true' } : { 'sidebar-width': sidebar } });
+      const gear = 'button.sidebar-btn:has([data-icon=settings])', mail = 'button.sidebar-btn:has([data-icon=mail])';
+      await page.waitForEl(mail);
+      await reachable(t, page, [gear, mail, ...sidebar === 'collapsed' ? [] : ['.sidebar-create-actions button:first-child', '.sidebar-create-actions button:has([data-icon=folder-plus])']], `${sidebar} ${locale}`);
+      if (sidebar !== 'collapsed') assert.equal(await page.evaluate(`(() => { const row = document.querySelector('.sidebar-create-actions');
+        return row.scrollWidth <= row.clientWidth && row.offsetHeight < 40; })()`), true, `${sidebar} ${locale}: one row`);
+      await shot(page, `sidebar-${sidebar}-${locale}`);
+      await page.clickEl(gear);
+      await page.waitForEl('[role=dialog] [role=tab]');
+      for (let i = 1; i <= 7; i++) {
+        const tab = `[role=dialog] [role=tab]:nth-of-type(${i})`;
+        if (!await page.evaluate(`!!document.querySelector(${JSON.stringify(tab)})`)) break;
+        await page.clickEl(tab);
+        await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelectorAll('[role=dialog] section').length > 0`), true), { timeout: 5000 });
+        assert.equal(await page.evaluate(`[...document.querySelectorAll('[role=dialog] section *')].every(e => e.closest('[aria-hidden]') || e.getBoundingClientRect().right <= document.querySelector('[role=dialog] section').getBoundingClientRect().right + 1)`), true, `${tab} ${locale}: nothing sticks out`);
+        await shot(page, `settings-${i}-${sidebar}-${locale}`);
+      }
+      await page.close();
+    }
+  });
+
+  test('desktop: hiding the quota bar gives its row to the terminal, and Settings brings it back', async t => {
+    const page = await open('/?open=workbox%3A%3Ashop-api', 1280, 800, t.signal);
+    await page.waitForEl('.xterm-rows');
+    const top = async () => (await rect(page, '.xterm-rows')).top;
+    const before = await top();
+    await page.clickEl('.quota-strip');
+    await page.clickEl('.quota-panel button', 'Hide bar');
+    await t.waitFor(async () => assert.ok(before - await top() >= 40), { timeout: 5000 });
+    assert.equal(await page.evaluate(`document.querySelector('.dashboard-topbar')`), null);
+    await page.clickEl('button.sidebar-btn[aria-label="Settings"]');
+    await page.waitForEl('[role=dialog] [role=tab]');
+    await page.clickEl('[role=dialog] [role=tab]', 'Appearance');
+    await page.clickEl('[data-setting=quota-bar] [data-value=true]');
+    await page.waitForEl('.quota-strip');
+    assert.equal(await top(), before);
+    await page.close();
+  });
+
+  test('phone: a question gives way before the terminal, and the input never covers either', async t => {
+    for (const [width, height] of [[390, 480], [320, 568], [390, 330], [844, 390]]) {
+      const page = await open('/m?open=workbox%3A%3Adeploy', width, height, t.signal);
+      const parts = ['.mobile-terminal-screen .xterm-screen', '.mobile-terminal-composer', '.terminal-permission-answers', '.mobile-terminal-keys'];
+      await page.waitForEl('.terminal-permission-answers.numbered');
+      const layout = async () => {
+        const [screen, composer, answers, keys] = await Promise.all(parts.map(selector => rect(page, selector)));
+        const label = `${width}x${height} ${JSON.stringify({ screen, composer, answers, keys })}`;
+        const boxes = { screen, composer, answers, keys };
+        for (const [a, first] of Object.entries(boxes)) for (const [b, second] of Object.entries(boxes)) if (a < b) {
+          assert.ok(first.right <= second.left || second.right <= first.left || first.bottom <= second.top + 1 || second.bottom <= first.top + 1, `${a} overlaps ${b}: ${label}`);
+        }
+        assert.ok(keys.bottom <= height, label);
+        assert.ok(await page.evaluate(`document.querySelectorAll('.xterm-rows > div').length`) >= 5, label);
+        assert.match(await page.evaluate(`document.querySelector('.xterm-rows').innerText`), /1\. Yes/);
+      };
+      await t.waitFor(layout, { timeout: 5000 });
+      await page.close();
+    }
+  });
+
+  test('desktop: a folder row shows its whole name and keeps its buttons on the first line', async t => {
+    for (const width of ['240', '200']) {
+      const page = await open('/', 1300, 900, t.signal, { 'sidebar-width': width });
+      const row = '.folder-row', name = row + ' .folder-name';
+      await page.waitForEl(name);
+      await page.waitForEl(row + ' .folder-status');
+      assert.equal(await page.evaluate(`(() => { const e = document.querySelector('${name}'); return e.scrollWidth <= e.clientWidth; })()`), true, `${width}px: the name is cut`);
+      const height = await page.evaluate(`document.querySelector('${row}').offsetHeight`);
+      const { left, top, right } = await rect(page, row);
+      await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', x: (left + right) / 2, y: top + 12 });
+      const actions = row + ' .folder-actions button';
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${actions}')].map(b => b.getAttribute('aria-label'))`),
+        ['New session here', 'Project panel', 'New subfolder'], 'in the order of the Tab key');
+      await reachable(t, page, [1, 2, 3].map(n => `${actions}:nth-child(${n})`));
+      assert.equal(await page.evaluate(`document.querySelector('${row}').offsetHeight`), height);
+      const [status, count, last] = [await rect(page, row + ' .folder-status'), await rect(page, row + ' .folder-count'), await rect(page, actions + ':last-child')];
+      assert.ok(last.bottom <= status.top + 1, `the buttons cover the status: ${JSON.stringify({ last, status })}`);
+      assert.ok(count.bottom - count.top < 24, 'the count takes one line');
+      const outside = await page.evaluate(`[...document.querySelectorAll('.sess-machine')].filter(e => {
+        const row = e.closest('.sess-item').getBoundingClientRect(), r = e.getBoundingClientRect();
+        return r.right > row.right || getComputedStyle(e).textOverflow !== 'ellipsis'; }).map(e => e.textContent)`);
+      assert.deepEqual(outside, [], 'machine names stay inside their row');
+      await page.close();
+    }
+  });
+
+  test('phone: forms keep the margin of the list, and actions show their whole name', async t => {
+    const page = await open('/m', 320, 568, t.signal);
+    const newSession = button('New folder') + ' + button';
+    await page.waitForEl(newSession);
+    await page.clickEl(newSession);
+    const [field, search] = [await rect(page, 'form input[name=cwd]'), await rect(page, 'input[type=search]')];
+    assert.deepEqual([field.left, field.right], [search.left, search.right]);
+    await page.clickEl(newSession);
+    await page.waitForEl(button('Session actions'));
+    await page.evaluate(`document.querySelector(${JSON.stringify(button('Session actions'))}).click(); true`);
+    await page.waitForEl('[role=dialog] button');
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[role=dialog] button > span:not([data-menu-icon]):not([title])')]
+      .filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent)`), []);
+    await page.close();
+  });
+
+  /** The parts of a page whose text is cut off or sticks out of its box */
+  const cut = (page: Page, selector: string) => page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})]
+    .filter(e => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight + 1).map(e => e.textContent || e.placeholder)`) as Promise<string[]>;
+  const focused = (page: Page) => page.evaluate(`document.activeElement.textContent || document.activeElement.tagName`) as Promise<string>;
+  /** One key press as a keyboard sends it */
+  async function press(page: Page, key: string) {
+    for (const type of ['keyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: { Escape: 27, Enter: 13 }[key] });
+  }
+
+  test('task board: the tree fits a small phone, and each page of it has one header', async t => {
+    const alice = await relay.browser('alice');
+    const parent = (await alice.req('create_task', { title: 'Work out why the cart total is off by one cent after three discounts and write a regression test' })).task.id;
+    const child = (await alice.req('create_task', { title: 'Check the rounding', parentId: parent })).task.id;
+    assert.equal((await alice.req('assign_task', { taskId: child, machineId: LONG_MACHINE, sessionId: LONG_NAME })).type, 'task_result');
+    const page = await open('/m', 320, 568, t.signal);
+    await page.clickEl(button('Board'));
+    await page.waitForEl('[data-tree-task]');
+    assert.equal(await page.evaluate(`(() => { const e = document.querySelector('section[aria-label="Task tree"]'); return e.scrollWidth - e.clientWidth; })()`), 0);
+    assert.match(await page.evaluate(`document.querySelector('[data-tree-task]').innerText`), /Created just now/);
+    const closers = `[...document.querySelectorAll('[role=dialog] button')].filter(b => /close/i.test(b.getAttribute('aria-label') || '')).length`;
+    for (const [opens, back] of [['New task', button('Close new task')], ['Fan out', button('Close')], [parent, button('Back to tasks')]]) {
+      await page.evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim().startsWith(${JSON.stringify(opens)})).click(); true`);
+      await page.waitForEl(back);
+      assert.equal(await page.evaluate(closers), 1, opens);
+      await reachable(t, page, [back], opens);
+      await page.clickEl(back);
+      await page.waitForEl('[data-tree-task]');
+    }
+    await page.close();
+  });
+
+  test('desktop: Escape in a form gives the focus back to what opened it', async t => {
+    const page = await open('/', 1300, 900, t.signal);
+    await page.waitForEl('.sess-name');
+    await page.clickEl(button('Tasks'));
+    for (const opens of ['New task', 'Fan out']) {
+      await page.waitForEl('[aria-label="Task board"] button');
+      await page.evaluate(`(() => { const b = [...document.querySelectorAll('[aria-label="Task board"] button')].find(b => b.textContent === ${JSON.stringify(opens)}); b.focus(); b.click(); return true; })()`);
+      await page.waitForEl('form[role=dialog]');
+      await press(page, 'Escape');
+      await t.waitFor(async () => assert.equal(await focused(page), opens), { timeout: 3000 });
+    }
+    for (const key of ['Escape', 'Enter']) {
+      const row = '[data-session-key*="shop-api"]';
+      await page.evaluate(`document.querySelector('${row}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 90, clientY: 200 })); true`);
+      await page.clickEl('[role=menuitem]', 'Rename');
+      await page.waitForEl(row + ' input');
+      await press(page, key);
+      await t.waitFor(async () => assert.match(await focused(page), /shop-api/), { timeout: 3000 });
+    }
+    await page.close();
+  });
+
+  test('desktop: a long to-do is shown whole, and the start page does not move while it loads', async t => {
+    const todo = 'Compare the totals of the old and the new checkout for three discounts at once and write down where they differ';
+    const folder = await fetch(`http://127.0.0.1:${relay.port}/api/project-folders/${folderId}/items`, { method: 'POST',
+      headers: { Authorization: `Bearer ${relay.jwts.alice}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ collection: 'todos', action: 'add', text: todo }) });
+    assert.equal(folder.status, 200);
+    const page = await open('/', 900, 800, t.signal);
+    // Where the text in the middle of the start page is in every frame, from the first one it is drawn in
+    await page.s('Page.addScriptToEvaluateOnNewDocument', { source: `window.tops = new Set(); (function look() {
+      const text = document.body && document.evaluate("//div[text()='Select or start a session']", document.body, null, 9).singleNodeValue;
+      if (text) tops.add(Math.round(text.getBoundingClientRect().top));
+      requestAnimationFrame(look);
+    })()` });
+    await page.goto(`http://127.0.0.1:${relay.port}/`, 0);
+    await page.waitForEl('[data-question-dock] button');
+    await t.waitFor(async () => assert.ok(await page.evaluate('tops.size') > 0));
+    assert.equal(await page.evaluate('tops.size'), 1, 'the text moves while the page loads');
+    await page.clickEl('.folder-name');
+    await page.waitForEl('.project-todo-edit');
+    assert.deepEqual(await cut(page, '.project-todo-edit'), []);
+    await page.close();
+  });
+
+  test('desktop: names of the accent colours stay in their cells, and the credit of the pixel view is not covered', async t => {
+    const page = await open('/', 900, 800, t.signal);
+    await page.clickEl(button('Settings'));
+    await page.waitForEl('[role=tab]');
+    await page.clickEl('[role=tab]', 'Appearance');
+    await page.waitForEl('[data-accent]');
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[data-accent]')].filter(e => e.scrollWidth > e.clientWidth).map(e => e.innerText)`), []);
+    await press(page, 'Escape');
+    await page.clickEl(button('Pixel'));
+    await page.waitForEl('a[href*="pixel-agents"]');
+    await page.waitForEl('.pixel-town-scope canvas');
+    const [credit, toolbar] = await page.evaluate(`(() => {
+      const box = e => { const { left, top, right, bottom } = e.getBoundingClientRect(); return { left, top, right, bottom }; };
+      return [box(document.querySelector('a[href*="pixel-agents"]').parentElement), box([...document.querySelectorAll('.pixel-town-scope button')].find(b => b.textContent === 'Settings').parentElement)]; })()`) as Rect[];
+    assert.ok(toolbar.bottom <= credit.top, JSON.stringify({ credit, toolbar }));
+    await page.close();
+  });
+
+  test('phone: messages, usage and the input show their texts whole at 320px', async t => {
+    const page = await open('/m', 320, 568, t.signal);
+    await page.clickEl('.mobile-header-more');
+    await page.clickEl('[role=dialog] button', 'Usage');
+    await page.waitForEl('.usage-panel header button');
+    assert.deepEqual(await cut(page, '.usage-panel header button'), []);
+    await page.close();
+    const messages = await open('/m', 320, 568, t.signal);
+    await messages.clickEl('button[aria-label^="Messages"]');
+    await messages.waitForEl('[data-thread-id]');
+    const recipients = '[data-thread-id] svg + span:not([title])';
+    assert.ok((await messages.evaluate(`[...document.querySelectorAll('${recipients}')].map(e => e.textContent)`)).includes('workbox/shop-api'));
+    assert.ok(!(await cut(messages, recipients)).includes('workbox/shop-api'), 'the recipient is cut');
+    await messages.close();
+    const terminal = await open('/m?open=workbox%3A%3Ashop-api', 320, 568, t.signal);
+    await terminal.waitForEl('[data-terminal-composer]');
+    assert.deepEqual(await cut(terminal, '[data-terminal-composer]'), []);
+    await disconnect(terminal);
+    await terminal.waitForEl('[data-terminal-composer][aria-disabled]');
+    assert.deepEqual(await cut(terminal, '[data-terminal-composer]'), []);
+    await terminal.close();
+  });
+
+  test('session names: whole when the row has room, otherwise only the start gives way', async t => {
+    const short = ['a', 'ab', 'test', '测试', '测试用例', 'ios-app', 'api-测试', 'fix-WWWWWWWW'];
+    // Long enough to be cut in any font: without a Chinese font each character is only about 10px wide
+    const long = ['long-session-name-for-the-checkout-page-and-its-regression-tests', '把结算页面的合计金额重新核对一遍并且补上回归测试'.repeat(2)];
+    const laptop = await relay.machine('laptop-a', [...short, ...long].map(name => taskRelay.S(name)));
+    t.after(() => laptop.terminate());
+    const inner = createFolder('alice', 'Payments', folderId)!.id;
+    for (const name of [...short, ...long]) relay.owners.setOwner('laptop-a', name, 'alice');
+    for (const name of long) assignSession('alice', 'laptop-a', name, inner);
+    for (const [pathname, width] of [['/m', 390], ['/m', 320], ['/', 1300]] as const) {
+      const page = await open(pathname, width, 844, t.signal, { 'sidebar-width': '200' });
+      const names = () => page.evaluate(`[...document.querySelectorAll('.sess-name')].map(e => {
+        const [head, tail] = e.firstElementChild.children;
+        return { name: e.textContent, head: head.scrollWidth > head.clientWidth, tail: tail.scrollWidth > tail.clientWidth,
+          start: head.clientWidth, over: tail.getBoundingClientRect().right > e.getBoundingClientRect().right + 1 }; })`) as Promise<{ name: string; head: boolean; tail: boolean; start: number; over: boolean }[]>;
+      await t.waitFor(async () => {
+        const shown = (await names()).map(row => row.name);
+        assert.deepEqual([...short, ...long, LONG_NAME].filter(name => !shown.includes(name)), []);
+      }, { timeout: 10_000 });
+      const rows = await names(), of = (list: string[]) => rows.filter(row => list.includes(row.name));
+      assert.deepEqual(of(short).filter(row => row.head || row.tail || row.over), [], `${pathname} at ${width}px`);
+      assert.deepEqual(of(long).filter(row => !row.head || row.tail || row.over || row.start < 20), [], `${pathname} at ${width}px`);
+      await page.close();
+    }
+  });
+});
