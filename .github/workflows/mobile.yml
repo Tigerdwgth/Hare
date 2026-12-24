@@ -178,6 +178,7 @@ jobs:
 
       # WebSocket 的地址里有票，系统组件会把连不上的地址写进日志。只报有没有，不打印那几行
       - name: 系统日志里没有登录票
+        if: ${{ !cancelled() }}
         timeout-minutes: 15
         run: |
           log="$RUNNER_TEMP/system.log"
