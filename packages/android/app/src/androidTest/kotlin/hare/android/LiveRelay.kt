@@ -61,7 +61,7 @@ data class LiveRelay(
     fun login(username: String = this.username, password: String = this.password): Ticket =
         api("POST", "/api/login", null, """{"username":"$username","password":"$password"}""").let { (code, body) ->
             check(code == 200) { "login: $code" }
-            Json { ignoreUnknownKeys = true }.decodeFromString(body)
+            lenient.decodeFromString(body)
         }
 
     /** The status and body of a request to the relay's API. */
@@ -72,6 +72,7 @@ data class LiveRelay(
     }
 
     companion object {
+        private val lenient = Json { ignoreUnknownKeys = true }
         private val http = OkHttpClient.Builder().readTimeout(Duration.ofSeconds(60)).build()
 
         fun fromArguments(): LiveRelay {

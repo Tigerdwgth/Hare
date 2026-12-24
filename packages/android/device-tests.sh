@@ -61,7 +61,8 @@ until_ok() {   # until_ok <说明> <最多几秒> <命令…>
 running() { [[ "$(adb shell dumpsys activity services "$app")" == *"isForeground=true"* ]]; }
 noticed() { [[ "$(adb shell cmd notification list)" == *"$1"* ]]; }
 idle() { [ "$(adb shell dumpsys deviceidle get deep | tr -d '\r')" = IDLE ]; }
-woken() { adb shell dumpsys alarm | grep -A3 "$app" | grep -q 'hare.android.WAKE'; }
+# 「Alarm Stats」一节里的，是已经响过的闹钟；还没响的前面带 tag=
+woken() { grep -Eq '^ +\*walarm\*:hare\.android\.WAKE' <<< "$(adb shell dumpsys alarm)"; }
 booted() { [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; }
 
 ctl /session/build/idle
@@ -85,7 +86,7 @@ sleep 20
 ctl /session/build/question
 ctl /entry/open
 until_ok "休眠时断线后自己连回来" 120 noticed "ask workbox::build"
-until_ok "休眠时用闹钟计时" 5 woken
+until_ok "休眠时闹钟也会响" 5 woken
 until_ok "一直没有离开休眠" 1 idle
 adb shell dumpsys deviceidle unforce
 adb shell dumpsys battery reset

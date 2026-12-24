@@ -42,7 +42,13 @@ data class AlertRecord(
      * @param viewed the session on screen
      */
     fun next(items: List<PendingItem>, now: Long, sameConnection: Boolean, viewed: SessionRef?): Outcome {
-        val posts = items.filter { it.session != viewed && isNews(it, sameConnection) }.map { AlertPost(it, quiet = soundedRecently(it, now)) }
+        val posts = items.filter { it.session != viewed }.mapNotNull {
+            when {
+                isNews(it, sameConnection) -> AlertPost(it, quiet = soundedRecently(it, now))
+                isBack(it) -> AlertPost(it, quiet = true)
+                else -> null
+            }
+        }
         val loud = posts.filterNot { it.quiet }.mapTo(mutableSetOf()) { it.item.key }
         val current = items.associate { it.key to Seen(it.at, listedAt = now, soundedAt = if (it.key in loud) now else seen[it.key]?.soundedAt) }
         // Kept for a while: a dev machine that was offline comes back with the same times.
@@ -62,6 +68,12 @@ data class AlertRecord(
             else -> true
         }
     }
+
+    /**
+     * After the relay restarted, its first list lacks the machines that are not back yet. What it took out of the shade then
+     * still waits.
+     */
+    private fun isBack(item: PendingItem) = item.key !in listed && seen[item.key]?.at == item.at
 
     private fun soundedRecently(item: PendingItem, now: Long): Boolean {
         val last = seen[item.key]?.soundedAt ?: return false

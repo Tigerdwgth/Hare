@@ -117,12 +117,17 @@ class NotificationServiceTest {
     fun theRelayMayRestartWithoutASecondNotice() {
         val server = watch()
         relay.put("build", "permission")
-        val before = waitForNotice(build, PendingKind.PERMISSION)
+        waitForNotice(build, PendingKind.PERMISSION)
+        val key = PendingItem.key(build, PendingKind.PERMISSION)
+        val before = checkNotNull(record(server)?.seen?.get(key)?.soundedAt)
         relay.control("/relay/restart")
         val back = System.currentTimeMillis()
         waitFor("a list from the new relay") { (record(server)?.heardAt ?: 0) > back }
         waitForLink(server, LinkState.CONNECTED)
-        assertEquals("the same notification, not posted again", before.postTime, notice(build, PendingKind.PERMISSION)?.postTime)
+        // The dev machine reports to the new relay a little later than this app, so the item may have been gone for a moment.
+        waitFor("the item in the new relay's list") { key in record(server)?.listed.orEmpty() }
+        waitForNotice(build, PendingKind.PERMISSION)
+        assertEquals("no second sound", before, record(server)?.seen?.get(key)?.soundedAt)
         relay.put("docs", "done")
         assertEquals("done", waitForNotice(docs, PendingKind.DONE).notification.channelId)
     }

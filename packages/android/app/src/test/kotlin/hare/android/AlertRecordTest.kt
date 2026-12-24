@@ -54,11 +54,12 @@ class AlertRecordTest {
     }
 
     @Test
-    fun aMachineThatWasOfflineBringsNothingNew() {
+    fun aMachineThatWasAwayBringsItsItemsBackWithoutSound() {
         list()
         list(permission(5))
         assertEquals(none, list())
-        assertEquals(none, list(permission(5), after = 23 * 3600))
+        assertEquals(listOf("~notes permission"), list(permission(5), after = 23 * 3600))
+        assertEquals(none, list(permission(5)))
         list(after = 60)
         list(after = 25 * 3600)
         assertEquals("forgotten after a day", listOf("notes permission"), list(permission(5)))
