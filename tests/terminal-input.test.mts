@@ -221,17 +221,18 @@ test('switching works from a directory whose name the shell reports without esca
 const paste = (bytes: number) => {
   let text = '\x1b[200~';
   for (let line = 0; text.length < bytes; line++) text += `${line} lorem ipsum dolor sit amet\r`;
-  return `${text}\x1b[201~`;
+  return `${text.slice(0, bytes - 6)}\x1b[201~`;
 };
 
 /** zmx holds 256 KiB for a program that has not read them yet, and only its log tells when it drops the rest. */
 const arrivesWhole = async (t: TestContext, name: string, received: () => string, expected: string) => {
   // Input is paced at 200 KB/s: 1 MB takes 5 s
-  await t.waitFor(() => assert.ok(received().endsWith(expected.slice(-20))), { timeout: 20_000 });
+  await t.waitFor(() => assert.equal(received().length, expected.length), { timeout: 20_000 });
   const got = received();
   const dropped = fs.readFileSync(path.join(iso.dir, 'logs', `cc-${name}.log`), 'utf8').match(/input dropped/g);
   assert.equal(dropped, null, `${got.length} of ${expected.length} arrived`);
-  assert.ok(got === expected, `${got.length} of ${expected.length} arrived`);
+  const at = [...expected].findIndex((char, i) => got[i] !== char);
+  assert.equal(at, -1, `differs at ${at} of ${expected.length}: ${JSON.stringify(got.slice(at - 5, at + 20))}`);
 };
 
 for (const [title, bytes, work, frame] of [
@@ -274,6 +275,27 @@ test('a long paste still arrives whole when the tab closes or the session is ren
   await open('改名');
   mgr.write('改名', '改名后\r');
   await arrivesWhole(t, 'cut', app.received, `${text}改名后\r`);
+});
+
+test('what is typed in a reopened tab waits for the last bytes typed in the closed one', { skip }, async t => {
+  const app = program('tail');
+  iso.start('cc-tail', app.argv);
+  const mgr = manager(t);
+  let shown = '';
+  const open = () => mgr.create('tail', { cols: 80, rows: 24, attachOnly: true, onData: d => { shown += d; } });
+  // Input goes in messages of 4096 bytes and an 8-byte header, and zmx reads 4096 bytes at a time, from its newest client first.
+  // So the last message here takes it two reads, and the text of the new connection would get in between
+  const text = paste(12 * 4096 + 4092);
+  open();
+  await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
+  for (let round = 0; round < 5; round++) {
+    app.clear();
+    mgr.write('tail', text);
+    mgr.destroy('tail');
+    open();
+    mgr.write('tail', '再打开\r');
+    await arrivesWhole(t, 'tail', app.received, `${text}再打开\r`);
+  }
 });
 
 test('keys typed just before the tab closes or the session is renamed are delivered by a busy session', { skip }, async t => {

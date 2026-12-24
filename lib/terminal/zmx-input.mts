@@ -19,9 +19,10 @@ const BYTES_PER_MS = 200;
 
 /** A connection to the session. */
 export interface InputClient {
-  /** Pass a message on. `read` is called when zmx has read it, which does not mean that the program has. */
-  sendInput(tag: number, bytes: Uint8Array, read?: () => void): void;
-  /** Everything this client typed has been passed on, and it asked to leave. */
+  sendInput(tag: number, bytes: Uint8Array): void;
+  /** Call `then` when zmx has read everything sent so far, which does not mean that the program has. */
+  confirmInput(then: () => void): void;
+  /** zmx has read everything this client typed, and it asked to leave. */
   endInput(): void;
 }
 
@@ -86,20 +87,27 @@ export class SessionInput {
       }
       this.#queue.shift();
       if (message) this.#send(client, message.tag, message.bytes);
-      else client.endInput();
+      // zmx reads its newest client first: what another client types next must wait until this one's last words are read
+      else this.#confirm(client, () => client.endInput());
     }
   }
 
   #send(client: InputClient, tag: number, bytes: Uint8Array): void {
+    client.sendInput(tag, bytes);
     this.#unread += bytes.length;
     this.#unconfirmed += bytes.length;
-    if (this.#unconfirmed < PIECE_BYTES) { client.sendInput(tag, bytes); return; }
-    // On a stalled machine zmx itself falls behind. The program reads nothing meanwhile, so this time does not count
+    if (this.#unconfirmed >= PIECE_BYTES) this.#confirm(client);
+  }
+
+  /** Hold everything until zmx has read what this client sent. */
+  #confirm(client: InputClient, then?: () => void): void {
     this.#unconfirmed = 0;
     this.#confirming = client;
-    client.sendInput(tag, bytes, () => {
+    client.confirmInput(() => {
       this.#confirming = null;
+      // On a stalled machine zmx itself falls behind. The program reads nothing meanwhile, so this time does not count
       this.#countedAt = performance.now();
+      then?.();
       this.#next();
     });
   }

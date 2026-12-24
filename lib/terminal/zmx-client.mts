@@ -108,10 +108,9 @@ export class ZmxClient implements InputClient {
     }
   }
 
-  sendInput(tag: Tag, bytes: Uint8Array, read?: () => void): void {
-    this.#post(tag, bytes);
-    if (read) this.#afterwards(read);
-  }
+  sendInput(tag: Tag, bytes: Uint8Array): void { this.#post(tag, bytes); }
+
+  confirmInput(then: () => void): void { this.#afterwards(then); }
 
   endInput(): void { this.#socket.end(); }
 
