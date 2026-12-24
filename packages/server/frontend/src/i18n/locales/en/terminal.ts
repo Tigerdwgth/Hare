@@ -14,6 +14,7 @@ const en: DomainShape<typeof zh> = {
   scrollLatest: '⤓ Latest',
   scrollLatestTitle: 'Jump to the latest output',
   enterTitle: 'Send the text in the box, or press Enter if it is empty',
+  sendNowTitle: 'Alt+M: send the text in the box right away instead of queueing it. If AGY is set to send right away, it queues instead',
   newline: 'Newline',
   newlineTitle: 'Insert a line break in the input box (does not send)',
   continue: 'Continue',

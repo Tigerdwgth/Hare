@@ -360,14 +360,10 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
       display: 'flex', flexDirection: 'column',
       height: 'var(--app-height)', width: '100%', overflow: 'hidden',
       background: T.bgBase, color: T.textPrimary, fontFamily: T.fontSans,
-      // 刘海/横屏时的左右耳朵：内容不能压到物理边缘之外
-      paddingTop: 'var(--safe-top)',
+      // 横屏时的左右耳朵：内容不能压到物理边缘之外。顶边由顶栏自己让（mobile.html），它的底色铺到屏幕边
       paddingLeft: 'var(--safe-left)',
       paddingRight: 'var(--safe-right)',
     }}>
-      {disconnected && <ReconnectBanner retryAt={retryAt} onRetry={reconnectNow} />}
-      {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
-      {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
       <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile onRefresh={refreshQuota}/>
       <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} connected={wsReady}
         profile={profile || { username }} isDark={isDark} questions={messaging.questions.length}
@@ -379,6 +375,9 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
         onBoard={tasks.available ? () => { setUsageOpen(false); setDrawerOpen(false); setTasksOpen(true); } : undefined}
       />
 
+      {disconnected && <ReconnectBanner retryAt={retryAt} onRetry={reconnectNow} />}
+      {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
+      {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
       <NoticeStack notices={notices} onDismiss={dismiss} mobile />
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>

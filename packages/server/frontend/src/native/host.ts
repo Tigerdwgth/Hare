@@ -11,6 +11,8 @@ export const IOS_EVENT = 'hare-native';
 export type Ticket = { token: string; username: string };
 export type SessionRef = { machineId: string; sessionId: string };
 export type ShareItem = { kind: 'text' | 'file'; name: string; mime: string; size: number; text?: string };
+/** 页面铺到屏幕边缘时，四边各要避开多少；hole 是顶边上的摄像头。都是 CSS 像素，从窗口左上角量 */
+export type Edges = { top: number; right: number; bottom: number; left: number; hole?: { left: number; right: number } };
 type Empty = Record<never, never>;
 
 export type PageToApp = {
@@ -37,6 +39,7 @@ export type PageMessage = keyof PageToApp;
 export type AppToPage = {
   back: Empty;
   network: Empty;
+  edges: Edges;
   share: { id: string; items: ShareItem[] };
 };
 export type AppEventHandlers = { [E in keyof AppToPage]: (payload: AppToPage[E]) => void };

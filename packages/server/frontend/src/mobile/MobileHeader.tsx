@@ -35,7 +35,7 @@ export default function MobileHeader({ title, machineId, session, connected, pro
   }
   return <>
     <header className="mobile-header" data-terminal={!!machineId} data-expanded={expanded} style={{
-      display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0, padding: '1px 4px',
+      display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0,
       background: T.bgPanel, borderBottom: `1px solid ${T.border}`,
     }}>
       {machineId && <button className="mobile-landscape-heading" type="button" aria-expanded={expanded}

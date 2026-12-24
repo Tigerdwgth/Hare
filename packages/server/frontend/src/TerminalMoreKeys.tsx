@@ -8,10 +8,10 @@ export default function TerminalMoreKeys({ children, mobile = false }: { childre
   const T = useTheme();
   const id = useId();
   const popup = useRef<HTMLDivElement>(null);
-  const size = mobile ? 44 : 36;
   return <>
     <button type="button" popoverTarget={id} title={t('common.more')} aria-label={t('common.more')}
-      style={{ minWidth: size, minHeight: size, flexShrink: 0, cursor: 'pointer', display: 'grid',
+      className={mobile ? 'mobile-key' : undefined}
+      style={mobile ? undefined : { minWidth: 36, minHeight: 36, flexShrink: 0, cursor: 'pointer', display: 'grid',
         placeItems: 'center', color: T.termText, border: `1px solid ${T.termBorder}`,
         background: T.termPanel, borderRadius: T.radiusMd }}
       onPointerDown={event => event.preventDefault()}
@@ -22,7 +22,7 @@ export default function TerminalMoreKeys({ children, mobile = false }: { childre
         menu.style.bottom = document.documentElement.clientHeight - rect.top + 4 + 'px';
         menu.style.maxHeight = Math.max(44, rect.top - 8) + 'px';
       }}>
-      <Icon name="more" size={18} />
+      <Icon name="more" size={mobile ? 20 : 18} />
     </button>
     <div ref={popup} id={id} popover="auto" aria-label={t('common.more')}
       style={{ inset: 'auto', margin: 0, width: 'max-content', maxWidth: 'min(330px, calc(100vw - 16px))',

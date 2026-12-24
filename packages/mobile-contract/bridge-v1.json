@@ -5,6 +5,7 @@
   "shapes": {
     "ticket": { "token": "string", "username": "string" },
     "session": { "machineId": "string", "sessionId": "string" },
+    "hole": { "left": "integer", "right": "integer" },
     "shareItem": { "kind": "text|file", "name": "string", "mime": "string", "size": "integer", "text?": "string" }
   },
   "pageToApp": {
@@ -116,6 +117,10 @@
   "appToPage": {
     "back": { "payload": {}, "example": { "v": 1, "type": "back", "payload": {} } },
     "network": { "payload": {}, "example": { "v": 1, "type": "network", "payload": {} } },
+    "edges": {
+      "payload": { "top": "integer", "right": "integer", "bottom": "integer", "left": "integer", "hole?": "hole" },
+      "example": { "v": 1, "type": "edges", "payload": { "top": 48, "right": 0, "bottom": 20, "left": 0, "hole": { "left": 185, "right": 215 } } }
+    },
     "share": {
       "payload": { "id": "string", "items": "shareItem[]" },
       "example": {

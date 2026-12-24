@@ -568,3 +568,30 @@ describe('长文字', () => {
     expect(sent).toEqual([`${PASTE_START}第一行\r第二行${PASTE_END}`, '\r']);
   });
 });
+
+// AGY：Alt+M 发出的消息不排队。Mac 上 Option+M 打出来的字是 µ，所以按键位认
+describe('AGY 的 Alt+M', () => {
+  const session = harness => ({ skillContext: { harness, machineId: 'workbox', sessionId: 'notes', supportsSkills: false } });
+  const altM = { code: 'KeyM', altKey: true };
+
+  test('发出框里的内容，结尾是 Alt+M 而不是回车', () => {
+    const { input, ref } = render(session('agy'));
+    input.value = 'stop, use the other file';
+    expect(key(input, 'µ', altM).defaultPrevented).toBe(true);
+    expect(sent).toEqual(['stop, use the other file', '\x1bm']);
+    expect(input.value).toBe('');
+    sent.length = 0;
+    input.value = 'again';
+    act(() => ref.current.sendNow());
+    expect(sent).toEqual(['again', '\x1bm']);
+  });
+
+  test('别的会话里、或者还按着别的修饰键时，照常打字', () => {
+    const { input } = render(session('claude'));
+    input.value = 'x';
+    expect(key(input, 'µ', altM).defaultPrevented).toBe(false);
+    render(session('agy'));
+    expect(key(input, 'Â', { ...altM, shiftKey: true }).defaultPrevented).toBe(false);
+    expect(sent).toEqual([]);
+  });
+});
