@@ -1,10 +1,23 @@
 import XCTest
+@testable import Hare
 
 final class LocalizationTests: XCTestCase {
   func testInterfaceIsInEnglishAndChinese() throws {
     try assertText("add.title", ["en": "Add a server", "zh-Hans": "添加服务器"])
+    try assertTheSameKeysInBothLanguages(of: .main)
+  }
+
+  func testTheShareExtensionIsInEnglishAndChinese() throws {
+    let plugIns = try XCTUnwrap(Bundle.main.builtInPlugInsURL)
+    let bundle = try XCTUnwrap(Bundle(url: plugIns.appending(path: "ShareExtension.appex")))
+    try assertText("share.saved", ["en": "Saved", "zh-Hans": "已保存"], in: bundle)
+    try assertTheSameKeysInBothLanguages(of: bundle)
+    XCTAssertEqual(bundle.infoDictionary?["HareAppGroup"] as? String, ShareGroup.name)
+  }
+
+  private func assertTheSameKeysInBothLanguages(of bundle: Bundle) throws {
     let keys = try ["en", "zh-Hans"].map { language in
-      let path = try XCTUnwrap(Bundle.main.path(forResource: "Localizable", ofType: "strings", inDirectory: nil, forLocalization: language), language)
+      let path = try XCTUnwrap(bundle.path(forResource: "Localizable", ofType: "strings", inDirectory: nil, forLocalization: language), language)
       return try XCTUnwrap(NSDictionary(contentsOfFile: path)?.allKeys as? [String], language).sorted()
     }
     XCTAssertEqual(keys[0], keys[1])
@@ -22,9 +35,9 @@ final class LocalizationTests: XCTestCase {
     }
   }
 
-  private func assertText(_ key: String, table: String? = nil, _ expected: [String: String]) throws {
+  private func assertText(_ key: String, table: String? = nil, _ expected: [String: String], in bundle: Bundle = .main) throws {
     for (language, text) in expected {
-      let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"), language)
+      let path = try XCTUnwrap(bundle.path(forResource: language, ofType: "lproj"), language)
       XCTAssertEqual(Bundle(path: path)?.localizedString(forKey: key, value: nil, table: table), text)
     }
   }

@@ -51,6 +51,9 @@ final class TicketVaultTests: XCTestCase {
     XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, &found), errSecSuccess)
     let item = try XCTUnwrap(found as? [String: Any])
     XCTAssertEqual(item[kSecAttrAccessible as String] as? String, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+    // An App Group also is a place in the Keychain, one the share extension could read.
+    XCTAssertNotEqual(item[kSecAttrAccessGroup as String] as? String, ShareGroup.name)
+    XCTAssertNotNil(item[kSecAttrAccessGroup as String])
     XCTAssertEqual(item[kSecAttrSynchronizable as String] as? Bool ?? false, false)
   }
 }

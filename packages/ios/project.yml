@@ -24,8 +24,9 @@ targets:
   Hare:
     type: application
     platform: iOS
-    sources: [Hare]
+    sources: [Hare, Shared]
     dependencies:
+      - target: ShareExtension
       # 与菜单栏共用的登录票存取
       - package: HareMenuBar
         product: HareTicketStore
@@ -33,7 +34,20 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(HARE_BUNDLE_ID)$(HARE_BUNDLE_SUFFIX)
         INFOPLIST_FILE: Hare/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/Hare.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  # 在别的 app 的分享面板里出现。只往 App Group 里存东西，不链登录票的代码
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    sources: [ShareExtension, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(HARE_BUNDLE_ID)$(HARE_BUNDLE_SUFFIX).share
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/Hare.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
 
   # 跑在 app 进程里：用的是 app 自己的 Info.plist（ATS 规则）和正式的网页与桥代码
   HareTests:
