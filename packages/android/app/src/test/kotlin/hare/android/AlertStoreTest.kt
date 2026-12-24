@@ -60,7 +60,7 @@ class AlertStoreTest {
         // The notifications of the old record are gone from the shade.
         val item = PendingItem(session, PendingKind.ASK, 5, "title", "body")
         val news = PendingItem(session, PendingKind.PERMISSION, 6, "title", "body")
-        val outcome = checkNotNull(alerts.read("b")).withShade(emptySet()).next(listOf(item, news), now = 100_000, sameConnection = false, viewed = null)
+        val outcome = checkNotNull(alerts.read("b")).withShade(emptySet()).next(listOf(item, news), now = 100_000, sameConnection = false, viewed = null, room = 10)
         assertEquals(listOf(AlertPost(item, quiet = true), AlertPost(news, quiet = false)), outcome.posts)
 
         alerts.update("c") { record.copy(heardAt = 9) }

@@ -2,6 +2,8 @@ package hare.android
 
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The rules of docs/notifications.md, section 7.2, one list after the other. */
@@ -15,12 +17,20 @@ class AlertRecordTest {
     private fun ask(at: Long, session: SessionRef = notes) = PendingItem(session, PendingKind.ASK, at, "title", "body")
     private fun done(at: Long, session: SessionRef = notes) = PendingItem(session, PendingKind.DONE, at, "title", "body")
 
-    /** The next list, a minute later unless said otherwise. Returns what is shown, with a `~` in front of quiet ones. */
-    private fun list(vararg items: PendingItem, after: Long = 60, sameConnection: Boolean = true, viewed: SessionRef? = null, blocked: Set<PendingKind> = emptySet()): List<String> {
+    private var changed = false
+
+    /** The next list, a minute later unless said otherwise. Returns what is shown, with a `~` in front of quiet ones and brackets around those only the summary shows. */
+    private fun list(
+        vararg items: PendingItem, after: Long = 60, sameConnection: Boolean = true, viewed: SessionRef? = null, room: Int = 10, blocked: Set<PendingKind> = emptySet(),
+    ): List<String> {
         now += after * 1000
-        val outcome = record.next(items.toList(), now, sameConnection, viewed, blocked)
+        val outcome = record.next(items.toList(), now, sameConnection, viewed, room, blocked)
         record = outcome.record
-        return outcome.posts.map { (if (it.quiet) "~" else "") + it.item.session.sessionId + " " + it.item.kind.wire }
+        changed = outcome.changed
+        return outcome.posts.map { post ->
+            val name = post.item.session.sessionId + " " + post.item.kind.wire
+            (if (post.quiet) "~" else "") + if (post.own) name else "($name)"
+        }
     }
 
     private val none = emptyList<String>()
@@ -150,6 +160,109 @@ class AlertRecordTest {
         assertEquals("a question behind which it had finished before", none, list(done(3), permission(8, build), blocked = setOf(PendingKind.PERMISSION)))
     }
 
+    private fun session(name: Any) = SessionRef("workbox", "$name")
+
+    /** The names of the sessions with a notification of their own. */
+    private fun posted(of: AlertRecord = record) = of.seen.filterValues { it.posted }.keys.map { it.substringAfterLast(':') }.toSet()
+
+    private fun summarized(of: AlertRecord = record) = of.seen.filterValues { it.summarized }.keys.map { it.substringAfterLast(':') }.toSet()
+
+    @Test
+    fun whenThereIsNoRoomForAllTheMostUrgentAndThenTheNewestStay() {
+        list(room = 3)
+        assertEquals(listOf("a done", "b done", "c ask"), list(done(1, session("a")), done(2, session("b")), ask(3, session("c")), room = 3))
+        assertEquals(
+            "one that asks for permission takes the place of the oldest that finished", listOf("d permission"),
+            list(done(1, session("a")), done(2, session("b")), ask(3, session("c")), permission(1, session("d")), room = 3),
+        )
+        assertEquals(setOf("b", "c", "d"), posted())
+        assertEquals(setOf("a"), summarized())
+        val all = arrayOf(done(1, session("a")), done(2, session("b")), ask(3, session("c")), permission(1, session("d")), done(0, session("e")))
+        assertEquals("an older one that finished gets no notification, but it is heard", listOf("(e done)"), list(*all, room = 3))
+        assertEquals(none, list(*all, room = 3))
+        assertFalse(changed)
+        assertEquals("a restart", listOf("~b done", "~c ask", "~d permission"), run { emptyShade(); list(*all, sameConnection = false, room = 3) })
+        assertTrue("the summary is made again as well", changed)
+
+        assertEquals("room again", listOf("~a done"), list(done(1, session("a")), done(2, session("b")), ask(3, session("c")), done(0, session("e")), room = 3))
+        assertEquals(setOf("e"), summarized())
+        assertEquals("another server went", listOf("~e done"), list(done(1, session("a")), done(2, session("b")), ask(3, session("c")), done(0, session("e"))))
+        assertEquals("another server came", none, list(done(1, session("a")), done(2, session("b")), ask(3, session("c")), done(0, session("e")), room = 2))
+        assertEquals(setOf("b", "c"), posted())
+        assertEquals(setOf("a", "e"), summarized())
+        list(done(1, session("a")), done(2, session("b")), ask(3, session("c")), room = 2)
+        assertTrue("the summary counts one less", changed)
+    }
+
+    @Test
+    fun oneNotificationDoesNotHideThatThereAreMore() {
+        list(room = 1)
+        assertEquals(listOf("a ask"), list(ask(1, session("a")), room = 1))
+        assertEquals("the summary stands for both", listOf("(b ask)"), list(ask(1, session("a")), ask(2, session("b")), room = 1))
+        assertEquals(emptySet<String>(), posted())
+        assertEquals(listOf("~b ask"), list(ask(2, session("b")), room = 1))
+        assertEquals("no room at all", listOf("(c ask)"), list(ask(2, session("b")), ask(3, session("c")), room = 0))
+        assertEquals(setOf("b", "c"), summarized())
+    }
+
+    @Test
+    fun whatTheSummaryNamedGoesWithItWhenTheUserDealsWithIt() {
+        val all = arrayOf(permission(1, session("a")), permission(2, session("b")), permission(3, session("c")), ask(4, session("d")))
+        val asks = setOf(PendingKind.ASK)
+        list(room = 2)
+        list(*all, room = 2, blocked = asks)
+        assertEquals(setOf("a"), summarized())
+        val before = record
+        record = before.dismissed(permission(3, session("c")).key)
+        assertEquals("one was swiped away", listOf("~a permission"), list(*all, room = 2, blocked = asks))
+        assertEquals(setOf("a", "b"), posted())
+        record = before.opened(null)
+        assertEquals("the phone did not let that one through, so the user has not seen it", listOf("~d ask"), list(*all, room = 2))
+        assertTrue(changed)
+        assertEquals(setOf("d"), posted())
+        assertEquals("the next one counts", listOf("a permission"), list(permission(9, session("a")), room = 2))
+    }
+
+    @Test
+    fun aRecordFromBeforeThereWasALimitIsRead() {
+        val old = """{"username":"alice","heardAt":1,"started":true,"listed":["ask workbox::a"],"seen":{"ask workbox::a":{"at":1,"listedAt":1,"wanted":true,"posted":true}}}"""
+        record = Json.decodeFromString(old)
+        assertEquals(none, list(ask(1, session("a"))))
+        assertEquals(setOf("a"), posted())
+    }
+
+    /** What Android 10 lets an app show. It counts a notification that is being changed twice. */
+    @Test
+    fun allServersTogetherStayBelowTheLimitOfAndroid() {
+        assertEquals(listOf(10, 6, 4, 3, 2, 2, 1, 1, 1, 1, 0), (1..11).map(::noticeRoom))
+        for (servers in 1..21) {
+            val room = noticeRoom(servers)
+            val full = servers * (room + 1)
+            val service = 1
+            val test = 1
+            val madeByAndroid = 1
+            assertTrue("$servers servers", full + service + test + madeByAndroid + (room + 1) <= 25)
+        }
+    }
+
+    /** One server lists far more than Android shows. It can fill only its own part. */
+    @Test
+    fun aServerWithManyWaitingSessionsLeavesRoomForAnother() {
+        val room = noticeRoom(2)
+        var flood = AlertRecord("alice", heardAt = 0, started = true)
+        for (round in 1L..5) {
+            val outcome = flood.next((1..200).map { permission(round * 1000 + it, session("$round-$it")) }, now, sameConnection = true, viewed = null, room = room)
+            flood = outcome.record
+            assertEquals(room, outcome.posts.count { it.own })
+            assertEquals((201 - room..200).map { "$round-$it" }.toSet(), posted(flood))
+            assertEquals("one sound, that of the summary", Sound(PendingKind.PERMISSION, null), Sound.of(outcome.posts) { true })
+        }
+        list(room = room)
+        assertEquals(listOf("notes permission"), list(permission(5), room = room))
+        assertEquals(setOf("notes"), posted())
+        assertTrue(posted(flood).size + posted().size <= 2 * room)
+    }
+
     private fun sound(vararg posts: AlertPost, silent: Set<PendingKind> = emptySet()) = Sound.of(posts.toList()) { it !in silent }
 
     @Test
@@ -163,6 +276,9 @@ class AlertRecordTest {
         val silent = setOf(PendingKind.PERMISSION)
         assertEquals("the only one that can be heard", Sound(PendingKind.ASK, ask(2, build)), sound(loud(permission(1)), loud(ask(2, build)), silent = silent))
         assertEquals(null, sound(loud(permission(1)), loud(permission(1, build)), silent = silent))
+        val summarized = AlertPost(done(3, build), quiet = false, own = false)
+        assertEquals("without a notification of its own the summary sounds for it", Sound(PendingKind.DONE, null), sound(summarized))
+        assertEquals(null, sound(summarized.copy(quiet = true)))
     }
 
     @Test
