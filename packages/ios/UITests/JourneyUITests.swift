@@ -77,10 +77,10 @@ final class JourneyUITests: HareUITestCase {
   func testTheScreenTurns() throws {
     _ = try startInTheSession()
     XCUIDevice.shared.orientation = .landscapeLeft
-    let isWide = XCTNSPredicateExpectation(predicate: NSPredicate { [app] _, _ in MainActor.assumeIsolated { app.frame.width > app.frame.height } }, object: nil)
-    XCTAssertEqual(XCTWaiter.wait(for: [isWide], timeout: patience), .completed)
-    assertAppears(composer)
-    XCTAssertGreaterThan(composer.frame.width, app.frame.height * 0.6, "the page did not turn with the screen")
+    // The page's own button at the right end of its header is beyond what a phone held upright shows.
+    let more = web.buttons["More"].firstMatch
+    let isWide = XCTNSPredicateExpectation(predicate: NSPredicate { [app] _, _ in MainActor.assumeIsolated { more.frame.minX > app.frame.height } }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [isWide], timeout: patience), .completed, "the page did not turn with the screen: \(more.frame) in \(app.frame)")
     XCTAssertTrue(app.frame.contains(composer.frame), "\(composer.frame) is outside \(app.frame)")
     screenshot("landscape")
     XCUIDevice.shared.orientation = .portrait
@@ -128,8 +128,7 @@ final class JourneyUITests: HareUITestCase {
     launch()
     assertAppears(app.textFields["server-address"])
     app.open(try XCTUnwrap(URL(string: "hare://add?url=\(relay.redirectOrigin)/m")))
-    let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", relay.redirectOrigin), object: app.textFields["server-address"])
-    XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: patience), .completed)
+    assert(app.textFields["server-address"], "value == %@", relay.redirectOrigin)
     XCTAssertFalse(web.exists)
     app.buttons["connect"].tap()
     assertAppears(text(startingWith: "The server sends you on to \(relay.origin)"))

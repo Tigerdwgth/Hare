@@ -23,9 +23,9 @@ class HareUITestCase: XCTestCase {
     assertAppears(field)
     // Behind the old text: a tap on it would put the cursor in the middle.
     field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+    assertAppears(app.keyboards.firstMatch)
     field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + address)
-    let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", address), object: field)
-    XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: patience), .completed, "the field holds \(String(describing: field.value))")
+    assert(field, "value == %@", address)
     field.typeText("\n")
   }
 
@@ -56,7 +56,11 @@ class HareUITestCase: XCTestCase {
   /// Types a command that writes `text` into a file, sends it, and looks for the file: what the terminal shows is hidden
   /// from the accessibility tree.
   func run(writing text: String, to file: String, on relay: LiveRelay) throws {
-    type("echo \(text) > \(file)", into: composer)
+    // It takes nothing while the page connects again.
+    assert(composer, "placeholderValue == %@", "Type here, Enter to send")
+    let command = "echo \(text) > \(file)"
+    type(command, into: composer)
+    assert(composer, "value == %@", command)
     send.tap()
     var content = ""
     for _ in 0..<30 {
@@ -98,6 +102,11 @@ class HareUITestCase: XCTestCase {
 
   func assertGoes(_ element: XCUIElement, line: UInt = #line) {
     XCTAssertTrue(element.waitForNonExistence(timeout: patience), app.debugDescription, line: line)
+  }
+
+  func assert(_ element: XCUIElement, _ format: String, _ value: String, line: UInt = #line) {
+    let isTrue = XCTNSPredicateExpectation(predicate: NSPredicate(format: format, value), object: element)
+    XCTAssertEqual(XCTWaiter.wait(for: [isTrue], timeout: patience), .completed, "\(format) \(value): \(element.debugDescription)", line: line)
   }
 
   func text(startingWith text: String) -> XCUIElement {
