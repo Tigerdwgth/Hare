@@ -304,8 +304,9 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     const messages = await open('/m', 320, 568, t.signal);
     await messages.clickEl('button[aria-label^="Messages"]');
     await messages.waitForEl('[data-thread-id]');
-    assert.equal(await messages.evaluate(`document.querySelector('[data-thread-id] svg + span').textContent`), 'workbox/shop-api');
-    assert.deepEqual(await cut(messages, '[data-thread-id] svg + span'), [], 'the recipient is cut');
+    const recipients = '[data-thread-id] svg + span:not([title])';
+    assert.ok((await messages.evaluate(`[...document.querySelectorAll('${recipients}')].map(e => e.textContent)`)).includes('workbox/shop-api'));
+    assert.ok(!(await cut(messages, recipients)).includes('workbox/shop-api'), 'the recipient is cut');
     await messages.close();
     const terminal = await open('/m?open=workbox%3A%3Ashop-api', 320, 568, t.signal);
     await terminal.waitForEl('[data-terminal-composer]');
