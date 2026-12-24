@@ -128,7 +128,7 @@ final class JourneyUITests: HareUITestCase {
     launch()
     assertAppears(app.textFields["server-address"])
     app.open(try XCTUnwrap(URL(string: "hare://add?url=\(relay.redirectOrigin)/m")))
-    assert(app.textFields["server-address"], "value == %@", relay.redirectOrigin)
+    XCTAssertTrue(becomes(app.textFields["server-address"], "value == %@", relay.redirectOrigin))
     XCTAssertFalse(web.exists)
     app.buttons["connect"].tap()
     assertAppears(text(startingWith: "The server sends you on to \(relay.origin)"))

@@ -25,7 +25,7 @@ class HareUITestCase: XCTestCase {
     field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
     assertAppears(app.keyboards.firstMatch)
     field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + address)
-    assert(field, "value == %@", address)
+    XCTAssertTrue(becomes(field, "value == %@", address), field.debugDescription)
     field.typeText("\n")
   }
 
@@ -56,11 +56,15 @@ class HareUITestCase: XCTestCase {
   /// Types a command that writes `text` into a file, sends it, and looks for the file: what the terminal shows is hidden
   /// from the accessibility tree.
   func run(writing text: String, to file: String, on relay: LiveRelay) throws {
-    // It takes nothing while the page connects again.
-    assert(composer, "placeholderValue == %@", "Type here, Enter to send")
     let command = "echo \(text) > \(file)"
-    type(command, into: composer)
-    assert(composer, "value == %@", command)
+    // The box takes nothing while the page connects again, and the page may only just be noticing that it has to.
+    for _ in 0..<3 {
+      XCTAssertTrue(becomes(composer, "placeholderValue == %@ OR value == %@", "Type here, Enter to send"), composer.debugDescription)
+      type(command, into: composer)
+      if becomes(composer, "value == %@", command, within: 10) { break }
+      type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: command.count), into: composer)
+    }
+    XCTAssertEqual(composer.value as? String, command)
     send.tap()
     var content = ""
     for _ in 0..<30 {
@@ -104,9 +108,11 @@ class HareUITestCase: XCTestCase {
     XCTAssertTrue(element.waitForNonExistence(timeout: patience), app.debugDescription, line: line)
   }
 
-  func assert(_ element: XCUIElement, _ format: String, _ value: String, line: UInt = #line) {
-    let isTrue = XCTNSPredicateExpectation(predicate: NSPredicate(format: format, value), object: element)
-    XCTAssertEqual(XCTWaiter.wait(for: [isTrue], timeout: patience), .completed, "\(format) \(value): \(element.debugDescription)", line: line)
+  /// Whether `format` gets true of the element, with `value` for each of its places.
+  func becomes(_ element: XCUIElement, _ format: String, _ value: String, within time: TimeInterval? = nil) -> Bool {
+    let places = format.components(separatedBy: "%@").count - 1
+    let predicate = NSPredicate(format: format, argumentArray: Array(repeating: value, count: places))
+    return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)], timeout: time ?? patience) == .completed
   }
 
   func text(startingWith text: String) -> XCUIElement {
