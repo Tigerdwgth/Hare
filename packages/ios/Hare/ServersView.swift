@@ -50,7 +50,7 @@ struct ServersView: View {
     VStack(alignment: .leading, spacing: 2) {
       Text(verbatim: server.name).font(.headline).foregroundStyle(Color.primary)
       if let username = server.username { Text(verbatim: username).foregroundStyle(Color.primary) }
-      Text(verbatim: server.current.text).font(.subheadline).foregroundStyle(.secondary)
+      Text(verbatim: server.current.text).font(.subheadline).foregroundStyle(Color.secondary)
       if server.id == model.page?.server.id { Text("server.open").font(.subheadline).foregroundStyle(.tint) }
     }
   }

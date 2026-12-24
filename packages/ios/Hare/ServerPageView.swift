@@ -27,6 +27,8 @@ struct ServerPageView: View {
       WebViewHost(webView: page.webView)
         .ignoresSafeArea(edges: page.needsBar ? [.horizontal, .bottom] : .all)
     }
+    // Behind the bar, up to the top of the screen.
+    .background(Color(uiColor: page.appearance?.background ?? .systemBackground))
     .overlay {
       // An address nobody answers on takes a minute to fail, so there is a way out meanwhile.
       if page.phase == .loading {
