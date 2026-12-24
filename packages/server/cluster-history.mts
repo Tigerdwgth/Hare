@@ -107,6 +107,7 @@ export function compareHistory(x: History, y: History, cfg: ClusterConfig, ranke
   if (!sy.extra && !sy.tail.length) return 1;
   const [mx, my] = [written(sx), written(sy)];
   const long = mx > 2 * my ? sx : my > 2 * mx ? sy : null;
+  // 只为旧版主：旧版都没有了，unmeasured、upgraded（standing 里也用）和 Side 的 root 一起删
   const unmeasured = !!sx.root.old && sx.tail.length > 0 && sy.tail.length > 0;
   if (long && (!unmeasured || upgraded(long))) return mx - my;
   const rank = (h: History) => { const at = rankOf(cfg, h.at(-1)!.by); return at < 0 ? Infinity : at; };
