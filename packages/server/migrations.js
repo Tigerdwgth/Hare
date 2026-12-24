@@ -25,7 +25,7 @@ const path = require('node:path');
 const owners = require('./session-owners');
 const { createAppendLog } = require('./append-log');
 const { AgentError, effectiveOwner, isSharedAccount, canReach, sessionIdOf } = require('./agent-identity');
-const { rankMachines, AGENT_KINDS } = require('./placement');
+const { rankMachines, note, AGENT_KINDS } = require('./placement');
 const { orchestrationSettings } = require('./auth');
 const { MIGRATE_CAPABILITY: CAPABILITY, tmuxNameToSessionId } = require('../../lib/messaging/protocol');
 
@@ -205,8 +205,8 @@ class AgentMigrations {
   }
 
   _targetRestriction(who, machineId, mine) {
-    if (!mine && !who.admin) return '不是你的机器（你在上面没有会话，也不是它的默认主人）';
-    if (isSharedAccount(this.relay, machineId)) return '共用账号机器（上面有多个人的会话），不能当迁移目标';
+    if (!mine && !who.admin) return ['不是你的机器（你在上面没有会话，也不是它的默认主人）', 'place_machine_not_yours'];
+    if (isSharedAccount(this.relay, machineId)) return ['共用账号机器（上面有多个人的会话），不能当迁移目标', 'place_machine_shared'];
     return null;
   }
 
@@ -249,11 +249,11 @@ class AgentMigrations {
       source: { agentVersion: src?.stats?.agents?.[entry.agent] || null },
     });
     for (const c of ranked) {
-      if (!this.relay.machines.get(c.machineId).sessionsKnown) c.blockers.push('目标机还没有上报会话列表');
+      if (!this.relay.machines.get(c.machineId).sessionsKnown) note(c, 'blocker', '目标机还没有上报会话列表', 'place_sessions_unknown');
       // 不是「我的机器」：普通用户不能选（灰显并注明），管理员可以（界面上二次确认）
       c.mine = mineSet.has(c.machineId);
       const restriction = this._targetRestriction(who, c.machineId, c.mine);
-      if (restriction) c.blockers.push(restriction);
+      if (restriction) note(c, 'blocker', ...restriction);
     }
     return ranked.sort((a, b) => (!!a.blockers.length - !!b.blockers.length));
   }
@@ -286,13 +286,12 @@ class AgentMigrations {
     this._event(m, 'planning', `${who.name} 发起：${refText(m.source)} → ${target}`);
     this.records.set(m.id, m);
     const cand = ranked.find(c => c.machineId === target);
-    const relayBlockers = [];
-    if (!this.relay.machines.has(target)) relayBlockers.push(`目标机 ${target} 不在线`);
-    else if (!cand) relayBlockers.push(`${target} 不能当迁移目标`);
-    else relayBlockers.push(...cand.blockers);
-    if (relayBlockers.length) {
-      m.plan = { blockers: relayBlockers, warnings: [], files: [], totalBytes: 0 };
-      this._setState(m, 'blocked', relayBlockers.join('；'));
+    const refused = cand ?? { blockers: [], blockerCodes: [] };
+    if (!this.relay.machines.has(target)) note(refused, 'blocker', `目标机 ${target} 不在线`, 'place_offline');
+    else if (!cand) note(refused, 'blocker', `${target} 不能当迁移目标`, 'place_not_a_target');
+    if (refused.blockers.length) {
+      m.plan = { blockers: refused.blockers, blockerCodes: refused.blockerCodes, warnings: [], files: [], totalBytes: 0 };
+      this._setState(m, 'blocked', refused.blockers.join('；'));
       return m;
     }
     this._save(m);
@@ -354,7 +353,7 @@ class AgentMigrations {
     if (!target) throw new AgentError('offline', `目标机 ${m.target.machineId} 不在线`);
     if (target.blockers.length) {
       const restriction = this._targetRestriction(who, target.machineId, target.mine);
-      if (restriction) throw new AgentError('denied', restriction);
+      if (restriction) throw new AgentError('denied', restriction[0]);
       throw new AgentError('no_target', target.blockers.join('；'));
     }
     return entry;

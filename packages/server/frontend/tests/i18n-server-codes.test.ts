@@ -29,6 +29,9 @@ function serverCodes(): Set<string> {
       if (!PROTOCOL_CODES.has(m[1])) codes.add(m[1]);
     }
   }
+  for (const file of ['placement.js', 'migrations.js', 'agent-tasks.js']) {
+    for (const m of read(file).matchAll(/'(place_[a-z_]+)'/g)) codes.add(m[1]);
+  }
   for (const m of read('worker-spawns.mts').matchAll(/\bcode: '([a-z_]+)'/g)) codes.add(m[1]);
   return codes;
 }

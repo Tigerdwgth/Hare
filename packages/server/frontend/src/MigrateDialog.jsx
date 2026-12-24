@@ -9,6 +9,7 @@ import {
   migrationRefLabel, migrationErrorText, orderMigrationCandidates, recommendedCandidate,
 } from './migrations';
 import { useT } from './i18n/react';
+import { describeNotes } from './i18n/server-notes';
 import { Icon } from './icons';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -68,13 +69,13 @@ function CandidateList({ candidates, onPick, preselected }) {
   return (
     <div role="listbox" aria-label={t('migrate.targetMachines')} style={{ border: `1px solid ${T.border}`, borderRadius: T.radiusSm, overflow: 'hidden' }}>
       {list.map((c, i) => {
-        const blocked = c.blockers?.length > 0;
+        const blockers = describeNotes(c.blockers, c.blockerCodes), blocked = blockers.length > 0;
         return (
           <button
             key={c.machineId} type="button" className="migrate-candidate" data-machine={c.machineId}
             disabled={blocked} onClick={() => onPick(c.machineId)}
             aria-pressed={preselected ? c.machineId === preselected : undefined}
-            title={blocked ? t('migrate.cannotMigrateTo', { reasons: c.blockers.join(t('tasks.reasonSeparator')) }) : c.machineId}
+            title={blocked ? t('migrate.cannotMigrateTo', { reasons: blockers.join(t('tasks.reasonSeparator')) }) : c.machineId}
             style={{
               display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '2px', width: '100%', textAlign: 'left',
               padding: '7px 10px', background: c.machineId === preselected ? T.accentDim : 'none', border: 'none', borderTop: i ? `1px solid ${T.border}` : 'none',
@@ -87,8 +88,8 @@ function CandidateList({ candidates, onPick, preselected }) {
               <span style={{ flex: 1 }} />
               <span style={{ color: T.textMuted, fontSize: T.fontCaption }}>{t('migrate.score', { score: Math.round(c.score ?? 0) })}</span>
             </span>
-            {c.reasons?.length > 0 && <span className="migrate-candidate-reasons" style={{ fontSize: T.fontCaption, color: T.textSecondary }}>{c.reasons.join(' · ')}</span>}
-            {blocked && <span className="migrate-candidate-blockers" style={{ fontSize: T.fontCaption, color: T.danger }}>{c.blockers.join(' · ')}</span>}
+            {c.reasons?.length > 0 && <span className="migrate-candidate-reasons" style={{ fontSize: T.fontCaption, color: T.textSecondary }}>{describeNotes(c.reasons, c.reasonCodes).join(' · ')}</span>}
+            {blocked && <span className="migrate-candidate-blockers" style={{ fontSize: T.fontCaption, color: T.danger }}>{blockers.join(' · ')}</span>}
           </button>
         );
       })}
@@ -160,7 +161,7 @@ function PlanView({ migration }) {
       <FileTable files={plan.files || []} totalBytes={plan.totalBytes} />
       {plan.warnings?.length > 0 && <Section title={t('migrate.sectionWarnings')}><Notes items={plan.warnings} tone="warning" className="migrate-warnings" label={t('migrate.warningsLabel')} /></Section>}
       {plan.blockers?.length > 0 && (
-        <Section title={t('migrate.sectionBlockers')}><Notes items={plan.blockers} tone="danger" className="migrate-blockers" label={t('migrate.sectionBlockers')} /></Section>
+        <Section title={t('migrate.sectionBlockers')}><Notes items={describeNotes(plan.blockers, plan.blockerCodes)} tone="danger" className="migrate-blockers" label={t('migrate.sectionBlockers')} /></Section>
       )}
       {!plan.blockers?.length && migration.state === 'planned' && (
         <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{t('migrate.confirmHint')}</div>

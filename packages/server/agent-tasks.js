@@ -20,7 +20,7 @@ const { newId } = require('./session-messages');
 const {
   createTaskStore, summary, full, workerKey, TERMINAL, PRIORITIES, STATUSES, MAX_TITLE, MAX_TEXT,
 } = require('./task-store');
-const { rankSessions, rankMachines, pathRelation, AGENT_KINDS, PURPOSES } = require('./placement');
+const { rankSessions, rankMachines, note, withoutCodes, pathRelation, AGENT_KINDS, PURPOSES } = require('./placement');
 const projectFolders = require('./session-folders.mts');
 
 const TASKS_CAPABILITY = 'tasks/1';
@@ -667,7 +667,8 @@ class AgentTasks {
       case 'agent_task_suggest': {
         const t = msg.id != null ? this._agentTask(caller, msg.id) : null;
         const req = t ? t.requirements : cleanRequirements(msg.requirements);
-        return this._suggest(caller.principal, req, (m, s) => canReach(caller, m, s), true, t);
+        const { sessions, machines } = this._suggest(caller.principal, req, (m, s) => canReach(caller, m, s), true, t);
+        return { sessions: withoutCodes(sessions), machines: withoutCodes(machines) };
       }
       case 'agent_task_worker': {
         if (typeof msg.on !== 'boolean') throw bad('on 必须是 true / false');
@@ -680,7 +681,7 @@ class AgentTasks {
       case 'agent_suggest_target': {
         if (!PURPOSES.has(msg.purpose)) throw bad(`purpose 只能是 ${[...PURPOSES].join(' / ')}`);
         const req = cleanRequirements(msg.requirements);
-        return { machines: this._rankMachines(caller.principal, msg.purpose, req, (m, s) => canReach(caller, m, s), true),
+        return { machines: withoutCodes(this._rankMachines(caller.principal, msg.purpose, req, (m, s) => canReach(caller, m, s), true)),
           ...(msg.purpose === 'migrate' ? { rebalanceSuggestions: this.relay._migrations.agentSuggestions(caller) } : {}) };
       }
       default: throw bad(`未知请求 ${msg.type}`);
@@ -923,7 +924,7 @@ class AgentTasks {
     const sessions = this._sessionInputs((m, s, entry) => canSee(m, s, entry) && (!task || this.inProject(task, m, s, entry)));
     const machines = this._rankMachines(principal, 'task', requirements, canSee, mineOnly);
     if (dirs) {
-      for (const c of machines) if (!dirs.has(c.machineId)) c.blockers.push('不在这个任务的项目里');
+      for (const c of machines) if (!dirs.has(c.machineId)) note(c, 'blocker', '不在这个任务的项目里', 'place_not_in_project');
       machines.sort((x, y) => Number(x.blockers.length > 0) - Number(y.blockers.length > 0));
     }
     return { sessions: rankSessions({ sessions, requirements, principal, now: this.now() }), machines };
