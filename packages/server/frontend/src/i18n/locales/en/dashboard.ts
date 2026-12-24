@@ -61,6 +61,7 @@ const en: DomainShape<typeof zh> = {
 
   emptyTitle: 'Select or start a session',
   emptyHint: 'Choose a session on the left or start one from Files',
+  emptyHintTabs: 'Choose a session from the tabs above',
 
   newBuild: 'A new version of the frontend is live',
   notConnected: 'Not connected to the server yet. Try again in a moment',

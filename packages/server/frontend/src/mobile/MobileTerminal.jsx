@@ -22,6 +22,7 @@ import TerminalComposer from '../TerminalComposer';
 import { createDraftStore } from '../composer-drafts';
 import { useDelivery } from '../native/share';
 import MobileKeyBar from './MobileKeyBar';
+import { blurWhenKeyboardCloses } from './keyboard-focus';
 import { CopySheet, PasteSheet } from './ClipboardSheets';
 import { createTouchSelection } from './terminal-touch-select';
 import { readPermissionOptions } from './permission-options';
@@ -455,6 +456,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     return () => clearInterval(timer);
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => (visible ? blurWhenKeyboardCloses() : undefined), [visible]);
+
   // 「⌨ 直连」：解开 / 压回 xterm 的隐藏 textarea。
   // 打开后按键直达 PTY（TUI 的 y/n、vim 这类逐键交互只能这么用），代价是输入法归 xterm 管。
   useEffect(() => {
@@ -537,11 +540,11 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         )}
       </div>
 
-      <div className="mobile-terminal-dock">
-      <div className="mobile-terminal-composer" style={{
-        display: 'flex', gap: '6px', padding: '5px 8px',
-        borderTop: `1px solid ${T.termBorder}`, background: T.termBase, flexShrink: 0,
+      <div className="mobile-terminal-dock" style={{
+        '--dock': T.termPanel, '--dock-line': T.termBorder, '--dock-text': T.termText, '--dock-font': T.fontMono,
+        '--dock-accent': T.termAccent, '--dock-accent-dim': T.termAccentDim, '--dock-accent-line': T.termBorderAccent,
       }}>
+      <div className="mobile-terminal-composer">
         <TerminalComposer
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
@@ -552,7 +555,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
           placeholder={directKeyboard ? t('mobile.composerDirect') : t('mobile.composerPlaceholder')}
-          inputStyle={{ padding: '10px 12px', minHeight: 44 }}
+          inputStyle={{ padding: '10px 12px', minHeight: 44, background: T.termBase, borderRadius: T.radiusLg }}
         />
       </div>
 
@@ -564,6 +567,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         onSendText={sendText}
         onSendToProgram={sendToProgram}
         onSendLine={() => composerRef.current?.sendLine()}
+        onSendNow={() => composerRef.current?.sendNow()}
         onInsertNewline={() => composerRef.current.insertNewline()}
         onPickImage={() => fileInputRef.current?.click()}
         onScrollToBottom={scrollToBottom}

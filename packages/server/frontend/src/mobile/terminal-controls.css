@@ -5,54 +5,115 @@
   min-height: clamp(0px, var(--app-height) - 230px, 96px);
   overflow: hidden;
 }
+/* 输入框和按键是同一块面板，颜色比终端亮一点，一直铺到屏幕底边。颜色由 MobileTerminal 给。
+ * 底边留给手势条的那一段也算在按键里：手势条只有细细一条，字让到它上面就行，用不着整段空着。 */
 .mobile-terminal-dock {
+  --key-foot: calc(var(--safe-bottom) * .7);
   display: grid;
   grid-template: "composer" auto "permission" auto "keys" auto / minmax(0, 1fr);
   flex: 0 1 auto;
   min-height: 0;
+  background: var(--dock);
+  border-top: 1px solid var(--dock-line);
 }
-.mobile-terminal-composer { grid-area: composer; min-width: 0; align-items: center; }
-.mobile-terminal-keys {
-  grid-area: keys;
-  margin: 0;
-  border: 0;
+.mobile-terminal-composer {
+  grid-area: composer;
   display: flex;
   align-items: center;
-  gap: 4px;
   min-width: 0;
-  padding: 5px calc(8px + var(--safe-right)) 5px calc(8px + var(--safe-left));
+  padding: 8px calc(8px + var(--safe-right)) 2px calc(8px + var(--safe-left));
+}
+.mobile-key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  flex-shrink: 0;
+  padding: 0 10px;
+  border: 1px solid var(--dock-line);
+  border-radius: 8px;
+  background: var(--dock);
+  color: var(--dock-text);
+  font: 13px var(--dock-font);
+  font-variant-emoji: text;
+  cursor: pointer;
+  user-select: none;
+}
+.mobile-key:active { background: var(--dock-line); }
+.mobile-key:disabled { opacity: .45; }
+.mobile-key.on, .terminal-permission-answers .mobile-key {
+  border-color: var(--dock-accent-line);
+  background: var(--dock-accent-dim);
+  color: var(--dock-accent);
+}
+.mobile-terminal-keys {
+  grid-area: keys;
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0 calc(2px + var(--safe-right)) 0 calc(2px + var(--safe-left));
 }
 .mobile-key-scroll-wrap { position: relative; min-width: 0; flex: 1; }
-.mobile-key-scroll {
-  display: flex;
-  gap: 4px;
-  scrollbar-width: none;
-  overscroll-behavior-x: contain;
+.mobile-key-scroll { display: flex; scrollbar-width: none; overscroll-behavior-x: contain; }
+.mobile-key-scroll > .mobile-key, .mobile-terminal-keys > .mobile-key {
+  flex: 1 0 38px;   /* AGY 的会话多一个键：十个也要在 390px 宽的屏上一眼看全 */
+  min-width: 38px;
+  min-height: calc(48px + var(--key-foot));
+  padding: 0 0 var(--key-foot);
+  border: 0;
+  border-radius: 12px;
+  background: none;
 }
+.mobile-terminal-keys > .mobile-key { flex: 0 0 42px; }
+.mobile-key-scroll > .mobile-key:active, .mobile-terminal-keys > .mobile-key:active { background: var(--dock-line); }
+.mobile-key.sign { font-size: 18px; }
+.mobile-key.send > span {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--dock-accent-dim);
+  color: var(--dock-accent);
+}
+.mobile-key-scroll > .send-now { font-size: 12px; color: var(--dock-accent); white-space: nowrap; }
 .mobile-key-scroll-wrap.can-scroll::after {
   content: "";
   position: absolute;
   inset: 0 0 0 auto;
   width: 12px;
-  background: linear-gradient(to right, transparent, var(--key-fade));
+  background: linear-gradient(to right, transparent, var(--dock));
   pointer-events: none;
 }
 .terminal-permission-answers {
   grid-area: permission;
   display: flex;
-  gap: 4px;
-  padding: 4px calc(8px + var(--safe-right)) 4px calc(8px + var(--safe-left));
+  gap: 6px;
+  padding: 6px calc(8px + var(--safe-right)) 2px calc(8px + var(--safe-left));
   min-height: 36px;
   max-height: calc(var(--app-height) * .26);
   overflow-y: auto;
 }
+.terminal-permission-answers > .mobile-key { flex: 1; }
 .terminal-permission-answers.numbered { flex-direction: column; }
+.terminal-permission-answers.numbered > .mobile-key {
+  flex: none;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 @media (orientation: landscape) {
   .terminal-permission-answers.numbered { max-height: calc(var(--app-height) * .42); }
   .mobile-terminal-dock {
+    --key-foot: 0px;
     grid-template: "permission permission" auto "composer keys" auto / minmax(8em, 1fr) minmax(0, 1.4fr);
     padding-bottom: var(--safe-bottom);
   }
-  .mobile-terminal-keys { padding-bottom: 5px !important; padding-left: 0; }
-  .mobile-terminal-composer { padding-left: calc(8px + var(--safe-left)) !important; }
+  .mobile-terminal-composer { padding: 4px 4px 4px calc(8px + var(--safe-left)); }
+  .mobile-terminal-keys { padding-left: 0; }
 }

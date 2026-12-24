@@ -216,6 +216,56 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     await p.page.close();
   });
 
+  test('Android: the page fills the screen, its header beside the camera', async t => {
+    const app = new StandInApp('android');
+    const p = await openApp(t, app);
+    await p.load();
+    await p.signIn('alice');
+    await p.tap('notes');
+    await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('.mobile-terminal-keys')`), true));
+    const layout = () => p.page.evaluate(`(() => {
+      const box = e => { const { left, top, right, bottom } = e.getBoundingClientRect(); return { left, top, right, bottom }; };
+      const seen = s => [...document.querySelectorAll(s)].filter(e => e.checkVisibility());
+      const [header] = seen('.mobile-header'), [keys] = seen('.mobile-terminal-keys');
+      return { header: box(header), title: box(seen('.mobile-header strong')[0]), keys: box(keys),
+        parts: [...seen('.mobile-header button, .mobile-header strong, .quota-strip')].map(box),
+        keyLabels: seen('.mobile-terminal-keys button > *').map(box) };
+    })()`);
+    type Box = { left: number; top: number; right: number; bottom: number };
+    const above = (await layout()).header;
+    assert.equal(above.top, 0);
+
+    const hole = { left: 184, right: 207 };
+    await p.emit(app.event('edges', { top: 48, right: 0, bottom: 20, left: 0, hole }));
+    await p.eventually(async () => assert.equal((await layout()).header.bottom, 48));
+    const beside = await layout();
+    for (const part of beside.parts as Box[]) {
+      assert.ok(part.bottom <= 48 && (part.right <= hole.left || part.left >= hole.right), JSON.stringify(part));
+    }
+    assert.ok(beside.title.right > beside.title.left, 'the title has room');
+    assert.equal(beside.keys.bottom, 844, 'the keys reach the edge');
+    // The gesture handle is a thin line inside those 20 px; the labels stay above it
+    for (const label of beside.keyLabels as Box[]) assert.ok(label.bottom <= 844 - 14, JSON.stringify(label));
+
+    // One row, everything in sight, and each key big enough for a finger
+    const keyButtons = await p.page.evaluate(`[...document.querySelectorAll('.mobile-terminal-keys button')].filter(e => e.checkVisibility())
+      .map(e => { const { left, top, right, bottom } = e.getBoundingClientRect(); return { left, top, right, bottom }; })`) as Box[];
+    assert.equal(keyButtons.length, 9);
+    for (const key of keyButtons) {
+      assert.equal(key.top, keyButtons[0].top);
+      assert.ok(key.bottom === 844 && key.bottom - key.top >= 48 && key.right - key.left >= 40 && key.right <= 390, JSON.stringify(key));
+    }
+
+    // A notch too wide to sit beside: the header's color fills its row, the content stays below
+    await p.emit(app.event('edges', { top: 48, right: 0, bottom: 0, left: 0, hole: { left: 90, right: 300 } }));
+    await p.eventually(async () => assert.equal((await layout()).header.bottom, 48 + above.bottom));
+    const below = await layout();
+    assert.equal(below.header.top, 0);
+    assert.ok(below.title.top >= 48);
+    assert.deepEqual(app.problems, []);
+    await p.page.close();
+  });
+
   test('iOS: a ticket from the last run opens the sessions; when the password changes elsewhere the app loses it too', async t => {
     const app = new StandInApp('ios');
     app.ticket = { token: h.jwts.bob, username: 'bob' };

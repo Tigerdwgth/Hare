@@ -20,6 +20,8 @@
         --safe-bottom: env(safe-area-inset-bottom, 0px);
         --safe-left: env(safe-area-inset-left, 0px);
         --safe-right: env(safe-area-inset-right, 0px);
+        --header-top: var(--safe-top);
+        --header-height: max(46px, calc(var(--safe-top) - var(--header-top)));
       }
       @supports (height: 100dvh) {
         :root { --app-height: 100dvh; }
@@ -35,7 +37,12 @@
       [data-status-bar] { position: fixed; top: 0; left: 0; right: 0; height: var(--safe-top); z-index: 4000; background: #0a0a0f; pointer-events: none; }
       #root:has(> [role=alert]) { display: flex; flex-direction: column; }
       #root > [role=alert] { padding: calc(var(--safe-top) + 6px) 12px 6px; background: var(--hare-panel); color: var(--hare-danger); font: 13px/1.4 var(--hare-font); }
-      #root > [role=alert] ~ :is(div, main) { flex: 1; min-height: 0; height: auto !important; padding-top: 0 !important; }
+      #root > [role=alert] ~ :is(div, main) { flex: 1; min-height: 0; height: auto !important; --header-top: 0px; }
+      .mobile-header {
+        min-height: var(--safe-top);
+        padding: calc(1px + var(--header-top)) calc(4px + var(--header-right, 0px)) 1px calc(4px + var(--header-left, 0px));
+      }
+      .mobile-header-details { max-width: calc(var(--header-title, 100vw) - 4px); margin-right: auto; }
       .mobile-landscape-heading { display: none; }
       @media (orientation: landscape) and (max-height: 550px) {
         .mobile-header[data-terminal=true] .mobile-landscape-heading {
@@ -52,10 +59,10 @@
       ::-webkit-scrollbar-track { background: transparent; }
       ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 3px; }
     </style>
-    <script type="module" crossorigin src="/assets/mobile-BZciSmqG.js"></script>
+    <script type="module" crossorigin src="/assets/mobile-DlFatKJr.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/vendor-react-BkkZtiKZ.js">
-    <link rel="modulepreload" crossorigin href="/assets/shared-63gTkBn1.js">
-    <link rel="modulepreload" crossorigin href="/assets/shared-IpPkwziq.js">
+    <link rel="modulepreload" crossorigin href="/assets/shared-CzVTwQBu.js">
+    <link rel="modulepreload" crossorigin href="/assets/shared-CyH_7Tqj.js">
     <link rel="stylesheet" crossorigin href="/assets/feishu-embed-ByO3dPHj.css">
   </head>
   <body>

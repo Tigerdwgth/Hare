@@ -40,7 +40,7 @@ import { playSound, setSoundEnabled } from './sound';
 import { useSoundEnabled } from './useSoundEnabled';
 import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
-import { loadHideOthers, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
+import { loadHideOthers, loadTabsPosition, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
 import { compareMachineId } from './machine-name';
 import { mergeActiveSessions, renameListedSession, dropOfflineMachines, mergeTownSessions } from './session-merge';
 import useProjectFolders from './useProjectFolders';
@@ -68,6 +68,7 @@ import { AccountAccentSync } from './AppearanceSettings';
 import { reportSessionAction, sendOrNotify } from './session-action-feedback';
 import useMigrations from './useMigrations';
 import { useDeepLinkOpen } from './deep-link';
+import { chooseTabsPosition, useOpeningOrder, useSidebarFollowsTabs, useTabsPosition } from './session-tabs-position';
 import './sidebar.css';
 import ViewSwitcher from './ViewSwitcher';
 import RailButton from './RailButton';
@@ -109,6 +110,10 @@ const MigrateDialog = lazyPanel(() => import('./MigrateDialog'));
 const SessionDocuments = lazyPanel(loadSessionDocuments);
 const FolderProjectPanel = lazyPanel(() => import('./FolderProjectPanel'));
 const SettingsModal = lazyPanel(() => import('./SettingsModal'));
+// 终端上方的会话标签：「会话标签位置」选了顶部才用到
+const loadTabStrip = () => import('./SessionTabStrip');
+const SessionTabStrip = lazyPanel(loadTabStrip);
+if (loadTabsPosition() === 'top') prefetchChunk(loadTabStrip, true);
 
 const EMPTY_MACHINES = [];
 // 侧栏窄于这个宽度换紧凑排版（拖动侧栏时跨过它要立刻换，见 useResizable 的 breakpoints）
@@ -119,6 +124,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const T = useTheme();
   const t = useT();
   const sidebar = useResizable({ collapsedWidth: 56, breakpoints: [COMPACT_SIDEBAR_WIDTH] });
+  const tabsPosition = useTabsPosition();
+  const movingTabs = useSidebarFollowsTabs(tabsPosition, sidebar);
   const [sidebarTab, setSidebarTab] = useState('running');
   const docTabs = useDocTabs();   // 右侧面板里开着的标签，每个会话一组
   const [drafts] = useState(createDraftStore);
@@ -175,6 +182,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     notify, dismiss,
   });
   const [isMobile, setIsMobile]             = useState(() => window.innerWidth < 768);
+  const tabsOnTop = tabsPosition === 'top' && !isMobile;
   const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // 提示音开关：按浏览器记忆（见 sound.js），默认静音，想听提醒的那台自己打开
@@ -432,6 +440,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     },
   });
   function stepSession(delta) {
+    if (tabsOnTop) {
+      const at = openTerminals.indexOf(activeTerminal);
+      const next = openTerminals[at < 0 && delta < 0 ? openTerminals.length - 1 : at + delta];
+      if (next) selectTab(next);
+      return;
+    }
     showSessionList();
     const rows = visibleSessionRows();
     if (!rows.length) return;
@@ -440,6 +454,17 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (next < 0 || next >= rows.length) return;
     rows[next].scrollIntoView?.({ block: 'nearest' });
     rows[next].querySelector('.sess-name').click();
+  }
+
+  // ── 终端上方的标签（SessionTabStrip.tsx）──────────────────
+  function selectTab(term) {
+    // 切过去之后文档会铺满、盖住终端：回到并排。看的是要去的那个会话：每个会话各记开没开
+    if (docsPanel.expanded && docsPanel.isOpen(docsScope(term))) docsPanel.toggleExpanded();
+    openTerminal(term.machineId, term.sessionId, term.command, term.cwd);
+  }
+  function closeTabs(terms, keep) {
+    if (keep && terms.includes(activeTerminal)) setActive({ machineId: keep.machineId, sessionId: keep.sessionId });
+    for (const term of terms) closeTerminal(term.machineId, term.sessionId);
   }
 
   async function launchInDir(cwd, command, mid, folderId) {
@@ -460,8 +485,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 终端直连（direct-terminal.ts）：relay 会签票时才试；开发机开没开看 machine_list 里的 direct
   const directEnabled = Array.isArray(relayFeatures) && relayFeatures.includes(DIRECT_FEATURE);
   const panelScope = activeTerminal ? sessionKey(activeTerminal.machineId, activeTerminal.sessionId) : NO_SESSION;
-  const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout(
-    !activeTerminal ? NO_SESSION : showEnabled ? JSON.stringify([username,activeTerminal.machineId,activeTerminal.sessionId]) : '');
+  const docsScope = term => showEnabled ? JSON.stringify([username, term.machineId, term.sessionId]) : '';
+  const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout(activeTerminal ? docsScope(activeTerminal) : NO_SESSION);
   const docsAvailable = !!activeTerminal || !!docTabs.groups[NO_SESSION]?.tabs.length;
   // 只在终端视图里显示；窄屏放不下并排，直接铺满
   const docsShown = docsPanel.open && viewMode === 'terminal' && docsAvailable;
@@ -673,6 +698,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const compact = !isMobile && !sidebar.collapsed && sidebar.width < COMPACT_SIDEBAR_WIDTH;
   const moreActions = useRef(null);
   const toolbarActions = [
+    ...(isMobile ? [] : [{ icon: tabsOnTop ? 'panel-left' : 'panel-top', label: t(tabsOnTop ? 'sessions.tabsToLeft' : 'sessions.tabsToTop'), run: () => chooseTabsPosition(tabsOnTop ? 'left' : 'top') }]),
     { icon: 'key', label: t('dashboard.changePassword'), run: () => setShowPasswordModal(true) },
     ...(isAdmin ? [{ icon: 'user-plus', label: t('dashboard.addUser'), run: () => { setMobileMenuOpen(false); setShowAddUser(true); } }] : []),
     { icon: 'settings', label: t('dashboard.settings'), title: t('dashboard.settingsTitle'), run: () => { setMobileMenuOpen(false); setShowSettings(true); } },
@@ -695,6 +721,16 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       ...(tasks.available ? [{ key: 'tasks', icon: 'board', name: t('dashboard.viewTasks') }] : []),
     ],
     docs: { shown: docsShown, enabled: docsAvailable, onToggle: toggleDocsPanel },
+  };
+
+  const tabStrip = tabsOnTop && openTerminals.length > 0;
+  const terminalPanels = useOpeningOrder(openTerminals);
+  // 会话的右键菜单要用的：侧栏的会话行和上方的标签是同一份
+  const rowActions = {
+    token, isAdmin, selfUsername: username, projectFolders: projectFolders.folders, taskActions, migrationActions,
+    onRenameSession: renameSession, onPinSession: pinSession, onNeedsYouHidden: setNeedsYouHidden,
+    onMoveSession: projectFolders.moveSession, onPinInFolder: projectFolders.pinInFolder,
+    onViewMessages: messaging.available ? viewSessionMessages : undefined,
   };
 
   return (
@@ -751,7 +787,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           background: T.material,
           borderRight: `1px solid ${T.border}`,
           display: 'flex', flexDirection: 'column',
-          transition: sidebar.dragging ? 'none' : 'width 0.2s ease, transform 0.25s ease',
+          transition: sidebar.dragging || movingTabs ? 'none' : 'width 0.2s ease, transform 0.25s ease',
           overflow: 'hidden', position: isMobile ? 'fixed' : 'relative',
           ...(isMobile ? {
             top: 0, left: 0, bottom: 0, zIndex: 1000,
@@ -855,22 +891,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   <Icon name="folder-plus" size={14} />
                 </button>}
               </div>
-              <SessionTabs isAdmin={isAdmin} compact={compact}
+              <SessionTabs {...rowActions} compact={compact}
                 tab={sidebarTab} onTabChange={setSidebarTab}
-                token={token}
-                selfUsername={username}
                 activeSessions={shownSessions}
-                projectFolders={projectFolders.folders}
                 openTerminals={openTerminals}
                 active={active}
                 onOpen={openTerminal}
                 onClose={closeTerminal}
                 onStop={stopSession}
-                onRenameSession={renameSession}
-                onPinSession={pinSession}
-                onNeedsYouHidden={setNeedsYouHidden}
-                onMoveSession={projectFolders.moveSession}
-                onPinInFolder={projectFolders.pinInFolder}
                 onCreateFolder={projectFolders.createFolder}
                 folderDraft={projectFolders.draft}
                 onStartCreateFolder={projectFolders.startCreateFolder}
@@ -887,9 +915,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onLaunch={(cwd, command, machineId) => setNewSession({ sourceDirectory: { cwd, machineId }, initialCommand: command })}
                 onPreviewMd={previewMd}
                 messageBadges={messaging.available ? messaging.badges : undefined}
-                onViewMessages={messaging.available ? viewSessionMessages : undefined}
-                taskActions={taskActions}
-                migrationActions={migrationActions}
                 machineSuggestion={tasks.available ? tasks.suggestedMachine : null}
                 onRequestMachineSuggestion={tasks.available ? tasks.suggestMachines : undefined}
               />
@@ -1036,16 +1061,26 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
             sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
           />
+          {/* 会话标签放在顶部：壳定高，标签条的分块晚到也不会让终端再变一次高 */}
+          {tabStrip && <div style={{ display: 'flex', height: 'calc(var(--hare-control-size) + 10px)', flexShrink: 0, background: T.bgBase, borderBottom: `1px solid ${T.border}` }}>
+            <LazyPanel><SessionTabStrip {...rowActions}
+              terminals={openTerminals} sessions={shownSessions} active={activeTerminal} shown={viewMode === 'terminal'}
+              connection={{ machines: machineSnapshot, ready: wsReady, reported: reportedMachines }}
+              onSelect={selectTab} onClose={closeTabs} onReorder={setOpenTerminals}
+              onNewSession={() => setNewSession({})} onMoveToSidebar={() => chooseTabsPosition('left')}
+            /></LazyPanel>
+          </div>}
           {/* 内容区：终端始终挂载，避免切视图时 xterm 实例被销毁 */}
           <div ref={attachDocsRow} style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
             {/* 终端层（始终挂载，仅在非终端视图时隐藏）。minWidth:0：文档面板并排时终端要能让出宽度 */}
-            <div style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden' }}>
+            <div {...(tabStrip && activeTerminal && { role: 'tabpanel', 'aria-labelledby': 'session-tab-current' })}
+              style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden' }}>
               {activeTerminal && <TerminalHeading terminal={activeTerminal} session={listedSession} connected={wsReady}
                 onModel={sendModelCommand} onStop={() => stopSession(activeTerminal.machineId, activeTerminal.sessionId)}
                 onMigrate={migrations.available && (openMigration || canMigrate(listedSession))
                   ? () => setMigrateTarget({ ...active, migrationId: openMigration?.id }) : undefined}
               />}
-              <LazyPanel>{openTerminals.map(term => (
+              <LazyPanel>{terminalPanels.map(term => (
                 <TerminalPanel
                   {...composerSession(term, activeSessions, machineSnapshot, wsReady, reportedMachines)}
                   key={sessionKey(term.machineId, term.sessionId)}
@@ -1077,7 +1112,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     {t('dashboard.emptyTitle')}
                   </div>
                   <div style={{ fontSize: '0.78rem', color: T.textMuted }}>
-                    {t('dashboard.emptyHint')}
+                    {t(tabStrip ? 'dashboard.emptyHintTabs' : 'dashboard.emptyHint')}
                     <button onClick={() => setNewSession({})} style={{ display: 'block', margin: '12px auto', color: T.accent, background: T.bgCard, border: `1px solid ${T.border}`, padding: '8px 16px', borderRadius: T.radiusSm }}>{t('mobile.newSessionButton')}</button>
                   </div>
                 </div>

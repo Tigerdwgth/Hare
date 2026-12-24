@@ -68,6 +68,7 @@ export default {
   // ── 空状态 ──
   emptyTitle: '选择或新建会话',
   emptyHint: '从左侧选择会话，也可以从目录启动',
+  emptyHintTabs: '从上方的标签选择会话',
 
   // ── 行内提示 ──
   newBuild: '前端有新版本已上线',

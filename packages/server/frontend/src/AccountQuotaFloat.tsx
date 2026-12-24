@@ -4,6 +4,7 @@ import { useT, type TFunction } from './i18n/react';
 import { Icon } from './icons';
 import ProviderLogo from './ProviderLogo';
 import { useTheme } from './theme';
+import { useSidewaysScroll } from './useSidewaysScroll';
 import {
   providers, WEEK, MINUTE, DAY_MINUTES, untilReset, summaryWindow, level, percentText, windowName, errorText,
   type AccountQuota,
@@ -156,27 +157,8 @@ function QuotaPanel({ accounts, onRefresh, connected, refreshing, id, now, hidde
 
 function Summaries({ accounts, now }: { accounts: AccountQuota[]; now: number }) {
   const scroller = useRef<HTMLSpanElement>(null);
-  const [more, setMore] = useState({ before: false, after: false });
-  function measure() {
-    const el = scroller.current!;
-    const before = el.scrollLeft > 1, after = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-    setMore(m => m.before === before && m.after === after ? m : { before, after });
-  }
-  useEffect(() => {
-    const el = scroller.current!;
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    // The scrollbar is hidden, so a vertical wheel scrolls the strip sideways.
-    const wheel = (e: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      e.preventDefault();
-      el.scrollLeft += e.deltaY;
-    };
-    el.addEventListener('wheel', wheel, { passive: false });
-    return () => { observer.disconnect(); el.removeEventListener('wheel', wheel); };
-  }, [accounts.length]);
-  return <span className="quota-scroll" ref={scroller} onScroll={measure} data-more-before={more.before} data-more-after={more.after}>
+  const { before, after, onScroll } = useSidewaysScroll(scroller, accounts.length);
+  return <span className="quota-scroll" ref={scroller} onScroll={onScroll} data-more-before={before} data-more-after={after}>
     {accounts.map(a => <Summary key={quotaKey(a)} account={a} now={now}/>)}
   </span>;
 }

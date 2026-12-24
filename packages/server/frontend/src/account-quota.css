@@ -99,7 +99,7 @@
 .account-quota[data-position=right] .quota-panel { right: 12px; }
 .account-quota[data-mobile=true] .quota-panel {
   width: min(26rem, calc(100% - 16px));
-  max-height: calc(var(--app-height, 100dvh) - 104px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: calc(var(--app-height, 100dvh) - 104px - var(--safe-top, 0px) - var(--safe-bottom, 0px));
 }
 .quota-panel header, .quota-account-heading { display: flex; align-items: baseline; gap: 8px; }
 .quota-panel header { flex: none; align-items: center; justify-content: space-between; padding: 10px 15px; border-bottom: 1px solid var(--hare-border); }
@@ -135,10 +135,10 @@
 /* The icon of a hidden bar takes no row on the phone: it sits in the header above, left of the buttons there. */
 .mobile-header + .account-quota:has(> .quota-strip[data-hidden=true]) { height: 0; padding: 0; }
 .mobile-header + .account-quota > .quota-strip[data-hidden=true] {
-  position: absolute; z-index: 1; right: 50px; bottom: 2px; width: 44px; height: 44px; border-color: transparent; background: none; box-shadow: none;
+  position: absolute; z-index: 1; right: 50px; bottom: calc((var(--header-height) - 44px) / 2); width: 44px; height: 44px; border-color: transparent; background: none; box-shadow: none;
 }
 .mobile-header:has(.mobile-question-count) + .account-quota > .quota-strip[data-hidden=true] { right: 96px; }
-.mobile-header:has(+ .account-quota > .quota-strip[data-hidden=true]) .mobile-header-details { padding-right: 44px; }
+.mobile-header:has(+ .account-quota > .quota-strip[data-hidden=true]) .mobile-header-details { padding-right: var(--header-quota, 44px); }
 /* A terminal on its side folds the header to one 22px line without the menu button (mobile.html). */
 @media (orientation: landscape) and (max-height: 550px) {
   .mobile-header[data-terminal=true][data-expanded=false] + .account-quota > .quota-strip[data-hidden=true] { right: 4px; height: 22px; min-height: 0; }
