@@ -10,7 +10,7 @@ import { rankOf } from './cluster-config.mts';
 import type { History, Reign } from './cluster-history.mts';
 import { append, losesWrites, MAX_REIGNS, oldReignId } from './cluster-history.mts';
 import type { Decision, NodeStatus, PeerView, Role, SelfState } from './cluster-election.mts';
-import { blockers, decide, isHealthy, isLone, isOld, isSuccessor, liveHistory, quickRestartMs, reachablePeers } from './cluster-election.mts';
+import { blockers, decide, isHealthy, isLone, isOld, isResuming, isSuccessor, liveHistory, quickRestartMs, reachablePeers } from './cluster-election.mts';
 
 /** 本机的两种时钟（毫秒）：系统时间，和开机以来多久。 */
 export interface Stamp { wall: number; up: number }
@@ -102,6 +102,10 @@ export class Election {
   #leader: string | null = null;
   /** 当主：relay 起好了，在服务 */
   #ready = false;
+  /** 当主时停得久到别人可能已经换了主：重新问过一轮之前不算在服务，也不说自己是主 */
+  #doubt = false;
+  /** 上一次被挂起后醒来的时刻：在这之前问的，答的是停下之前的状态 */
+  #resumedAt = -Infinity;
   /** 跟随：和现在（或刚失联）的这台主同步过 */
   #fresh = false;
   /** 上次停下时自己是主，只停了一下（quickRestartMs） */
@@ -143,7 +147,8 @@ export class Election {
 
   get role(): Role { return this.#role; }
   get leader(): string | null { return this.#leader; }
-  get ready(): boolean { return this.#ready; }
+  /** 当主：起好了，在服务 */
+  get ready(): boolean { return this.#ready && !this.#doubt; }
   /** 当着主，数据还没和每台核对过。 */
   get lone(): boolean { return this.#role === 'leader' && isLone(this.#state.history); }
   /** 当着主，数据还没和这几台核对过。 */
@@ -199,6 +204,7 @@ export class Election {
    * 跟着这样一台主的旧版节点看不出来、不会去接任，也不用等它们。
    */
   observe(status: NodeStatus, serving: boolean, now: number, askedAt: number): void {
+    if (askedAt < this.#resumedAt) return;
     let seen = status;
     if (status.role === 'leader' && isOld(status) && !serving) {
       const since = this.#unserving.get(status.id) ?? now;
@@ -226,14 +232,14 @@ export class Election {
   }
 
   /**
-   * 进程被挂起过 gap 毫秒（笔记本睡眠）：手里的状态都作废，和刚启动一样重新看一遍。
-   * 久到别人可能已经换了主，当着主的就和没人作证的启动一样算。
+   * 进程被挂起过 gap 毫秒（笔记本睡眠、卡住；系统时间往前跳了也分不出来）：手里的状态都作废，和刚启动一样重新看一遍。
+   * 当着主、又久到别人可能已经换了主的，先停下服务，问完一轮再说（#recheck）。
    */
   resumed(now: number, gap: number): void {
     this.#peers.clear();
     this.#kin.clear();
     this.#heir = false;
-    this.#bootAt = this.#healthyAt = now;
+    this.#bootAt = this.#healthyAt = this.#resumedAt = now;
     this.#rival = null;
     this.#held.clear();
     this.#quick = this.#fresh = false;
@@ -242,17 +248,26 @@ export class Election {
     if (gap < quickRestartMs(this.#cfg) || !this.#ready) return;
     this.#persistServed();
     this.#cleared.clear();
+    this.#doubt = true;
+  }
+
+  /** 醒来后问完了一轮：还有跟随者认自己、也没有另外的主，就是没换过，接着自己那一任；否则和没人作证的启动一样算。 */
+  #recheck(alive: NodeStatus[]): void {
+    this.#doubt = false;
+    if (isResuming(this.#cfg, this.#state, alive) && !alive.some((p) => p.role === 'leader' || p.promoting)) return;
+    this.#persistServed();
     this.#reign = this.#coldReign();
     this.#begin();
   }
 
   // ── 每轮一次 ────────────────────────────────────────────────────────────
 
-  /** 问完一轮状态后调。跟随、继续当主在这里就生效；promote / demote 要做的事多，由调用方接着做。 */
+  /** 问完一轮状态后调（问到一半被挂起过的那一轮不算）。跟随、继续当主在这里就生效；promote / demote 要做的事多，由调用方接着做。 */
   step(now: number): Decision {
     const alive = reachablePeers(this.#cfg, this.#peers, now);
     if (alive.some(isHealthy)) this.#healthyAt = now;
     this.#count(now);
+    if (this.#doubt) this.#recheck(alive);
     this.#recognise(alive);
     this.#watchRivals(alive, now);
     const self = this.#self();
@@ -518,7 +533,7 @@ export class Election {
    * 先看清它是不是主、数据有没有更新，再让它看到自己是主（旧版主一看到排得更前的主就会让位）。
    */
   leads(requester: string): boolean {
-    return this.#role === 'leader' && this.#ready && (!isLone(this.#state.history) || this.#cleared.has(requester));
+    return this.#role === 'leader' && this.ready && (!isLone(this.#state.history) || this.#cleared.has(requester));
   }
 
   wire(requester: string): NodeStatus {

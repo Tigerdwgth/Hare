@@ -62,6 +62,11 @@ const steadyNow = () => performance.now();
 /** 跨进程量停了多久：重启前后都读得到的两种时钟（cluster-state.mts 的 #away）。 */
 const stamp = (): Stamp => ({ wall: Date.now(), up: os.uptime() * 1000 });
 
+function drop(sockets: Set<Duplex>): void {
+  for (const s of sockets) s.destroy();
+  sockets.clear();
+}
+
 export class Cluster {
   readonly cfg: ClusterConfig;
   readonly #dir: string;
@@ -73,6 +78,8 @@ export class Cluster {
   readonly #refusals = new Map<string, number>();
   readonly #nodesListeners: Array<() => void> = [];
   readonly #proxied = new Set<Duplex>();
+  /** 当主时直接连上来的 WebSocket */
+  readonly #direct = new Set<Duplex>();
   readonly #leaderFiles: LeaderFiles;
   readonly #followerFiles: FollowerFiles;
   /** cluster.json 里写死的节点；cfg.nodes = 它们 + 成员名单（每轮重新并） */
@@ -83,6 +90,8 @@ export class Cluster {
   #promoting = false;
   /** 上一次定时器响的时刻，两种时钟各记一个：隔得太久说明进程被挂起过（有的系统上单调时钟睡眠时不走） */
   #beat = { steady: 0, wall: 0 };
+  /** 这一轮问状态的时候被挂起过：答话可能是停下之前的，这一轮作废 */
+  #resumed = false;
   #lastSync = 0;
   /** 上一轮的错误：同样的错误连续出现只记一次，恢复时记一行。 */
   #lastError: string | null = null;
@@ -150,13 +159,18 @@ export class Cluster {
     this.#dropProxied();
   }
 
-  /** 两次之间隔得比 failoverMs 还久：进程被挂起过，别的节点可能已经换了主。 */
+  /** 两次之间隔得比 failoverMs 还久：进程被挂起过，别的节点可能已经换了主。有请求来时先看，不等定时器。 */
   #checkResumed(): void {
     const gap = Math.max(steadyNow() - this.#beat.steady, this.#now() - this.#beat.wall);
     if (gap <= this.cfg.failoverMs) return;
     this.#beat = { steady: steadyNow(), wall: this.#now() };
-    this.#log(`停了 ${Math.round(gap / 1000)} 秒（睡眠或进程被挂起）：重新看一遍其他节点`);
+    this.#log(`停了 ${Math.round(gap / 1000)} 秒（睡眠、进程被挂起，或系统时间跳了）：重新看一遍其他节点`);
+    const served = this.serving;
     this.#election.resumed(this.#beat.steady, gap);
+    this.#resumed = true;
+    if (!served || this.serving) return;
+    this.#log('可能已经换了主：问完一轮之前先不服务');
+    drop(this.#direct);
   }
 
   /** 一轮：问状态 → 决定角色 → 跟随者跟一轮数据。上一轮没完就跳过。 */
@@ -168,7 +182,9 @@ export class Cluster {
     this.#ticking = true;
     try {
       this.#refreshMembers();
+      this.#resumed = false;
       await this.#pollPeers();
+      if (this.#resumed) return;
       await this.#apply();
       if (this.role === 'follower' && this.leader && this.#leaderReachable()) await this.#syncFrom(this.leader);
       if (this.#lastError) this.#log('恢复正常');
@@ -241,6 +257,7 @@ export class Cluster {
 
   /** 返回 true 表示已经处理（集群接口、转发或 503）；false 交给 relay 自己。 */
   handleRequest(req: http.IncomingMessage, res: http.ServerResponse): boolean {
+    this.#checkResumed();
     const url = req.url || '/';
     if (url.startsWith('/api/cluster/')) { this.#serveCluster(req, res, url); return true; }
     if (this.serving) return false;
@@ -251,11 +268,14 @@ export class Cluster {
   }
 
   handleUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): boolean {
-    if (this.serving) return false;
-    const target = this.#proxyTarget(req);
-    if (!target) { rejectUpgrade(socket); return true; }
-    this.#proxied.add(socket);
-    socket.once('close', () => this.#proxied.delete(socket));
+    this.#checkResumed();
+    const { serving } = this;
+    const target = serving ? null : this.#proxyTarget(req);
+    if (!serving && !target) { rejectUpgrade(socket); return true; }
+    const open = serving ? this.#direct : this.#proxied;
+    open.add(socket);
+    socket.once('close', () => open.delete(socket));
+    if (!target) return false;
     proxyUpgrade(target, req, socket, head);
     return true;
   }
@@ -274,7 +294,6 @@ export class Cluster {
     if (req.method !== 'GET') return json(405, { code: 'method_not_allowed' });
     const requester = verifyRequest(this.cfg, req.headers[AUTH_HEADER], 'GET', url, this.#now());
     if (!requester) return json(401, { code: 'cluster_unauthorized' });
-    this.#checkResumed();
     const leads = this.#election.leads(requester);
     const u = new URL(url, 'http://local');
     if (u.pathname === '/api/cluster/status') {
@@ -370,10 +389,7 @@ export class Cluster {
     return !!view && steadyNow() - view.seenAt < this.cfg.failoverMs && view.status.role === 'leader';
   }
 
-  #dropProxied(): void {
-    for (const s of this.#proxied) s.destroy();
-    this.#proxied.clear();
-  }
+  #dropProxied(): void { drop(this.#proxied); }
 
   // ── 节点之间的请求 ──────────────────────────────────────────────────────
 
