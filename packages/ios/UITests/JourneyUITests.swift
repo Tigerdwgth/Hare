@@ -23,7 +23,8 @@ final class JourneyUITests: HareUITestCase {
     assertAppears(keyboard)
     screenshot("keyboard")
     XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY + 1, "the keys are behind the keyboard")
-    XCTAssertGreaterThan(send.frame.maxY, keyboard.frame.minY - 120, "room is made for the keyboard once, not twice")
+    // Between the two are the bar above the keyboard and the page's own room for the home indicator.
+    XCTAssertGreaterThan(send.frame.maxY, keyboard.frame.minY - keyboard.frame.height / 2, "room is made for the keyboard once, not twice")
     try run(writing: "typed-42", to: "typed.txt", on: relay)
 
     assertTheEdgeClosesTheDrawer()
@@ -79,9 +80,8 @@ final class JourneyUITests: HareUITestCase {
   func testTheListOfServers() throws {
     let relay = try LiveRelay.fromEnvironment()
     launch()
-    XCUIDevice.shared.appearance = .dark
     submit(address: relay.origin)
-    assertAppears(app.buttons["switch-server"])
+    assertAppears(web.switches["English"])
     screenshot("sign-in")
     app.buttons["switch-server"].tap()
     assertAppears(app.buttons["server"].firstMatch)
@@ -89,21 +89,29 @@ final class JourneyUITests: HareUITestCase {
     app.buttons["Rename"].firstMatch.tap()
     let name = app.alerts.textFields.firstMatch
     assertAppears(name)
-    name.typeText("Home")
+    type("Home", into: name)
     app.alerts.buttons["Save"].tap()
-    assertAppears(app.staticTexts["Home"].firstMatch)
-    screenshot("servers-dark")
-    XCUIDevice.shared.appearance = .light
-    screenshot("servers-light")
+    assertAppears(app.buttons.element(matching: NSPredicate(format: "identifier == 'server' AND label BEGINSWITH 'Home'")))
+    try assertTheListFollowsThePhonesLook()
 
     app.buttons["close"].tap()
-    assertAppears(web)
+    assertAppears(web.switches["English"])
     app.buttons["switch-server"].tap()
     app.buttons["server-actions"].firstMatch.tap()
     app.buttons["Remove"].firstMatch.tap()
     assertAppears(app.alerts.firstMatch)
     app.alerts.buttons["Remove"].tap()
     assertAppears(app.textFields["server-address"])
+  }
+
+  private func assertTheListFollowsThePhonesLook() throws {
+    XCTAssertGreaterThan(try brightness(), 0.8)
+    screenshot("servers-light")
+    XCUIDevice.shared.appearance = .dark
+    let deadline = Date.now + patience
+    while try brightness() > 0.2, Date.now < deadline { Thread.sleep(forTimeInterval: 1) }
+    XCTAssertLessThan(try brightness(), 0.2, "the phone itself is dark: \(XCUIDevice.shared.appearance == .dark)")
+    screenshot("servers-dark")
   }
 
   /// Any app or web page can send such a link, so nothing is opened before the user taps Connect.

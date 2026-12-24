@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// The app as a person uses it, against a real relay.
@@ -101,6 +102,16 @@ class HareUITestCase: XCTestCase {
 
   func text(startingWith text: String) -> XCUIElement {
     app.staticTexts.element(matching: NSPredicate(format: "label BEGINSWITH %@", text))
+  }
+
+  /// How bright the screen is, from 0 to 1, at the left edge halfway down.
+  func brightness() throws -> Double {
+    let screen = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+    let spot = try XCTUnwrap(screen.cropping(to: CGRect(x: 4, y: screen.height / 2, width: 1, height: 1)))
+    let context = try XCTUnwrap(CGContext(
+      data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+    context.draw(spot, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return Double(try XCTUnwrap(context.data).load(as: UInt8.self)) / 255
   }
 
   func screenshot(_ name: String) {
