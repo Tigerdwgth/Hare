@@ -19,8 +19,17 @@ export function isSoundEnabled() {
   return localStorage.getItem(SOUND_PREF_KEY) === 'on';
 }
 
+const listeners = new Set();
+
 export function setSoundEnabled(enabled) {
   localStorage.setItem(SOUND_PREF_KEY, enabled ? 'on' : 'off');
+  for (const listener of listeners) listener();
+}
+
+/** 顶栏的铃铛和像素小镇的开关是同一个值：改了哪个，两处一起变（useSoundEnabled.ts）。 */
+export function subscribeSound(listener) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
 }
 
 function playTone(freq, startTime, duration, gainVal, ctx) {

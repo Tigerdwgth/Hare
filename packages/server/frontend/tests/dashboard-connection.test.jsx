@@ -15,6 +15,7 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
+import { SettingsModal as TownSettings } from '../src/pixel-components/SettingsModal';
 import { signIn, readSessionToken } from '../src/session-ticket';
 import { FakeWebSocket, installDashboardHost, confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
 
@@ -79,6 +80,20 @@ async function dropAndReconnecting() {
   expect(ws().readyState).toBe(FakeWebSocket.CONNECTING);
   return first;
 }
+
+test('像素小镇里改提示音，顶栏的铃铛跟着变；反过来也一样', async () => {
+  await boot();
+  const town = document.createElement('div'), townRoot = createRoot(town);
+  await act(async () => { townRoot.render(<TownSettings isOpen onClose={() => {}} isDebugMode={false} onToggleDebugMode={() => {}} />); });
+  const inTown = () => Array.from(town.querySelectorAll('button')).find(b => b.textContent.startsWith('Sound Notifications'));
+  const states = () => [soundToggle().title.startsWith('提示音：开'), inTown().textContent.endsWith('X')];
+  expect(states()).toEqual([false, false]);
+  await click(inTown());
+  expect(states()).toEqual([true, true]);
+  await click(soundToggle());
+  expect(states()).toEqual([false, false]);
+  await act(async () => { townRoot.unmount(); });
+});
 
 describe('断线重连的握手期间', () => {
   test('离线点置顶保留原分组并提示失败', async () => {

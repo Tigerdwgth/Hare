@@ -36,7 +36,8 @@ import SessionTabs from './SessionTabs';
 import { useCommittedCallback } from './useCommittedCallback';
 import { useTheme } from './theme';
 import useResizable from './useResizable';
-import { playSound, isSoundEnabled, setSoundEnabled } from './sound';
+import { playSound, setSoundEnabled } from './sound';
+import { useSoundEnabled } from './useSoundEnabled';
 import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { loadHideOthers, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
@@ -177,7 +178,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // 提示音开关：按浏览器记忆（见 sound.js），默认静音，想听提醒的那台自己打开
-  const [soundOn, setSoundOn]               = useState(isSoundEnabled);
+  const soundOn = useSoundEnabled();
   const [launchFolder, setLaunchFolder] = useState(null);
   const [newSession, setNewSession] = useState(null);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
@@ -983,11 +984,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               )}
               <button
                 className="view-pill"
-                onClick={() => {
-                  const next = !soundOn;
-                  setSoundEnabled(next);
-                  setSoundOn(next);
-                }}
+                onClick={() => setSoundEnabled(!soundOn)}
                 title={soundOn
                   ? t('dashboard.soundOnTitle')
                   : t('dashboard.soundOffTitle')}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { vscode } from '../pixel-vscodeApi.js'
-import { isSoundEnabled, setSoundEnabled } from '../sound.js'
+import { setSoundEnabled } from '../sound.js'
+import { useSoundEnabled } from '../useSoundEnabled'
 
 interface SettingsModalProps {
   isOpen: boolean
@@ -26,7 +27,7 @@ const menuItemBase: React.CSSProperties = {
 
 export function SettingsModal({ isOpen, onClose, isDebugMode, onToggleDebugMode }: SettingsModalProps) {
   const [hovered, setHovered] = useState<string | null>(null)
-  const [soundLocal, setSoundLocal] = useState(isSoundEnabled)
+  const soundOn = useSoundEnabled()
 
   if (!isOpen) return null
 
@@ -125,11 +126,7 @@ export function SettingsModal({ isOpen, onClose, isDebugMode, onToggleDebugMode 
           Import Layout
         </button>
         <button
-          onClick={() => {
-            const newVal = !isSoundEnabled()
-            setSoundEnabled(newVal)
-            setSoundLocal(newVal)
-          }}
+          onClick={() => setSoundEnabled(!soundOn)}
           onMouseEnter={() => setHovered('sound')}
           onMouseLeave={() => setHovered(null)}
           style={{
@@ -144,7 +141,7 @@ export function SettingsModal({ isOpen, onClose, isDebugMode, onToggleDebugMode 
               height: 14,
               border: '2px solid rgba(255, 255, 255, 0.5)',
               borderRadius: 0,
-              background: soundLocal ? 'var(--pixel-accent-fill)' : 'transparent',
+              background: soundOn ? 'var(--pixel-accent-fill)' : 'transparent',
               flexShrink: 0,
               display: 'flex',
               alignItems: 'center',
@@ -154,7 +151,7 @@ export function SettingsModal({ isOpen, onClose, isDebugMode, onToggleDebugMode 
               color: 'var(--pixel-on-accent)',
             }}
           >
-            {soundLocal ? 'X' : ''}
+            {soundOn ? 'X' : ''}
           </span>
         </button>
         <button
