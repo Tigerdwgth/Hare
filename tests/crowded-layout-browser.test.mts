@@ -318,7 +318,9 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
   });
 
   test('session names: whole when the row has room, otherwise only the start gives way', async t => {
-    const short = ['a', 'ab', 'test', '测试', '测试用例', 'ios-app', 'api-测试', 'fix-WWWWWWWW'], long = ['long-session-name-that-ends-in-WWWWWWWW', '把结算页面的合计金额重新核对一遍并且补上回归测试'];
+    const short = ['a', 'ab', 'test', '测试', '测试用例', 'ios-app', 'api-测试', 'fix-WWWWWWWW'];
+    // Long enough to be cut in any font: without a Chinese font each character is only about 10px wide
+    const long = ['long-session-name-that-ends-in-a-row-of-wide-letters-WWWWWWWW', '把结算页面的合计金额重新核对一遍并且补上回归测试'.repeat(2)];
     const laptop = await relay.machine('laptop-a', [...short, ...long].map(name => taskRelay.S(name)));
     t.after(() => laptop.terminate());
     const inner = createFolder('alice', 'Payments', folderId)!.id;
