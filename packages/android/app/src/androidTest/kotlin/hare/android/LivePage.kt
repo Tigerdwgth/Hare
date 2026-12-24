@@ -1,5 +1,6 @@
 package hare.android
 
+import android.content.Intent
 import android.graphics.Rect
 import android.webkit.WebView
 import androidx.core.view.ViewCompat
@@ -139,15 +140,15 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
     fun signIn(relay: LiveRelay) {
         evaluate(script("sign-in") + "; 0")
         run("return hareSignIn(${JsonPrimitive(relay.username)}, ${JsonPrimitive(relay.password)})")
-        waitForPage("the session list", session(relay))
+        waitForPage("the session list", row(relay.sessionId))
     }
 
-    fun openSession(relay: LiveRelay) {
-        tap(session(relay))
+    fun openSession(relay: LiveRelay, session: String = relay.sessionId) {
+        tap(row(session))
         waitForTerminal()
     }
 
-    private fun session(relay: LiveRelay) = "[...document.querySelectorAll('.mobile-session-row .sess-name')].find(e => e.textContent === ${JsonPrimitive(relay.sessionId)})"
+    private fun row(session: String) = "[...document.querySelectorAll('.mobile-session-row .sess-name')].find(e => e.textContent === ${JsonPrimitive(session)})"
 
     fun waitForTerminal() = waitForPage("the terminal", "$TERMINAL && $COMPOSER && !$COMPOSER.disabled && !$COMPOSER.readOnly")
 
@@ -195,10 +196,13 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
         tap("document.querySelector('.mobile-terminal-keys [aria-label^=\"Send the text\"]')")
     }
 
+    /** The last line of the terminal with something in it; a lone `$` is an empty prompt. */
+    fun lastLine(): String = Json.decodeFromString(evaluate("[...$TERMINAL.children].map(row => row.textContent.trim()).filter(Boolean).at(-1) ?? ''"))
+
     /** Ctrl+C: the session outlives the test, and what is left at its prompt would become part of the next command. */
     fun clearPrompt() {
         tap("[...document.querySelectorAll('.mobile-terminal-keys button')].find(b => b.textContent === '^C')")
-        waitForPage("the empty prompt", "[...$TERMINAL.children].map(row => row.textContent.trim()).filter(Boolean).at(-1) === '$'")
+        waitFor("the empty prompt") { lastLine() == "$" }
     }
 
     fun waitForOutput(text: String) = waitForPage("$text in the terminal", "$TERMINAL?.textContent.includes(${JsonPrimitive(text)})")
@@ -215,6 +219,9 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
 
         /** Starts the app with what it has stored. */
         fun start(test: (LivePage) -> Unit) = ActivityScenario.launch(MainActivity::class.java).use { test(LivePage(it)) }
+
+        /** Starts the app the way a link, a notification or another app does. */
+        fun start(intent: Intent, test: (LivePage) -> Unit) = ActivityScenario.launch<MainActivity>(intent.setClass(app, MainActivity::class.java)).use { test(LivePage(it)) }
 
         /** Starts the app as after a first install. */
         fun startFresh(test: (LivePage) -> Unit) {

@@ -3,11 +3,13 @@
 # 用法：device-tests.sh <serve.mts 的状态文件>
 set -euo pipefail
 relay="$(base64 < "$1" | tr -d '\n')"
+# 状态文件里是模拟器用的地址；本脚本在宿主机上，10.0.2.2 就是自己的 127.0.0.1
+control="$(node -p 'JSON.parse(fs.readFileSync(process.argv[1])).controlUrl' "$1" | sed 's/10\.0\.2\.2/127.0.0.1/')"
 cd "$(dirname "$0")"
 argument=-Pandroid.testInstrumentationRunnerArguments
 mkdir -p app/build/outputs
 # 失败时留下系统日志
-trap 'status=$?; [ $status = 0 ] || adb logcat -d > app/build/outputs/logcat.txt; exit $status' EXIT
+trap 'status=$?; [ $status = 0 ] || { adb logcat -d; adb shell dumpsys activity services; adb shell dumpsys notification --noredact; } > app/build/outputs/logcat.txt; exit $status' EXIT
 
 # 模拟器有实体键盘，默认不弹软键盘
 adb shell settings put secure show_ime_with_hard_keyboard 1
@@ -42,3 +44,67 @@ half beforeTheProcessIsKilled
 adb shell am force-stop "$app"
 adb shell pidof "$app" && { echo "进程还在"; exit 1; }
 half afterTheProcessWasKilled
+
+# 后台通知。下面 app 的进程里没有测试代码：带着测试的 app 在后台能做别的 app 不能做的事，证明不了什么。
+# 测试进程结束时 app 一起被停掉，但不算「强制停止」，所以重启后仍收得到开机广播。
+half turnNotificationsOn
+ctl() { curl -fsS -m 60 -X POST -o /dev/null "$control$1"; }
+until_ok() {   # until_ok <说明> <最多几秒> <命令…>
+  local what="$1" end=$((SECONDS + $2))
+  shift 2
+  until "$@"; do
+    [ $SECONDS -lt $end ] || { echo "没有等到：$what"; exit 1; }
+    sleep 1
+  done
+  echo "[$(date +%T)] $what"
+}
+running() { [[ "$(adb shell dumpsys activity services "$app")" == *"isForeground=true"* ]]; }
+noticed() { [[ "$(adb shell cmd notification list)" == *"$1"* ]]; }
+idle() { [ "$(adb shell dumpsys deviceidle get deep | tr -d '\r')" = IDLE ]; }
+woken() { adb shell dumpsys alarm | grep -A3 "$app" | grep -q 'hare.android.WAKE'; }
+booted() { [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; }
+
+ctl /session/build/idle
+ctl /session/docs/idle
+adb shell am start -W -n "$app/hare.android.MainActivity"
+until_ok "打开 app 后服务在跑" 30 running
+adb shell input keyevent KEYCODE_HOME
+ctl /session/build/permission
+until_ok "在后台收到通知" 60 noticed "permission workbox::build"
+
+echo "强制进入 Doze"
+adb shell dumpsys battery unplug
+adb shell input keyevent KEYCODE_SLEEP
+adb shell dumpsys deviceidle force-idle
+until_ok "手机在深度休眠" 10 idle
+[[ "$(adb shell dumpsys deviceidle whitelist)" != *"$app"* ]] || { echo "app 在省电白名单里，这一段证明不了什么"; exit 1; }
+ctl /session/docs/question
+until_ok "休眠时收到通知" 60 noticed "ask workbox::docs"
+ctl /entry/close
+sleep 20
+ctl /session/build/question
+ctl /entry/open
+until_ok "休眠时断线后自己连回来" 120 noticed "ask workbox::build"
+until_ok "休眠时用闹钟计时" 5 woken
+until_ok "一直没有离开休眠" 1 idle
+adb shell dumpsys deviceidle unforce
+adb shell dumpsys battery reset
+adb shell input keyevent KEYCODE_WAKEUP
+
+echo "更新 app"
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+until_ok "更新后服务自己回来" 60 running
+ctl /session/docs/permission
+until_ok "更新后收到通知" 60 noticed "permission workbox::docs"
+
+echo "重启手机"
+ctl /session/build/idle
+ctl /session/docs/idle
+adb reboot
+adb wait-for-disconnect
+adb wait-for-device
+until_ok "手机重启完" 300 booted
+until_ok "重启后服务自己回来" 120 running
+[ -z "$(adb shell dumpsys activity activities | grep "Hist.*$app")" ] || { echo "app 的界面开着"; exit 1; }
+ctl /session/docs/question
+until_ok "重启后没打开过 app 也收到通知" 120 noticed "ask workbox::docs"

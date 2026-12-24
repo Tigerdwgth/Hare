@@ -1,6 +1,7 @@
 package hare.android
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,5 +47,22 @@ class RestartTest {
         assertTrue("the log is there", log.length > 1000)
         assertFalse("the ticket is in the system log", log.contains(ticket.token))
         assertFalse("a ticket is in the system log", Regex("token=ey").containsMatchIn(log))
+    }
+
+    /**
+     * Leaves the app signed in with notifications on. device-tests.sh goes on without any test code in the app's process:
+     * an app under test may do things in the background that Android forbids others.
+     */
+    @Test
+    fun turnNotificationsOn() = LivePage.startFresh { live ->
+        allowNotifications()
+        // Through the second entry, which the script can take away.
+        live.connect(relay.entryOrigin)
+        live.signIn(relay)
+        waitFor("the relay's features") { savedServers().single().streams }
+        val server = savedServers().single()
+        runBlocking { app.servers.notify(server.id, true) }
+        waitForLink(server, LinkState.CONNECTED)
+        waitFor("the ticket") { savedTicket(server) != null }
     }
 }

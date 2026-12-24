@@ -4,15 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -41,22 +33,5 @@ class RelayTest {
         assertEquals("${relay.origin.replace("http://", "ws://")}/ws", connected.url)
         assertEquals(relay.username, connected.whoami)
         assertNull(connected.closed)
-    }
-
-    /** The native client the notification service will use reaches the same relay with the same ticket. */
-    @Test
-    fun nativeRequestsReachTheRelay() {
-        val client = OkHttpClient()
-        val account = buildJsonObject {
-            put("username", relay.username)
-            put("password", relay.password)
-        }
-        val login = Request.Builder().url("${relay.origin}/api/login").post(account.toString().toRequestBody("application/json".toMediaType())).build()
-        val token = client.newCall(login).execute().use { Json.parseToJsonElement(it.body.string()).jsonObject.getValue("token").jsonPrimitive.content }
-        val me = Request.Builder().url("${relay.origin}/api/me").header("Authorization", "Bearer $token").build()
-        client.newCall(me).execute().use {
-            assertEquals(200, it.code)
-            assertEquals(relay.username, Json.parseToJsonElement(it.body.string()).jsonObject.getValue("username").jsonPrimitive.content)
-        }
     }
 }

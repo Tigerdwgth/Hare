@@ -194,13 +194,15 @@ async function start(cleanup: FixtureCleanup): Promise<ServeState> {
   const at = (port: number) => `http://${publicHost}:${port}`;
   const origin = at(rig.relay.port);
 
+  const started = new Set([SESSION]);
   /** 走真的 hook 脚本，与会话里的 agent 触发时同一条路，等 relay 认了才返回。 */
   async function putSession(name: string, state: string): Promise<void> {
     const { hook, phase } = HOOKS[state]!;
-    if (!rig.sessionOf(name)) {
+    if (!started.has(name)) {
+      started.add(name);
       zmx!.start(name, ['/bin/sh'], { cwd: project });
-      await until(() => rig.sessionOf(name), `daemon 上报会话 ${name}`);
     }
+    await until(() => rig.sessionOf(name), `daemon 上报会话 ${name}`);   // relay 刚重启时 daemon 可能还没连回来
     rig.hookFrom({ ZMX_SESSION: name, ZMX_DIR: zmx!.dir }, { ...hook, session_id: `conversation-${name}` });
     await until(() => rig.relay.relay._notifier.byMachine.get(MACHINE)?.get(name)?.phase === phase, `${name} 进入 ${state}`);
   }

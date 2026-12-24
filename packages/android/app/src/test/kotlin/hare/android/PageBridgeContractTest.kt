@@ -42,7 +42,7 @@ class PageBridgeContractTest {
         override fun openServers() { seen += "servers" }
         override fun openNotifications() { seen += "notifications" }
         override suspend fun readShare(id: String, index: Int, offset: Long): ShareChunk {
-            seen += listOf(id, index, offset)
+            seen.add(listOf(id, index, offset))
             return ShareChunk("aGFyZQ==", done = true)
         }
         override suspend fun finishShare(id: String) { seen += id }

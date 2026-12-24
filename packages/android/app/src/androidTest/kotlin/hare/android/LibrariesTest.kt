@@ -1,9 +1,6 @@
 package hare.android
 
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleService
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
@@ -23,13 +20,6 @@ class LibrariesTest {
         val pixels = IntArray(image.width * image.height).also { image.getPixels(it, 0, image.width, 0, 0, image.width, image.height) }
         val source = RGBLuminanceSource(image.width, image.height, pixels)
         assertEquals(ADDRESS, QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text)
-    }
-
-    @Test
-    fun lifecycleServiceFitsThisBuild() {
-        var state: Lifecycle.State? = null
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { state = LifecycleService().lifecycle.currentState }
-        assertEquals(Lifecycle.State.INITIALIZED, state)
     }
 
     private companion object {

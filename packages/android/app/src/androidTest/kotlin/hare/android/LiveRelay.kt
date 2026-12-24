@@ -1,15 +1,21 @@
 package hare.android
 
+import android.Manifest
+import android.app.NotificationManager
 import android.graphics.Bitmap
+import android.os.Build
+import android.service.notification.StatusBarNotification
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
+import java.time.Duration
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
@@ -37,13 +43,37 @@ data class LiveRelay(
     val entryOrigin: String,
     val controlUrl: String,
 ) {
-    /** `/relay/restart`, `/entry/close` or `/entry/open`; returns when it is done. */
-    fun control(command: String) {
+    /** Something the test server can do (`controlUrl` in serve.mts). Returns its answer, JSON, when it is done. */
+    fun control(command: String): String {
         val request = Request.Builder().url(controlUrl + command).post(ByteArray(0).toRequestBody()).build()
-        OkHttpClient().newCall(request).execute().use { check(it.isSuccessful) { "$command: ${it.code}" } }
+        return http.newCall(request).execute().use {
+            check(it.isSuccessful) { "$command: ${it.code}" }
+            it.body.string()
+        }
+    }
+
+    /** Makes a session wait for its user (`permission`, `question`), finish (`done`) or do neither (`idle`). */
+    fun put(session: String, state: String) {
+        control("/session/$session/$state")
+    }
+
+    /** A sign-in of its own, not the app's. */
+    fun login(username: String = this.username, password: String = this.password): Ticket =
+        api("POST", "/api/login", null, """{"username":"$username","password":"$password"}""").let { (code, body) ->
+            check(code == 200) { "login: $code" }
+            Json { ignoreUnknownKeys = true }.decodeFromString(body)
+        }
+
+    /** The status and body of a request to the relay's API. */
+    fun api(method: String, path: String, ticket: Ticket?, body: String): Pair<Int, String> {
+        val request = Request.Builder().url(origin + path).method(method, body.toRequestBody("application/json".toMediaType()))
+        ticket?.let { request.header("Authorization", "Bearer ${it.token}") }
+        return http.newCall(request.build()).execute().use { it.code to it.body.string() }
     }
 
     companion object {
+        private val http = OkHttpClient.Builder().readTimeout(Duration.ofSeconds(60)).build()
+
         fun fromArguments(): LiveRelay {
             val argument = checkNotNull(InstrumentationRegistry.getArguments().getString("hareE2e")) { "start packages/mobile-e2e/serve.mts and pass its state file" }
             return Json.decodeFromString(String(Base64.getDecoder().decode(argument)))
@@ -69,11 +99,36 @@ fun waitFor(what: String, condition: () -> Boolean) {
 }
 
 /** What the app keeps lasts from one test to the next. */
-fun forgetServers() = runBlocking {
-    val ids = app.servers.current().servers.map { it.id }
-    app.tickets.forget(ids)
-    ids.forEach { app.servers.remove(it) }
+fun forgetServers() {
+    runBlocking {
+        val ids = app.servers.current().servers.map { it.id }
+        app.tickets.forget(ids)
+        ids.forEach { app.servers.remove(it) }
+        app.shares.unfinished().forEach { app.shares.finish(it.id) }
+    }
+    // Without a server to watch the notification service ends by itself.
+    waitFor("the end of the notification service") { app.links.value.isEmpty() && notices().none { it.id == Notices.ID_SERVICE } }
+    app.getSystemService(NotificationManager::class.java).cancelAll()
 }
+
+/** This app's notifications that are up, as the system knows them. */
+fun notices(): List<StatusBarNotification> = app.getSystemService(NotificationManager::class.java).activeNotifications.toList()
+
+fun notice(session: SessionRef, kind: PendingKind): StatusBarNotification? =
+    notices().find { it.id == Notices.ID_SESSION && it.tag.endsWith(" ${PendingItem.key(session, kind)}") }
+
+fun waitForNotice(session: SessionRef, kind: PendingKind): StatusBarNotification {
+    waitFor("the notification ${session.sessionId} ${kind.wire}") { notice(session, kind) != null }
+    return checkNotNull(notice(session, kind))
+}
+
+fun allowNotifications() {
+    if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+}
+
+fun waitForLink(server: Server, state: LinkState) = waitFor("the notification connection to be $state") { app.links.value[server.id] == state }
+
+fun record(server: Server): AlertRecord? = runBlocking { app.alerts.read(server.id) }
 
 fun savedServers(): List<Server> = runBlocking { app.servers.current().servers }
 
