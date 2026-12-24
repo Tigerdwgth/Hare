@@ -226,7 +226,7 @@ const paste = (bytes: number) => {
 
 /** zmx holds 256 KiB for a program that has not read them yet, and only its log tells when it drops the rest. */
 const arrivesWhole = async (t: TestContext, name: string, received: () => string, expected: string) => {
-  // Input is paced at 200 KB/s: 1 MB takes 5 s
+  // Input is paced at 100 KB/s after the first 128 KB: 1 MB takes 9 s
   await t.waitFor(() => assert.equal(received().length, expected.length), { timeout: 20_000 });
   const got = received();
   const dropped = fs.readFileSync(path.join(iso.dir, 'logs', `cc-${name}.log`), 'utf8').match(/input dropped/g);

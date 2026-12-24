@@ -8,14 +8,15 @@
 /** One message to zmx. zmx takes a message whole or not at all. */
 export const PIECE_BYTES = 4096;
 
-/** Goes out at once. The rest of zmx's buffer is room for a program that stops reading for a moment. */
-const BURST_BYTES = 64 * 1024;
+/** Goes out at once. The other half of zmx's buffer is room for a program that stops reading for a moment. */
+const BURST_BYTES = 128 * 1024;
 
 /**
- * Pace after that. bash and zsh with line editing took 300 to 650 KB/s of a paste, vim 950 KB/s. A program that stays slower
- * than this still loses input once zmx's buffer is full.
+ * Pace after that. The slowest reader measured was a here-document in bash on a busy Linux server, at 113 KB/s of a paste;
+ * bash and zsh line editing took 150 KB/s there and vim 200 KB/s or more. A program that stays slower than this still loses
+ * input once zmx's buffer is full.
  */
-const BYTES_PER_MS = 200;
+const BYTES_PER_MS = 100;
 
 /** A connection to the session. */
 export interface InputClient {
