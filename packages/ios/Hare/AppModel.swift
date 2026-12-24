@@ -143,6 +143,8 @@ final class AppModel {
 
   /// WebKit does not delete a store in use, so what was cleared or never became a server goes at the next start.
   private func removeWebsitesWithoutServer() async {
+    // This starts WebKit. The call below crashes when nothing has done so before (iOS 26.5).
+    _ = WKWebsiteDataStore.default()
     for id in await WKWebsiteDataStore.allDataStoreIdentifiers where servers.book[id] == nil && page?.server.id != id {
       try? await WKWebsiteDataStore.remove(forIdentifier: id)
     }
