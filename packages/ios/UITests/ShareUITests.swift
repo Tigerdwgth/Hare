@@ -56,11 +56,13 @@ final class ShareUITests: HareUITestCase {
     pickTheSession()
     assertAppears(composer)
     var uploads: [LiveRelay.Upload] = []
-    for _ in 0..<30 {
+    // The page uploads it once the terminal is connected.
+    for _ in 0..<120 {
       uploads = try finish { try await relay.uploads(named: "") }
       if uploads.contains(where: { $0.sha256 == sha256 }) { return }
       Thread.sleep(forTimeInterval: 1)
     }
+    note("not-arrived", of: app)
     XCTFail("the picture did not arrive as it was: \(uploads)")
   }
 

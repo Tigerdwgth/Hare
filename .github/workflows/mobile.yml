@@ -227,7 +227,9 @@ jobs:
         if: failure()
         with:
           name: ios-test-results
-          path: ${{ runner.temp }}/results
+          path: |
+            ${{ runner.temp }}/results
+            ${{ runner.temp }}/e2e.json.log
 
   android:
     name: Android（检查、单元测试、debug APK）
