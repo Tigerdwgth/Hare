@@ -20,7 +20,9 @@ class HareUITestCase: XCTestCase {
   func submit(address: String, replacing old: String = "") {
     let field = app.textFields["server-address"]
     assertAppears(field)
-    type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + address, into: field)
+    // Behind the old text: a tap on it would put the cursor in the middle.
+    field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + address)
     let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", address), object: field)
     XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: patience), .completed, "the field holds \(String(describing: field.value))")
     field.typeText("\n")
