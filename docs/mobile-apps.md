@@ -155,7 +155,8 @@ kill "$(cat /tmp/hare-e2e.json.pid)"   # 用完结束服务端，它会删掉自
 服务端的端口由系统分配，数据都在临时目录里，不碰本机正在用的 Hare。它还带一个只给测试用的控制口，能重启 relay、关掉第二个入口。
 
 iOS 的 `Tests` 跑在 app 的进程里，直接看网页的内容；终端的文字不在辅助功能树里，`UITests` 看不到，所以那边让命令写一个文件，再经 relay 的 `/preview` 读回来。
-测试都从「刚装好」开始：debug 包认启动参数 `-fresh`，清掉服务器和登录票。跑完后 CI 还会在模拟器的系统日志里找登录票，截图在产物 `ios-screenshots` 里。
+测试都从「刚装好」开始：debug 包认启动参数 `-fresh`，清掉服务器和登录票。模拟器设成深色时要另外传 `TEST_RUNNER_HARE_PHONE_IS_DARK=1`，
+`testTheListOfServers` 用它核对 app 自己的界面是不是跟着变深。跑完后 CI 还会在模拟器的系统日志里找登录票，截图在产物 `ios-screenshots` 里。
 
 ## 6. 依赖版本
 
