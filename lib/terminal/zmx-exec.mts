@@ -22,7 +22,7 @@ import versionCompare from '../version-compare.js';
 import socketPath from '../messaging/socket-path.js';
 import { terminalSettings } from './settings.mts';
 
-/** zmx 可执行文件：从 PATH 找。除了本文件，只有 node-pty 起 attach 客户端时用到这个名字（zmx-backend.mts 的 attachSpec）。 */
+/** zmx 可执行文件：从 PATH 找。除了本文件，只有建会话时 node-pty 起 `zmx attach` 用到这个名字（zmx-backend.mts 的 attachSpec）。 */
 export const ZMX_BIN = 'zmx';
 export const ENV_DIR = 'HARE_ZMX_DIR';
 export const ENV_GUARD = 'HARE_ZMX_GUARD';
@@ -62,6 +62,11 @@ export function socketDir(): string {
   return dir;
 }
 
+/** 会话的 unix socket。 */
+export function sessionSocket(real: string): string {
+  return path.join(socketDir(), real);
+}
+
 /** 这个目录下会话名最多几个字节（zmx 按 目录 + '/' + 名字 算 socket 路径）。 */
 export function maxNameBytes(dir: string = socketDir()): number {
   return socketPath.maxSocketPathBytes() - Buffer.byteLength(dir) - 1;
@@ -93,8 +98,8 @@ export function zmxEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
 }
 
 /**
- * 网页终端的 attach 客户端（node-pty 起）用的环境。新建会话时它也是会话的环境（会话守护进程从第一个客户端 fork）：
- * 关掉 ctrl+\ 脱离键（否则用户按的 ctrl+\ 被客户端吃掉）；去掉 TMUX / TMUX_PANE —— daemon 自己若是从 tmux 窗格里
+ * 建会话的 `zmx attach`（node-pty 起）用的环境。它也是会话的环境（会话守护进程从第一个客户端 fork）：
+ * 关掉 ctrl+\ 脱离键（会话里再敲 `zmx attach` 时沿用）；去掉 TMUX / TMUX_PANE —— daemon 自己若是从 tmux 窗格里
  * 启动的，这两个变量会原样漏进会话，里面的 hook 就会把事件记到 daemon 所在的那个 tmux 窗格头上。
  */
 export function attachEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {

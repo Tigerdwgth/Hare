@@ -1,0 +1,194 @@
+// Whatever a person types in the web terminal reaches the program once and in order, whoever else is attached.
+// zmx gives one client the lead: it sets the size, and it alone may send bytes that zmx does not recognise as typing
+// (Chinese text, emoji, Esc, Ctrl+C, arrows). It drops those bytes when they come from any other client.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import type { TestContext } from 'node:test';
+import nodePty from 'node-pty';
+import ptyManager from '../lib/pty-manager.js';
+import * as proc from '../lib/terminal/proc.mts';
+import * as zmx from '../lib/terminal/zmx-backend.mts';
+import { attachEnv } from '../lib/terminal/zmx-exec.mts';
+import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
+
+interface Viewer { cols?: number; rows?: number; attachOnly?: boolean; command?: string[]; onData(data: string): void }
+type Manager = Omit<InstanceType<typeof ptyManager.PtyManager>, 'create'> & { create(sessionId: string, viewer: Viewer): { isNew: boolean } | null };
+
+const skip = zmxSkipReason();
+const iso = skip ? null! : createIsolatedZmx('hzin-')!;
+if (iso) iso.useInProcess();
+after(() => iso?.kill());
+
+/** A full-screen program: raw mode, records every byte it reads, prints its size when it changes. */
+function program(name: string) {
+  const log = path.join(iso.dir, `${name}.in`);
+  fs.writeFileSync(log, '');
+  const source = `process.stdin.setRawMode(true);
+    process.stdin.on('data', d => require('fs').appendFileSync(${JSON.stringify(log)}, d));
+    process.stdout.on('resize', () => process.stdout.write('size ' + process.stdout.columns + 'x' + process.stdout.rows + '\\r\\n'));
+    process.stdout.write('READY\\r\\n')`;
+  return { argv: [process.execPath, '-e', source], received: () => fs.readFileSync(log, 'utf8'), clear: () => fs.writeFileSync(log, '') };
+}
+
+function manager(t: TestContext) {
+  const mgr = new ptyManager.PtyManager() as Manager;
+  t.after(() => mgr.destroyAll());
+  return mgr;
+}
+
+/** The user's own terminal: a native `zmx attach`. */
+async function ownTerminal(t: TestContext, name: string, size = { cols: 70, rows: 20 }) {
+  const client = nodePty.spawn(iso.real, ['attach', name], { name: 'xterm-256color', ...size, env: attachEnv() });
+  let output = '';
+  client.onData(data => { output += data; });
+  t.after(() => { try { client.kill(); } catch { /* already gone */ } });
+  await t.waitFor(() => assert.match(output, /READY/), { timeout: 5000 });
+  return client;
+}
+
+const arrives = async (t: TestContext, received: () => string, expected: string) => {
+  await t.waitFor(() => assert.equal(received(), expected), { timeout: 3000 });
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(received(), expected, 'nothing arrives twice');
+};
+
+test('text typed while a slow earlier client is still leaving is not lost', { skip }, async t => {
+  const app = program('late');
+  iso.start('cc-late', app.argv);
+  // The machine is busy: the client that leads the session is still there when the page opens it, and goes a moment later
+  const earlier = await ownTerminal(t, 'cc-late');
+  process.kill(earlier.pid, 'SIGSTOP');
+  earlier.kill();
+  const mgr = manager(t);
+  let shown = '';
+  mgr.create('late', { cols: 48, rows: 38, attachOnly: true, onData: d => { shown += d; } });
+  await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
+  const gone = new Promise(resolve => earlier.onExit(resolve));
+  process.kill(earlier.pid, 'SIGCONT');
+  await gone;
+  mgr.write('late', '暗号是什么');
+  await new Promise(resolve => setTimeout(resolve, 100));
+  mgr.write('late', '\r');
+  await arrives(t, app.received, '暗号是什么\r');
+});
+
+test('a session rebuilt after a crash takes the text and the size of the page that waited for it', { skip }, async t => {
+  const app = program('rebuilt');
+  assert.deepEqual(await zmx.createShellSession('cc-rebuilt', { argv: app.argv, cwd: iso.dir }), { ok: true });
+  const mgr = manager(t);
+  let shown = '';
+  // The page asked once when it opened and again when the machine came back
+  for (let i = 0; i < 2; i++) mgr.create('rebuilt', { cols: 48, rows: 38, attachOnly: true, onData: d => { shown += d; } });
+  await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
+  mgr.write('rebuilt', '暗号是什么');
+  mgr.write('rebuilt', '\r');
+  await arrives(t, app.received, '暗号是什么\r');
+  mgr.resize('rebuilt', 48, 42);
+  await t.waitFor(() => assert.match(shown.slice(shown.lastIndexOf('size')), /^size 48x42/), { timeout: 3000 });
+});
+
+test('every key reaches the program while the user\'s own terminal leads the session', { skip }, async t => {
+  const app = program('desk');
+  iso.start('cc-desk', app.argv);
+  const desk = await ownTerminal(t, 'cc-desk');
+  const mgr = manager(t);
+  let shown = '';
+  mgr.create('desk', { cols: 48, rows: 38, attachOnly: true, onData: d => { shown += d; } });
+  await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
+  for (const key of ['你好', '😀', 'é', '\x1b', '\x1b[A', '\x1bOB', '\x03', '\x7f', '\x1b[200~粘贴\x1b[201~', '\x1b[<64;3;4M', '\r', 'a']) {
+    desk.write('d');
+    await t.waitFor(() => assert.ok(app.received().endsWith('d')), { timeout: 3000 });
+    app.clear();
+    mgr.write('desk', key);
+    await arrives(t, app.received, key);
+  }
+  // Typing an ordinary key takes the size back from the terminal left open at the desk
+  await t.waitFor(() => assert.match(shown.slice(shown.lastIndexOf('size')), /^size 48x38/), { timeout: 3000 });
+  // Replies of a terminal that only watches would answer the program a second time
+  desk.write('d');
+  await t.waitFor(() => assert.ok(app.received().endsWith('d')), { timeout: 3000 });
+  app.clear();
+  for (const reply of ['\x1b[?62;4c', '\x1b[>0;276;0c', '\x1b[3;1R', '\x1b]11;rgb:0000/0000/0000\x1b\\', '\x1b[I', '\x1b[O']) mgr.write('desk', reply);
+  mgr.write('desk', '完');
+  await arrives(t, app.received, '完');
+});
+
+test('replies of the leading web terminal reach the program', { skip }, async t => {
+  const app = program('reply');
+  const mgr = manager(t);
+  let shown = '';
+  mgr.create('reply', { cols: 80, rows: 24, command: app.argv, onData: d => { shown += d; } });
+  await t.waitFor(() => assert.match(shown, /READY/), { timeout: 10_000 });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  mgr.write('reply', '\x1b[?62;4c');
+  mgr.write('reply', '\x1b]11;rgb:0000/0000/0000\x1b\\');
+  await arrives(t, app.received, '\x1b[?62;4c\x1b]11;rgb:0000/0000/0000\x1b\\');
+});
+
+test('input follows the web terminal when a command inside it switches to another session', { skip }, async t => {
+  const target = program('target');
+  iso.start('cc-target', target.argv);
+  const mgr = manager(t);
+  let shown = '';
+  mgr.create('from', { cols: 80, rows: 24, command: ['/bin/sh'], onData: d => { shown += d; } });
+  await new Promise(resolve => setTimeout(resolve, 500));
+  mgr.write('from', `'${iso.real}' attach cc-target\r`);
+  await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
+  mgr.write('from', '你好');
+  mgr.write('from', '\r');
+  await arrives(t, target.received, '你好\r');
+});
+
+test('a long paste arrives whole, and what follows it stays behind it', { skip }, async t => {
+  const app = program('paste');
+  iso.start('cc-paste', app.argv);
+  const mgr = manager(t);
+  let shown = '';
+  mgr.create('paste', { cols: 80, rows: 24, attachOnly: true, onData: d => { shown += d; } });
+  await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
+  const text = `\x1b[200~${'一二三四五 lorem ipsum\r'.repeat(12000)}\x1b[201~`;
+  mgr.write('paste', text);
+  mgr.write('paste', '尾');
+  mgr.write('paste', '\r');
+  await t.waitFor(() => assert.equal(app.received().length, text.length + 2), { timeout: 15_000 });
+  const got = app.received(), want = `${text}尾\r`;
+  const at = [...want].findIndex((ch, i) => got[i] !== ch);
+  assert.equal(at, -1, `differs at ${at}: ${JSON.stringify(got.slice(at - 5, at + 20))}`);
+});
+
+test('keys typed just before the tab closes or the session is renamed are delivered by a busy session', { skip }, async t => {
+  const app = program('leave');
+  iso.start('cc-leave', app.argv);
+  const mgr = manager(t);
+  const open = async () => {
+    let shown = '';
+    mgr.create('leave', { cols: 80, rows: 24, attachOnly: true, onData: d => { shown += d; } });
+    await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
+  };
+  const server = proc.parentTable().get(zmx.findByName('cc-leave')!.pid)!;
+  for (const [text, leave] of [
+    ['关了标签', () => mgr.destroy('leave')],
+    ['另一台设备', () => mgr.create('leave', { cols: 90, rows: 24, attachOnly: true, onData() {} })],
+  ] as const) {
+    await open();
+    app.clear();
+    process.kill(server, 'SIGSTOP');
+    try {
+      mgr.write('leave', text);
+      leave();
+    } finally { process.kill(server, 'SIGCONT'); }
+    await arrives(t, app.received, text);
+  }
+  app.clear();
+  mgr.write('leave', '改名前');
+  assert.equal(mgr.renameSession('leave', '新名字').ok, true);
+  await arrives(t, app.received, '改名前');
+  let shown = '';
+  mgr.create('新名字', { cols: 64, rows: 24, attachOnly: true, onData: d => { shown += d; } });
+  mgr.write('新名字', '改名后');
+  mgr.write('新名字', '\r');
+  await arrives(t, app.received, '改名前改名后\r');
+  await t.waitFor(() => assert.match(shown, /size 64x24/), { timeout: 3000 });
+});

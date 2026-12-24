@@ -1,7 +1,6 @@
 // zmx 1.0.2 exposes one PTY per session. Hare display names are stored in labels so renaming keeps the socket and process alive.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import protocol from '../messaging/protocol.js';
@@ -18,7 +17,7 @@ const require = createRequire(import.meta.url);
 export const id: BackendId = 'zmx';
 export const PANE_PREFIX = 'zmx:';
 const PANE_INDEX = '0.0';
-// attach 时 zmx 先回放整份回滚历史再画当前屏（终端原生回滚）。换 attach 客户端时已经在看的观众会把历史再收一遍，
+// 接上会话时 zmx 先回放整份回滚历史再画当前屏（终端原生回滚）。又有人打开时已经在看的观众会把历史再收一遍，
 // 所以先发一个 RIS（\ec：xterm 清屏、清回滚、复位模式），回放随后把内容和模式补回来。
 export const REPLAY_PREAMBLE = '\x1bc';
 const CREATE_WAIT_MS = 3000;
@@ -72,8 +71,8 @@ export interface AttachSpec {
 
 export interface AttachOptions {
   env?: NodeJS.ProcessEnv;
-  /** 给了就是「新建并附着」：会话里跑的命令（不给 argv 就是登录 shell）与标签。 */
-  create?: { argv?: string[]; labels: string[] } | null;
+  /** 会话里跑的命令（不给 argv 就是登录 shell）与标签。 */
+  create: { argv?: string[]; labels: string[] };
 }
 
 export const isPane = (paneId: unknown): paneId is string => typeof paneId === 'string' && paneId.startsWith(PANE_PREFIX);
@@ -368,7 +367,7 @@ export function planNew(name: string, { tool, real, entries }: { tool?: string; 
   // would ignore the new command and expose the existing terminal.
   // Use the same inventory that ruled out a worker namesake. A socket created
   // since that scan must compete for the creation receipt on the chosen name.
-  for (let suffix = 2; !real && (entries ? findByReal(zmxName, entries) : fs.existsSync(path.join(zx.socketDir(), zmxName))); suffix++) {
+  for (let suffix = 2; !real && (entries ? findByReal(zmxName, entries) : fs.existsSync(zx.sessionSocket(zmxName))); suffix++) {
     zmxName = entries ? `cc-${crypto.createHash('sha256').update(name + ':' + suffix).digest('hex').slice(0, 16)}`
       : `cc-${crypto.randomBytes(10).toString('hex')}`;
   }
@@ -379,20 +378,14 @@ export function planNew(name: string, { tool, real, entries }: { tool?: string; 
 }
 
 /**
- * node-pty 起 attach 客户端要的命令。会话不存在时 attach 会新建：create.argv 是会话里跑的命令（zmx 直接 exec，
- * 不过 shell），不给就是登录 shell。只有本次会话的首进程会发布本次创建的标签。
+ * 建会话要的命令：node-pty 起 `zmx attach`，create.argv 是会话里跑的命令（zmx 直接 exec，不过 shell），不给就是登录 shell。
+ * 只有本次会话的首进程会发布本次创建的标签。
  */
-export function attachSpec(real: string, { env = process.env, create = null }: AttachOptions = {}): AttachSpec {
-  const args = ['attach', real];
-  if (create) {
-    // attach --labels also relabels an existing socket. Only a newly created
-    // session executes this command, so its receipt proves which create won.
-    const argv = create.argv?.length ? create.argv : [env.SHELL || '/bin/sh', '-l'];
-    args.push('/bin/sh', '-c', 'zmx set "$ZMX_SESSION" "$1" && shift && exec "$@"', 'hare-zmx', create.labels.join(' '), ...argv);
-  } else {
-    // zmx ignores the command on a live socket. If it disappeared after lookup, leave no login shell.
-    args.push('/bin/sh', '-c', 'exit 0');
-  }
+export function attachSpec(real: string, { env = process.env, create }: AttachOptions): AttachSpec {
+  // attach --labels also relabels an existing socket. Only a newly created
+  // session executes this command, so its receipt proves which create won.
+  const argv = create.argv?.length ? create.argv : [env.SHELL || '/bin/sh', '-l'];
+  const args = ['attach', real, '/bin/sh', '-c', 'zmx set "$ZMX_SESSION" "$1" && shift && exec "$@"', 'hare-zmx', create.labels.join(' '), ...argv];
   return { file: zx.ZMX_BIN, args, env: zx.attachEnv(env) };
 }
 
@@ -468,9 +461,11 @@ export async function createShellSession(name: string, { cwd, env = process.env,
     abortSnapshot();
     const client = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', ...DEFAULT_SIZE, cwd, env: spec.env });
     client.onData((d: string) => { output += d; });
-    client.onExit(() => { exited = true; });
+    const gone = new Promise<void>((resolve) => { client.onExit(() => { exited = true; resolve(); }); });
     ok = await waitForSessionAsync(real, { labels, isExited: () => exited });
     try { client.kill(); } catch { /* 已退出 */ }
+    // 会话的尺寸归它管，它走了才轮得到网页终端
+    await gone;
   } finally {
     creating -= 1;
   }
@@ -504,7 +499,7 @@ export function killSession(name: string, real = findByName(name)?.real): Outcom
   // `zmx kill` 发完请求就返回，守护进程随后才退出、socket 才消失（实测几十毫秒内还列得出来）。
   // 收到请求还不能确认停止，等对应的 socket 消失再发成功回执。
   const deadline = Date.now() + KILL_WAIT_MS;
-  const socket = path.join(zx.socketDir(), real);
+  const socket = zx.sessionSocket(real);
   while (fs.lstatSync(socket, { throwIfNoEntry: false })) {
     if (Date.now() >= deadline) return { ok: false, error: `zmx session still present after kill: ${real}` };
     sleepSync(20);
