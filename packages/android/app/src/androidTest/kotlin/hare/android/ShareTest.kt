@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Parcel
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
@@ -87,6 +88,7 @@ class ShareTest {
         live.signIn(relay)
         share(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, inGallery("hare-shared.png", bytes)))
         live.waitForPage("the list of sessions to share with", "document.querySelector('[data-share-session]')")
+        Thread.sleep(1000)   // the sheet slides in
         screenshot("share")
         live.choose(relay.sessionId)
         // The dev machine has the file, and its path is typed into the terminal.
@@ -140,6 +142,13 @@ class ShareTest {
         assertEquals("false", live.evaluate("!!document.querySelector('[data-share-session]')"))
     }
 
+    private fun received(intent: Intent): Intent {
+        val parcel = Parcel.obtain()
+        intent.writeToParcel(parcel, 0)
+        parcel.setDataPosition(0)
+        return Intent.CREATOR.createFromParcel(parcel).also { parcel.recycle() }
+    }
+
     /** Any app can send these. Hare must not hand its own private files to a page. */
     @Test
     fun onlyFilesOfOtherAppsAreTaken() {
@@ -151,6 +160,9 @@ class ShareTest {
         assertNull(of("https://example.com/a.png".toUri()))
         assertNull(SharedIntent.of(app, Intent(Intent.ACTION_SEND).setType("text/plain")))
         assertNull(SharedIntent.of(app, Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, "not an address")))
+        // Lists with something else in them than their type says, packed the way they come from another app.
+        assertNull(SharedIntent.of(app, received(Intent(Intent.ACTION_SEND).putIntegerArrayListExtra(Intent.EXTRA_TEXT, arrayListOf(1, null)))))
+        assertNull(SharedIntent.of(app, received(Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(Intent(), null)))))
         val other = inGallery("hare-other.png", byteArrayOf(1, 2, 3))
         val file = checkNotNull(of(other)).files(app).single()
         assertEquals(listOf("hare-other.png", "image/png"), listOf(file.name, file.mime))

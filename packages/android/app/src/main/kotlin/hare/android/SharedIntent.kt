@@ -4,7 +4,6 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.BadParcelableException
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.core.content.IntentCompat
@@ -50,14 +49,16 @@ class SharedIntent private constructor(val texts: List<String>, private val file
     companion object {
         /** Null when the intent shares nothing this app can take. */
         fun of(context: Context, intent: Intent): SharedIntent? = try {
+            // The declared types of the lists' elements are only a promise of the other app, hence filterIsInstance.
             val texts = listOfNotNull(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)).ifEmpty { intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT).orEmpty() }
-                .map(CharSequence::toString).filter(String::isNotEmpty)
+                .filterIsInstance<CharSequence>().map(CharSequence::toString).filter(String::isNotEmpty)
             val files = when (intent.action) {
                 Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
                 else -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
-            }.filter { belongsToAnotherApp(context, it) }
+            }.filterIsInstance<Uri>().filter { belongsToAnotherApp(context, it) }
             SharedIntent(texts, files, intent.type).takeIf { texts.isNotEmpty() || files.isNotEmpty() }
-        } catch (unknownContent: BadParcelableException) {
+        } catch (unreadable: RuntimeException) {
+            // Extras are unpacked only now, and what does not fit throws one of several exceptions, depending on the Android version.
             null
         }
 
