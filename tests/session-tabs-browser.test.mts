@@ -12,7 +12,7 @@ import { serveFrontend } from './helpers/serve-frontend.mts';
 
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const NAMES = ['alpha', 'beta', 'gamma'];
-const KEYS: Record<string, number> = { ArrowRight: 39, ArrowLeft: 37, ArrowDown: 40, Home: 36, End: 35, Enter: 13, Delete: 46 };
+const KEYS: Record<string, number> = { ArrowRight: 39, ArrowLeft: 37, ArrowDown: 40, Home: 36, End: 35, Enter: 13, Escape: 27, Delete: 46 };
 
 test('Session tabs at the top: choose, reorder, reload, keyboard, close and back', {
   skip: zmxSkipReason() || (!fs.existsSync(chrome) && 'Chromium unavailable'),
@@ -111,6 +111,31 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
     await sleep(300);
     assert.deepEqual(sent.filter(message => /^(open_terminal|terminal_resize|close_terminal)$/.test(message.type)), []);
     assert.equal(await sameTerminals(), true);
+  });
+
+  await t.test('Escape drops the drag and never reaches the terminal, until the button is up', async () => {
+    assert.equal(await focus(), 'terminal');
+    const dragging = () => page.evaluate("document.querySelector('.session-tabs-list').dataset.dragging");
+    sent.length = 0;
+    const from = await center('gamma'), to = await center('beta');
+    await mouse('mousePressed', from);
+    for (let step = 1; step <= 10; step++) await mouse('mouseMoved', { x: from.x + (to.x + 20 - from.x) * step / 10, y: from.y });
+    assert.equal(await dragging(), 'true');
+    // twice: a held key repeats
+    await press('Escape');
+    await eventually(async () => assert.equal(await dragging(), 'false'));
+    await press('Escape');
+    await mouse('mouseMoved', { x: to.x + 25, y: from.y });
+    assert.equal(await dragging(), 'false');
+    await mouse('mouseReleased', { x: to.x + 25, y: from.y });
+    await sleep(300);
+    assert.deepEqual(await tabs(), ['gamma', 'alpha', 'beta']);
+    assert.deepEqual(await saved(), ['gamma', 'alpha', 'beta']);
+    assert.equal(await selected(), 'gamma');
+    assert.equal(await focus(), 'terminal');
+    assert.equal(count('terminal_input'), 0);
+    await press('Escape');
+    await eventually(() => assert.deepEqual(sent.filter(message => message.type === 'terminal_input').map(message => message.data), ['Gw==']));
   });
 
   await t.test('the place and the order survive a reload; a sidebar opened again stays open', async () => {

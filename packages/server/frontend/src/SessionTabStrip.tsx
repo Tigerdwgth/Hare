@@ -172,10 +172,10 @@ export default function SessionTabStrip(props: Props) {
     useSensor(MouseSensor, { activationConstraint: MOUSE_DRAG_ACTIVATION }),
     useSensor(TouchSensor, { activationConstraint: TOUCH_DRAG_ACTIVATION }),
   );
-  const [drag, setDrag] = useState<{ key: string; slots: Slot[]; dx: number } | null>(null);
+  const [drag, setDrag] = useState<{ key: string; slots: Slot[]; dx: number; dropped?: boolean } | null>(null);
   const from = drag ? tabs.findIndex(tab => tab.key === drag.key) : -1;
-  // 拖到一半多了或少了标签，量过的位置就对不上了：当没在拖
-  const dragging = drag && from >= 0 && drag.slots.length === tabs.length ? drag : null;
+  // 按了 Esc，或者拖到一半多了少了标签（量过的位置就对不上了）：当没在拖
+  const dragging = drag && !drag.dropped && from >= 0 && drag.slots.length === tabs.length ? drag : null;
   const to = dragging ? dropIndex(dragging.slots, from, dragging.dx) : -1;
   function moveDrag(event: DragMoveEvent) {
     setDrag(cur => cur && { ...cur, dx: event.delta.x });
@@ -188,6 +188,20 @@ export default function SessionTabStrip(props: Props) {
     if (i < from && i >= to) return { transform: `translateX(${width}px)` };
     return undefined;
   }
+  // 拖的时候焦点还在终端里，Esc 会打断正在干活的 agent。所以从拖起到松手都由这里接走（按住不放会连着来）；
+  // dnd-kit 那边留到松手才结束，松手那一下的点击由它拦
+  const held = !!drag;
+  useEffect(() => {
+    if (!held) return undefined;
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setDrag(cur => cur && { ...cur, dropped: true });
+    };
+    window.addEventListener('keydown', onEscape, true);
+    return () => window.removeEventListener('keydown', onEscape, true);
+  }, [held]);
 
   // ── 菜单 ──
   /** key：在哪个标签上点的右键；空白处是 null；'all' 是末尾那个按钮列出的全部标签 */
@@ -229,7 +243,7 @@ export default function SessionTabStrip(props: Props) {
   return <div className="session-tabs" data-session-tabs
     // 从这里打开的菜单和对话框挂在 body 上，React 仍把里面的右键冒泡到这里：不归标签条管
     onContextMenu={event => { if (event.currentTarget.contains(event.target as Node)) openMenu(event, null); }}>
-    <DndContext sensors={sensors} autoScroll={{ canScroll: el => el === list.current }} accessibility={SILENT}
+    <DndContext sensors={sensors} autoScroll={{ canScroll: el => !drag?.dropped && el === list.current }} accessibility={SILENT}
       onDragStart={({ active: { id } }) => setDrag({
         key: String(id), dx: 0,
         slots: [...list.current!.children].map(el => ({ left: (el as HTMLElement).offsetLeft, width: (el as HTMLElement).offsetWidth })),
