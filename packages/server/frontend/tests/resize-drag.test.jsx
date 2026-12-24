@@ -48,9 +48,13 @@ async function boot() {
   });
 }
 
+/** 页面打开满一秒会自己更新一次（Dashboard 的 waited）。数提交次数之前先等它过去。 */
+const settled = () => act(() => sleep(1000));
+
 describe('侧栏', () => {
   test('30 个 pointermove 零提交、松手一次提交；拖动中按帧改宽度，松手后宽度与记忆正确', async () => {
     await boot();
+    await settled();
     const sidebar = host.querySelector('.workspace-sidebar');
     const handle = sidebar.querySelector(':scope > [style*="col-resize"]');
     await pointer(handle, 'pointerdown', 250);
@@ -119,6 +123,7 @@ describe('文档面板', () => {
 
   test('30 个 pointermove 零提交、松手一次提交；拖动中按帧改宽度，松手后才落盘', async () => {
     const { shell, handle } = await openSidePanel();
+    await settled();
     const before = localStorage.getItem('hare-docs-panel');
     await pointer(handle, 'pointerdown', 880);
     commits = 0;

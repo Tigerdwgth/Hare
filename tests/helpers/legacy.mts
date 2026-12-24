@@ -64,6 +64,8 @@ export interface RealRelay {
   /** 对 relay 发一个 HTTP 请求（JSON 进、JSON 出）。 */
   request(method: string, pathname: string, opts?: { token?: string; body?: unknown }): Promise<{ status: number; body: any }>;
   openAdminBrowser(): Promise<BrowserSocket>;
+  /** 断开全部连接，过 downMs 毫秒在同一个端口上再起来。之后 relay、server 是新的那一份。 */
+  restart(downMs: number): Promise<void>;
   close(): Promise<void>;
 }
 

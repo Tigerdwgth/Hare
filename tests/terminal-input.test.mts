@@ -10,6 +10,7 @@ import type { TestContext } from 'node:test';
 import nodePty from 'node-pty';
 import ptyManager from '../lib/pty-manager.js';
 import * as proc from '../lib/terminal/proc.mts';
+import { SessionInput } from '../lib/terminal/zmx-input.mts';
 import * as zmx from '../lib/terminal/zmx-backend.mts';
 import { attachEnv } from '../lib/terminal/zmx-exec.mts';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
@@ -357,7 +358,7 @@ test('Ctrl+C gets through at once while a program floods the screen, also right 
   }
 });
 
-test('a paste that is still on its way counts as somebody typing', { skip }, async t => {
+test('a paste that is still on its way counts as somebody typing, also after the tab is closed', { skip }, async t => {
   const app = program('typing');
   iso.start('cc-typing', app.argv);
   const mgr = manager(t);
@@ -365,12 +366,12 @@ test('a paste that is still on its way counts as somebody typing', { skip }, asy
   mgr.create('typing', { cols: 80, rows: 24, attachOnly: true, onData: d => { shown += d; } });
   await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
   mgr.write('typing', paste(100_000));
-  assert.equal(mgr.pastedAt('typing'), 0, 'what goes out at once is dated by whoever wrote it');
-  const written = Date.now();
+  assert.equal(SessionInput.pacedAt('cc-typing'), 0, 'what goes out at once is dated by whoever wrote it');
   mgr.write('typing', paste(200_000));
+  mgr.destroy('typing');
+  for (let length = 0; length < 250_000; length = app.received().length) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    if (length > 100_000) assert.ok(Date.now() - SessionInput.pacedAt('cc-typing') < 1000, 'the last part went out just now');
+  }
   await t.waitFor(() => assert.equal(app.received().length, 300_000), { timeout: 10_000 });
-  assert.ok(mgr.pastedAt('typing') > written + 500, String(mgr.pastedAt('typing') - written));
-  const last = mgr.pastedAt('typing');
-  mgr.write('typing', 'a');
-  assert.equal(mgr.pastedAt('typing'), last);
 });

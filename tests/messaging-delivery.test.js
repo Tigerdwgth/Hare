@@ -57,13 +57,13 @@ after(() => {
 /** 一个投递器 + 它收到的输入状态与发出的回执。 */
 function harness() {
   let t = Date.now();
-  const state = { hooks: new Map(), human: new Map() };
+  const state = { hooks: new Map(), human: new Map(), pastes: new Map() };
   const sent = [];
   const d = createDelivery({
     send: (m) => { sent.push(m); return true; },
     connected: () => true,
     hookOf: (id) => state.hooks.get(id) || null,
-    humanInputAt: (id) => state.human.get(id) || 0,
+    humanInputAt: (id, real) => state.human.get(id) || state.pastes.get(real) || 0,
     now: () => t,
   });
   return { d, state, sent, advance: (ms) => { t += ms; }, now: () => t, of: (type, id) => sent.filter((m) => m.type === type && (!id || m.messageId === id)) };
@@ -255,6 +255,18 @@ test('10 秒内有人从 dashboard 打过字：延后；窗口过了再投', { s
   h.advance(8001);                       // 注入的时钟越过 10 秒窗口，投递器的 2 秒重试会接住
   await until(() => prompts('cc-t3').length === before + 1, '窗口过后投递', 6000);
   assert.ok(prompts('cc-t3').at(-1).includes('等人打完字'));
+  h.d.stop();
+});
+
+test('关掉的标签里还有长粘贴在送：按会话在 zmx 里的名字查得到，送完再投', { skip }, async () => {
+  const h = harness();
+  const before = prompts('cc-t3').length;
+  h.state.hooks.set('t3', { phase: 'idle', pane: panes['cc-t3'] });
+  h.state.pastes.set('cc-t3', h.now() - 100);
+  h.d.enqueue(msg('m_paste', 't3', '等粘贴送完'));
+  assert.equal(h.of('msg_deferred', 'm_paste')[0].reason, 'human_typing');
+  h.advance(10_001);
+  await until(() => prompts('cc-t3').length === before + 1, '送完后投递', 6000);
   h.d.stop();
 });
 

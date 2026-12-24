@@ -1,20 +1,113 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Hare</string>
-    <string name="address_example" translatable="false">https://hare.example.com</string>
-    <string name="connect_title">Connect to your server</string>
-    <string name="connect_address">Server address</string>
-    <string name="connect_hint">Enter the address you open Hare with in a browser, including http:// or https://.</string>
-    <string name="connect_invalid">This is not a server address. It starts with http:// or https://, for example %1$s.</string>
-    <string name="connect_action">Connect</string>
-    <string name="page_failed">Cannot open %1$s</string>
-    <string name="page_failed_hint">Check that the server is running and that Tailscale is on if you use it.</string>
-    <string name="page_retry">Try again</string>
-    <string name="page_change">Use another address</string>
+    <string name="address_example" translatable="false">hare.example.com</string>
+
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+
+    <string name="add_title">Add a server</string>
+    <string name="add_address">Server address</string>
+    <string name="add_hint">The address you open Hare with in a browser. Without http:// or https://, https is tried first.</string>
+    <string name="add_action">Connect</string>
+    <string name="add_scan">Scan QR code</string>
+    <string name="add_invalid">This is not a server address. Enter one like %1$s.</string>
+    <string name="add_no_address">This code or link does not hold a server address.</string>
+    <string name="add_unreachable">No answer: %1$s</string>
+    <string name="scan_prompt">Point the camera at the QR code in Hare\'s settings on your computer</string>
+    <string name="camera_not_allowed">Hare may not use the camera. Allow it in the system settings of this app.</string>
+    <string name="no_camera_app">There is no camera app on this phone.</string>
+
+    <string name="confirm_title">Use %1$s?</string>
+    <string name="confirm_action">Use this address</string>
+    <string name="origin_moved">The server sends you on to %1$s. Continue only if you know this address: you will sign in there.</string>
+    <string name="origin_moved_signed_in">The server sends you on to %1$s. Continue only if this address is yours: your sign-in is sent there right away.</string>
+    <string name="origin_plain">The connection to %1$s is not encrypted, and this is not a Tailscale address. Others on the same network or on the way can read your password and everything in your terminals.</string>
     <string name="certificate_untrusted">This phone does not trust the server\'s certificate. It may be self-signed.</string>
     <string name="certificate_other_name">The server\'s certificate is for another address.</string>
     <string name="certificate_date">The server\'s certificate has expired or is not valid yet. Check the date on this phone too.</string>
     <string name="certificate_invalid">The server\'s certificate is not valid.</string>
+    <string name="unreachable_hint">Check that the server is running. If you reach it through Tailscale, is Tailscale on?</string>
+
+    <string name="page_failed">Cannot open %1$s</string>
+    <string name="page_retry">Try again</string>
+    <string name="page_switch">Switch server</string>
+    <string name="page_crashed">The page keeps crashing</string>
+    <string name="page_crashed_hint">The phone may be short of memory, or Android System WebView may need an update.</string>
+    <string name="silent_title">%1$s does not know this app</string>
+    <string name="silent_hint">It may be an older version of Hare, or not Hare at all. You can still use its page, but the page then keeps your sign-in itself instead of in the phone\'s secure storage, and the app cannot notify you.</string>
+    <string name="silent_continue">Use the page anyway</string>
+
+    <string name="join_title">Is this the same server?</string>
+    <string name="join_claim">The server of this page says it is one you already have, at another address. This page is from:</string>
+    <string name="join_other">The one you already have:</string>
+    <string name="join_hint">If you join them, one sign-in is used for all these addresses and sent to each of them. Do this only if all of them are yours.</string>
+    <string name="join_action">Join</string>
+    <string name="join_keep_apart">Keep apart</string>
+
+    <string name="servers_title">Servers</string>
+    <string name="server_open">Open now</string>
+    <string name="server_use_entry">Use %1$s</string>
+    <string name="server_rename">Rename</string>
+    <string name="server_remove">Remove</string>
+    <string name="server_remove_title">Remove %1$s?</string>
+    <string name="server_remove_hint">This phone forgets the server and your sign-in there. Your sessions keep running.</string>
+    <string name="server_remove_hint_page">This server is taken off the list. If you signed in there, its page may keep the sign-in itself: sign out in the page first. Your sessions keep running.</string>
+
+    <string name="pick_title">Add a picture or file</string>
+    <string name="pick_camera">Take a photo</string>
+    <string name="pick_photos">Choose photos</string>
+    <string name="pick_files">Choose files</string>
+    <string name="nothing_opens_link">No app on this phone can open this link.</string>
+
     <string name="webview_outdated">Update Android System WebView</string>
     <string name="webview_outdated_hint">Hare needs version %1$d or later. This phone has %2$s. Update it in your app store, then open Hare again.</string>
+
+    <string name="not_stored">Not saved: Hare could not write to this phone\'s storage. It may be full.</string>
+    <string name="link_unknown_server">This server is not on this phone.</string>
+    <string name="share_failed">Hare could not read what you shared.</string>
+    <string name="share_too_large">This is too much to share at once. The limit is 200 MB.</string>
+
+    <string name="channel_permission">Waiting for your approval</string>
+    <string name="channel_ask">Waiting for your answer</string>
+    <string name="channel_done">Finished</string>
+    <string name="channel_connection">Connection</string>
+    <plurals name="notice_sessions">
+        <item quantity="one">%1$d session needs you</item>
+        <item quantity="other">%1$d sessions need you</item>
+    </plurals>
+    <string name="notice_service">Notifications are on</string>
+    <string name="notice_sign_in">Sign in to %1$s again</string>
+    <string name="notice_sign_in_hint">Your sign-in has ended, so no notifications arrive from there.</string>
+    <string name="link_line" translatable="false">%1$s: %2$s</string>
+    <string name="link_connecting">Connecting</string>
+    <string name="link_connected">Connected</string>
+    <string name="link_waiting">No connection, trying again</string>
+    <string name="link_signed_out">Not signed in</string>
+    <string name="link_too_old">This server is too old for notifications</string>
+
+    <string name="notifications_title">Notifications</string>
+    <string name="notifications_hint">Hare tells you when a session waits for you or has finished. For that it stays connected to the server in the background, and Android shows a lasting notification meanwhile. Which kinds you get is set on the server\'s page, under Profile.</string>
+    <string name="notifications_unavailable">Open this server and sign in first. If you have done that, its Hare is too old for notifications.</string>
+    <string name="notifications_blocked">Hare may not show notifications on this phone.</string>
+    <string name="notifications_open_settings">Open notification settings</string>
+    <string name="sounds_hint">Sound, vibration and lock screen are set in the phone\'s settings, separately for each kind.</string>
+    <string name="last_contact">Last contact: %1$s</string>
+    <string name="test_send">Send a test</string>
+    <string name="test_sent">Sent. It should be here now.</string>
+    <string name="test_not_connected">The server has no connection to this phone. Try again in a moment.</string>
+    <string name="test_failed">The server did not answer. Try again in a moment.</string>
+    <string name="background_title">In the background</string>
+    <string name="battery_unrestricted">Battery saving does not hold back Hare.</string>
+    <string name="battery_restricted">To save power, Android may cut Hare\'s connection while the phone lies still. Then notifications come late.</string>
+    <string name="battery_allow">Do not restrict Hare</string>
+    <string name="vendor_open_app_info">Open app info</string>
+    <string name="vendor_xiaomi">Xiaomi, Redmi and POCO phones also stop apps by their own rules. Turn on Autostart for Hare and set its battery saver to No restrictions.</string>
+    <string name="vendor_huawei">Huawei and Honor phones also stop apps by their own rules. In the settings, search for App launch, set Hare to manual and allow all three switches.</string>
+    <string name="vendor_oppo">OPPO, OnePlus and realme phones also stop apps by their own rules. Allow Auto launch and background activity for Hare.</string>
+    <string name="vendor_vivo">vivo and iQOO phones also stop apps by their own rules. Turn on Autostart for Hare and allow it high background power use.</string>
+    <string name="vendor_samsung">Samsung phones also put apps to sleep by their own rules. Set the battery use of Hare to Unrestricted and add it to the apps that never sleep.</string>
+    <string name="vendor_meizu">Meizu phones also stop apps by their own rules. Allow Hare to keep running in the background.</string>
+    <string name="no_such_settings">This phone does not have that settings page.</string>
 </resources>
