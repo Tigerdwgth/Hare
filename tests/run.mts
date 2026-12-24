@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { SharedPage } from './helpers/frontend-build.mts';
+import { removeDir } from './helpers/remove-dir.mts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-frontend-'));
 const page = new SharedPage(dir);
@@ -22,5 +23,5 @@ const tests = spawn(process.execPath, ['--test', ...process.argv.slice(2)], {
 });
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => tests.kill(signal));
 const [code, signal] = await once(tests, 'close') as [number | null, NodeJS.Signals | null];
-fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+removeDir(dir);
 process.exit(code ?? 128 + os.constants.signals[signal!]);
