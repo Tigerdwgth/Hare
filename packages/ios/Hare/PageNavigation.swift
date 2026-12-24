@@ -76,23 +76,6 @@ extension ServerPage: WKNavigationDelegate {
   }
 }
 
-extension Error {
-  /// A newer navigation replaced this one (-999), or the app itself said no (WebKit's "frame load interrupted").
-  var isAboutAStoppedLoad: Bool {
-    let error = self as NSError
-    return (error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled) || (error.domain == "WebKitErrorDomain" && error.code == 102)
-  }
-
-  /// Plain http on an https address is another error, NSURLErrorSecureConnectionFailed.
-  var isAboutTheCertificate: Bool {
-    let error = self as NSError
-    return error.domain == NSURLErrorDomain && [
-      NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateUntrusted,
-      NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
-    ].contains(error.code)
-  }
-}
-
 extension UIWindow {
   /// The one that can present something now.
   var topController: UIViewController? {

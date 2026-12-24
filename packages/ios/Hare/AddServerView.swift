@@ -24,13 +24,16 @@ struct AddServerView: View {
     }
   }
 
+  /// A closure for `set`: with the method itself Swift 6.3 crashes.
+  private var address: Binding<String> { Binding { adding.address } set: { adding.type($0) } }
+
   private var isTrying: Bool { adding.step == .trying }
 
   private var form: some View {
     NavigationStack {
       Form {
         Section {
-          TextField("add.address", text: Binding(get: { adding.address }, set: adding.type), prompt: Text(verbatim: Self.example))
+          TextField("add.address", text: address, prompt: Text(verbatim: Self.example))
             .keyboardType(.URL)
             .textContentType(.URL)
             .textInputAutocapitalization(.never)
