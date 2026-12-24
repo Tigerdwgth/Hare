@@ -9,7 +9,9 @@ const GAP = 8;
  * 顶栏放在摄像头那一行：摄像头在中间时标题到它左边为止，在角上时整条顶栏让到另一侧。
  * 缺口宽过屏幕三分之一（老式刘海）时两边放不下，顶栏还在它下面。
  */
-export function applyEdges({ top, right, bottom, left, hole }: Edges, width = window.innerWidth) {
+function layOut({ top, right, bottom, left, hole }: Edges) {
+  // app 刚打开时第一次加载，页面排版前 innerWidth 是桌面网页的默认宽度（980），中间的摄像头会被当成在左边
+  const width = Math.min(window.innerWidth, window.screen.width);
   const { style } = document.documentElement;
   const beside = !hole || hole.right - hole.left > width / 3 ? null
     : (hole.left + hole.right) / 2 < width / 3 ? { '--header-left': hole.right }
@@ -24,4 +26,13 @@ export function applyEdges({ top, right, bottom, left, hole }: Edges, width = wi
     if (value === undefined) style.removeProperty(name);
     else style.setProperty(name, `${value}px`);
   }
+}
+
+let latest: Edges | undefined;
+
+/** 宽度之后还会变（第一次排版、转屏、分屏），变了按最后收到的那一份重算 */
+export function applyEdges(edges: Edges) {
+  if (!latest) window.addEventListener('resize', () => layOut(latest!));
+  latest = edges;
+  layOut(edges);
 }
