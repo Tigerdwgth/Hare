@@ -12,12 +12,18 @@ import org.junit.Test
 class EdgesTest {
     private val nothing = Rect()
 
-    private fun upright(keyboard: Int = 0) = WindowInsetsCompat.Builder()
-        .setInsets(Type.displayCutout(), Insets.of(0, 144, 0, 0))
+    /** Before Android 11 the keyboard and the bars are one number, so every kind has to be given. */
+    private fun insets(cutout: Insets, camera: DisplayCutoutCompat, keyboard: Int = 0) = WindowInsetsCompat.Builder()
+        .setInsets(Type.displayCutout(), cutout)
         .setInsets(Type.navigationBars(), Insets.of(0, 0, 0, 60))
         .setInsets(Type.ime(), Insets.of(0, 0, 0, keyboard))
-        .setDisplayCutout(DisplayCutoutCompat(Insets.of(0, 144, 0, 0), nothing, Rect(566, 0, 634, 144), nothing, nothing, Insets.NONE))
+        .setDisplayCutout(camera)
         .build()
+
+    private fun upright(keyboard: Int = 0): WindowInsetsCompat {
+        val top = Insets.of(0, 144, 0, 0)
+        return insets(top, DisplayCutoutCompat(top, nothing, Rect(566, 0, 634, 144), nothing, nothing, Insets.NONE), keyboard)
+    }
 
     @Test
     fun theCameraIsAHoleInTheTopEdge() {
@@ -35,11 +41,8 @@ class EdgesTest {
 
     @Test
     fun onItsSideThePhoneHasNoHoleAtTheTop() {
-        val turned = WindowInsetsCompat.Builder()
-            .setInsets(Type.displayCutout(), Insets.of(144, 0, 0, 0))
-            .setInsets(Type.navigationBars(), Insets.of(0, 0, 0, 60))
-            .setDisplayCutout(DisplayCutoutCompat(Insets.of(144, 0, 0, 0), Rect(0, 566, 144, 634), nothing, nothing, nothing, Insets.NONE))
-            .build()
+        val left = Insets.of(144, 0, 0, 0)
+        val turned = insets(left, DisplayCutoutCompat(left, Rect(0, 566, 144, 634), nothing, nothing, nothing, Insets.NONE))
         assertEquals(Edges(top = 0, right = 0, bottom = 20, left = 48), Edges.of(turned, 3f))
     }
 }
