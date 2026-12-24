@@ -1,4 +1,6 @@
 // 分段解析与整篇解析对照：HTML 必须逐字相同（标题序号由整篇统一编，这里不比 id）。
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -6,8 +8,8 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { splitMarkdown } from '../src/docs/markdown-split';
 
-const html = (source: string) => renderToStaticMarkup(createElement(Markdown, { remarkPlugins: [remarkGfm] }, source)).replace(/<link rel="preload"[^>]*>/g, '').replace(/[\r\n]+/g, '\n').trim();
-function same(source: string) {
+const html = (source) => renderToStaticMarkup(createElement(Markdown, { remarkPlugins: [remarkGfm] }, source)).replace(/<link rel="preload"[^>]*>/g, '').replace(/[\r\n]+/g, '\n').trim();
+function same(source) {
   const { parts, definitions } = splitMarkdown(source);
   expect(parts.join('')).toBe(source.replace(/\r\n?/g, '\n'));
   const joined = parts.map(part => html(definitions ? `${definitions}\n\n${part}` : part)).filter(Boolean).join('\n');
@@ -16,7 +18,10 @@ function same(source: string) {
 }
 
 test('仓库里的文档分段解析与整篇解析一样，而且确实分开了', () => {
-  const files = Object.values(import.meta.glob<string>(['../../../../README*.md', '../../../../docs/*.md'], { query: '?raw', import: 'default', eager: true }));
+  const root = resolve(import.meta.dirname, '../../../..');
+  const files = [root, resolve(root, 'docs')].flatMap(dir => readdirSync(dir)
+    .filter(name => name.endsWith('.md') && (dir !== root || name.startsWith('README')))
+    .map(name => readFileSync(resolve(dir, name), 'utf8')));
   expect(files.length).toBeGreaterThan(10);
   expect(files.filter(source => same(source) > 3).length).toBeGreaterThan(files.length * 0.8);
 }, 120_000);
@@ -53,6 +58,6 @@ test('随机拼接的片段分段与整篇一致', () => {
   const lines = ['# H', '## H2', '', '', '', '```', '```js', '~~~', '   ```', '  ```', '    ```', '- item', '- ```', '1. one', '  indented', '    code', '> quote', '> ```',
     '<div>', '</div>', '<!-- open', '-->', '  <!-- x', '<pre>', '</pre>', '[x]: /u', '  [y]: /v', '[x] and [y]', 'text', 'Text `a', '===', '---', '| a | b |', '|---|---|', '#not', '"title"', '<?php', '?>'];
   let seed = 42;
-  const random = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  const random = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
   for (let i = 0; i < 6000; i++) same(Array.from({ length: 3 + random(16) }, () => lines[random(lines.length)]).join('\n'));
 }, 120_000);
