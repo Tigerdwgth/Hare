@@ -14,10 +14,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -153,8 +153,8 @@ class ShareTest {
         assertNull(SharedIntent.of(app, Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, "not an address")))
         val other = inGallery("hare-other.png", byteArrayOf(1, 2, 3))
         val file = checkNotNull(of(other)).files(app).single()
-        assertEquals(listOf("hare-other.png", "image/png", 3L), listOf(file.name, file.mime, file.size))
-        assertNotNull(file.open().use { it.readBytes() })
+        assertEquals(listOf("hare-other.png", "image/png"), listOf(file.name, file.mime))
+        assertArrayEquals(byteArrayOf(1, 2, 3), file.open().use { it.readBytes() })
         own.delete()
     }
 }
