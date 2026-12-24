@@ -3,8 +3,8 @@
 两个薄的原生 app：界面就是 relay 上的手机版网页 `/m`，在系统 WebView 里打开。界面只有一份，换界面不用发新 app，页面和 relay 也不会错版本。
 原生侧只做网页做不到的事。
 
-两端进度不同：iOS 的登录、会话和多台服务器已经做完，还没有通知和分享，也没在真机上验收过；Android 还在第一阶段，能连服务器、登录、使用 `/m`。缺的部分见「待实现」。
-还没有正式安装包，CI 产物只供开发测试。
+两端进度不同：iOS 的登录、会话、多台服务器和分享已经做完，还没有通知，也没在真机上验收过；Android 还在第一阶段，能连服务器、登录、使用 `/m`。缺的部分见「待实现」。
+还没有正式安装包，CI 产物只供开发测试；iPhone 上可以用 AltStore 装，见第 6 节。
 
 要求 iOS 17 或 Android 10（API 29）以上。界面有中英文，跟随系统语言。
 
@@ -36,6 +36,10 @@
 - **从屏幕左缘向右划**关掉网页里最上面的一层，没有可关的就什么也不做。
 - 切走再回来、换网络、relay 重启后自动接上；网页进程被系统回收或崩溃后自动重开，回到刚才的会话，还没打开又崩一次就停下来说明。
   系统在后台结束了 app，再打开也回到原来的位置。
+- **分享进来**：在别的 app 的分享面板里选 Hare，把文字、链接或图片存下，可以一次好几样。存好后自己打开 Hare（系统不许分享面板打开 app），
+  在网页里挑一个会话：文字和链接进输入框，图片传到开发机，都不替你按回车。
+  - 内容交给当前打开的那台服务器。还没登录、没挑会话就关掉了 app，下次打开会再问，最多留一天。
+  - 一次最多 200 MB；单个文件超过 20 MB 的不传，只说明。文本文件按文件传，不进输入框。
 - 状态栏的字色和键盘跟着网页的深浅色走。
 - 10 秒没有和 app 接上话的服务器（旧版 relay，或根本不是 Hare）会先问要不要继续。继续用时由网页自己保存登录信息。
 - 在网页里点「粘贴」时，剪贴板的内容如果来自别的 app，iOS 会先问一次，这是系统的规定。
@@ -45,13 +49,13 @@
 
 | 位置 | 内容 |
 |---|---|
-| `packages/ios` | XcodeGen 工程（`project.yml`）、app、单元测试与界面测试。`Hare.xcodeproj` 由 `./generate.sh` 生成，不进仓库。钥匙串里存取登录票的代码与菜单栏共用，在 `packages/menubar-macos` 的 `HareTicketStore` |
+| `packages/ios` | XcodeGen 工程（`project.yml`）、app（`Hare`）、分享扩展（`ShareExtension`）、两者共用的代码（`Shared`）、单元测试与界面测试。`Hare.xcodeproj` 由 `./generate.sh` 生成，不进仓库。钥匙串里存取登录票的代码与菜单栏共用，在 `packages/menubar-macos` 的 `HareTicketStore` |
 | `packages/android` | Gradle 工程，单模块 `app/` |
 | `packages/mobile-contract/bridge-v1.json` | 桥的消息名、字段和样例，两端的测试都读它 |
 | `packages/mobile-e2e/serve.mts` | 起一套真 relay、真 daemon 和一个真 zmx 会话给界面测试连；`page/` 是两端测试共用的页面和脚本 |
 | `.github/workflows/mobile.yml` | 编译、测试、产物 |
 
-应用标识每个平台只写一处，自己编译时改这一行：iOS 在 `packages/ios/Config/App.xcconfig` 的 `HARE_BUNDLE_ID`，Android 在
+应用标识每个平台只写一处，自己编译时改这一行：iOS 在 `packages/ios/Config/App.xcconfig` 的 `HARE_BUNDLE_ID`（分享扩展和 App Group 的名字由它得出），Android 在
 `packages/android/gradle.properties` 的 `hare.applicationId`。debug 包自动加 `.debug`，能和正式包同时装。
 
 版本号取根 `package.json`，构建号是「主×10000 + 次×100 + 修订」。
@@ -63,7 +67,7 @@
 - Android：`hareNative.postMessage(text)`，应答从 `hareNative.onmessage` 来。
 - iOS：`webkit.messageHandlers.hareNative.postMessage(text)`，返回 Promise。
 
-页面这一侧（`packages/server/frontend/src/native/`）已经全部接好，浏览器里没有桥，行为不变。iOS 处理除 `notifications.open`、`share.*` 以外的全部消息；
+页面这一侧（`packages/server/frontend/src/native/`）已经全部接好，浏览器里没有桥，行为不变。iOS 处理除 `notifications.open` 以外的全部消息；
 Android 只回答 `hello`。没处理的回 `unsupported`。
 
 **只有绑定来源的主框架拿得到应答**，来源按协议、主机、端口逐项比较：
@@ -109,6 +113,14 @@ app 发 `share`，页面列出会话让用户挑一个，打开它的终端：�
   超过 20 MB 的文件不取，只在面板里说明。
 - 用户挑好或关掉面板后发 `share.done`，app 才能删它那份。在那之前，每次 `hello` 之后都要把没完的分享再发一遍；同一个 `id` 重复发没有关系。
 
+iOS 上接收分享的是另一个进程（`ShareExtension`），它和 app 只通过 App Group 里的一个文件夹来往（`ShareInbox`）：
+
+- 扩展只往里存，不联网，拿不到登录票：票不在 App Group 里，两边也不共享钥匙串。
+- 每次分享一个文件夹，文件按序号存，不用对方给的名字；清单 `share.json` 最后写，所以存到一半的不会被读到。用完就删，超过一天的也删，不进备份。
+- 系统只给分享扩展约 120 MB 内存，所以图片按文件复制，不解码，一样一样来。只有对方给的是内存里的图（比如截屏后的编辑界面）时才存成 PNG。
+- app 在启动、回到前台和每次 `hello` 之后去看一眼；从 app 自己打开的 Safari 页面里分享时 app 一直在前台，由扩展通知它。
+- App Group 的名字写在 `Info.plist` 的 `HareAppGroup`。AltStore 重签时会把组改名为 `<组>.<团队>`，新名字写进 `ALTAppGroups`，`ShareGroup` 先看那里。
+
 ## 4. 明文 http
 
 很多 relay 在 tailnet 里用 `http://100.x.y.z`。
@@ -126,7 +138,7 @@ app 发 `share`，页面列出会话让用户挑一个，打开它的终端：�
 |---|---|
 | `Hare-android-debug` | debug APK。每次构建的签名可能不同，更新前要先卸载旧的 |
 | `Hare-ios-simulator` | 模拟器用的 `.app` |
-| `Hare-ios-unsigned` | 没有签名的 ipa，要自己签名后才能装 |
+| `Hare-ios-unsigned` | 没有开发者签名的 ipa，要重签后才能装（第 6 节）。只有临时签名，里面写着 App Group，CI 会拆开核对（`check-ipa.sh`） |
 
 有工具链时在本机跑：
 
@@ -149,19 +161,47 @@ cd packages/android && ./gradlew connectedDebugAndroidTest \
 # iOS 模拟器：给回环网卡加一个 Tailscale 网段的地址，才测得到系统对这种地址的限制
 sudo ifconfig lo0 alias 100.64.0.10/32
 packages/mobile-e2e/start.sh /tmp/hare-e2e.json --host 100.64.0.10
-cd packages/ios && TEST_RUNNER_HARE_E2E="$(cat /tmp/hare-e2e.json)" xcodebuild test -project Hare.xcodeproj -scheme Hare \
+# 「照片」分享的那条测试要相册里最新的一张是它
+xcrun simctl io booted screenshot /tmp/photo.png && xcrun simctl addmedia booted /tmp/photo.png
+cd packages/ios && TEST_RUNNER_HARE_E2E="$(cat /tmp/hare-e2e.json)" TEST_RUNNER_HARE_PHOTO_SHA256="$(shasum -a 256 /tmp/photo.png | cut -d' ' -f1)" \
+  xcodebuild test -project Hare.xcodeproj -scheme Hare \
   -destination 'platform=iOS Simulator,name=iPhone 17'
 
 kill "$(cat /tmp/hare-e2e.json.pid)"   # 用完结束服务端，它会删掉自己的临时目录
 ```
 
-服务端的端口由系统分配，数据都在临时目录里，不碰本机正在用的 Hare。它还带一个只给测试用的控制口，能重启 relay、关掉第二个入口。
+服务端的端口由系统分配，数据都在临时目录里，不碰本机正在用的 Hare。它还带一个只给测试用的控制口（`serve.mts` 里的 `controlUrl`）：
+重启 relay、关掉第二个入口、让会话等人、列出开发机收到的文件。
 
 iOS 的 `Tests` 跑在 app 的进程里，直接看网页的内容；终端的文字不在辅助功能树里，`UITests` 看不到，所以那边让命令写一个文件，再经 relay 的 `/preview` 读回来。
 测试都从「刚装好」开始：debug 包认启动参数 `-fresh`，清掉服务器和登录票。模拟器设成深色时要另外传 `TEST_RUNNER_HARE_PHONE_IS_DARK=1`，
 `testTheListOfServers` 用它核对 app 自己的界面是不是跟着变深。跑完后 CI 还会在模拟器的系统日志里找登录票，截图在产物 `ios-screenshots` 里。
 
-## 6. 依赖版本
+分享分三层测：`ShareInboxTests` 用真的 `NSItemProvider` 跑扩展取内容的代码；`ShareTests` 从共用文件夹一直测到开发机收到的文件；
+`ShareUITests` 在 Safari 和「照片」里点开系统的分享面板选 Hare，那时扩展跑在自己的进程里。
+
+## 6. 用 AltStore 装到 iPhone
+
+不需要付费的开发者账号。下面按 [AltStore Classic 的文档](https://faq.altstore.io/altstore-classic/your-altstore)和它的源码写（2026-12 查），还没有在真 iPhone 上走过一遍。
+要用的是 AltStore **Classic**；AltStore PAL 只装经 Apple 公证的 app，装不了这个 ipa。
+
+1. 在电脑上装 AltServer，用它把 AltStore 装到 iPhone：[macOS](https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos)、
+   [Windows](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows)。其中要在 iPhone 上信任自己的 Apple ID，并打开「开发者模式」。
+2. 从 `Mobile` 工作流的运行页面下载 `Hare-ios-unsigned`（要登录 GitHub），解压出 `Hare-unsigned.ipa`，传到 iPhone 的「文件」里。
+3. iPhone 和开着 AltServer 的电脑连同一个 Wi-Fi，或用数据线连着。打开 AltStore 的「My Apps」，点左上角的 +，选这个 ipa。
+4. AltStore 问要不要去掉 app 的扩展时，选「**Keep App Extensions**」。去掉也能装，但别的 app 的分享面板里就没有 Hare 了。
+
+免费 Apple ID 的限制：
+
+- **7 天到期**，到期后打不开。AltStore 会在后台续签，也可以点「Refresh All」；两种都要能连上 AltServer，所以让它在电脑上一直开着。
+- 同时最多装 3 个这样的 app，AltStore 自己也算一个，分享扩展不算。
+- 每个 App ID 占一周的名额，最多 10 个。Hare 占两个：app 和分享扩展各一个。
+
+更新时用同一个 Apple ID 再装一次新的 ipa，服务器和登录都还在。删掉 app 再装，要重新添加服务器和登录。
+
+用别的办法重签也行，但要给 app 和分享扩展开通同一个 App Group；没有的话 app 照常用，分享时会说明存不下。
+
+## 7. 依赖版本
 
 Android 的版本都在 `packages/android/gradle/libs.versions.toml`。几条不明显的约束：
 
@@ -171,13 +211,18 @@ Android 的版本都在 `packages/android/gradle/libs.versions.toml`。几条不
 
 iOS 没有第三方运行库。XcodeGen 的版本和 sha256 写在 `mobile.yml` 里。
 
-## 7. 待实现
+## 8. 待实现
 
 - Android：
   - 服务器列表、扫码和 `hare://add` 添加、换入口、省略协议时自动尝试 https、连非 tailnet 的明文地址前先确认。
   - 主框架导航规则：站外链接和 `/preview` 交给系统浏览器；跟随跳转后绑定最终来源。
   - 处理页面发来的消息：登录票存进系统的安全存储、剪贴板、返回键、切换服务器、状态栏颜色。
   - 选图和拍照、后台通知、分享进来、网页进程崩溃后恢复、签名的正式包。
-- iOS：从别的 app 分享进来（`share.*`）、通知（含 `notifications.open`）、`hare://open` 链接、侧载说明、签名的正式包。
-- 真机验收：国产系统锁屏过夜、耗电、Wi-Fi 与蜂窝切换、中文输入法、iOS 17 / 18（CI 的模拟器只有 iOS 26）；iOS 上的扫码、飞书登录、
-  在 `/m` 终端点图片按钮再选「拍照」（模拟器没有相机）、长按图片存进相册。
+- iOS：通知（含 `notifications.open`）、`hare://open` 链接、签名的正式包。
+- 真机验收，模拟器证明不了的：
+  - 两端都要：Wi-Fi 与蜂窝切换时的 Tailscale、中文输入法（含直连模式）、耗电、飞书登录。
+  - Android：国产系统锁屏过夜。
+  - iPhone 安装：照第 6 节用 AltStore 装一遍，分享能用（组名被 AltStore 改过），7 天内自动续签，更新后仍是登录状态。
+  - iPhone 分享：从「照片」一次分享多张大图（系统会不会因为内存结束扩展）、「照片」里的实况照片和 HEIC、截屏后的编辑界面、微信和备忘录里的文字、
+    从 Hare 里打开的 Safari 页面分享。
+  - iPhone 其他：扫码；在 `/m` 终端点图片按钮再选「拍照」；长按图片存进相册；锁屏过夜后打开能接上；iOS 17 和 18（CI 的模拟器只有 iOS 26）。
