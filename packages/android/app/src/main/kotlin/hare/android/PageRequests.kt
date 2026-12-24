@@ -15,12 +15,27 @@ interface PageRequests {
     fun backDepth(depth: Int)
     fun visibleSession(session: SessionRef?)
     fun openServers()
+    fun openNotifications()
+    suspend fun readShare(id: String, index: Int, offset: Long): ShareChunk
+    suspend fun finishShare(id: String)
+
+    /** The page has its answer to [hello] and hears events from now on. */
+    suspend fun listening()
 }
 
 @Serializable
 data class SessionRef(val machineId: String, val sessionId: String) {
     /** How `/m?open=` names a session. */
     val key: String get() = "$machineId::$sessionId"
+
+    companion object {
+        /** Null when [key] does not name both. A machine's name holds no `::`. */
+        fun parse(key: String): SessionRef? {
+            val machine = key.substringBefore("::")
+            val session = key.substringAfter("::", "")
+            return if (machine.isEmpty() || session.isEmpty()) null else SessionRef(machine, session)
+        }
+    }
 }
 
 @Serializable

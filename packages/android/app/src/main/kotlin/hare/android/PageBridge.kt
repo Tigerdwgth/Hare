@@ -19,6 +19,7 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -62,6 +63,9 @@ class PageBridge(
         "back.state" to done { page.backDepth(json.decodeFromJsonElement<Depth>(it).depth) },
         "session.visible" to done { page.visibleSession(json.decodeFromJsonElement(it)) },
         "servers.open" to done { page.openServers() },
+        "notifications.open" to done { page.openNotifications() },
+        "share.read" to { payload -> json.decodeFromJsonElement<SharePart>(payload).let { json.encodeToJsonElement(page.readShare(it.id, it.index, it.offset)) } },
+        "share.done" to done { page.finishShare(json.decodeFromJsonElement<ShareId>(it).id) },
     )
 
     /** The page uses what the app does not list in its own way, or not at all. */
@@ -70,7 +74,9 @@ class PageBridge(
     private val work: Job = scope.launch {
         for (message in incoming) {
             message.reply.postMessage(answer(message.request))
-            if (message.request.type == HELLO) listening = message.reply
+            if (message.request.type != HELLO) continue
+            listening = message.reply
+            page.listening()
         }
     }
 
@@ -127,16 +133,19 @@ class PageBridge(
         }.toString()
     }
 
-    /** Sends an event without content, such as `back`. */
-    fun emit(event: String) {
+    /** Sends an event. Nobody hears it before the page has said hello. */
+    fun emit(event: String, payload: JsonObject = JsonObject(emptyMap())) {
         listening?.postMessage(
             buildJsonObject {
                 put("v", VERSION)
                 put("type", event)
-                putJsonObject("payload") {}
+                put("payload", payload)
             }.toString(),
         )
     }
+
+    /** Offers the page something another app shared. The same one again is fine. */
+    fun offer(share: Share) = emit("share", json.encodeToJsonElement(share).jsonObject)
 
     private fun hello(ticket: Ticket?) = buildJsonObject {
         put("api", VERSION)
@@ -164,6 +173,12 @@ class PageBridge(
 
     @Serializable
     private class Depth(val depth: Int)
+
+    @Serializable
+    private class SharePart(val id: String, val index: Int, val offset: Long)
+
+    @Serializable
+    private class ShareId(val id: String)
 
     companion object {
         const val NAME = "hareNative"

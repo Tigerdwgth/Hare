@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -20,9 +21,6 @@ import java.security.ProviderException
 
 /** The app against the shared examples in packages/mobile-contract/bridge-v1.json. */
 class PageBridgeContractTest {
-    /** Messages of the contract the app does not handle yet. The page is told so, and gets `unsupported`. */
-    private val missing = setOf("notifications.open", "share.read", "share.done")
-
     /** Writes down what the bridge asks for. What the app then does is tested on a device. */
     private class Requests : PageRequests {
         val seen = mutableListOf<Any?>()
@@ -42,6 +40,13 @@ class PageBridgeContractTest {
         override fun backDepth(depth: Int) { seen += depth }
         override fun visibleSession(session: SessionRef?) { seen += session }
         override fun openServers() { seen += "servers" }
+        override fun openNotifications() { seen += "notifications" }
+        override suspend fun readShare(id: String, index: Int, offset: Long): ShareChunk {
+            seen += listOf(id, index, offset)
+            return ShareChunk("aGFyZQ==", done = true)
+        }
+        override suspend fun finishShare(id: String) { seen += id }
+        override suspend fun listening() = Unit
     }
 
     private val requests = Requests()
@@ -63,27 +68,20 @@ class PageBridgeContractTest {
         for ((type, message) in contract.getValue("pageToApp").jsonObject) {
             val request = message.at("example", "request")
             val reply = answer(request)
-            if (type in missing) {
-                assertEquals(type, unsupported(request), reply)
-            } else if (type != "hello") {
-                assertEquals(type, message.at("example", "reply"), reply)
-            }
+            if (type != "hello") assertEquals(type, message.at("example", "reply"), reply)
         }
         assertEquals("sample-ticket", requests.ticket?.token)
         assertEquals(
             listOf(
                 "sample-ticket",
                 ServerInfo("Zm9vYmFyYmF6cXV4", "alice", listOf("show/1"), listOf("https://hare.example.com")),
-                Appearance("dark", "zh-CN", "#101010"), "npm test", 2, SessionRef("workbox", "notes"), "servers",
+                Appearance("dark", "zh-CN", "#101010"), "npm test", 2, SessionRef("workbox", "notes"), "servers", "notifications",
+                listOf("share-1", 1, 0L), "share-1",
             ),
             requests.seen,
         )
         assertEquals(contract.at("failure", "reply"), answer(contract.at("failure", "request")))
     }
-
-    private fun unsupported(request: JsonElement?) = JsonObject(
-        mapOf("v" to JsonPrimitive(1), "id" to checkNotNull(request.at("id")), "ok" to JsonPrimitive(false), "error" to JsonObject(mapOf("code" to JsonPrimitive("unsupported")))),
-    )
 
     @Test
     fun helloDescribesThisAppAndHandsBackTheTicket() {
@@ -95,7 +93,7 @@ class PageBridgeContractTest {
         assertEquals(JsonPrimitive("1.2.3"), result.at("appVersion"))
         assertEquals(JsonNull, result.at("ticket"))
         val capabilities = result.at("capabilities")?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
-        assertEquals(contract.getValue("pageToApp").jsonObject.keys - missing - "hello", capabilities.toSet())
+        assertEquals(contract.getValue("pageToApp").jsonObject.keys - "hello", capabilities.toSet())
 
         requests.ticket = Ticket("sample-ticket", "alice")
         assertEquals(contract.at("pageToApp", "ticket.set", "example", "request", "payload"), answer(request)["result"].at("ticket"))
@@ -116,6 +114,14 @@ class PageBridgeContractTest {
             requests.trouble = it
             assertEquals(it.message, invalid, send("ticket.set", """{"token":"x","username":"alice"}"""))
         }
+    }
+
+    /** `share` is an event, so nothing answers it; its items must look like those of the contract. */
+    @Test
+    fun aShareIsWrittenByTheContract() {
+        val payload = checkNotNull(contract.at("appToPage", "share", "example", "payload"))
+        val share = Share("share-1", listOf(ShareItem("text", "note.txt", "text/plain", 5, "hello"), ShareItem("file", "photo.jpg", "image/jpeg", 48213)))
+        assertEquals(payload, Json.encodeToJsonElement(share))
     }
 
     @Test

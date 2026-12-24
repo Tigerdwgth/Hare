@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -27,6 +28,7 @@ interface ServersActions {
     fun rename(server: Server, label: String)
     fun remove(server: Server)
     fun add()
+    fun openNotifications()
 }
 
 @Composable
@@ -38,6 +40,7 @@ fun ServersScreen(book: ServerBook, openId: String?, actions: ServersActions) {
             ServerCard(server, open = server.id == openId, actions, onRename = { renaming = server }, onRemove = { removing = server })
         }
         Button(onClick = actions::add, modifier = Modifier.testTag("add-server")) { Text(stringResource(R.string.add_title)) }
+        OutlinedButton(onClick = actions::openNotifications, modifier = Modifier.testTag("notifications")) { Text(stringResource(R.string.notifications_title)) }
     }
     renaming?.let { server ->
         RenameDialog(server, onDismiss = { renaming = null }) {

@@ -19,6 +19,8 @@ class ServerStore(private val store: DataStore<ServerBook>) {
 
     suspend fun rename(id: String, label: String) = store.updateData { it.renamed(id, label) }
 
+    suspend fun notify(id: String, on: Boolean) = store.updateData { it.notifying(id, on) }
+
     suspend fun remove(id: String) = store.updateData { it.without(id) }
 
     private fun ServerBook.ids() = servers.mapTo(mutableSetOf()) { it.id }

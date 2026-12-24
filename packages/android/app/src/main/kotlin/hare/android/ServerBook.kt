@@ -18,8 +18,18 @@ data class Server(
     val current: ServerOrigin,
     /** Addresses the relay says it has. Using one takes a tap of the user. */
     val entries: List<ServerOrigin> = emptyList(),
+    /** The relay has the connection that notifications come on. Known since someone signed in on its page. */
+    val streams: Boolean = false,
+    /** The user turned notifications on. */
+    val notify: Boolean = false,
 ) {
     val name: String get() = label ?: current.name
+
+    /** The notification service keeps a connection to it. */
+    val watched: Boolean get() = streams && notify
+
+    /** Where that connection may go: only addresses the user agreed to, and never from https to http. */
+    val notifyOrigins: List<ServerOrigin> get() = (listOf(current) + origins).distinct().filter { it.secure || !current.secure }
 
     /** The addresses to offer when [origin] does not answer. */
     fun othersThan(origin: ServerOrigin): List<ServerOrigin> = (origins + entries).distinct() - origin
@@ -37,6 +47,9 @@ data class ServerBook(val servers: List<Server> = emptyList(), val last: String?
     operator fun get(id: String?): Server? = servers.find { it.id == id }
 
     fun at(origin: ServerOrigin): Server? = servers.find { origin in it.origins }
+
+    /** The server a link names. Two accounts on one relay share its serverId; the one used last is meant then. */
+    fun named(link: OpenLink): Server? = get(link.server) ?: servers.filter { it.serverId == link.server }.let { same -> same.find { it.id == last } ?: same.firstOrNull() }
 
     /** [server] answered at [origin]: it is saved, and the app starts with it from now on. */
     fun opened(server: Server, origin: ServerOrigin): ServerBook {
@@ -58,6 +71,8 @@ data class ServerBook(val servers: List<Server> = emptyList(), val last: String?
             username = info.username,
             origins = (open.origins + same.flatMap { it.origins }).distinct(),
             entries = info.entries.mapNotNull(ServerOrigin::parse).distinct().take(MAX_ENTRIES),
+            streams = NOTIFY_STREAM in info.features,
+            notify = same.any { it.notify },
         )
         // It takes the place of the first of them, and nothing before that one goes away.
         return copy(servers = others.toMutableList().apply { add(servers.indexOf(same.first()), merged) })
@@ -66,7 +81,12 @@ data class ServerBook(val servers: List<Server> = emptyList(), val last: String?
     fun renamed(id: String, label: String): ServerBook =
         copy(servers = servers.map { if (it.id == id) it.copy(label = label.trim().ifEmpty { null }) else it })
 
+    fun notifying(id: String, on: Boolean): ServerBook = copy(servers = servers.map { if (it.id == id) it.copy(notify = on) else it })
+
     fun without(id: String): ServerBook = ServerBook(servers.filter { it.id != id }, last.takeIf { it != id })
 }
 
 private const val MAX_ENTRIES = 20
+
+/** What a relay with the notification connection lists among its features. */
+const val NOTIFY_STREAM = "notify-stream/1"

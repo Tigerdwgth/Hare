@@ -1,8 +1,12 @@
 package hare.android
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import org.junit.Assert.assertEquals
@@ -57,6 +61,42 @@ class TicketVaultTest {
         assertEquals("another server's sign-in stays", "first", token("b"))
         vault.forget(listOf("b", "c"))
         assertNull(token("b"))
+    }
+
+    /** The notification service renews the ticket while a page holds the old one. */
+    @Test
+    fun signingOutOnThePageReachesARenewedTicketToo() = runBlocking {
+        save("a", "first")
+        vault.renew("a", "first", Ticket("second", "alice"))
+        vault.renew("a", "second", Ticket("third", "alice"))
+        assertEquals("third", token("a"))
+        vault.renew("a", "first", Ticket("late", "alice"))
+        assertEquals("a renewal of a ticket that is gone is dropped", "third", token("a"))
+        assertFalse("the relay refused an older one", vault.reject("a", "first"))
+        vault.clear("a", "first")
+        assertNull(token("a"))
+        vault.renew("a", "third", Ticket("fourth", "alice"))
+        assertNull("and does not bring a sign-in back", token("a"))
+
+        save("a", "third")
+        vault.clear("a", "first")
+        assertEquals("a new sign-in is not a renewal", "third", token("a"))
+        assertTrue(vault.reject("a", "third"))
+        assertNull(token("a"))
+    }
+
+    @Test
+    fun whoWatchesSeesEveryChange() = runBlocking {
+        val seen = mutableListOf<String?>()
+        val watching = launch(Dispatchers.Unconfined) { vault.watch("a").collect { seen += it?.token } }
+        suspend fun see(vararg tokens: String?) = withTimeout(10_000) { while (seen != tokens.toList()) delay(10) }
+        see(null)
+        save("a", "first")
+        see(null, "first")
+        save("b", "other")
+        vault.clear("a", "first")
+        see(null, "first", null)
+        watching.cancel()
     }
 
     @Test

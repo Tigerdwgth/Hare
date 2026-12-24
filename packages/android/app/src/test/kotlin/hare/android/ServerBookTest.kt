@@ -2,7 +2,9 @@ package hare.android
 
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ServerBookTest {
@@ -62,6 +64,22 @@ class ServerBookTest {
     }
 
     @Test
+    fun notificationsStayOnWhenRecordsBecomeOne() {
+        val book = ServerBook(listOf(server("a", plain, "cluster", "alice"), server("b", https))).notifying("a", true)
+        val merged = book.identified("b", info().copy(features = listOf("show/1", NOTIFY_STREAM))).servers.single()
+        assertTrue(merged.watched)
+        assertFalse("not with a relay that cannot", book.identified("a", info())["a"]?.watched == true)
+        assertFalse(ServerBook(listOf(merged)).notifying("b", false).servers.single().watched)
+    }
+
+    @Test
+    fun notificationsComeOnlyFromAddressesTheUserAgreedTo() {
+        val record = server("a", https).copy(origins = listOf(plain, third, https), entries = listOf(origin("https://bob.example.com")))
+        assertEquals("never from https to http", listOf(https, third), record.notifyOrigins)
+        assertEquals(listOf(plain, third, https), record.copy(current = plain).notifyOrigins)
+    }
+
+    @Test
     fun renamingAndRemoving() {
         val book = ServerBook(listOf(server("a", plain), server("b", https)), last = "a")
         assertEquals("Home", book.renamed("a", " Home ").servers.first().name)
@@ -72,7 +90,7 @@ class ServerBookTest {
 
     @Test
     fun theFileKeepsEverything() {
-        val book = ServerBook(listOf(server("a", plain, "cluster", "alice").copy(label = "Work", entries = listOf(https))), last = "a")
+        val book = ServerBook(listOf(server("a", plain, "cluster", "alice").copy(label = "Work", entries = listOf(https), streams = true, notify = true)), last = "a")
         assertEquals(book, Json.decodeFromString<ServerBook>(Json.encodeToString(book)))
     }
 }

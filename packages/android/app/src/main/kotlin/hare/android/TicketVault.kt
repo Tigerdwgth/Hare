@@ -4,7 +4,11 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.datastore.core.DataStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -13,6 +17,7 @@ import java.security.KeyStore
 import java.security.ProviderException
 import java.security.UnrecoverableKeyException
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -28,21 +33,55 @@ class Ticket(val token: String, val username: String)
  */
 class TicketVault(private val store: DataStore<Map<String, String>>, private val key: () -> SecretKey) {
 
+    /** Tickets the stored one was renewed from. The open page still holds an older one when the notification service renewed it. */
+    private val renewedFrom = ConcurrentHashMap<String, Set<String>>()
+
     suspend fun read(server: String): Ticket? = withContext(Dispatchers.IO) { store.data.first()[server]?.let { open(server, it) } }
+
+    /** The stored ticket now and after every change; null while there is none. */
+    fun watch(server: String): Flow<Ticket?> =
+        store.data.map { it[server] }.distinctUntilChanged().map { stored -> stored?.let { open(server, it) } }.flowOn(Dispatchers.IO)
 
     suspend fun save(server: String, ticket: Ticket) {
         withContext(Dispatchers.IO) {
             val sealed = seal(server, ticket)
-            store.updateData { it + (server to sealed) }
+            store.updateData {
+                renewedFrom.remove(server)
+                it + (server to sealed)
+            }
         }
     }
 
-    /** Deletes the ticket only when it is still [token]: a newer sign-in stays. */
-    suspend fun clear(server: String, token: String) {
+    /** Puts [ticket] in the place of [old], unless the user signed out or in again meanwhile. */
+    suspend fun renew(server: String, old: String, ticket: Ticket) {
         withContext(Dispatchers.IO) {
-            store.updateData { all -> if (all[server]?.let { open(server, it) }?.token == token) all - server else all }
+            val sealed = seal(server, ticket)
+            store.updateData { all ->
+                if (token(all, server) != old) return@updateData all
+                renewedFrom.merge(server, setOf(old)) { older, newer -> older + newer }
+                all + (server to sealed)
+            }
         }
     }
+
+    /** The user signed out on a page that holds [token]. A newer sign-in stays, but not a mere renewal of this one. */
+    suspend fun clear(server: String, token: String) {
+        delete(server) { it == token || token in renewedFrom[server].orEmpty() }
+    }
+
+    /** The relay refused [token]. Returns whether it was still the stored one. */
+    suspend fun reject(server: String, token: String): Boolean = delete(server) { it == token }
+
+    private suspend fun delete(server: String, condition: (String) -> Boolean): Boolean = withContext(Dispatchers.IO) {
+        var deleted = false
+        store.updateData { all ->
+            deleted = token(all, server)?.let(condition) == true
+            if (deleted) all - server else all
+        }
+        deleted
+    }
+
+    private fun token(all: Map<String, String>, server: String): String? = all[server]?.let { open(server, it) }?.token
 
     suspend fun forget(servers: Collection<String>) {
         store.updateData { it - servers.toSet() }

@@ -8,6 +8,7 @@ import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebStorage
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -32,15 +33,22 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanIntentResult
 import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
 
 class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, ServersActions {
-    private enum class Screen { PAGE, SERVERS, ADD }
+    private enum class Screen { PAGE, SERVERS, ADD, NOTIFICATIONS }
 
     private val app get() = application as HareApp
 
@@ -57,6 +65,7 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
     private val picker = FilePicker(this)
     private val scanner = registerForActivityResult(ScanContract(), ::scanned)
     private val adding = AddServer(lifecycleScope, known = { app.servers.current().at(it) != null }, connect = ::connect)
+    private val notifications = NotificationSettings(this)
     private var network: NetworkWatch? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,8 +78,16 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
         }
         setContent { Root { Content() } }
         network = NetworkWatch(this) { page?.networkChanged() }.also { it.start() }
-        if (savedInstanceState == null) takeLink(intent) else restore(savedInstanceState)
+        val link = if (savedInstanceState == null) take(intent) else null
+        savedInstanceState?.let(::restore)
         lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // Also when Android ended the service meanwhile: it may be started only while the app is on screen.
+                app.servers.book.map { book -> book.servers.any { it.watched } }.distinctUntilChanged().filter { it }.collect { NotificationService.start(this@MainActivity) }
+            }
+        }
+        lifecycleScope.launch {
+            if (link != null && follow(link)) return@launch
             val book = app.servers.current()
             val server = book.lastServer
             when {
@@ -83,12 +100,19 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        takeLink(intent)
+        // Without a page there is nothing to do with it: the phone's WebView is too old.
+        if (network == null) return
+        take(intent)?.let { lifecycleScope.launch { follow(it) } }
     }
 
     override fun onStart() {
         super.onStart()
         page?.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        notifications.refresh()
     }
 
     override fun onStop() {
@@ -117,11 +141,58 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
 
     private fun Bundle.session(): SessionRef? = getStringArray(STATE_SESSION)?.let { (machine, session) -> SessionRef(machine, session) }
 
-    /** `hare://add?url=…` only fills in the form. Any app or web page can send it. */
-    private fun takeLink(intent: Intent) {
-        if (intent.action != Intent.ACTION_VIEW) return
-        adding.fill(intent.dataString?.let(AddressInput::fromLink))
-        screen = Screen.ADD
+    /**
+     * What the app was opened for. Any app or web page can send these: a `hare://add?url=…` link only fills in the form,
+     * and what is shared waits in the page until the user picks a session. Returns a link to a session, which takes a look
+     * at the stored servers first.
+     */
+    private fun take(intent: Intent): OpenLink? {
+        // Opened from the list of recent apps: Android sends the last intent again, but it has been dealt with.
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
+        when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                val address = intent.dataString.orEmpty()
+                OpenLink.parse(address)?.let { return it }
+                adding.fill(AddressInput.fromLink(address))
+                screen = Screen.ADD
+            }
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> takeShare(intent)
+            ACTION_NOTIFICATIONS -> screen = Screen.NOTIFICATIONS
+        }
+        return null
+    }
+
+    /** False when the link names a server this phone does not have. */
+    private suspend fun follow(link: OpenLink): Boolean {
+        val server = app.servers.current().named(link)
+        if (server == null) {
+            Toast.makeText(this, R.string.link_unknown_server, Toast.LENGTH_LONG).show()
+            return false
+        }
+        val current = page
+        if (current != null && current.server.id == server.id) {
+            link.session?.let(current::goTo)
+        } else {
+            open(server, server.current, link.session)
+        }
+        screen = Screen.PAGE
+        return true
+    }
+
+    /** The other app lets this one read its files only while the activity lives, so they are copied at once. */
+    private fun takeShare(intent: Intent) {
+        app.scope.launch {
+            try {
+                val shared = SharedIntent.of(app, intent) ?: throw IOException("nothing to share")
+                app.shares.add(shared.texts, withContext(Dispatchers.IO) { shared.files(app) })
+                page?.offerShares()
+            } catch (tooLarge: ShareTooLarge) {
+                Toast.makeText(app, R.string.share_too_large, Toast.LENGTH_LONG).show()
+            } catch (unreadable: IOException) {
+                Toast.makeText(app, R.string.share_failed, Toast.LENGTH_LONG).show()
+            }
+        }
+        if (page != null) screen = Screen.PAGE
     }
 
     private fun scan() = scanner.launch(
@@ -188,6 +259,7 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
             // What its page sent before is stored first, or it would come back after the removal.
             if (page?.server?.id == server.id) closePage()?.join()
             app.tickets.forget(listOf(server.id))
+            app.notices.clear(server.id)
             if (app.servers.remove(server.id).servers.isEmpty()) {
                 WebStorage.getInstance().deleteAllData()
                 CookieManager.getInstance().removeAllCookies(null)
@@ -202,6 +274,10 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
     }
 
     override fun openServers() = switchServer()
+
+    override fun openNotifications() {
+        screen = Screen.NOTIFICATIONS
+    }
 
     override fun openOutside(address: String) = openLink(address)
 
@@ -231,6 +307,10 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
             Screen.SERVERS -> {
                 BackHandler(enabled = open != null) { screen = Screen.PAGE }
                 ServersScreen(book, open?.server?.id, actions = this)
+            }
+            Screen.NOTIFICATIONS -> {
+                BackHandler { screen = if (open != null) Screen.PAGE else Screen.SERVERS }
+                NotificationsScreen(book, app.links.collectAsState().value, app.alerts.records.collectAsState(emptyMap()).value, notifications)
             }
             Screen.ADD -> {
                 BackHandler(enabled = open != null || book.servers.isNotEmpty()) {
@@ -268,10 +348,12 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
         }
     }
 
-    private companion object {
-        const val STATE_SCREEN = "screen"
-        const val STATE_ADDRESS = "address"
-        const val STATE_SESSION = "session"
+    companion object {
+        /** Opens the notification screen. */
+        const val ACTION_NOTIFICATIONS = "hare.android.NOTIFICATIONS"
+        private const val STATE_SCREEN = "screen"
+        private const val STATE_ADDRESS = "address"
+        private const val STATE_SESSION = "session"
     }
 }
 

@@ -48,4 +48,48 @@
 
     <string name="webview_outdated">请更新 Android System WebView</string>
     <string name="webview_outdated_hint">Hare 需要 %1$d 或更高版本，这台手机上是 %2$s。请在应用商店更新它，再重新打开 Hare。</string>
+
+    <string name="link_unknown_server">这台手机上没有这个服务器。</string>
+    <string name="share_failed">Hare 读不到你分享的内容。</string>
+    <string name="share_too_large">一次分享得太多了，最多 200 MB。</string>
+
+    <string name="channel_permission">等你确认</string>
+    <string name="channel_ask">等你回答</string>
+    <string name="channel_done">已完成</string>
+    <string name="channel_connection">连接状态</string>
+    <plurals name="notice_sessions">
+        <item quantity="other">%1$d 个会话需要你</item>
+    </plurals>
+    <string name="notice_service">通知已打开</string>
+    <string name="notice_sign_in">请重新登录 %1$s</string>
+    <string name="notice_sign_in_hint">登录已失效，收不到那里的通知。</string>
+    <string name="link_connecting">正在连接</string>
+    <string name="link_connected">已连接</string>
+    <string name="link_waiting">连不上，稍后重试</string>
+    <string name="link_signed_out">没有登录</string>
+    <string name="link_too_old">这台服务器版本太旧，不能发通知</string>
+
+    <string name="notifications_title">通知</string>
+    <string name="notifications_hint">会话在等你、或者做完了，Hare 会提醒你。为此它要在后台一直连着服务器，这段时间 Android 会显示一条常驻通知。要哪几种提醒，在服务器网页的「个人信息」里选。</string>
+    <string name="notifications_unavailable">请先打开这台服务器并登录。已经登录过的话，就是它的 Hare 版本太旧，不能发通知。</string>
+    <string name="notifications_blocked">这台手机不允许 Hare 显示通知。</string>
+    <string name="notifications_open_settings">打开系统通知设置</string>
+    <string name="sounds_hint">声音、振动和锁屏显示在手机的系统设置里，每种提醒分开设。</string>
+    <string name="last_contact">上次联系：%1$s</string>
+    <string name="test_send">发一条试试</string>
+    <string name="test_sent">已发出，现在应该收到了。</string>
+    <string name="test_not_connected">服务器没有连着这台手机，请稍后再试。</string>
+    <string name="test_failed">服务器没有应答，请稍后再试。</string>
+    <string name="background_title">后台运行</string>
+    <string name="battery_unrestricted">省电功能没有限制 Hare。</string>
+    <string name="battery_restricted">为了省电，手机放着不动时 Android 可能断开 Hare 的连接，通知会晚到。</string>
+    <string name="battery_allow">不限制 Hare</string>
+    <string name="vendor_open_app_info">打开应用信息</string>
+    <string name="vendor_xiaomi">小米、红米和 POCO 手机还会自己停掉后台应用。请给 Hare 打开「自启动」，并把它的省电策略设为「无限制」。</string>
+    <string name="vendor_huawei">华为和荣耀手机还会自己停掉后台应用。请在系统设置里搜「应用启动管理」，把 Hare 改成手动管理，并打开那三个开关。</string>
+    <string name="vendor_oppo">OPPO、一加和真我手机还会自己停掉后台应用。请允许 Hare「自启动」和「后台运行」。</string>
+    <string name="vendor_vivo">vivo 和 iQOO 手机还会自己停掉后台应用。请给 Hare 打开「自启动」，并允许它「后台高耗电」。</string>
+    <string name="vendor_samsung">三星手机还会自己让应用休眠。请把 Hare 的电池用量设为「不受限制」，并加进「从不休眠的应用」。</string>
+    <string name="vendor_meizu">魅族手机还会自己停掉后台应用。请允许 Hare 在后台运行。</string>
+    <string name="no_such_settings">这台手机没有这个设置页。</string>
 </resources>

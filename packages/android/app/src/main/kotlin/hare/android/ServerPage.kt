@@ -54,6 +54,7 @@ class ServerPage(
     /** What the page needs from the activity. */
     interface Host {
         fun openServers()
+        fun openNotifications()
         fun openOutside(address: String)
         fun chooseFiles(request: WebChromeClient.FileChooserParams, chosen: ValueCallback<Array<Uri>>)
 
@@ -114,6 +115,10 @@ class ServerPage(
 
     private var started = false
     private var covered = false
+
+    /** The terminal the page last said it shows. */
+    private var visible: SessionRef? = null
+    private var closed = false
     private var loadOnStart = false
     private var recovering = false
 
@@ -154,13 +159,28 @@ class ServerPage(
     private fun arrive() {
         phase = Phase.Loading
         greeted = false
+        setVisible(null)
         silent = false
         silence?.cancel()
         webView.loadUrl(session?.let { "${origin.page}?open=${Uri.encode(it.key)}" } ?: origin.page)
     }
 
+    /** Shows another session of this server. */
+    fun goTo(target: SessionRef) {
+        session = target
+        lastSession = target
+        when {
+            // It opens the session when it loads.
+            loadOnStart -> Unit
+            // The page is up, and only the fragment of its address changes (deep-link.js).
+            greeted && phase == Phase.Shown && !away -> webView.loadUrl("${origin.page}#open=${Uri.encode(target.key)}")
+            else -> load()
+        }
+    }
+
     fun start() {
         started = true
+        reportViewing()
         if (loadOnStart) {
             loadOnStart = false
             arrive()
@@ -169,17 +189,32 @@ class ServerPage(
 
     fun stop() {
         started = false
+        reportViewing()
     }
 
     /** A native screen covers the page. It must know: hidden for a minute, it lets go of its connections. */
     fun cover() {
         covered = true
+        reportViewing()
         webView.onPause()
     }
 
     fun uncover() {
         covered = false
+        reportViewing()
         webView.onResume()
+    }
+
+    private fun setVisible(session: SessionRef?) {
+        visible = session
+        reportViewing()
+    }
+
+    /** What the page last said counts only while it is in sight: a page out of sight may already be frozen. */
+    private fun reportViewing() {
+        // What it sent before is still handled, but another page may be open by then.
+        if (closed) return
+        app.viewing = visible?.takeIf { started && !covered }?.let { Viewing(server.id, it) }
     }
 
     fun back() {
@@ -193,6 +228,8 @@ class ServerPage(
     /** The job ends when what the page sent before is stored. */
     fun close(): Job {
         scope.cancel()
+        setVisible(null)
+        closed = true
         container.removeAllViews()
         webView.destroy()
         popup?.destroy()
@@ -251,12 +288,24 @@ class ServerPage(
     }
 
     override fun visibleSession(session: SessionRef?) {
+        setVisible(session)
         // A hidden page reports null, but the user is still in that session when it comes back.
         if (session != null || (started && !covered)) this.session = session
         if (session != null) lastSession = session
     }
 
     override fun openServers() = host.openServers()
+
+    override fun openNotifications() = host.openNotifications()
+
+    override suspend fun readShare(id: String, index: Int, offset: Long): ShareChunk = app.shares.read(id, index, offset)
+
+    override suspend fun finishShare(id: String) = app.shares.finish(id)
+
+    override suspend fun listening() = offerShares()
+
+    /** Hands the page what other apps shared and no page has finished with. */
+    suspend fun offerShares() = app.shares.unfinished().forEach(bridge::offer)
 
     private fun fail(reason: String) {
         phase = Phase.Failed(reason)
@@ -273,6 +322,7 @@ class ServerPage(
     }
 
     private fun recover() {
+        setVisible(null)
         val dead = webView
         webView = newWebView()
         if (covered) webView.onPause()
