@@ -187,7 +187,7 @@ class ServerPage(
         phase = Phase.Loading
         greeted = false
         layOut(knowsEdges = false)
-        setVisible(null)
+        changeVisible(null)
         silent = false
         silence?.cancel()
         dismissQuestion()
@@ -239,7 +239,7 @@ class ServerPage(
         webView.onResume()
     }
 
-    private fun setVisible(session: SessionRef?) {
+    private fun changeVisible(session: SessionRef?) {
         visible = session
         reportViewing()
     }
@@ -263,7 +263,7 @@ class ServerPage(
     fun close(): Job {
         scope.cancel()
         dismissQuestion()
-        setVisible(null)
+        changeVisible(null)
         closed = true
         container.removeAllViews()
         webView.destroy()
@@ -337,7 +337,7 @@ class ServerPage(
     }
 
     override fun visibleSession(session: SessionRef?) {
-        setVisible(session)
+        changeVisible(session)
         // A hidden page reports null, but the user is still in that session when it comes back.
         if (session != null || (started && !covered)) this.session = session
         if (session != null) lastSession = session
@@ -393,7 +393,7 @@ class ServerPage(
 
     private fun recover() {
         dismissQuestion()
-        setVisible(null)
+        changeVisible(null)
         val dead = webView
         webView = newWebView()
         if (covered) webView.onPause()
