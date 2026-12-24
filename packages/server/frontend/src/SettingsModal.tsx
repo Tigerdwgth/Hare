@@ -13,6 +13,7 @@ import NotificationSettings from './NotificationSettings';
 import PhoneSetting from './PhoneSetting';
 import { LanguageSetting } from './LanguagePicker';
 import { AccentSetting, ThemeModeSetting } from './AppearanceSettings';
+import SessionTabsSetting from './SessionTabsSetting';
 import { useT } from './i18n/react';
 import type { PlainMessageKey } from './i18n';
 import type { Profile } from './profile';
@@ -137,6 +138,7 @@ export default function SettingsModal({
           {tab === 'appearance' && (
             <section aria-label={t('settings.tabAppearance')} style={{ maxWidth: '380px', margin: '0 auto' }}>
               <ThemeModeSetting isDark={isDark} onToggleTheme={onToggleTheme} />
+              <SessionTabsSetting />
               <div style={{ marginTop: '1.1rem', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}` }}>
                 <LanguageSetting token={token} profile={profile} onProfileSaved={onProfileSaved} />
               </div>

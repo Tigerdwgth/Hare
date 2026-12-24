@@ -518,8 +518,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         timer = setTimeout(settle, 150);
         return;
       }
-      // 手机端不自动 focus —— 防止弹出输入法
-      if (!isTouchOnlyDevice() && !movedOn()) termRef.current?.focus();
+      // 手机端不自动 focus —— 防止弹出输入法。焦点在上方的标签上（正用键盘走标签）时也不抢
+      if (!isTouchOnlyDevice() && !movedOn() && !document.activeElement.closest('[data-session-tabs] [role=tab]')) termRef.current?.focus();
     };
     timer = setTimeout(settle, 100);
     // 切走（或卸载）时撤销尺寸声明：隐藏的面板量不到尺寸，留着旧值只会当天花板。

@@ -1,0 +1,68 @@
+/* 终端上方的会话标签（SessionTabStrip.tsx）。外面那层定高的壳在 Dashboard.jsx：分块还没到时位置已经占好，终端只变一次高。 */
+.session-tabs { display: flex; flex: 1; min-width: 0; align-items: flex-end; margin-bottom: -1px; }
+.session-tabs-list {
+  --fade-before: 0px;
+  --fade-after: 0px;
+  position: relative; display: flex; align-items: flex-end; align-self: stretch; min-width: 0; padding-inline: 6px;
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-before), #000 calc(100% - var(--fade-after)), transparent);
+}
+.session-tabs-list::-webkit-scrollbar { display: none; }
+.session-tabs-list[data-more-before=true] { --fade-before: 20px; }
+.session-tabs-list[data-more-after=true] { --fade-after: 20px; }
+
+.session-tab {
+  position: relative; display: flex; align-items: center; flex: 0 1 auto; width: 208px; min-width: 140px; height: calc(100% - 5px); box-sizing: border-box;
+  container-type: inline-size; border: 1px solid transparent; border-bottom: 0; border-radius: var(--hare-radius) var(--hare-radius) 0 0;
+  color: var(--hare-muted); user-select: none;
+}
+/* 相邻两个标签之间的细线；挨着当前标签、正指着的标签时不画 */
+.session-tab::before {
+  content: ''; position: absolute; left: -1px; width: 1px; height: 16px; background: var(--hare-border);
+}
+.session-tab:first-child::before, .session-tab[data-active=true]::before, .session-tab[data-active=true] + .session-tab::before,
+.session-tab:hover::before, .session-tab:hover + .session-tab::before, [data-dragging=true] .session-tab::before { opacity: 0; }
+.session-tab:hover { background: var(--hare-hover); color: var(--hare-primary); }
+.session-tab[data-current=true] { color: var(--hare-primary); }
+/* 当前标签盖住下面那条线，和终端的标题栏连成一片 */
+.session-tab[data-active=true] {
+  background: var(--hare-panel); border-color: var(--hare-border); box-shadow: inset 0 2px var(--hare-accent); font-weight: 600;
+}
+.session-tab[data-waiting] { color: var(--hare-primary); font-weight: 600; background: var(--tab-waiting); }
+.session-tab[data-waiting=answer] { --tab-waiting: var(--hare-danger-bg); box-shadow: inset 0 2px var(--hare-danger); }
+.session-tab[data-waiting=done] { --tab-waiting: var(--hare-hover); }
+.session-tab[data-gone=true] .session-tab-name { font-style: italic; font-weight: 400; opacity: .8; }
+
+[data-dragging=true] .session-tab { transition: transform 150ms var(--hare-ease-out); }
+[data-dragging=true] .session-tab[data-held=true] {
+  z-index: 2; transition: none; cursor: grabbing; border-color: var(--hare-border); background: var(--hare-panel); color: var(--hare-primary);
+}
+
+.session-tab [role=tab], .session-tab-rename { display: flex; align-items: center; flex: 1; gap: 6px; min-width: 0; height: 100%; padding: 0 4px 0 9px; }
+.session-tab [role=tab] {
+  border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; font-size: var(--hare-caption); text-align: left; cursor: pointer;
+}
+/* 灯和标志有自己的悬停提示，会把整个标签的（名字、开发机、目录）换掉 */
+.session-tab [role=tab] > * { pointer-events: none; }
+.session-tab [role=tab] > svg { flex: none; }
+.session-tab-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-tab-hint { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--hare-muted); }
+.session-tab-unknown { width: 10px; height: 10px; flex: none; border: 1.5px dashed currentColor; border-radius: 50%; }
+
+.session-tab-close, .session-tabs-tool {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0;
+  border: 0; border-radius: var(--hare-radius-sm); background: none; color: var(--hare-muted); cursor: pointer;
+}
+.session-tab-close { width: 20px; height: 20px; min-width: 20px; min-height: 20px; margin-right: 5px; }
+.session-tab-close:hover, .session-tabs-tool:hover { background: var(--hare-border); color: var(--hare-primary); }
+.session-tabs-tool { margin-bottom: 3px; width: var(--hare-control-size); height: var(--hare-control-size); margin-left: 2px; }
+.session-tabs-all { margin: 0 6px 3px auto; }
+.session-tabs-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; }
+
+/* 挤窄了先让出位置给名字：关闭按钮只在指着它、焦点在里面、或是当前标签时才有 */
+@container (max-width: 160px) {
+  .session-tab:not([data-active=true]):not(:hover):not(:focus-within) .session-tab-close { display: none; }
+  /* 当前会话是什么 agent，下面的标题栏里写着；重名的标签先让开发机的名字露出来 */
+  .session-tab[data-active=true] .session-harness, .session-harness:has(~ .session-tab-hint) { display: none !important; }
+}
+@media (hover: none) { .session-tab-close { width: 32px; height: 32px; } }
