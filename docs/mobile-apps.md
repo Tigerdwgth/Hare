@@ -63,7 +63,7 @@ app 现在只回答 `hello`（平台、版本、支持的能力），别的消�
 - **能力**：`hello` 的应答里 `capabilities` 列出 app 会处理的消息名，如 `["ticket.set","servers.open"]`。页面用它决定「切换服务器」（`servers.open`）
   和「打开 app 的通知设置」（`notifications.open`）两个按钮出不出现，没有后者时说明可以改用飞书群机器人。`clipboard.write`、`clipboard.read` 也要写进来：
   没写的那一样页面用浏览器自己的办法，因为浏览器只在点按的那一刻允许复制，不能先问 app 再退回来。其余消息照发，回 `unsupported` 不影响使用。
-  请求里的 `capabilities` 是页面会处理的事件：`back`、`network`、`share`。
+  请求里的 `capabilities` 是页面会处理的事件：`back`、`network`、`share`、`edges`。
 - **登录票**：登录和每次续期发 `ticket.set`，退出或登录被撤销发 `ticket.clear`。`clear` 只删与存着的那张相同的票；
   只清 app 可能存着的票：都没存成就不发，有一张还在写就可能连发两条。app 要按收到的先后处理消息。页面内存里的票随页面消失，重新加载后从 `hello` 的 `ticket` 拿回来。
 - **app 发来的事件**：Android 从 `hareNative.onmessage` 来；iOS 由 app 在主框架的 `window` 上派发 `CustomEvent('hare-native', { detail })`，
@@ -72,6 +72,9 @@ app 现在只回答 `hello`（平台、版本、支持的能力），别的消�
 - **`session.visible`**：屏幕上是哪个会话的终端；列表、整页盖住终端或页面隐藏时是 `null`。app 自己在后台时一律按没在看处理，那时页面可能已经停住。
 - **`server.info`**：relay 的 `whoami` 带 `serverId` 时才发，每次连上发一次；没有 `entries` 时是空数组。
 - **`appearance`**：`background` 是 `#rrggbb`。页面铺到屏幕物理边缘，状态栏的字色由 app 按 `theme` 换。
+- **`edges`**（Android）：四边各要避开多少，`hole` 是顶边上摄像头的左右边界，单位都是 CSS 像素。握手之后和每次变化时发。
+  页面报了会处理它，app 就让页面铺满屏幕：登录后收起状态栏（从顶边往下滑能临时看一眼），页面的顶栏上到摄像头那一行，
+  按键条的底色铺到底。软键盘由 app 让位，那时 `bottom` 是 0。没报的（旧 relay 的页面）照旧由 app 四边留空。
 - **`network`**：页面马上探一次 relay 连接，正在等重连就立刻连。
 - **省电**：页面隐藏满 60 秒、没有上传时断开 relay 连接和终端直连，再显示时马上连上。app 切到后台时要让页面变成 `hidden`，回来时变回 `visible`。
 

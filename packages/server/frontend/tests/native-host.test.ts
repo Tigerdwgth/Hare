@@ -29,7 +29,7 @@ test('消息名、事件名、字段与契约一致（类型在 typecheck 时核
   expect([sameMessages, sameEvents, noMismatch, sameShareFields, sameShareItem]).toEqual([true, true, true, true, true]);
 });
 
-const handlers = () => ({ back: vi.fn(), network: vi.fn(), share: vi.fn() });
+const handlers = () => ({ back: vi.fn(), network: vi.fn(), share: vi.fn(), edges: vi.fn() });
 
 describe.each(['android', 'ios'] as const)('%s', platform => {
   let bridge: ReturnType<typeof installBridge>;
