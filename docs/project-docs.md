@@ -283,7 +283,7 @@ relay 为每次向 daemon 发出的读取分配独立编号，向浏览器返回
 
 文档面板、markdown 渲染器、mermaid 各自是懒加载的分块，不进首屏。桌面版打开终端后，空闲时预取文档面板的分块。
 
-测试：`frontend/tests/doc-open.test.tsx`（打开、缓存、重试、键盘）、`markdown-split.test.ts`（分段与整篇解析结果一致）、
+测试：`frontend/tests/doc-open.test.tsx`（打开、缓存、重试、键盘）、`markdown-split.test.js`（分段与整篇解析结果一致）、
 `markdown-blocks.test.tsx`（刷新时沿用节点）、`tests/docs-reading-browser.test.mts`（真浏览器里的锚点、退回、选区、全选复制）。
 
 量流畅度：`node website/tools/perf/docs.mts --rtt 200 --cpu 4 --output <文件>`。它起一套真 relay + 真 daemon + 无头 Chrome，

@@ -78,7 +78,7 @@ private fun problem(step: AddServer.Step): String? = when (step) {
 @Composable
 private fun Failure(outcome: RelayProbe.Outcome) {
     when (outcome) {
-        is RelayProbe.Outcome.BadCertificate -> Text(stringResource(R.string.certificate_not_trusted), color = MaterialTheme.colorScheme.error)
+        is RelayProbe.Outcome.BadCertificate -> Text(stringResource(outcome.problem.explanation), color = MaterialTheme.colorScheme.error)
         is RelayProbe.Outcome.Unreachable -> {
             Text(stringResource(R.string.add_unreachable, outcome.reason), color = MaterialTheme.colorScheme.error)
             Text(stringResource(R.string.unreachable_hint))

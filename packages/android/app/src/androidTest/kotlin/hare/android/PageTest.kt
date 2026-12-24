@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
+import androidx.test.uiautomator.By
 import androidx.webkit.WebViewCompat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -259,6 +260,45 @@ class PageTest {
         }
         live.waitForOutput("photo-")
         live.clearPrompt()
+    }
+
+    /** packages/mobile-e2e/page/dialogs.html: each button asks one question and writes down the answer. */
+    @Test
+    fun thePageCanAsk() = LivePage.startAt(relay.otherOrigin) { live ->
+        live.waitForPage(relay.otherOrigin)
+        for ((kind, message, button, answer) in listOf(
+            Question("alert", "Saved", "accept", "undefined"),
+            Question("confirm", "Delete the folder?", "accept", "true"),
+            Question("confirm", "Delete the folder?", "cancel", "false"),
+            Question("prompt", "New name", "accept", "notes"),
+            Question("prompt", "New name", "cancel", "null"),
+        )) {
+            live.tapText("Run $kind")
+            live.assertShown(message)
+            assertNull("the server's own page is not named", device.findObject(By.textContains(relay.otherOrigin)))
+            if (button == "cancel") screenshot("dialog-$kind")
+            live.tapTag(button)
+            live.assertShown("$kind answered $answer")
+        }
+        live.tapText("Run confirm")
+        live.assertShown("Delete the folder?")
+        device.pressBack()
+        live.assertShown("confirm answered false")
+    }
+
+    private data class Question(val kind: String, val message: String, val button: String, val answer: String)
+
+    @Test
+    fun aQuestionOfAnotherSiteSaysWhoAsks() = LivePage.open(relay) { live ->
+        live.open("${relay.otherOrigin}/m")
+        live.tapText("Run confirm")
+        live.assertShown("Delete the folder?")
+        live.assertShown(relay.otherOrigin)
+        screenshot("dialog-other-site")
+        // Leaving the page answers what it asked, or the web view would wait for ever.
+        live.onPage { it.load() }
+        live.waitForPage("the relay's page", "location.origin === '${relay.origin}' && document.readyState === 'complete'")
+        assertNull(live.onPage { it.question })
     }
 
     private fun writePicture(output: OutputStream) {

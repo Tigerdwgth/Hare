@@ -39,16 +39,19 @@ jobs:
 
   apple-core:
     name: 菜单栏的 Swift 测试
-    runs-on: macos-26
-    timeout-minutes: 20
+    # 用 Intel 版的原因见 ios 任务
+    runs-on: macos-26-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - run: swift test --package-path packages/menubar-macos
 
   ios:
     name: iOS（模拟器测试与安装包）
-    runs-on: macos-26
-    timeout-minutes: 60
+    # Intel 版 macOS 26：arm64 的 macos-26 常常排不上机器，等满 15 分钟任务就被取消（2026-12-23 连着两个多小时）。
+    # 两种镜像的 Xcode 与模拟器版本相同；Intel 上慢一些，超时放宽
+    runs-on: macos-26-intel
+    timeout-minutes: 100
     env:
       XCODEGEN_VERSION: '2.49.1'
       XCODEGEN_SHA256: '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b'
@@ -73,11 +76,11 @@ jobs:
         env:
           ZMX_VERSION: '1.0.2'
           ZMX_SHA256_LINUX_X86_64: '2b749b04da1f09a60d08b296b0cb530408f45673bd1e26d6c004b7d96d36f4dd'
-          ZMX_SHA256_MACOS_AARCH64: '340732b4c4251162487e7865af05b29c45b5ebb667647452916f37253c5e6565'
+          ZMX_SHA256_MACOS_X86_64: '9c892d925f02de960ad29e81a8cd1d0ecab68d81178b7179bf8e8648cac12199'
         run: |
           case "$(uname -sm)" in
             'Linux x86_64') target=linux-x86_64; sum="$ZMX_SHA256_LINUX_X86_64" ;;
-            'Darwin arm64') target=macos-aarch64; sum="$ZMX_SHA256_MACOS_AARCH64" ;;
+            'Darwin x86_64') target=macos-x86_64; sum="$ZMX_SHA256_MACOS_X86_64" ;;
             *) echo "没有登记 $(uname -sm) 的 zmx 校验和"; exit 1 ;;
           esac
           tarball="zmx-${ZMX_VERSION}-${target}.tar.gz"
@@ -120,7 +123,7 @@ jobs:
           mkdir -p build/ipa/Payload
           cp -R build/device/Build/Products/Release-iphoneos/Hare.app build/ipa/Payload/
           (cd build/ipa && zip -qry "$RUNNER_TEMP/Hare-unsigned.ipa" Payload)
-          plutil -p build/ipa/Payload/Hare.app/Info.plist | grep -E 'CFBundleIdentifier|ShortVersion|CFBundleVersion|MinimumOSVersion'
+          plutil -p build/ipa/Payload/Hare.app/Info.plist | grep -E 'CFBundleIdentifier|ShortVersion|CFBundleVersion|MinimumOSVersion|UsageDescription'
 
       - uses: actions/upload-artifact@v4
         with:
@@ -134,7 +137,7 @@ jobs:
 
       # 迁移期间机器满载，daemon 回不了心跳会被 relay 断开，所以等它完了再起 relay
       - name: 等模拟器就绪
-        timeout-minutes: 20
+        timeout-minutes: 40
         run: xcrun simctl bootstatus "$SIMULATOR_UDID"
 
       - name: 起真 relay（监听加在 lo0 上的 100.64.0.10）
@@ -143,7 +146,7 @@ jobs:
           packages/mobile-e2e/start.sh "$RUNNER_TEMP/e2e.json" --host "$RELAY_HOST"
 
       - name: 单元测试与界面测试（模拟器）
-        timeout-minutes: 35
+        timeout-minutes: 45
         working-directory: packages/ios
         run: |
           xcodebuild -version

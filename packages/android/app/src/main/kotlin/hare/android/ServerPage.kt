@@ -11,6 +11,8 @@ import android.os.Message
 import android.os.TransactionTooLargeException
 import android.view.ViewGroup.LayoutParams
 import android.webkit.ConsoleMessage
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
@@ -26,6 +28,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.graphics.Insets
+import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.CoroutineScope
@@ -65,7 +68,9 @@ class ServerPage(
     sealed interface Phase {
         data object Loading : Phase
         data object Shown : Phase
-        data class Failed(val reason: String) : Phase
+
+        /** @param refused the app turned the server down because of its certificate; whether it can be reached is not the question */
+        data class Failed(val reason: String, val refused: Boolean = false) : Phase
         data class Moved(val to: ServerOrigin) : Phase
 
         /** The web process died again before the page was up. */
@@ -86,6 +91,10 @@ class ServerPage(
     var appearance: Appearance? by mutableStateOf(null)
         private set
 
+    /** What the page asks the user and waits for. */
+    var question: PageQuestion? by mutableStateOf(null)
+        private set
+
     /** The main frame shows a page of another site: Feishu's sign-in. */
     private var away: Boolean by mutableStateOf(false)
     private var depth: Int by mutableIntStateOf(0)
@@ -103,6 +112,9 @@ class ServerPage(
     /** The session to go on with at another address of this server. */
     var lastSession: SessionRef? = session
         private set
+
+    /** Where the main frame was last sent, redirects included. */
+    private var destination: Uri = Uri.EMPTY
 
     /** Holds the web view and keeps it clear of the system bars, the cutout and the keyboard. */
     val container = FrameLayout(context)
@@ -162,7 +174,13 @@ class ServerPage(
         setVisible(null)
         silent = false
         silence?.cancel()
-        webView.loadUrl(session?.let { "${origin.page}?open=${Uri.encode(it.key)}" } ?: origin.page)
+        dismissQuestion()
+        go(session?.let { "${origin.page}?open=${Uri.encode(it.key)}" } ?: origin.page)
+    }
+
+    private fun go(address: String) {
+        destination = address.toUri()
+        webView.loadUrl(address)
     }
 
     /** Shows another session of this server. */
@@ -228,6 +246,7 @@ class ServerPage(
     /** The job ends when what the page sent before is stored. */
     fun close(): Job {
         scope.cancel()
+        dismissQuestion()
         setVisible(null)
         closed = true
         container.removeAllViews()
@@ -312,8 +331,26 @@ class ServerPage(
     /** Hands the page what other apps shared and no page has finished with. */
     suspend fun offerShares() = app.shares.unfinished().forEach(bridge::offer)
 
-    private fun fail(reason: String) {
-        phase = Phase.Failed(reason)
+    /** A page asks one thing at a time, but frames of another process may ask as well. The last one counts. */
+    private fun ask(question: PageQuestion): Boolean {
+        dismissQuestion()
+        this.question = question
+        return true
+    }
+
+    fun answerQuestion(text: String) {
+        question?.accept(text)
+        question = null
+    }
+
+    /** Also when the page goes away: WebView needs an answer to everything it asked. */
+    fun dismissQuestion() {
+        question?.cancel()
+        question = null
+    }
+
+    private fun fail(reason: String, refused: Boolean = false) {
+        phase = Phase.Failed(reason, refused)
     }
 
     private fun waitForHello() {
@@ -327,6 +364,7 @@ class ServerPage(
     }
 
     private fun recover() {
+        dismissQuestion()
         setVisible(null)
         val dead = webView
         webView = newWebView()
@@ -348,8 +386,11 @@ class ServerPage(
             if (!request.isForMainFrame) return false
             val address = request.url.toString()
             when (val route = Navigation.route(origin, address, arriving = phase == Phase.Loading && request.isRedirect)) {
-                Route.Stay -> return false
-                is Route.Load -> view.loadUrl(route.address)
+                Route.Stay -> {
+                    destination = request.url
+                    return false
+                }
+                is Route.Load -> go(route.address)
                 is Route.Moved -> if (!host.follow(this@ServerPage, route.origin)) phase = Phase.Moved(route.origin)
                 Route.Outside -> host.openOutside(address)
                 Route.Refuse -> Unit
@@ -377,10 +418,15 @@ class ServerPage(
             if (request.isForMainFrame && phase == Phase.Loading) fail("HTTP ${response.statusCode}")
         }
 
+        /** WebView reports nothing else about a page it dropped here, and does not say which frame asked. */
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             handler.cancel()
-            if (phase == Phase.Loading) fail(context.getString(R.string.certificate_not_trusted))
+            // One resource that is refused does not close the page.
+            if (error.url.toUri().document() == destination.document()) fail(context.getString(CertificateProblem.of(error).explanation), refused = true)
         }
+
+        /** Without the query, in which WebView and [Uri.encode] do not escape the same characters. */
+        private fun Uri.document(): Uri = buildUpon().clearQuery().fragment(null).build()
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             recover()
@@ -391,6 +437,19 @@ class ServerPage(
     private inner class Chrome : WebChromeClient() {
         /** Kept out of the system log: a failed WebSocket is reported with its address, and the ticket is part of it. */
         override fun onConsoleMessage(message: ConsoleMessage) = true
+
+        // WebView's own dialogs name the host of every page, the server's too, and leave out the port.
+        override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult) =
+            ask(PageQuestion(PageQuestion.Kind.ALERT, stranger(url), message, "", result))
+
+        override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult) =
+            ask(PageQuestion(PageQuestion.Kind.CONFIRM, stranger(url), message, "", result))
+
+        override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String, result: JsPromptResult) =
+            ask(PageQuestion(PageQuestion.Kind.PROMPT, stranger(url), message, defaultValue, result))
+
+        /** The address of a page that is not the server's own. */
+        private fun stranger(url: String): String? = ServerOrigin.parse(url).let { if (it == origin) null else it?.text ?: url }
 
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             popup?.destroy()

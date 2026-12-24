@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ok">好</string>
     <string name="cancel">取消</string>
     <string name="save">保存</string>
 
@@ -20,7 +21,10 @@
     <string name="origin_moved">服务器让你转到 %1$s。认得这个地址再继续：接下来会在那里登录。</string>
     <string name="origin_moved_signed_in">服务器让你转到 %1$s。确定这是你的地址再继续：你的登录信息会马上发到那里。</string>
     <string name="origin_plain">到 %1$s 的连接没有加密，它也不是 Tailscale 地址。同一网络里或途中的人能看到你的密码和终端里的全部内容。</string>
-    <string name="certificate_not_trusted">手机不信任这台服务器的证书，所以没有连接。</string>
+    <string name="certificate_untrusted">这台手机不信任服务器的证书，它可能是自签的。</string>
+    <string name="certificate_other_name">服务器的证书是给另一个地址用的。</string>
+    <string name="certificate_date">服务器的证书已过期或还没生效。也请核对这台手机的日期。</string>
+    <string name="certificate_invalid">服务器的证书无效。</string>
     <string name="unreachable_hint">请确认服务器在运行。经 Tailscale 访问的话，Tailscale 开着吗？</string>
 
     <string name="page_failed">打不开 %1$s</string>

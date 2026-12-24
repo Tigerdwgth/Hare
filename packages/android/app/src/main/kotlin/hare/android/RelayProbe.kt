@@ -3,9 +3,7 @@ package hare.android
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
-import java.security.cert.CertificateException
 import java.time.Duration
-import javax.net.ssl.SSLPeerUnverifiedException
 
 /** Finds out which address answers and where it leads, before a page is opened there. Sends nothing but the request. */
 class RelayProbe {
@@ -15,7 +13,7 @@ class RelayProbe {
 
         data class Unreachable(val reason: String) : Outcome
 
-        data class BadCertificate(val origin: ServerOrigin) : Outcome
+        data class BadCertificate(val problem: CertificateProblem) : Outcome
     }
 
     private val client = OkHttpClient.Builder()
@@ -40,9 +38,6 @@ class RelayProbe {
             if (it.isSuccessful && end != null) Outcome.Found(end) else Outcome.Unreachable("HTTP ${it.code}")
         }
     } catch (error: IOException) {
-        if (error.isAboutTheCertificate()) Outcome.BadCertificate(origin) else Outcome.Unreachable(error.message ?: error.javaClass.simpleName)
+        CertificateProblem.of(error)?.let(Outcome::BadCertificate) ?: Outcome.Unreachable(error.message ?: error.javaClass.simpleName)
     }
-
-    private fun IOException.isAboutTheCertificate() =
-        this is SSLPeerUnverifiedException || generateSequence<Throwable>(this) { it.cause }.any { it is CertificateException }
 }

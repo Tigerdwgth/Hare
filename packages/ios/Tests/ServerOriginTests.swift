@@ -17,8 +17,31 @@ final class ServerOriginTests: XCTestCase {
     XCTAssertEqual(ServerOrigin(address: "http://workbox:3000/preview/x")?.page.absoluteString, "http://workbox:3000/m")
   }
 
+  /// The right side is what `location.origin` says in WebKit for the address on the left.
+  func testIPAddressesAreWrittenTheWayWebKitDoes() {
+    let cases = [
+      "[0:0:0:0:0:0:0:1]": "[::1]",
+      "[0::1]": "[::1]",
+      "[FD7A:115C:A1E0::0001]": "[fd7a:115c:a1e0::1]",
+      "[::]": "[::]",
+      "[1:0:0:2:0:0:0:3]": "[1:0:0:2::3]",
+      "[1:0:0:2:3:0:0:4]": "[1::2:3:0:0:4]",
+      "[1:0:2:3:4:5:6:7]": "[1:0:2:3:4:5:6:7]",
+      "[1:2:3:4:5:6:0:0]": "[1:2:3:4:5:6::]",
+      "[::ffff:192.0.2.7]": "[::ffff:c000:207]",
+      "192.0.2.07": "192.0.2.7",
+      "192.0.2.7.": "192.0.2.7",
+      "127.1": "127.0.0.1",
+    ]
+    for (typed, host) in cases {
+      let origin = ServerOrigin(address: "http://\(typed):3000")
+      XCTAssertEqual(origin?.text, "http://\(host):3000", typed)
+      XCTAssertEqual(origin, ServerOrigin(address: "http://\(host):3000"), typed)
+    }
+  }
+
   func testRejectsWhatIsNotAServerAddress() {
-    for typed in ["", "workbox", "workbox:3000", "ftp://workbox", "http://", "javascript:alert(1)", "http://alice:secret@workbox", "http://work box"] {
+    for typed in ["", "workbox", "workbox:3000", "ftp://workbox", "http://", "javascript:alert(1)", "http://alice:secret@workbox", "http://work box", "http://[1::2::3]", "http://[fe80::1%25en0]"] {
       XCTAssertNil(ServerOrigin(address: typed), typed)
     }
   }

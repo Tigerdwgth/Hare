@@ -33,6 +33,7 @@ const val TIMEOUT_MS = 30_000L
 data class LiveRelay(
     val origin: String,
     val otherOrigin: String,
+    val untrustedOrigin: String,
     val username: String,
     val password: String,
     val machineId: String,
@@ -43,7 +44,7 @@ data class LiveRelay(
     val entryOrigin: String,
     val controlUrl: String,
 ) {
-    /** Something the test server can do (`controlUrl` in serve.mts). Returns its answer, JSON, when it is done. */
+    /** Something the test server can do (`controlUrl` in serve.mts). Returns its answer, JSON or nothing, when it is done. */
     fun control(command: String): String {
         val request = Request.Builder().url(controlUrl + command).post(ByteArray(0).toRequestBody()).build()
         return http.newCall(request).execute().use {

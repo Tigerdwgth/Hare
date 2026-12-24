@@ -30,6 +30,7 @@ final class ServerPage: NSObject, WKNavigationDelegate {
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init()
     webView.navigationDelegate = self
+    webView.uiDelegate = self
     // The page lays itself out to the screen edges with env(safe-area-inset-*).
     webView.scrollView.contentInsetAdjustmentBehavior = .never
     #if DEBUG

@@ -52,7 +52,7 @@ fun ServerPageScreen(page: ServerPage, saved: Server?, actions: ServerPageAction
     when (val phase = page.phase) {
         is ServerPage.Phase.Failed -> MessageScreen(stringResource(R.string.page_failed, page.origin.text)) {
             Text(phase.reason)
-            Text(stringResource(R.string.unreachable_hint))
+            if (!phase.refused) Text(stringResource(R.string.unreachable_hint))
             Button(onClick = page::load, modifier = Modifier.testTag("retry")) { Text(stringResource(R.string.page_retry)) }
             for (origin in server.othersThan(page.origin)) {
                 OutlinedButton(onClick = { actions.choose(server, origin) }, modifier = Modifier.testTag("entry")) {
@@ -99,6 +99,7 @@ private fun WebPage(page: ServerPage, server: Server, actions: ServerPageActions
             }
         }
     }
+    page.question?.let { QuestionDialog(it, onAccept = page::answerQuestion, onCancel = page::dismissQuestion) }
 }
 
 /** The page offers "switch server" only to people who are signed in, and an old relay's page never does. */

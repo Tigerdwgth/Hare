@@ -5,44 +5,37 @@ import XCTest
 final class ConnectUITests: XCTestCase {
   private struct Relay: Decodable {
     let origin: String
+    let otherOrigin: String
     let username: String
     let password: String
     let sessionId: String
   }
 
-  func testConnectAndSignIn() throws {
-    continueAfterFailure = false
-    let text = try XCTUnwrap(ProcessInfo.processInfo.environment["HARE_E2E"], "start packages/mobile-e2e/serve.mts and pass its state file")
-    let relay = try JSONDecoder().decode(Relay.self, from: Data(text.utf8))
-    let app = XCUIApplication()
-    app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-server.address", ""]
-    app.launch()
+  /// CI simulators can take tens of seconds to show a screen.
+  private let patience: TimeInterval = 60
+  private let app = XCUIApplication()
 
-    let address = app.textFields["server-address"]
-    XCTAssertTrue(address.waitForExistence(timeout: 20))
-    address.tap()
-    address.typeText("workbox\n")
-    XCTAssertTrue(app.staticTexts.element(matching: NSPredicate(format: "label BEGINSWITH 'This is not a server address'")).waitForExistence(timeout: 5))
-    address.tap()
-    address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7) + relay.origin + "\n")
+  func testConnectAndSignIn() throws {
+    let relay = try relay()
+    launch(language: "en", locale: "en_US")
+
+    submit(address: "workbox")
+    assertAppears(app.staticTexts.element(matching: NSPredicate(format: "label BEGINSWITH 'This is not a server address'")))
+    submit(address: relay.origin, replacing: "workbox")
 
     let web = app.webViews.firstMatch
     // A button that carries aria-pressed is a switch to the accessibility tree.
     let english = web.switches["English"]
-    XCTAssertTrue(english.waitForExistence(timeout: 30), web.debugDescription)
+    assertAppears(english)
     english.tap()
     let username = web.textFields.firstMatch
-    XCTAssertTrue(username.waitForExistence(timeout: 10), web.debugDescription)
+    assertAppears(username)
     // The field takes focus by itself; the page must stay at its own size.
     XCTAssertTrue(app.frame.contains(username.frame), "\(username.frame) is outside \(app.frame)")
-    username.tap()
-    username.typeText(relay.username)
-    let password = web.secureTextFields.firstMatch
-    password.tap()
-    password.typeText(relay.password + "\n")
+    type(relay.username, into: username)
+    type(relay.password + "\n", into: web.secureTextFields.firstMatch)
 
-    let session = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", relay.sessionId)).firstMatch
-    XCTAssertTrue(session.waitForExistence(timeout: 30), web.debugDescription)
+    assertAppears(web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", relay.sessionId)).firstMatch)
     let screenshot = XCTAttachment(screenshot: app.screenshot())
     screenshot.name = "signed-in"
     screenshot.lifetime = .keepAlways
@@ -50,23 +43,67 @@ final class ConnectUITests: XCTestCase {
   }
 
   func testAnUnreachableServerIsExplained() {
-    let app = XCUIApplication()
-    app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-server.address", ""]
-    app.launch()
-    let address = app.textFields["server-address"]
-    XCTAssertTrue(address.waitForExistence(timeout: 20))
-    address.tap()
+    launch(language: "zh-Hans", locale: "zh_CN")
     // Nothing listens there, so the loopback address refuses at once.
-    address.typeText("http://127.0.0.1:47123\n")
-    XCTAssertTrue(app.staticTexts["打不开 http://127.0.0.1:47123"].waitForExistence(timeout: 20))
+    submit(address: "http://127.0.0.1:47123")
+    assertAppears(app.staticTexts["打不开 http://127.0.0.1:47123"])
     XCTAssertTrue(app.buttons["重试"].exists)
     app.buttons["换一个地址"].tap()
-    XCTAssertTrue(address.waitForExistence(timeout: 5))
     // A documentation address: nobody answers, so the app is still loading when the person gives up.
-    address.tap()
-    address.typeText("http://192.0.2.1\n")
-    XCTAssertTrue(app.buttons["换一个地址"].waitForExistence(timeout: 5))
+    submit(address: "http://192.0.2.1")
+    assertAppears(app.buttons["换一个地址"])
     app.buttons["换一个地址"].tap()
-    XCTAssertTrue(address.waitForExistence(timeout: 5))
+    assertAppears(app.textFields["server-address"])
+  }
+
+  /// packages/mobile-e2e/page/dialogs.html: each button asks one question and writes down the answer.
+  func testThePageCanAsk() throws {
+    launch(language: "en", locale: "en_US")
+    submit(address: try relay().otherOrigin)
+    let web = app.webViews.firstMatch
+    let dialog = app.alerts.firstMatch
+    let questions = [
+      ("alert", "Saved", "OK", "undefined"),
+      ("confirm", "Delete the folder?", "OK", "true"),
+      ("confirm", "Delete the folder?", "Cancel", "false"),
+      ("prompt", "New name", "OK", "notes"),
+      ("prompt", "New name", "Cancel", "null"),
+    ]
+    for (kind, message, button, answer) in questions {
+      assertAppears(web.buttons["Run \(kind)"])
+      web.buttons["Run \(kind)"].tap()
+      assertAppears(dialog.staticTexts[message])
+      dialog.buttons[button].tap()
+      assertAppears(web.staticTexts["\(kind) answered \(answer)"])
+    }
+  }
+
+  private func relay() throws -> Relay {
+    let text = try XCTUnwrap(ProcessInfo.processInfo.environment["HARE_E2E"], "start packages/mobile-e2e/serve.mts and pass its state file")
+    return try JSONDecoder().decode(Relay.self, from: Data(text.utf8))
+  }
+
+  private func launch(language: String, locale: String) {
+    continueAfterFailure = false
+    app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locale, "-server.address", ""]
+    app.launch()
+  }
+
+  private func submit(address: String, replacing old: String = "") {
+    let field = app.textFields["server-address"]
+    assertAppears(field)
+    type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + address, into: field)
+    let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", address), object: field)
+    XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: patience), .completed, "the field holds \(String(describing: field.value))")
+    field.typeText("\n")
+  }
+
+  private func type(_ text: String, into field: XCUIElement) {
+    field.tap()
+    field.typeText(text)
+  }
+
+  private func assertAppears(_ element: XCUIElement, line: UInt = #line) {
+    XCTAssertTrue(element.waitForExistence(timeout: patience), app.debugDescription, line: line)
   }
 }

@@ -3,6 +3,7 @@
     <string name="app_name" translatable="false">Hare</string>
     <string name="address_example" translatable="false">hare.example.com</string>
 
+    <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>
 
@@ -23,7 +24,10 @@
     <string name="origin_moved">The server sends you on to %1$s. Continue only if you know this address: you will sign in there.</string>
     <string name="origin_moved_signed_in">The server sends you on to %1$s. Continue only if this address is yours: your sign-in is sent there right away.</string>
     <string name="origin_plain">The connection to %1$s is not encrypted, and this is not a Tailscale address. Others on the same network or on the way can read your password and everything in your terminals.</string>
-    <string name="certificate_not_trusted">This phone does not trust the certificate of this server, so the app does not connect.</string>
+    <string name="certificate_untrusted">This phone does not trust the server\'s certificate. It may be self-signed.</string>
+    <string name="certificate_other_name">The server\'s certificate is for another address.</string>
+    <string name="certificate_date">The server\'s certificate has expired or is not valid yet. Check the date on this phone too.</string>
+    <string name="certificate_invalid">The server\'s certificate is not valid.</string>
     <string name="unreachable_hint">Check that the server is running. If you reach it through Tailscale, is Tailscale on?</string>
 
     <string name="page_failed">Cannot open %1$s</string>

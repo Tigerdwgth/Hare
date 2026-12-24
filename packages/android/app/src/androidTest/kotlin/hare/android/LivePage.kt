@@ -10,6 +10,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Until
 import androidx.webkit.WebViewCompat
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -226,6 +227,14 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
         /** Starts the app as after a first install. */
         fun startFresh(test: (LivePage) -> Unit) {
             forgetServers()
+            start(test)
+        }
+
+        /** Starts the app with one server, which was at [origins] and is opened at the first of them. */
+        fun startAt(vararg origins: String, test: (LivePage) -> Unit) {
+            forgetServers()
+            val known = origins.map { checkNotNull(ServerOrigin.parse(it)) }
+            runBlocking { app.servers.opened(Server.at(known.first()).copy(origins = known), known.first()) }
             start(test)
         }
 
