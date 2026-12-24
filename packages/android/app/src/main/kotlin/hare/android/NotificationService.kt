@@ -96,7 +96,10 @@ class RestartReceiver : BroadcastReceiver() {
         val pending = goAsync()
         app.scope.launch {
             try {
-                if (app.servers.current().servers.any { it.watched }) NotificationService.start(app)
+                if (app.servers.current().servers.any { it.watched }) {
+                    app.alerts.shadeWasEmptied()
+                    NotificationService.start(app)
+                }
             } finally {
                 pending.finish()
             }

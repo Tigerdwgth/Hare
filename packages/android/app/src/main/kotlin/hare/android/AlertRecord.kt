@@ -71,7 +71,7 @@ data class AlertRecord(
 
     /**
      * After the relay restarted, its first list lacks the machines that are not back yet. What it took out of the shade then
-     * still waits.
+     * still waits. The same goes for a restart of the phone (see [AlertStore.shadeWasEmptied]).
      */
     private fun isBack(item: PendingItem) = item.key !in listed && seen[item.key]?.at == item.at
 

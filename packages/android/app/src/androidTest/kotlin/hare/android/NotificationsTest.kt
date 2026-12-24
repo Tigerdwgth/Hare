@@ -86,6 +86,20 @@ class NotificationsTest {
     }
 
     @Test
+    fun signingOutOnThePageEndsTheConnection() = watched { live, server ->
+        fun sendTest() = relay.api("POST", "/api/notify/test", relay.login(), """{"channel":"app"}""").first
+        assertEquals(200, sendTest())
+        val signOut = "[...document.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Sign out')"
+        live.tap("document.querySelector('[aria-label=\"Profile\"]')")
+        live.tap("$signOut[0]")
+        live.waitForPage("the question", "$signOut.length === 2")
+        live.tap("$signOut.at(-1)")
+        waitForLink(server, LinkState.SIGNED_OUT)
+        assertNull(savedTicket(server))
+        waitFor("the relay to have no app connected") { sendTest() == 404 }
+    }
+
+    @Test
     fun aLinkOpensTheSessionInANewApp() {
         watched { _, _ -> }
         val server = savedServers().single()

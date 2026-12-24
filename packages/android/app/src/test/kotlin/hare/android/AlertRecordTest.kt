@@ -66,6 +66,14 @@ class AlertRecordTest {
     }
 
     @Test
+    fun aRestartOfThePhoneBringsBackWhatStillWaits() {
+        list()
+        list(permission(5))
+        record = record.copy(listed = emptySet())
+        assertEquals(listOf("~notes permission", "build ask"), list(permission(5), ask(6, build), sameConnection = false))
+    }
+
+    @Test
     fun finishedShowsThroughAnAnsweredQuestionWithoutANotice() {
         list()
         list(ask(20))

@@ -63,6 +63,8 @@ noticed() { [[ "$(adb shell cmd notification list)" == *"$1"* ]]; }
 idle() { [ "$(adb shell dumpsys deviceidle get deep | tr -d '\r')" = IDLE ]; }
 # 「Alarm Stats」一节里的，是已经响过的闹钟；还没响的前面带 tag=
 woken() { grep -Eq '^ +\*walarm\*:hare\.android\.WAKE' <<< "$(adb shell dumpsys alarm)"; }
+# 它的上一行是「+时长 N wakes M alarms, last …」。只打印出来看，不拿来判定：模拟器的处理器不会真的睡着，协程自己也能按时醒
+alarms() { adb shell dumpsys alarm | grep -EB1 '^ +\*walarm\*:hare\.android\.WAKE' | sed -nE 's/.* ([0-9]+) alarms.*/\1/p' | tail -1 || :; }
 booted() { [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; }
 
 ctl /session/build/idle
@@ -79,6 +81,7 @@ adb shell input keyevent KEYCODE_SLEEP
 adb shell dumpsys deviceidle force-idle
 until_ok "手机在深度休眠" 10 idle
 [[ "$(adb shell dumpsys deviceidle whitelist)" != *"$app"* ]] || { echo "app 在省电白名单里，这一段证明不了什么"; exit 1; }
+before="$(alarms)"
 ctl /session/docs/question
 until_ok "休眠时收到通知" 60 noticed "ask workbox::docs"
 ctl /entry/close
@@ -86,7 +89,8 @@ sleep 20
 ctl /session/build/question
 ctl /entry/open
 until_ok "休眠时断线后自己连回来" 120 noticed "ask workbox::build"
-until_ok "休眠时闹钟也会响" 5 woken
+echo "闹钟响过的次数：休眠前 ${before:-0}，现在 $(alarms)"
+until_ok "计时用的闹钟响过" 5 woken
 until_ok "一直没有离开休眠" 1 idle
 adb shell dumpsys deviceidle unforce
 adb shell dumpsys battery reset
@@ -95,11 +99,11 @@ adb shell input keyevent KEYCODE_WAKEUP
 echo "更新 app"
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 until_ok "更新后服务自己回来" 60 running
+until_ok "更新前就在等的，通知还在" 60 noticed "ask workbox::build"
 ctl /session/docs/permission
 until_ok "更新后收到通知" 60 noticed "permission workbox::docs"
 
 echo "重启手机"
-ctl /session/build/idle
 ctl /session/docs/idle
 adb reboot
 adb wait-for-disconnect
@@ -107,5 +111,6 @@ adb wait-for-device
 until_ok "手机重启完" 300 booted
 until_ok "重启后服务自己回来" 120 running
 [ -z "$(adb shell dumpsys activity activities | grep "Hist.*$app")" ] || { echo "app 的界面开着"; exit 1; }
+until_ok "重启前就在等的，通知重新出现" 120 noticed "ask workbox::build"
 ctl /session/docs/question
 until_ok "重启后没打开过 app 也收到通知" 120 noticed "ask workbox::docs"
