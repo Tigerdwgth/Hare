@@ -76,17 +76,12 @@ class ServersTest {
 
     /** The relay got an https address after the server was added: the old one sends the page on. */
     @Test
-    fun aSavedServerThatMovedIsAskedAbout() {
-        forgetServers()
-        val old = checkNotNull(ServerOrigin.parse(relay.redirectOrigin))
-        runBlocking { app.servers.opened(Server.at(old), old) }
-        LivePage.start { live ->
-            live.assertShown("The server sends you on to ${relay.origin}")
-            live.tapTag("confirm")
-            live.waitForPage(relay.origin)
-            waitFor("the record") { savedServers().singleOrNull()?.origins == listOf(old, origin) }
-            assertEquals(origin, savedServers().single().current)
-        }
+    fun aSavedServerThatMovedIsAskedAbout() = LivePage.startAt(relay.redirectOrigin) { live ->
+        live.assertShown("The server sends you on to ${relay.origin}")
+        live.tapTag("confirm")
+        live.waitForPage(relay.origin)
+        waitFor("the record") { savedServers().singleOrNull()?.origins == listOf(ServerOrigin.parse(relay.redirectOrigin), origin) }
+        assertEquals(origin, savedServers().single().current)
     }
 
     @Test
@@ -244,17 +239,18 @@ class ServersTest {
             return replies;
             """,
         ).let { Json.decodeFromJsonElement<List<Boolean>>(it) }
+        fun assertUntouched() {
+            assertEquals("the real server's record", real, savedServers().find { it.id == real.id })
+            // Not printed: it is a sign-in.
+            assertTrue("the real server's ticket", savedTicket(real)?.token == ticket)
+            assertEquals("where the pretender's ticket goes", listOf(checkNotNull(ServerOrigin.parse(relay.silentOrigin))), savedServers().single { it.id != real.id }.notifyOrigins)
+        }
         assertEquals(listOf(true, true, true), pretend())
+        assertUntouched()
         live.assertShown("Is this the same server?")
         live.assertShown(relay.origin)
         live.assertShown(relay.silentOrigin)
         screenshot("pretender")
-        fun assertUntouched() {
-            assertEquals(real, savedServers().find { it.id == real.id })
-            assertEquals(ticket, savedTicket(real)?.token)
-            assertEquals(listOf(checkNotNull(ServerOrigin.parse(relay.silentOrigin))), savedServers().single { it.id != real.id }.notifyOrigins)
-        }
-        assertUntouched()
         device.pressBack()
         live.tapTag("keep-apart")
         waitFor("the answer to be kept") { savedServers().any { real.id in it.apartFrom } }

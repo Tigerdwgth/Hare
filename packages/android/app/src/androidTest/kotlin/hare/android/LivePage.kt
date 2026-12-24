@@ -243,6 +243,8 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
             live.connect(relay.origin)
             live.evaluate("localStorage.clear()")
             live.reopen()
+            // It takes over hareNative.onmessage when it connects, so a test must not have put its own there before.
+            live.waitForPage("the page to connect", "hareNative.onmessage")
             test(live)
         }
     }
