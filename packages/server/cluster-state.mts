@@ -14,9 +14,11 @@ import { blockers, decide, isHealthy, isLone, isOld, isSuccessor, liveHistory, q
 
 /** 本机的两种时钟（毫秒）：系统时间，和开机以来多久。 */
 export interface Stamp { wall: number; up: number }
+/** 当主时某一刻的时钟，和那时哪一任写了多久。 */
+export interface Led extends Stamp { reign: string; ms: number }
 
 /**
- * cluster-state.json 的内容。旧版只读写 term：回退到旧版时其余几项被丢掉，再升级回来按「只有 term」处理（parseState）。
+ * 要落盘的状态（cluster-store.mts）；led 单独一个文件，其余是 cluster-state.json 的内容。旧版只读写 term：回退到旧版时其余几项被丢掉，再升级回来按「只有 term」处理（parseState）。
  */
 export interface ClusterState {
   term: number;
@@ -39,7 +41,7 @@ export interface ClusterState {
   /** 现在这份数据已经备份好：不用再备份。 */
   saved: boolean;
   /** 当主时每 pollMs 记下本机的时钟，和那时最后一任写了多久：重启时知道停了多久、停之前写到哪。 */
-  led?: Stamp & { ms: number };
+  led?: Led;
 }
 
 const FAILED = 2;
@@ -55,7 +57,7 @@ function parseReign(raw: unknown): Reign | null {
   };
 }
 
-/** raw 是 cluster-state.json 解析出来的内容，没有这个文件传 null。 */
+/** raw 是 cluster-state.json 解析出来的内容加上 led，没有这个文件传 null。 */
 export function parseState(raw: unknown, self: string): ClusterState {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const term = Number.isSafeInteger(r.term) && (r.term as number) >= 0 ? r.term as number : 0;
@@ -67,7 +69,7 @@ export function parseState(raw: unknown, self: string): ClusterState {
   const led = (r.led && typeof r.led === 'object' ? r.led : {}) as Record<string, unknown>;
   return {
     term, history, strikes: count(r.strikes) ? r.strikes : 0, yielded: r.yielded === true, lost: r.lost === true, saved: r.saved === true,
-    ...(count(led.wall) && count(led.up) && count(led.ms) && { led: { wall: led.wall, up: led.up, ms: led.ms } }),
+    ...(typeof led.reign === 'string' && count(led.wall) && count(led.up) && count(led.ms) && { led: { reign: led.reign, wall: led.wall, up: led.up, ms: led.ms } }),
   };
 }
 
@@ -76,7 +78,7 @@ export interface ElectionOptions {
   state: ClusterState;
   /** 数据目录里有没有 users.db */
   hasData: () => boolean;
-  /** 写 cluster-state.json，写成了没有。写不进去（磁盘满）不能挡住选主，所以不抛 */
+  /** 落盘，写成了没有。写不进去（磁盘满）不能挡住选主，所以不抛 */
   save: (state: ClusterState) => boolean;
   /** 本机此刻的时钟 */
   stamp: () => Stamp;
@@ -169,8 +171,8 @@ export class Election {
    */
   #pickUp(): boolean {
     const { led, saved, yielded, lost, history } = this.#state;
-    if (!led || this.#last?.by !== this.#cfg.self || this.#last.old) return false;
-    this.#state = { ...this.#state, history: this.#ended({ ms: led.ms }) };
+    if (!led || this.#last?.id !== led.reign) return false;
+    this.#state = { ...this.#state, history: this.#ended({ ms: Math.max(this.#last.ms, led.ms) }) };
     return !isLone(history) && !saved && !yielded && !lost && this.#away() < quickRestartMs(this.#cfg);
   }
 
@@ -185,8 +187,8 @@ export class Election {
   }
 
   /** 此刻的时钟和写到哪。 */
-  #led(): Stamp & { ms: number } {
-    return { ...this.#stamp(), ms: this.#last!.ms + this.#unsaved };
+  #led(): Led {
+    return { ...this.#stamp(), reign: this.#last!.id, ms: this.#last!.ms + this.#unsaved };
   }
 
   // ── 别的节点 ────────────────────────────────────────────────────────────

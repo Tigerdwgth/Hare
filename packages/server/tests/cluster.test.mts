@@ -23,6 +23,7 @@ import { backupDataFiles, FollowerFiles, LeaderFiles, SYNCED_FILES } from '../cl
 import { proxyHttp, proxyUpgrade, VIA_HEADER } from '../cluster-proxy.mts';
 import { mergeNodes, memberId, readMembers, writeMembers } from '../cluster-members.mts';
 import { Cluster } from '../cluster.mts';
+import { StateStore } from '../cluster-store.mts';
 import { ClusterJoin } from '../cluster-join.mts';
 
 const SECRET = 's'.repeat(40);
@@ -290,7 +291,7 @@ test('选主：两台都在当主时，新版之间由排在前面的裁定，�
 const stamp = () => ({ wall: 0, up: 0 });
 
 test('只停了一下的主认得出自己：两种时钟都对得上才算；机器重启过、时钟倒退、停得久、数据没核对过的都不算', () => {
-  const led = { wall: 1_000_000, up: 500_000, ms: 12_000 };
+  const led = { reign: 'a1', wall: 1_000_000, up: 500_000, ms: 12_000 };
   const base = { term: 3, history: past('x:1 a:9'), strikes: 0, yielded: false, lost: false, saved: false, led };
   const after = (now: { wall: number; up: number }, state: Partial<typeof base> = {}) => {
     const e = new Election({ cfg: cfgFor('a'), state: { ...base, ...state }, hasData: () => true, save: () => true, stamp: () => now, now: 0 });
@@ -312,7 +313,7 @@ test('只停了一下的主认得出自己：两种时钟都对得上才算；�
 
 test('主崩溃重启：接着自己那一任，每次最多少记最后一秒；停着的时间不算在写', () => {
   const clock = { wall: 1_000_000, up: 500_000 };
-  let disk = { term: 3, history: past('x:1 a:0'), strikes: 0, yielded: false, lost: false, saved: false, led: { ...clock, ms: 0 } } as ClusterState;
+  let disk = { term: 3, history: past('x:1 a:0'), strikes: 0, yielded: false, lost: false, saved: false, led: { ...clock, reign: 'a1', ms: 0 } } as ClusterState;
   for (let crash = 0; crash < 20; crash++) {
     const e = new Election({ cfg: cfgFor('a'), state: parseState(JSON.parse(JSON.stringify(disk)), 'a'), hasData: () => true, save: (s) => { disk = s; return true; }, stamp: () => ({ ...clock }), now: 0 });
     const pass = (ms: number) => { clock.wall += ms; clock.up += ms; };
@@ -416,7 +417,7 @@ test('状态文件：旧版写的新版读得了，新版写的旧版读得了�
   assert.deepEqual(parseState({ term: 7 }, 'a'), { term: 7, history: [{ id: 'a@7', by: 'a', term: 7, ms: 0, old: true, cold: true }], ...flags });
   // 没有文件：原来的单机 relay，数据是自己的
   for (const raw of [null, 'x', { term: -1 }]) assert.deepEqual(parseState(raw, 'a'), { term: 0, history: [{ id: 'a@0', by: 'a', term: 0, ms: 0, old: true }], ...flags });
-  const state = { term: 8, history: past('x:1 b:9 a:5?').map((r) => ({ ...r, with: { b: 3000 } })), strikes: 2, yielded: true, lost: true, saved: true, led: { wall: 5, up: 6, ms: 7 } };
+  const state = { term: 8, history: past('x:1 b:9 a:5?').map((r) => ({ ...r, with: { b: 3000 } })), strikes: 2, yielded: true, lost: true, saved: true, led: { reign: 'a2', wall: 5, up: 6, ms: 7 } };
   assert.deepEqual(parseState(JSON.parse(JSON.stringify(state)), 'a'), state);
   assert.deepEqual(parseState({ term: 8, history: [{ id: 'x' }] }, 'a').history, parseState({ term: 8 }, 'a').history);
   // 旧版读法（main 的 #loadTerm）：只取 term，要求是非负整数
@@ -426,6 +427,52 @@ test('状态文件：旧版写的新版读得了，新版写的旧版读得了�
   const upgraded = (term: number, self: string) => parseState({ term }, self).history;
   assert.ok(compareHistory(upgraded(10, 'a'), past('b:1'), CFG) < 0);
   assert.ok(compareHistory(upgraded(10, 'a'), upgraded(9, 'b'), CFG) > 0);
+});
+
+test('状态文件落盘：没变不重写，每秒的时钟单独一个文件；读不了、不见了用上一份并记下来，旧版写的只有届数的照它的算', () => {
+  const dir = tmpDir('hare-state-');
+  const file = (name: string) => path.join(dir, name);
+  const logs: string[] = [];
+  const store = () => new StateStore(dir, (line) => logs.push(line));
+  const clock = { reign: 'a2', wall: 5, up: 6, ms: 7 };
+  const state = (seconds: number): ClusterState => ({ term: 8, history: past(`x:1 b:9 a:${seconds}`), strikes: 0, yielded: false, lost: false, saved: false, led: clock });
+  try {
+    assert.equal(store().load('a').term, 0);
+    assert.deepEqual(logs, [], '第一次以集群方式启动');
+    const s = store();
+    assert.ok(s.save(state(5)) && s.save(state(13)));
+    const { ino } = fs.statSync(file('cluster-state.json'));
+    assert.ok(s.save({ ...state(13), led: { ...clock, wall: 1005 } }));
+    assert.equal(fs.statSync(file('cluster-state.json')).ino, ino, '只有时钟变了');
+    assert.deepEqual(store().load('a'), { ...state(13), led: { ...clock, wall: 1005 } });
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['cluster-clock.json', 'cluster-state.json', 'cluster-state.last.json']);
+
+    const good = fs.readFileSync(file('cluster-state.json'), 'utf8');
+    for (const damaged of ['', good.slice(0, good.length / 2), '\0'.repeat(200), 'null', null]) {
+      if (damaged === null) fs.rmSync(file('cluster-state.json')); else fs.writeFileSync(file('cluster-state.json'), damaged);
+      logs.length = 0;
+      const again = store();
+      assert.deepEqual(again.load('a').history, state(5).history);
+      assert.match(logs.join(), /cluster-state\.json (读不了|不见了).*用上一份/);
+      again.save(state(13));
+      assert.deepEqual(JSON.parse(fs.readFileSync(file('cluster-state.last.json'), 'utf8')).history, state(5).history, '坏的那份不当上一份留着');
+    }
+    fs.writeFileSync(file('cluster-state.json'), '{"term":9}');
+    assert.deepEqual(store().load('a').history, parseState({ term: 9 }, 'a').history, '回退过旧版：不拿回退之前的来历');
+    fs.writeFileSync(file('cluster-clock.json'), '{"reign":"a2","wall"');
+    assert.equal(store().load('a').led, undefined);
+    for (const name of ['cluster-state.json', 'cluster-state.last.json']) fs.writeFileSync(file(name), 'x');
+    logs.length = 0;
+    assert.equal(store().load('a').term, 0);
+    assert.match(logs.join(), /也没有能用的上一份/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('记时钟的文件比状态文件旧、说的是另一任：不拿它的时长', () => {
+  const start = (led: ClusterState['led']) => new Election({ cfg: cfgFor('a'), state: { ...parseState({ term: 3 }, 'a'), history: past('x:1 a:9'), led }, hasData: () => true, save: () => true, stamp, now: 0 }).state.history.at(-1)!.ms;
+  assert.equal(start({ reign: 'a1', wall: 0, up: 0, ms: 12_000 }), 12_000);
+  assert.equal(start({ reign: 'a1', wall: 0, up: 0, ms: 5000 }), 9000);
+  assert.equal(start({ reign: 'a0', wall: 0, up: 0, ms: 90_000 }), 9000);
 });
 
 test('从旧版升上来：同步过一次主就换成主那边的来历，不再惦记自己当过第几届；主没变化时不重写状态文件；没同步过的由别的节点的来历作证', () => {
@@ -1014,6 +1061,29 @@ test('真 Cluster：状态文件写不进去（磁盘满）时不接任、不退
     assert.deepEqual(net.exits, []);
     fs.rmSync(path.join(net.dir('a'), 'cluster-state.json'), { recursive: true });
     await net.until('a 当主', () => !!net.running.a!.serving);
+  } finally { net.close(); }
+});
+
+test('真 Cluster：主的状态文件断电时坏了，它单独服务的数据照样比后回来的入口新', async () => {
+  const net = await Net.of('a', 'b');
+  try {
+    net.write('a', 'v1');
+    net.start('a');
+    net.start('b');
+    await net.until('b 同步过', () => fs.existsSync(path.join(net.dir('b'), 'users.db')) && net.running.b!.role === 'follower');
+    await new Promise((r) => setTimeout(r, 3 * TIMING.failoverMs));
+    net.stop('b');
+    net.stop('a');
+    fs.writeFileSync(path.join(net.dir('a'), 'cluster-state.json'), '');
+    const a = net.start('a');
+    await net.until('a 当主', () => a.serving);
+    net.write('a', 'v2');
+    await new Promise((r) => setTimeout(r, 3 * TIMING.failoverMs));
+    net.start('b');
+    await net.until('b 跟上 a', () => net.read('b') === 'v2');
+    assert.equal(net.read('a'), 'v2');
+    assert.deepEqual(net.exits, []);
+    assert.match(net.logs.a!.join('\n'), /cluster-state\.json 读不了.*用上一份/);
   } finally { net.close(); }
 });
 

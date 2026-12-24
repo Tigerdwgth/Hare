@@ -659,7 +659,7 @@ test('三台都在当主、三份数据两两比较是一个圈：让位的不�
       const history = part.map(([w, s]) => ({ id: `r${w}`, by: at(w).id, term: w + 1, ms: s * 1000 }));
       const n = at(i);
       n.disk.data = part.map(([w, s]) => ({ lead: -1 - w, ms: s * 1000 }));
-      n.disk.state = JSON.stringify({ term: i + 1, history, led: { wall: sim.now - POLL, up: sim.now - POLL, ms: history.at(-1)!.ms } });
+      n.disk.state = JSON.stringify({ term: i + 1, history, led: { reign: history.at(-1)!.id, wall: sim.now - POLL, up: sim.now - POLL, ms: history.at(-1)!.ms } });
       n.bootAt = sim.now;
     });
     sim.net = [0, 1, 2];

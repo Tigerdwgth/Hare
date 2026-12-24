@@ -14,15 +14,15 @@ import type { ClusterConfig, ClusterNode } from './cluster-config.mts';
 import { AUTH_HEADER, nodeById, signRequest, verifyRequest } from './cluster-config.mts';
 import type { NodeStatus, Role } from './cluster-election.mts';
 import { isOld, retryFailedMs } from './cluster-election.mts';
-import type { ClusterState, Stamp } from './cluster-state.mts';
-import { Election, parseState } from './cluster-state.mts';
+import type { Stamp } from './cluster-state.mts';
+import { Election } from './cluster-state.mts';
+import { StateStore } from './cluster-store.mts';
 import type { Manifest } from './cluster-sync.mts';
 import { backupDataFiles, FollowerFiles, LeaderFiles } from './cluster-sync.mts';
 import { isForwarded, proxyHttp, proxyUpgrade, rejectUpgrade, unavailable } from './cluster-proxy.mts';
 import type { Member } from './cluster-members.mts';
 import { MEMBERS_FILE, memberId, mergeNodes, readMembers, writeMembers } from './cluster-members.mts';
 
-const STATE_FILE = 'cluster-state.json';
 const REQUEST_TIMEOUT_MS = 2000;
 const FILE_TIMEOUT_MS = 30_000;
 /** 跟随之前的备份失败后先隔 failoverMs 再试，每次加倍，最多隔这么多倍（默认约 8 分钟）。 */
@@ -59,7 +59,7 @@ interface Response { status: number; body: Buffer; headers: http.IncomingHttpHea
 
 /** 量时长用单调时钟：对时、改系统时间都不影响（刚开机的机器常常是联网之后时间才跳到对的）。 */
 const steadyNow = () => performance.now();
-/** 跨进程量停了多久：重启前后都读得到的两种时钟（cluster-state.mts 的 #stoppedBriefly）。 */
+/** 跨进程量停了多久：重启前后都读得到的两种时钟（cluster-state.mts 的 #away）。 */
 const stamp = (): Stamp => ({ wall: Date.now(), up: os.uptime() * 1000 });
 
 export class Cluster {
@@ -86,7 +86,6 @@ export class Cluster {
   #lastSync = 0;
   /** 上一轮的错误：同样的错误连续出现只记一次，恢复时记一行。 */
   #lastError: string | null = null;
-  #stateError: string | null = null;
   /** 跟上这台主之后是否已经同步过一轮：第一轮记下同步了哪些文件，之后的日常变化不记。 */
   #syncedOnce = false;
   /** 上一次记下的「还没和谁核对过」 */
@@ -107,10 +106,11 @@ export class Cluster {
     this.#followerFiles = new FollowerFiles(this.#dir);
     this.#fixedNodes = opts.cfg.nodes.map((n) => ({ ...n }));
     this.#beat = { steady: steadyNow(), wall: this.#now() };
+    const store = new StateStore(this.#dir, this.#log);
     this.#election = new Election({
-      cfg: this.cfg, state: this.#loadState(), now: this.#beat.steady,
+      cfg: this.cfg, state: store.load(this.cfg.self), now: this.#beat.steady,
       hasData: () => fs.existsSync(path.join(this.#dir, 'users.db')),
-      save: (state) => this.#saveState(state), stamp,
+      save: (state) => store.save(state), stamp,
     });
     this.#refreshMembers();
   }
@@ -373,29 +373,6 @@ export class Cluster {
   #dropProxied(): void {
     for (const s of this.#proxied) s.destroy();
     this.#proxied.clear();
-  }
-
-  #loadState(): ClusterState {
-    let raw: unknown = null;
-    try { raw = JSON.parse(fs.readFileSync(path.join(this.#dir, STATE_FILE), 'utf8')); } catch { /* 第一次以集群方式启动 */ }
-    return parseState(raw, this.cfg.self);
-  }
-
-  #saveState(state: ClusterState): boolean {
-    const file = path.join(this.#dir, STATE_FILE);
-    const tmp = `${file}.${process.pid}.tmp`;
-    try {
-      fs.writeFileSync(tmp, JSON.stringify(state) + '\n', { mode: 0o600 });
-      fs.renameSync(tmp, file);
-      if (this.#stateError) this.#log(`${STATE_FILE} 又能写了`);
-      this.#stateError = null;
-      return true;
-    } catch (error) {
-      const message = (error as Error).message;
-      if (message !== this.#stateError) this.#log(`写不了 ${STATE_FILE}：${message}`);
-      this.#stateError = message;
-      return false;
-    }
   }
 
   // ── 节点之间的请求 ──────────────────────────────────────────────────────
