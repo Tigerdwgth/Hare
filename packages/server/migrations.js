@@ -337,7 +337,8 @@ class AgentMigrations {
     } catch (e) {
       if (m.state !== 'planning') return;
       m.error = { step: 'planning', message: e.message };
-      m.plan = { ...(m.plan || {}), blockers: [...(m.plan?.blockers || []), e.message], warnings: m.plan?.warnings || [], files: m.plan?.files || [], totalBytes: m.plan?.totalBytes || 0 };
+      const before = m.plan?.blockers || [];
+      m.plan = { ...(m.plan || {}), blockers: [...before, e.message], blockerCodes: [...before.map(() => ({})), { code: e.code }], warnings: m.plan?.warnings || [], files: m.plan?.files || [], totalBytes: m.plan?.totalBytes || 0 };
       this._setState(m, 'blocked', `规划失败：${e.message}`);
     }
   }
@@ -353,8 +354,9 @@ class AgentMigrations {
     if (!target) throw new AgentError('offline', `目标机 ${m.target.machineId} 不在线`);
     if (target.blockers.length) {
       const restriction = this._targetRestriction(who, target.machineId, target.mine);
-      if (restriction) throw new AgentError('denied', restriction[0]);
-      throw new AgentError('no_target', target.blockers.join('；'));
+      const error = restriction ? new AgentError('denied', restriction[0]) : new AgentError('no_target', target.blockers.join('；'));
+      error.refused = target;   // confirm() 把每一条原因连同 code 记进计划
+      throw error;
     }
     return entry;
   }
@@ -368,7 +370,8 @@ class AgentMigrations {
       entry = this._checkPlannedEndpoints(who, m);
     } catch (error) {
       if (!(error instanceof AgentError)) throw error;
-      m.plan.blockers.push(error.message);
+      const { blockers, blockerCodes } = error.refused ?? { blockers: [error.message], blockerCodes: [{ code: error.code }] };
+      m.plan = { ...m.plan, blockers, blockerCodes };
       this._setState(m, 'blocked', error.message);
       throw error;
     }

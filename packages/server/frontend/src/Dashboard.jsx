@@ -179,6 +179,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // 提示音开关：按浏览器记忆（见 sound.js），默认静音，想听提醒的那台自己打开
   const soundOn = useSoundEnabled();
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), 1000);
+    return () => clearTimeout(timer);
+  }, []);
   const [launchFolder, setLaunchFolder] = useState(null);
   const [newSession, setNewSession] = useState(null);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
@@ -1055,8 +1060,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   visible={viewMode === 'terminal' && isSameSession(active, term.machineId, term.sessionId)}
                 />
               ))}</LazyPanel>
-              {/* 消息列表到了才画：待答问题排在它前面到，先画出来会被问题卡片顶下去 */}
-              {!active && messaging.available && (
+              {/* 等消息列表到了再画：待答问题排在它前面到，先画出来会被问题卡片顶下去。连不上、或 relay 不发消息列表时也只等一秒 */}
+              {!active && (messaging.available || waited) && (
                 <div style={{
                   flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
                   flexDirection: 'column', gap: '0.75rem',

@@ -559,7 +559,7 @@ CI 定义在 `.github/workflows/ci.yml`：前端 job 跑 `npm test`（vitest + j
 已落地的部分见 [i18n.md](i18n.md)：Dashboard 的界面（桌面版、手机版、登录页）中文 / 英文，第一次使用时选择、设置里切换、偏好存在账号里；
 relay 发给人看的错误带 code、前端按语言渲染。还没做的：
 
-- **迁移过程的说明没有 code**：开发机给迁移计划加的 `plan.warnings` / `plan.blockers`、`plan.git.skipped[].reason`（如「疑似凭据」）、`rollback.manual`、
+- **迁移过程的说明没有 code**：迁移计划的 `plan.warnings`、开发机给的 `plan.blockers`、`plan.git.skipped[].reason`（如「疑似凭据」）、`rollback.manual`、
   `finishPending` 与 `error.message`（如「relay 重启时收尾未完成」）、过程记录 `events[].text` 现在是拼好的中文句子，要改成「code + 参数」，前后端一起改。
   推荐理由和不能选的原因已经带 code（见 i18n.md 第 5 节），只有自动指派写进任务事件里的那句（「自动指派：…」）还是中文。
 - **通知设置的校验错误没有 code**（推送订阅地址 / 飞书 webhook 不在白名单这两条已带 code）：`notify-store.js` 其余校验函数返回中文字符串（签名密钥太长、`origin` / `base` 不合法……），

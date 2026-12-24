@@ -284,6 +284,7 @@ test('confirmation requires current source ownership and current destination acc
     h.owners.setOwner('mA', 'a1', 'bob');
     assert.equal((await confirmBrowser(sourcePlan)).error.code, 'not_found');
     assertInvalidated(sourcePlan);
+    assert.deepEqual(migrations.get(sourcePlan).plan.blockerCodes, [{ code: 'not_found' }]);
     h.owners.setOwner('mA', 'a1', 'alice');
 
     for (const confirm of [confirmBrowser, confirmAgent]) {
@@ -301,6 +302,9 @@ test('confirmation requires current source ownership and current destination acc
     await mB.sessions([S('b0'), S('alice-session')]);
     assert.equal((await confirmBrowser(sharedPlan)).error.code, 'denied');
     assertInvalidated(sharedPlan);
+    const { blockers, blockerCodes } = migrations.get(sharedPlan).plan;
+    assert.deepEqual(blockerCodes, [{ code: 'place_machine_shared' }]);
+    assert.match(blockers.join(), /共用账号机器/);
     assert.equal(mA.msgs.some(m => m.type === 'migrate_step' && m.step === 'freeze'), false);
   } finally {
     h.machineTokens.setDefaultOwner('mB', 'alice');

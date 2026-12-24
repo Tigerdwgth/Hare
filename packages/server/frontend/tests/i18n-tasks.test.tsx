@@ -254,6 +254,18 @@ describe('migration in English', () => {
     expect($(host, '[data-machine="laptop-a"] .migrate-candidate-blockers').textContent).toBe('没装 claude');
   });
 
+  test('a plan refused when it is confirmed says why in English', () => {
+    act(() => root.render(<MigrationHarness migrationId="mg-1" />));
+    deliver({ type: 'migrations', migrations: [migration({ state: 'blocked', plan: { ...PLAN,
+      blockers: ['共用账号机器（上面有多个人的会话），不能当迁移目标', '会话不存在', 'disk check failed'],
+      blockerCodes: [{ code: 'place_machine_shared' }, { code: 'not_found' }, {}] } })] });
+    const items = $$(host, '.migrate-blockers li').map(li => li.textContent);
+    expect(items[0]).toContain('Several people share one account');
+    expect(items[1]).not.toMatch(CJK);
+    expect(items[2]).toBe('disk check failed');
+    expect(host.textContent).not.toMatch(CJK);
+  });
+
   test('failure view: step names and rollback rows', () => {
     act(() => root.render(<MigrationHarness migrationId="mg-1" />));
     deliver({

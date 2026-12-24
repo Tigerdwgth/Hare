@@ -9,6 +9,7 @@ import {
   migrationRefLabel, migrationErrorText, orderMigrationCandidates, recommendedCandidate,
 } from './migrations';
 import { useT } from './i18n/react';
+import { describeServerMessage, knowsServerCode } from './i18n/server-errors';
 import { describeNotes } from './i18n/server-notes';
 import { Icon } from './icons';
 import { useDialogFocus } from './useDialogFocus';
@@ -150,6 +151,11 @@ function PlanView({ migration }) {
   const t = useT();
   const { plan } = migration;
   if (!plan) return null;
+  // 选目标机时的原因有自己的 code；规划、确认时出的错带的是请求出错的那套 code
+  const blockers = (plan.blockers ?? []).map((message, i) => {
+    const note = plan.blockerCodes?.[i];
+    return knowsServerCode(note?.code) ? describeServerMessage(note) : migrationErrorText({ code: note?.code, message });
+  });
   return (
     <div className="migrate-plan" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
       <Section title={t('migrate.sectionLocation')}>
@@ -160,10 +166,10 @@ function PlanView({ migration }) {
       </Section>
       <FileTable files={plan.files || []} totalBytes={plan.totalBytes} />
       {plan.warnings?.length > 0 && <Section title={t('migrate.sectionWarnings')}><Notes items={plan.warnings} tone="warning" className="migrate-warnings" label={t('migrate.warningsLabel')} /></Section>}
-      {plan.blockers?.length > 0 && (
-        <Section title={t('migrate.sectionBlockers')}><Notes items={describeNotes(plan.blockers, plan.blockerCodes)} tone="danger" className="migrate-blockers" label={t('migrate.sectionBlockers')} /></Section>
+      {blockers.length > 0 && (
+        <Section title={t('migrate.sectionBlockers')}><Notes items={blockers} tone="danger" className="migrate-blockers" label={t('migrate.sectionBlockers')} /></Section>
       )}
-      {!plan.blockers?.length && migration.state === 'planned' && (
+      {!blockers.length && migration.state === 'planned' && (
         <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{t('migrate.confirmHint')}</div>
       )}
     </div>

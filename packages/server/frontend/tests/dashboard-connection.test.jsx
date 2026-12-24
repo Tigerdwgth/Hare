@@ -95,6 +95,14 @@ test('像素小镇里改提示音，顶栏的铃铛跟着变；反过来也一�
   await act(async () => { townRoot.unmount(); });
 });
 
+test('一直收不到消息列表（连不上、旧 relay）：一秒后照样给出空页和「新建」', async () => {
+  await boot();
+  await feedOneMachine();
+  expect(host.textContent).not.toContain('选择或新建会话');
+  await act(async () => { await sleep(1100); });
+  expect(host.textContent).toContain('选择或新建会话');
+});
+
 describe('断线重连的握手期间', () => {
   test('离线点置顶保留原分组并提示失败', async () => {
     await boot();
