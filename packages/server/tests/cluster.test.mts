@@ -12,6 +12,7 @@ import { once } from 'node:events';
 import { duplexPair } from 'node:stream';
 import { connect, Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
 import WebSocket, { WebSocketServer } from 'ws';
 import { parseClusterConfig, signRequest, verifyRequest } from '../cluster-config.mts';
 import type { ClusterConfig } from '../cluster-config.mts';
@@ -942,6 +943,10 @@ class Net {
   /** 扮成旧版的节点：状态由这里答，/api/build 回 serving ? 200 : 503 */
   readonly legacy: Record<string, { status: NodeStatus; serving: boolean }> = {};
 
+  /** 连着旧版节点的连接；hungUp 里的已经断了，再用就出错 */
+  readonly sockets = new Set<Duplex>();
+  readonly hungUp = new Set<Duplex>();
+
   static async of(...ids: string[]): Promise<Net> {
     const net = new Net();
     for (const id of ids) {
@@ -952,6 +957,8 @@ class Net {
         const old = net.legacy[id];
         if (net.cut.has(id) || net.cut.has(from) || (!net.running[id] && !old)) return void req.socket.destroy();
         if (old) {
+          if (net.hungUp.has(req.socket)) return void req.socket.destroy();
+          net.sockets.add(req.socket);
           if (req.url === '/api/cluster/status') return void res.end(JSON.stringify(old.status));
           return void res.writeHead(old.serving ? 200 : 503).end('{}');
         }
@@ -1213,6 +1220,8 @@ test('真 Cluster：卡住过的主醒来，第一个用户请求回 503、直�
       assert.match(String((await once(user, 'data'))[0]), /^HTTP\/1.1 200 /);
       user.write(get);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2 * TIMING.failoverMs + 100);
+      // 停得久了，对方早把留着复用的连接关掉了
+      for (const s of net.sockets) net.hungUp.add(s);
       if (taken) {
         const history = [...before, { id: 'c-next', by: 'c', term: 9, ms: 500 }];
         net.legacy.c = { status: { id: 'c', role: 'leader', leader: 'c', term: 9, hasData: true, history, served: 600 }, serving: true };
@@ -1233,7 +1242,7 @@ test('真 Cluster：卡住过的主醒来，第一个用户请求回 503、直�
       assert.ok(near.destroyed);
       const logs = () => net.logs.a!.join('\n');
       if (taken) {
-        await net.until('a 让位', () => net.exits.length > 0);
+        await net.until('a 让位', () => { assert.ok(!a.serving, '问完之前没有再服务过'); return net.exits.length > 0; });
         assert.deepEqual(net.exits, [{ id: 'a', why: '让位给 c' }]);
         assert.match(logs(), /c 那边可能接着往下写过：让位|c 也在当主，留下的是它：让位/);
       } else {

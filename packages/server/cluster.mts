@@ -182,8 +182,9 @@ export class Cluster {
     this.#ticking = true;
     try {
       this.#refreshMembers();
+      const woken = this.#resumed;
       this.#resumed = false;
-      await this.#pollPeers();
+      await this.#pollPeers(woken);
       if (this.#resumed) return;
       await this.#apply();
       if (this.role === 'follower' && this.leader && this.#leaderReachable()) await this.#syncFrom(this.leader);
@@ -401,18 +402,19 @@ export class Cluster {
     this.#log(status === 200 ? `${id} 又给状态了` : `${id} 不给状态：HTTP ${status}`);
   }
 
-  async #pollPeers(): Promise<void> {
+  /** 停住期间对方早关了留着复用的连接：醒来第一轮都开新的，不然整轮出错，会以为谁都问不到。 */
+  async #pollPeers(woken: boolean): Promise<void> {
     await Promise.all(this.cfg.nodes.filter((n) => n.id !== this.cfg.self).map(async (node) => {
       const askedAt = steadyNow();
       try {
-        const r = await this.#get(node, '/api/cluster/status', REQUEST_TIMEOUT_MS);
+        const r = await this.#get(node, '/api/cluster/status', REQUEST_TIMEOUT_MS, woken);
         this.#noteRefusal(node.id, r.status);
         if (r.status !== 200) return;
         const status = JSON.parse(r.body.toString()) as NodeStatus;
         if (status.id !== node.id) return;
         // 旧版节点一开始接任就报自己是主，起不来也一直这么报：另外问一次它是不是真的在服务
         const claims = status.role === 'leader' && isOld(status);
-        const serving = !claims || (await this.#get(node, '/api/build', REQUEST_TIMEOUT_MS)).status !== 503;
+        const serving = !claims || (await this.#get(node, '/api/build', REQUEST_TIMEOUT_MS, woken)).status !== 503;
         this.#election.observe(status, serving, steadyNow(), askedAt);
       } catch { /* 连不上：seenAt 不更新，failoverMs 后算失联 */ }
     }));
@@ -474,14 +476,14 @@ export class Cluster {
     }
   }
 
-  #get(node: ClusterNode, pathWithQuery: string, timeoutMs: number): Promise<Response> {
+  #get(node: ClusterNode, pathWithQuery: string, timeoutMs: number, newConnection = false): Promise<Response> {
     const base = new URL(node.url);
     const lib = base.protocol === 'https:' ? https : http;
     return new Promise((resolve, reject) => {
       const req = lib.request({
         protocol: base.protocol, hostname: base.hostname, port: base.port, method: 'GET', path: pathWithQuery,
         headers: { [AUTH_HEADER]: signRequest(this.cfg, 'GET', pathWithQuery, this.#now()) },
-        timeout: timeoutMs,
+        timeout: timeoutMs, ...(newConnection && { agent: false }),
       }, (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (c: Buffer) => chunks.push(c));
