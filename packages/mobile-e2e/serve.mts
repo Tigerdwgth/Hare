@@ -1,7 +1,7 @@
 // packages/mobile-e2e/serve.mts
 // 手机客户端端到端测试的服务端：真 relay + 真 daemon + 一个真 zmx 会话（tests/helpers/daemon-rig.mts），
 // 另起几个测试要用的地址：「其他来源」的网页（证明原生桥不理它）、「证书不可信」（https，证书现场自签）、转到 relay 的地址、
-// 不认识 app 的服务器、relay 的第二个入口，和一个控制口（重启 relay、关开第二个入口）。
+// 不认识 app 的服务器、relay 的第二个入口，和一个控制口（重启 relay、关开第二个入口、让会话等人、看上传了什么）。
 //
 //   node packages/mobile-e2e/serve.mts --state <文件> [--host 127.0.0.1] [--public-host <host>]
 //
@@ -10,14 +10,17 @@
 //   --state        准备好以后把连接信息写进这个文件（只有本人可读：里面有测试账号和预览凭据）
 //
 // 收到 SIGTERM / SIGINT 时结束会话与 daemon、删掉临时目录再退出。端口都由系统分配。
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import { createRequire } from 'node:module';
 import net from 'node:net';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { parseArgs } from 'node:util';
+import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createDaemonRig, until } from '../../tests/helpers/daemon-rig.mts';
 import { FixtureCleanup } from '../../tests/helpers/fixture-cleanup.mts';
@@ -44,12 +47,33 @@ export interface ServeState {
   silentOrigin: string;
   /** 同一个 relay 的第二个入口。 */
   entryOrigin: string;
-  /** POST <controlUrl>/relay/restart、/entry/close、/entry/open，做完才应答。 */
+  /**
+   * 控制口，都用 POST，做完才应答：
+   *   /relay/restart、/entry/close、/entry/open
+   *   /session/<名字>/<permission | question | done | idle>  让这个会话进入那个状态，没有这个会话就先建
+   *   /uploads       开发机收到的文件：[{ name, size, sha256 }]
+   *   /ticket/aging  一张只剩 5 天的登录票
+   */
   controlUrl: string;
 }
 
+const jwt = createRequire(path.join(import.meta.dirname, '../server/index.js'))('jsonwebtoken') as {
+  decode(ticket: string): { exp: number; iat: number };
+  sign(claims: object, secret: string, options: { expiresIn: string }): string;
+};
+
 const MACHINE = 'workbox';
 const SESSION = 'notes';
+/** 控制口按需建的会话：平时的会话列表里只有 SESSION，两端的其他测试都这么假定。 */
+const EXTRA_SESSIONS = ['build', 'docs'];
+/** 会话里的 agent 触发哪个 hook，relay 就认为它在哪个状态。 */
+const HOOKS: Record<string, { hook: Record<string, string>; phase: string }> = {
+  permission: { hook: { hook_event_name: 'PermissionRequest' }, phase: 'permission' },
+  question: { hook: { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion' }, phase: 'question' },
+  done: { hook: { hook_event_name: 'Stop' }, phase: 'done' },
+  // 不用 UserPromptSubmit：屏幕 15 秒不动会被当成做完了，又多出一条「已完成」
+  idle: { hook: { hook_event_name: 'Interrupt' }, phase: 'idle' },
+};
 const ACCOUNT = { username: 'admin', password: 'admin-pass' };   // real-relay.js 的管理员，只在这个临时 relay 里有效
 /** 重启时 relay 不在的时间：够手机发现断线并试着重连。 */
 const RELAY_DOWN_MS = 3000;
@@ -146,6 +170,23 @@ class Entry {
   }
 }
 
+/**
+ * 每个 HTTP 请求记一行：几点、哪个路径、结果、用时。app 那头等不到应答时，看这里就知道请求到没到、答没答完。
+ * 路径不带查询串，/preview 后面也不写：那里面是票和凭据。
+ */
+function logRequests(server: Server): void {
+  const say = (text: string): void => console.log(`[http] ${new Date().toISOString().slice(11, 23)} ${text}`);
+  server.prependListener('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
+    const started = performance.now();
+    const pathname = (req.url ?? '').split('?')[0].replace(/^\/preview\/.*/, '/preview/…');
+    res.once('close', () => say(`${req.method} ${pathname} ${res.writableFinished ? res.statusCode : '没答完就断了'} ${Math.round(performance.now() - started)}ms`));
+  });
+  server.on('connection', (socket: net.Socket) => {
+    const opened = performance.now();
+    socket.once('close', () => { if (!socket.bytesRead) say(`一个连接开了 ${Math.round(performance.now() - opened)}ms，什么也没发`); });
+  });
+}
+
 async function start(cleanup: FixtureCleanup): Promise<ServeState> {
   const zmx = createIsolatedZmx('hmb-');
   if (!zmx) throw new Error(String(zmxSkipReason()));
@@ -155,10 +196,11 @@ async function start(cleanup: FixtureCleanup): Promise<ServeState> {
   fs.mkdirSync(tmuxDir, { mode: 0o700 });
 
   const rig = await createDaemonRig({
-    machine: MACHINE, prefix: 'hare-mobile-', zmx, host, owned: [SESSION],
+    machine: MACHINE, prefix: 'hare-mobile-', zmx, host, owned: [SESSION, ...EXTRA_SESSIONS],
     extraEnv: { TMUX: undefined, TMUX_PANE: undefined, TMUX_TMPDIR: tmuxDir },
   });
   cleanup.defer(() => rig.close());
+  logRequests(rig.relay.server);
   const project = path.join(rig.data, 'board');
   fs.mkdirSync(project);
   fs.writeFileSync(path.join(project, 'index.html'), probePage('Preview'));
@@ -177,11 +219,44 @@ async function start(cleanup: FixtureCleanup): Promise<ServeState> {
   cleanup.defer(() => entry.close());
 
   const origin = `http://${publicHost}:${rig.relay.port}`;
-  const commands: Record<string, () => Promise<void>> = {
-    '/relay/restart': () => rig.relay.restart(RELAY_DOWN_MS),
+
+  const started = new Set([SESSION]);
+  /** 走真的 hook 脚本，与会话里的 agent 触发时同一条路，等 relay 认了才返回。 */
+  async function putSession(name: string, state: string): Promise<void> {
+    const { hook, phase } = HOOKS[state]!;
+    if (!started.has(name)) {
+      started.add(name);
+      zmx!.start(name, ['/bin/sh'], { cwd: project });
+    }
+    await until(() => rig.sessionOf(name), `daemon 上报会话 ${name}`);   // relay 刚重启时 daemon 可能还没连回来
+    rig.hookFrom({ ZMX_SESSION: name, ZMX_DIR: zmx!.dir }, { ...hook, session_id: `conversation-${name}` });
+    await until(() => rig.relay.relay._notifier.byMachine.get(MACHINE)?.get(name)?.phase === phase, `${name} 进入 ${state}`);
+  }
+
+  function uploads(): { name: string; size: number; sha256: string }[] {
+    const dir = path.join(rig.hareHome, 'uploads');
+    if (!fs.existsSync(dir)) return [];
+    return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => {
+      const bytes = fs.readFileSync(path.join(e.parentPath, e.name));
+      return { name: e.name, size: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
+    });
+  }
+
+  async function agingTicket(): Promise<string> {
+    const { body } = await rig.relay.request('POST', '/api/login', { body: ACCOUNT });
+    const { exp, iat, ...claims } = jwt.decode(body.token);
+    return jwt.sign(claims, process.env.JWT_SECRET!, { expiresIn: '5d' });
+  }
+
+  /** 有返回值就以 JSON 写进应答，没有就只答 204。 */
+  const commands: Record<string, () => unknown> = {
+    '/relay/restart': async () => { await rig.relay.restart(RELAY_DOWN_MS); logRequests(rig.relay.server); },
     '/entry/close': () => entry.close(),
     '/entry/open': () => entry.open(),
+    '/uploads': uploads,
+    '/ticket/aging': agingTicket,
   };
+  for (const name of [SESSION, ...EXTRA_SESSIONS]) for (const state of Object.keys(HOOKS)) commands[`/session/${name}/${state}`] = () => putSession(name, state);
   const untrustedOrigin = await startUntrustedOrigin(rig.data, cleanup);
   return {
     origin,
@@ -193,7 +268,10 @@ async function start(cleanup: FixtureCleanup): Promise<ServeState> {
     controlUrl: await startSite(cleanup, (req, res) => {
       const command = req.method === 'POST' ? commands[req.url ?? ''] : undefined;
       if (!command) { res.writeHead(404).end(); return; }
-      command().then(() => res.writeHead(204).end(), (error: Error) => {
+      (async () => command())().then((result) => {
+        if (result === undefined) res.writeHead(204).end();
+        else res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result));
+      }, (error: Error) => {
         console.error(error);
         res.writeHead(500).end(error.message);
       });
