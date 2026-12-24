@@ -11,10 +11,12 @@ final class ShareUITests: HareUITestCase {
     passWelcome(of: safari)
     assertAppears(safari.webViews.staticTexts["Other origin"], in: safari)
     let share = safari.buttons["Share"].firstMatch
-    if !share.waitForExistence(timeout: 10) {
+    // Safari explains this menu the first time, and the first tap only closes the explanation.
+    for _ in 0..<3 where !share.exists {
       safari.buttons["More"].firstMatch.tap()
-      assertAppears(share, in: safari)
+      _ = share.waitForExistence(timeout: 10)
     }
+    assertAppears(share, in: safari)
     share.tap()
     chooseHare(in: safari)
 
@@ -69,22 +71,32 @@ final class ShareUITests: HareUITestCase {
 
   /// What Apple's apps show when they are opened for the first time.
   private func passWelcome(of other: XCUIApplication) {
-    let button = other.buttons.matching(NSPredicate(format: "label IN {'Continue', 'Not Now'}")).firstMatch
-    while button.waitForExistence(timeout: 8) { button.tap() }
+    let words = NSPredicate(format: "label IN {'Continue', 'Not Now', 'Don’t Allow'}")
+    let welcome = other.buttons.matching(words).firstMatch
+    let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.matching(words).firstMatch
+    while true {
+      if welcome.waitForExistence(timeout: 6) { welcome.tap() } else if permission.waitForExistence(timeout: 6) { permission.tap() } else { return }
+    }
   }
 
   /// Picks Hare in the open share sheet and lets the extension save.
   private func chooseHare(in other: XCUIApplication) {
-    let hare = other.descendants(matching: .any).matching(NSPredicate(format: "label == 'Hare' AND elementType IN %@", [
-      XCUIElement.ElementType.cell.rawValue, XCUIElement.ElementType.button.rawValue,
-    ])).firstMatch
-    let more = other.cells["More"].firstMatch
-    XCTAssertTrue(hare.waitForExistence(timeout: 20) || more.waitForExistence(timeout: 20), other.debugDescription)
+    let hare = other.descendants(matching: .any).matching(NSPredicate(format: "label == 'Hare'")).firstMatch
+    let apps = other.cells.matching(NSPredicate(format: "label IN {'Reminders', 'Messages', 'Mail', 'Journal', 'Freeform', 'News', 'More', 'Hare'}"))
+    assertAppears(apps.firstMatch, in: other)
     note("share-sheet", of: other)
-    if !hare.exists || !hare.isHittable {
-      more.tap()
-      assertAppears(hare, in: other)
-      note("share-sheet-more", of: other)
+    // The row of apps goes on beyond the right edge and ends with "More", which lists all of them.
+    for _ in 0..<4 where !isInSight(hare, of: other) {
+      let more = other.cells["More"].firstMatch
+      if isInSight(more, of: other) {
+        more.tap()
+        assertAppears(hare, in: other)
+        note("share-sheet-more", of: other)
+      } else {
+        let height = apps.firstMatch.frame.midY / other.frame.height
+        other.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: height))
+          .press(forDuration: 0.05, thenDragTo: other.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: height)))
+      }
     }
     hare.tap()
     let close = other.buttons["share-close"].firstMatch
@@ -93,6 +105,10 @@ final class ShareUITests: HareUITestCase {
     XCTAssertTrue(other.staticTexts["Saved"].exists, other.debugDescription)
     close.tap()
     assertGoes(close)
+  }
+
+  private func isInSight(_ element: XCUIElement, of other: XCUIApplication) -> Bool {
+    element.exists && other.frame.contains(CGPoint(x: element.frame.midX, y: element.frame.midY)) && element.isHittable
   }
 
   private func assertAppears(_ element: XCUIElement, in other: XCUIApplication, line: UInt = #line) {
