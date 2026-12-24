@@ -60,6 +60,7 @@ until_ok() {   # until_ok <说明> <最多几秒> <命令…>
 }
 running() { [[ "$(adb shell dumpsys activity services "$app")" == *"isForeground=true"* ]]; }
 noticed() { [[ "$(adb shell cmd notification list)" == *"$1"* ]]; }
+gone() { ! noticed "$1"; }
 idle() { [ "$(adb shell dumpsys deviceidle get deep | tr -d '\r')" = IDLE ]; }
 # 「Alarm Stats」一节里的，是已经响过的闹钟；还没响的前面带 tag=
 woken() { grep -Eq '^ +\*walarm\*:hare\.android\.WAKE' <<< "$(adb shell dumpsys alarm)"; }
@@ -102,6 +103,30 @@ until_ok "更新后服务自己回来" 60 running
 until_ok "更新前就在等的，通知还在" 60 noticed "ask workbox::build"
 ctl /session/docs/permission
 until_ok "更新后收到通知" 60 noticed "permission workbox::docs"
+
+echo "强行停止"
+adb shell am force-stop "$app"
+until_ok "系统撤掉它的通知" 10 gone "ask workbox::build"
+adb shell am start -W -n "$app/hare.android.MainActivity"
+until_ok "再打开 app，还在等的重新出现" 60 noticed "ask workbox::build"
+until_ok "另一条也是" 10 noticed "permission workbox::docs"
+
+echo "不许 app 显示通知"
+ctl /session/docs/idle
+adb shell pm revoke "$app" android.permission.POST_NOTIFICATIONS
+until_ok "系统撤掉它的通知" 10 gone "ask workbox::build"
+adb shell am start -W -n "$app/hare.android.MainActivity"
+until_ok "服务照样在跑" 60 running
+sleep 10   # 连上服务器
+ctl /session/docs/question
+sleep 5
+gone "ask workbox::docs" || { echo "不许的时候也显示了通知"; exit 1; }
+adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+adb shell input keyevent KEYCODE_HOME
+adb shell am start -W -n "$app/hare.android.MainActivity"
+until_ok "重新允许以后，原来在等的重新出现" 30 noticed "ask workbox::build"
+until_ok "不许的时候来的也出现" 10 noticed "ask workbox::docs"
+adb shell input keyevent KEYCODE_HOME
 
 echo "重启手机"
 ctl /session/docs/idle

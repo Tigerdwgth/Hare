@@ -8,8 +8,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -17,17 +19,37 @@ import java.io.IOException
 
 enum class LinkState { CONNECTING, CONNECTED, WAITING, SIGNED_OUT, RELAY_TOO_OLD }
 
+/** The notification connection of one server. */
+data class Link(
+    val state: LinkState,
+    /** The address it goes to while it is connected. */
+    val origin: ServerOrigin? = null,
+)
+
+/** How often the phone's way to the internet has changed; see [NetworkWatch.Change]. */
+data class Reach(val moves: Int = 0, val changes: Int = 0) {
+    fun after(change: NetworkWatch.Change) = Reach(if (change == NetworkWatch.Change.MOVED) moves + 1 else moves, changes + 1)
+}
+
 /**
  * Keeps the notification connection of one server (docs/notifications.md, section 7) and turns its lists into
  * notifications. Runs on the main thread, one step after the other.
- * @param network another number each time the phone is on another network
  */
-class NotificationLink(private val app: HareApp, private val id: String, private val timer: WakeTimer, private val network: StateFlow<Int>) {
+class NotificationLink(private val app: HareApp, private val id: String, private val timer: WakeTimer, private val network: StateFlow<Reach>) {
     private val awake = StayAwake(app, "link")
+
+    /** The network when the relay was last heard or tried. A change since then is a reason not to wait any longer. */
+    private var reached = network.value
 
     /** Connected as long as someone is signed in. Signing out or cancelling this closes the connection. */
     suspend fun run() {
-        app.tickets.watch(id).map { it?.username }.distinctUntilChanged().collectLatest { user ->
+        show(LinkState.CONNECTING)
+        val users = app.tickets.watch(id).map { it?.username }.retryWhen { error, attempt ->
+            // The key store failed. The ticket is still there, and so is a connection that stands.
+            if (error is IOException) timer.sleepUntil(SystemClock.elapsedRealtime() + (READ_AGAIN shl attempt.toInt().coerceAtMost(READ_AGAIN_STEPS)))
+            error is IOException
+        }
+        users.distinctUntilChanged().collectLatest { user ->
             if (user == null) {
                 app.notices.clear(id)
                 show(LinkState.SIGNED_OUT)
@@ -38,7 +60,7 @@ class NotificationLink(private val app: HareApp, private val id: String, private
         }
     }
 
-    private fun show(state: LinkState) = app.links.update { it + (id to state) }
+    private fun show(state: LinkState, origin: ServerOrigin? = null) = app.links.update { it + (id to Link(state, origin)) }
 
     private suspend fun stayConnected(user: String) {
         val plan = RetryPlan()
@@ -46,11 +68,16 @@ class NotificationLink(private val app: HareApp, private val id: String, private
             // Without a record or a ticket there is nothing to do; whoever took it away also ends this.
             val origins = app.servers.current()[id]?.notifyOrigins ?: return
             val origin = plan.choose(origins)
-            val reached = network.value
+            reached = network.value
             show(LinkState.CONNECTING)
             awake.hold(CONNECT_LIMIT)
-            val ticket = renewedTicket(origin) ?: return
-            val ending = listen(origin, ticket, user, plan, reached)
+            val ending = try {
+                val ticket = renewedTicket(origin) ?: return
+                listen(origin, ticket, user, plan)
+            } catch (noTicketNow: IOException) {
+                // The key store failed.
+                Ending.DROPPED
+            }
             show(if (ending == Ending.RELAY_TOO_OLD) LinkState.RELAY_TOO_OLD else LinkState.WAITING)
             val until = SystemClock.elapsedRealtime() + plan.pauseAfter(ending, origins.size).inWholeMilliseconds
             val changed = timer.before(until) { if (ending.networkHelps) network.first { it != reached } else awaitCancellation() }
@@ -64,53 +91,79 @@ class NotificationLink(private val app: HareApp, private val id: String, private
         if (ticket == null || !TicketLife.needsRenewal(ticket.token, System.currentTimeMillis())) return ticket
         try {
             app.relay.renewTicket(origin, ticket)?.let { app.tickets.renew(id, ticket.token, it) }
-        } catch (noAnswer: IOException) {
-            // The connection will show what is wrong, and the old ticket is still good.
+        } catch (notRenewed: IOException) {
+            // No answer, or the new one could not be stored. The old ticket is still good.
         }
         return app.tickets.read(id)
     }
 
     /** One connection, from the first try to its end. */
-    private suspend fun listen(origin: ServerOrigin, ticket: Ticket, user: String, plan: RetryPlan, reached: Int): Ending = coroutineScope {
-        val events = Channel<RelayClient.StreamEvent?>(Channel.UNLIMITED)
+    private suspend fun listen(origin: ServerOrigin, ticket: Ticket, user: String, plan: RetryPlan): Ending = coroutineScope {
+        val events = Channel<News>(Channel.UNLIMITED)
         val socket = app.relay.openStream(origin, ticket) {
             awake.hold(HANDLE_LIMIT)
-            events.trySend(it)
+            events.trySend(News.FromRelay(it))
         }
-        // A null among the events: the phone has moved to another network.
-        val watch = launch {
-            network.first { it != reached }
-            events.trySend(null)
+        val moves = reached.moves
+        val watches = launch {
+            launch {
+                network.first { it.moves != moves }
+                events.trySend(News.Moved)
+            }
+            launch { app.blocked.drop(1).collect { events.trySend(News.BlockedOrAllowed) } }
         }
         try {
             handle(events, user, origin, ticket, plan)
         } finally {
-            watch.cancel()
+            watches.cancel()
             socket.cancel()
         }
     }
 
-    private suspend fun handle(events: Channel<RelayClient.StreamEvent?>, user: String, origin: ServerOrigin, ticket: Ticket, plan: RetryPlan): Ending {
-        var listsSoFar = 0
+    private sealed interface News {
+        class FromRelay(val event: RelayClient.StreamEvent) : News
+
+        /** The phone is on another network. */
+        data object Moved : News
+
+        /** The user changed which notifications the phone lets through. */
+        data object BlockedOrAllowed : News
+    }
+
+    private suspend fun handle(events: Channel<News>, user: String, origin: ServerOrigin, ticket: Ticket, plan: RetryPlan): Ending {
+        var list: NotifyMessage.Snapshot? = null
         var patience = CONNECT_LIMIT
         var renewAgainAt = SystemClock.elapsedRealtime() + RENEW_PAUSE
         while (true) {
-            val received = timer.before(SystemClock.elapsedRealtime() + patience) { Received(events.receive()) } ?: return Ending.DROPPED
-            when (val event = received.event) {
-                null -> return Ending.NETWORK_CHANGED
+            val news = timer.before(SystemClock.elapsedRealtime() + patience) { events.receive() } ?: return Ending.DROPPED
+            val event = when (news) {
+                is News.FromRelay -> news.event
+                News.Moved -> return Ending.NETWORK_CHANGED
+                News.BlockedOrAllowed -> {
+                    // Waiting items that could not be shown can be now.
+                    list?.let { take(it, user, sameConnection = true, checkShade = true) }
+                    continue
+                }
+            }
+            when (event) {
                 is RelayClient.StreamEvent.Closed -> return Ending.ofCloseCode(event.code)
                 is RelayClient.StreamEvent.Failed -> return if (event.status == 401) askAboutTicket(origin, ticket) else Ending.DROPPED
-                is RelayClient.StreamEvent.Text -> when (val message = NotifyMessage.parse(event.text)) {
-                    is NotifyMessage.Snapshot -> {
-                        take(message, user, sameConnection = listsSoFar > 0)
-                        listsSoFar += 1
-                        patience = message.heartbeatMs + HEARTBEAT_GRACE
-                        plan.worked()
-                        show(LinkState.CONNECTED)
+                is RelayClient.StreamEvent.Text -> {
+                    reached = network.value
+                    // Android does not tell about every way to allow notifications.
+                    app.noticeBlocked()
+                    when (val message = NotifyMessage.parse(event.text)) {
+                        is NotifyMessage.Snapshot -> {
+                            take(message, user, sameConnection = list != null, checkShade = list == null)
+                            list = message
+                            patience = message.heartbeatMs + HEARTBEAT_GRACE
+                            plan.worked()
+                            show(LinkState.CONNECTED, origin)
+                        }
+                        is NotifyMessage.Test -> app.notices.showTest(message)
+                        NotifyMessage.Alive -> app.alerts.heard(id, System.currentTimeMillis())
+                        null -> Unit
                     }
-                    is NotifyMessage.Test -> app.notices.showTest(message)
-                    NotifyMessage.Alive -> app.alerts.read(id)?.let { app.alerts.save(id, it.copy(heardAt = System.currentTimeMillis())) }
-                    null -> Unit
                 }
             }
             if (SystemClock.elapsedRealtime() >= renewAgainAt) {
@@ -120,18 +173,21 @@ class NotificationLink(private val app: HareApp, private val id: String, private
         }
     }
 
-    private class Received(val event: RelayClient.StreamEvent?)
-
-    private suspend fun take(list: NotifyMessage.Snapshot, user: String, sameConnection: Boolean) {
+    /** @param checkShade the system may have taken notifications away since the last list, which it does not tell the app */
+    private suspend fun take(list: NotifyMessage.Snapshot, user: String, sameConnection: Boolean, checkShade: Boolean) {
         val now = System.currentTimeMillis()
         val server = app.servers.current()[id] ?: return
-        val last = app.alerts.read(id)
-        if (last != null && last.username != user) app.notices.clear(id)
-        val record = last?.takeIf { it.username == user } ?: AlertRecord(user, heardAt = now)
+        app.alerts.read(id)?.let { if (it.username != user) app.notices.clear(id) }
         val viewed = app.viewing?.takeIf { it.server == id }?.session
-        val outcome = record.next(list.items, now, sameConnection, viewed)
-        app.notices.show(server, list.items, outcome.posts)
-        app.alerts.save(id, outcome.record)
+        val shown = if (checkShade) app.notices.shown(id) else null
+        val blocked = app.blocked.value
+        var posts = emptyList<AlertPost>()
+        // Written down before it is shown: when the app ends in between, what is missing in the shade comes back without sound.
+        app.alerts.update(id) { last ->
+            val record = last?.takeIf { it.username == user } ?: AlertRecord(user, heardAt = now)
+            (shown?.let(record::withShade) ?: record).next(list.items, now, sameConnection, viewed, blocked).also { posts = it.posts }.record
+        }
+        app.notices.show(server, list.items, posts)
     }
 
     /** Relays from before this connection answer 401 too, so only the relay's word on the ticket itself counts. */
@@ -160,6 +216,10 @@ class NotificationLink(private val app: HareApp, private val id: String, private
         const val CONNECT_LIMIT = 30_000L
         const val HANDLE_LIMIT = 2_000L
         const val HEARTBEAT_GRACE = 60_000L
+
+        /** The first pause before the stored ticket is read again, in milliseconds. It doubles this many times. */
+        const val READ_AGAIN = 5_000L
+        const val READ_AGAIN_STEPS = 5
 
         /** How often a long connection looks at the end of the ticket. */
         const val RENEW_PAUSE = 6 * 60 * 60_000L

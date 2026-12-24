@@ -127,7 +127,7 @@ fun allowNotifications() {
     if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
 }
 
-fun waitForLink(server: Server, state: LinkState) = waitFor("the notification connection to be $state") { app.links.value[server.id] == state }
+fun waitForLink(server: Server, state: LinkState) = waitFor("the notification connection to be $state") { app.links.value[server.id]?.state == state }
 
 fun record(server: Server): AlertRecord? = runBlocking { app.alerts.read(server.id) }
 

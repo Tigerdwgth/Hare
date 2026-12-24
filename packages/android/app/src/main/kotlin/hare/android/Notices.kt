@@ -29,37 +29,54 @@ class Notices(private val context: Context) {
         }
     }
 
-    /** Again after a change of language: the names follow it. */
+    /** Again after a change of language: the names in the system's settings follow it. */
     fun createChannels() = manager.createNotificationChannels(Channel.entries.map { NotificationChannel(it.id, context.getString(it.label), it.importance) })
+
+    /** The user's settings for a kind; null before the service has run for the first time. */
+    private fun settings(kind: PendingKind): NotificationChannel? = manager.getNotificationChannel(Channel.of(kind).id)
+
+    /** The kinds the user does not let through. Android drops their notifications and does not say so. */
+    fun blocked(): Set<PendingKind> {
+        if (!manager.areNotificationsEnabled()) return PendingKind.entries.toSet()
+        return PendingKind.entries.filterTo(mutableSetOf()) { settings(it)?.importance == NotificationManager.IMPORTANCE_NONE }
+    }
+
+    private fun audible(kind: PendingKind) =
+        settings(kind)?.let { it.importance >= NotificationManager.IMPORTANCE_DEFAULT && (it.sound != null || it.shouldVibrate()) } == true
 
     /**
      * Brings the shade in line with a server's list: takes away what is no longer in it and adds [posts]. Several new ones
      * make one sound together, which then comes from the summary of their group.
      */
     fun show(server: Server, items: List<PendingItem>, posts: List<AlertPost>) {
-        val listed = items.associateBy { tag(server.id, it) }
+        val listed = items.associateBy { it.key }
         val before = shown(server.id)
-        for (tag in before - listed.keys) manager.cancel(tag, ID_SESSION)
-        val together = posts.count { !it.quiet } > 1
-        for (post in posts) manager.notify(tag(server.id, post.item), ID_SESSION, session(server, post.item, silent = post.quiet || together))
+        for (key in before - listed.keys) manager.cancel(tag(server.id, key), ID_SESSION)
+        val sound = Sound.of(posts, ::audible)
+        for ((item) in posts) manager.notify(tag(server.id, item.key), ID_SESSION, session(server, item, silent = item != sound?.alone))
 
-        val now = (before intersect listed.keys) + posts.map { tag(server.id, it.item) }
+        val now = (before intersect listed.keys) + posts.map { it.item.key }
+        val together = sound?.takeIf { it.alone == null }
         when {
             now.isEmpty() -> manager.cancel(server.id, ID_SUMMARY)
-            posts.isNotEmpty() || now != before -> manager.notify(server.id, ID_SUMMARY, summary(server, listed.filterKeys { it in now }.values, silent = !together))
+            posts.isNotEmpty() || now != before -> {
+                val shown = listed.filterKeys { it in now }.values
+                manager.notify(server.id, ID_SUMMARY, summary(server, shown, together?.kind ?: shown.minOf { it.kind }, silent = together == null))
+            }
         }
     }
 
     /** Takes away all notifications about sessions of this server. */
     fun clear(server: String) {
-        for (tag in shown(server)) manager.cancel(tag, ID_SESSION)
+        for (key in shown(server)) manager.cancel(tag(server, key), ID_SESSION)
         manager.cancel(server, ID_SUMMARY)
     }
 
-    private fun tag(server: String, item: PendingItem) = "$server ${item.key}"
+    private fun tag(server: String, key: String) = "$server $key"
 
-    private fun shown(server: String): Set<String> =
-        manager.activeNotifications.filter { it.id == ID_SESSION }.mapNotNull { it.tag }.filterTo(mutableSetOf()) { it.startsWith("$server ") }
+    /** The keys of the items of this server that are in the shade. */
+    fun shown(server: String): Set<String> =
+        manager.activeNotifications.filter { it.id == ID_SESSION && it.tag.orEmpty().startsWith("$server ") }.mapTo(mutableSetOf()) { it.tag.removePrefix("$server ") }
 
     private fun session(server: Server, item: PendingItem, silent: Boolean): Notification = builder(Channel.of(item.kind))
         .setContentTitle(item.title)
@@ -70,13 +87,15 @@ class Notices(private val context: Context) {
         .setSilent(silent)
         .setAutoCancel(true)
         .setContentIntent(open(OpenLink(server.id, item.session)))
+        .setDeleteIntent(DismissReceiver.intent(context, server.id, item.key))
         .build()
 
-    private fun summary(server: Server, items: Collection<PendingItem>, silent: Boolean): Notification {
+    /** @param kind whose settings decide how it sounds */
+    private fun summary(server: Server, items: Collection<PendingItem>, kind: PendingKind, silent: Boolean): Notification {
         val title = context.resources.getQuantityString(R.plurals.notice_sessions, items.size, items.size)
         val lines = NotificationCompat.InboxStyle().setBigContentTitle(title).setSummaryText(server.name)
         items.forEach { lines.addLine(it.title) }
-        return builder(Channel.of(items.minOf { it.kind }))
+        return builder(Channel.of(kind))
             .setContentTitle(title)
             .setContentText(items.joinToString { it.title })
             .setStyle(lines)

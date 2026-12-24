@@ -23,13 +23,13 @@ import kotlinx.coroutines.delay
 
 /** Which servers may notify, whether that works, and what the phone has to allow for it. */
 @Composable
-fun NotificationsScreen(book: ServerBook, links: Map<String, LinkState>, records: Map<String, AlertRecord>, settings: NotificationSettings) {
+fun NotificationsScreen(book: ServerBook, links: Map<String, Link>, records: Map<String, AlertRecord>, settings: NotificationSettings) {
     MessageScreen(stringResource(R.string.notifications_title)) {
         Text(stringResource(R.string.notifications_hint))
         if (!settings.allowed) {
             Check(R.string.notifications_blocked, R.string.notifications_open_settings, "notification-settings", warning = true, settings::openNotificationSettings)
         }
-        for (server in book.servers) ServerSwitch(server, links[server.id], records[server.id]?.heardAt, settings)
+        for (server in book.servers) ServerSwitch(server, links[server.id]?.state, records[server.id]?.heardAt, settings)
 
         if (book.servers.any { it.watched }) {
             Text(stringResource(R.string.background_title), style = MaterialTheme.typography.titleMedium)

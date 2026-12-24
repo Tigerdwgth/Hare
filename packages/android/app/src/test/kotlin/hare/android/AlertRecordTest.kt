@@ -16,9 +16,9 @@ class AlertRecordTest {
     private fun done(at: Long, session: SessionRef = notes) = PendingItem(session, PendingKind.DONE, at, "title", "body")
 
     /** The next list, a minute later unless said otherwise. Returns what is shown, with a `~` in front of quiet ones. */
-    private fun list(vararg items: PendingItem, after: Long = 60, sameConnection: Boolean = true, viewed: SessionRef? = null): List<String> {
+    private fun list(vararg items: PendingItem, after: Long = 60, sameConnection: Boolean = true, viewed: SessionRef? = null, blocked: Set<PendingKind> = emptySet()): List<String> {
         now += after * 1000
-        val outcome = record.next(items.toList(), now, sameConnection, viewed)
+        val outcome = record.next(items.toList(), now, sameConnection, viewed, blocked)
         record = outcome.record
         return outcome.posts.map { (if (it.quiet) "~" else "") + it.item.session.sessionId + " " + it.item.kind.wire }
     }
@@ -65,12 +65,87 @@ class AlertRecordTest {
         assertEquals("forgotten after a day", listOf("notes permission"), list(permission(5)))
     }
 
+    /** After a restart of the phone, an update or a forced stop. */
+    private fun emptyShade() { record = record.withShade(emptySet()) }
+
     @Test
-    fun aRestartOfThePhoneBringsBackWhatStillWaits() {
+    fun whatTheSystemTookAwayComesBackWithoutSound() {
         list()
         list(permission(5))
-        record = record.copy(listed = emptySet())
+        emptyShade()
         assertEquals(listOf("~notes permission", "build ask"), list(permission(5), ask(6, build), sameConnection = false))
+        record = record.withShade(setOf(permission(5).key))
+        assertEquals("only what is missing", listOf("~build ask"), list(permission(5), ask(6, build), sameConnection = false))
+    }
+
+    /** The relay's first list after its restart lacks the machines that are not back yet. */
+    private fun assertStaysHidden(vararg items: PendingItem) {
+        assertEquals("the relay restarted", none, list(sameConnection = false))
+        assertEquals(none, list(*items, after = 5))
+        emptyShade()
+        assertEquals("the phone restarted", none, list(*items, sameConnection = false))
+    }
+
+    @Test
+    fun whatWasNeverShownDoesNotAppearAfterARestart() {
+        list(done(1), permission(2, build), sameConnection = false)
+        assertStaysHidden(done(1), permission(2, build))
+
+        list(permission(5), viewed = notes)
+        assertStaysHidden(permission(5))
+
+        list(ask(20))
+        assertEquals(none, list(done(8)))
+        assertStaysHidden(done(8))
+    }
+
+    @Test
+    fun whatTheUserSwipedAwayStaysAway() {
+        list()
+        list(permission(5), permission(5, build))
+        record = record.dismissed(setOf(permission(5).key))
+        assertEquals(none, list(permission(5), permission(5, build)))
+        list(sameConnection = false)
+        assertEquals(listOf("~build permission"), list(permission(5), permission(5, build), after = 5))
+        assertEquals("the next one counts", listOf("notes permission"), list(permission(6), permission(5, build)))
+    }
+
+    @Test
+    fun aSessionTheUserIsLookingAtIsNotBroughtBack() {
+        list()
+        list(permission(5))
+        emptyShade()
+        assertEquals(none, list(permission(5), sameConnection = false, viewed = notes))
+        assertEquals(none, list(permission(5)))
+    }
+
+    @Test
+    fun whatCameWhileTheUserBlockedItAppearsWithoutSoundAfterwards() {
+        val all = PendingKind.entries.toSet()
+        list()
+        list(permission(5))
+        assertEquals(none, list(permission(5), ask(6, build), blocked = all))
+        assertEquals(none, list(permission(5), ask(6, build), blocked = all))
+        assertEquals("it made no sound", null, record.seen[ask(6, build).key]?.soundedAt)
+        assertEquals("allowed again", listOf("~notes permission", "~build ask"), list(permission(5), ask(6, build)))
+        assertEquals(none, list(permission(5), ask(6, build)))
+        assertEquals("only one kind is blocked", listOf("notes ask"), list(ask(7), permission(8, build), blocked = setOf(PendingKind.PERMISSION)))
+        assertEquals("a question behind which it had finished before", none, list(done(3), permission(8, build), blocked = setOf(PendingKind.PERMISSION)))
+    }
+
+    private fun sound(vararg posts: AlertPost, silent: Set<PendingKind> = emptySet()) = Sound.of(posts.toList()) { it !in silent }
+
+    @Test
+    fun severalNewItemsMakeOneSoundThatIsOneOfTheirs() {
+        val loud = { item: PendingItem -> AlertPost(item, quiet = false) }
+        val quiet = { item: PendingItem -> AlertPost(item, quiet = true) }
+        assertEquals(null, sound())
+        assertEquals(null, sound(quiet(permission(1))))
+        assertEquals("one alone sounds itself", Sound(PendingKind.DONE, done(2, build)), sound(quiet(permission(1)), loud(done(2, build))))
+        assertEquals("the most urgent of the new ones", Sound(PendingKind.ASK, null), sound(quiet(permission(1)), loud(done(2, build)), loud(ask(2))))
+        val silent = setOf(PendingKind.PERMISSION)
+        assertEquals("the only one that can be heard", Sound(PendingKind.ASK, ask(2, build)), sound(loud(permission(1)), loud(ask(2, build)), silent = silent))
+        assertEquals(null, sound(loud(permission(1)), loud(permission(1, build)), silent = silent))
     }
 
     @Test

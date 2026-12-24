@@ -175,6 +175,10 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
         } else {
             open(server, server.current, link.session)
         }
+        // Only this app's own notifications name a record; other links name the relay. A tap takes the notification away.
+        if (link.server == server.id && link.session != null) {
+            app.scope.launch { app.alerts.dismissed(server.id, PendingKind.entries.mapTo(mutableSetOf()) { PendingItem.key(link.session, it) }) }
+        }
         screen = Screen.PAGE
         return true
     }

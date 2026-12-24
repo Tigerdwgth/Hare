@@ -46,6 +46,7 @@ class NotificationSettings(private val activity: ComponentActivity) {
 
     /** The user changes these outside the app, so they are read again whenever the app comes back. */
     fun refresh() {
+        app.noticeBlocked()
         allowed = activity.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
         unrestricted = activity.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(activity.packageName)
     }
@@ -68,12 +69,7 @@ class NotificationSettings(private val activity: ComponentActivity) {
     fun test(server: Server) {
         tests -= server.id
         activity.lifecycleScope.launch {
-            val ticket = app.tickets.read(server.id)
-            tests[server.id] = if (ticket == null) RelayClient.TestResult.SIGNED_OUT else try {
-                app.relay.sendTest(server.current, ticket)
-            } catch (noAnswer: IOException) {
-                RelayClient.TestResult.FAILED
-            }
+            tests[server.id] = app.sendTest(server.id)
         }
     }
 
@@ -89,5 +85,16 @@ class NotificationSettings(private val activity: ComponentActivity) {
         activity.startActivity(settings)
     } catch (missing: ActivityNotFoundException) {
         Toast.makeText(activity, R.string.no_such_settings, Toast.LENGTH_LONG).show()
+    }
+}
+
+/** Asks the relay for a test notification, through the address the notifications come from: the page's may be down. */
+suspend fun HareApp.sendTest(server: String): RelayClient.TestResult {
+    val origin = links.value[server]?.origin ?: return RelayClient.TestResult.NOT_CONNECTED
+    return try {
+        val ticket = tickets.read(server) ?: return RelayClient.TestResult.SIGNED_OUT
+        relay.sendTest(origin, ticket)
+    } catch (noAnswer: IOException) {
+        RelayClient.TestResult.FAILED
     }
 }

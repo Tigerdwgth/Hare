@@ -1,8 +1,18 @@
 package hare.android
 
+import android.app.LocaleManager
 import android.app.Notification
+import android.app.NotificationManager
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.LocaleList
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -42,14 +52,16 @@ class NotificationServiceTest {
 
     private fun settle() = listOf(build, docs).forEach { relay.put(it.sessionId, "idle") }
 
-    private fun watch(ticket: Ticket = relay.login(), origins: List<ServerOrigin> = listOf(origin)): Server {
+    private fun watch(ticket: Ticket = relay.login(), origins: List<ServerOrigin> = listOf(origin)): Server =
+        start(ticket, origins).also { waitForLink(it, LinkState.CONNECTED) }
+
+    private fun start(ticket: Ticket, origins: List<ServerOrigin>): Server {
         val server = Server.at(origins.first()).copy(origins = origins, username = ticket.username, streams = true, notify = true)
         runBlocking {
             app.tickets.save(server.id, ticket)
             app.servers.opened(server, server.current)
         }
         NotificationService.start(app)
-        waitForLink(server, LinkState.CONNECTED)
         return server
     }
 
@@ -112,14 +124,155 @@ class NotificationServiceTest {
         }
     }
 
+    /** What the user set for "finished" counts for sessions that finished, whatever else is in the shade. */
+    @Test
+    fun theOneSoundIsThatOfTheNewOnes() {
+        val ticket = relay.login()
+        fun done(on: Boolean) = assertEquals(200, relay.api("PUT", "/api/notify/kinds", ticket, """{"kinds":{"done":$on}}""").first)
+        val notes = SessionRef(relay.machineId, relay.sessionId)
+        done(false)
+        try {
+            val server = watch()
+            relay.put("build", "permission")
+            waitForNotice(build, PendingKind.PERMISSION)
+            relay.put("docs", "done")
+            relay.put(relay.sessionId, "done")
+            done(true)
+            listOf(docs, notes).forEach { waitForNotice(it, PendingKind.DONE) }
+            waitFor("the summary of all three") { summary(server)?.let(::title) == "3 sessions need you" }
+            val group = checkNotNull(summary(server))
+            assertEquals("the summary makes the sound", Notification.GROUP_ALERT_ALL, group.groupAlertBehavior)
+            assertEquals("done", group.channelId)
+        } finally {
+            done(true)
+            relay.put(relay.sessionId, "idle")
+        }
+    }
+
+    private fun channel(kind: PendingKind) = app.getSystemService(NotificationManager::class.java).getNotificationChannel(Notices.Channel.of(kind).id)
+
+    /** Blocks a kind on the page of the system's settings, or allows it again. */
+    private fun allow(kind: PendingKind, on: Boolean) {
+        app.startActivity(
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, channel(kind).id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        val switch = device.wait(Until.findObject(By.pkg("com.android.settings").checkable(true)), TIMEOUT_MS)
+        screenshot("channel-${if (on) "blocked" else "allowed"}")
+        checkNotNull(switch) { "no switch in the settings" }.click()
+        waitFor("the setting") { (channel(kind).importance != NotificationManager.IMPORTANCE_NONE) == on }
+        device.pressHome()
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 33)
+    fun whatWaitsAppearsWhenTheUserAllowsItAgain() {
+        val server = watch()
+        relay.put("build", "question")
+        waitForNotice(build, PendingKind.ASK)
+        val key = PendingItem.key(docs, PendingKind.ASK)
+        allow(PendingKind.ASK, false)
+        try {
+            waitFor("the notification to go") { notice(build, PendingKind.ASK) == null }
+            relay.put("docs", "question")
+            waitFor("the list with both") { key in record(server)?.listed.orEmpty() }
+            Thread.sleep(1000)
+            assertNull(notice(docs, PendingKind.ASK))
+        } finally {
+            allow(PendingKind.ASK, true)
+        }
+        for (session in listOf(build, docs)) {
+            assertEquals("without sound", Notification.GROUP_ALERT_SUMMARY, waitForNotice(session, PendingKind.ASK).notification.groupAlertBehavior)
+        }
+        assertNull(record(server)?.seen?.get(key)?.soundedAt)
+    }
+
+    @Test
+    fun whatTheUserSwipesAwayStaysAway() {
+        val server = watch()
+        relay.put("build", "permission")
+        waitForNotice(build, PendingKind.PERMISSION)
+        device.openNotification()
+        val shown = checkNotNull(device.wait(Until.findObject(By.textStartsWith("build ")), TIMEOUT_MS)) { "the notification in the shade" }
+        val y = shown.visibleCenter.y
+        device.swipe(device.displayWidth / 10, y, device.displayWidth * 9 / 10, y, 10)
+        waitFor("it to go") { notice(build, PendingKind.PERMISSION) == null }
+        device.pressBack()
+        val key = PendingItem.key(build, PendingKind.PERMISSION)
+        waitFor("the app to hear of it") { record(server)?.seen?.get(key)?.wanted == false }
+
+        relay.control("/relay/restart")
+        val back = System.currentTimeMillis()
+        waitFor("a list from the new relay with it") { record(server).let { it != null && it.heardAt > back && key in it.listed } }
+        relay.put("docs", "permission")
+        waitForNotice(docs, PendingKind.PERMISSION)
+        assertNull(notice(build, PendingKind.PERMISSION))
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 33)
+    fun theNamesInTheSettingsFollowTheLanguage() {
+        watch()
+        val languages = app.getSystemService(LocaleManager::class.java)
+        fun name() = channel(PendingKind.ASK).name.toString()
+        assertEquals("Waiting for your answer", name())
+        languages.applicationLocales = LocaleList.forLanguageTags("zh-CN")
+        try {
+            waitFor("the Chinese name") { name() == "等你回答" }
+        } finally {
+            languages.applicationLocales = LocaleList.getEmptyLocaleList()
+        }
+        waitFor("the English name") { name() == "Waiting for your answer" }
+    }
+
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+
+    private fun online() = @Suppress("DEPRECATION") connectivity.allNetworks.any {
+        val network = connectivity.getNetworkCapabilities(it)
+        network != null && network.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && network.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+    }
+
+    private fun vpn(on: Boolean) {
+        val tests = instrumentation.context.packageName
+        device.executeShellCommand("appops set $tests ACTIVATE_VPN allow")
+        // Also when nothing of that package has run yet, and at once.
+        device.executeShellCommand("am broadcast -f 0x10000020 -n $tests/hare.android.vpn.SplitVpn\$Switch --ez on $on")
+        waitFor("the VPN to be ${if (on) "on" else "off"}") {
+            (connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) == on
+        }
+    }
+
+    /** With Tailscale the app's own network, the VPN, stays the same one while the phone has no network. */
+    @Test
+    fun underAVpnThePhoneComingBackOnlineEndsTheWait() {
+        val ticket = relay.login()
+        vpn(on = true)
+        try {
+            device.executeShellCommand("svc data disable")
+            waitFor("the phone to be offline") { !online() }
+            val vpn = connectivity.activeNetwork
+            val server = start(ticket, listOf(origin))
+            // The pauses are 2, 4, 8, 16, 32 and 64 seconds, a fifth more or less: after 80 seconds the last of these has 20 to go.
+            Thread.sleep(80_000)
+            assertEquals(LinkState.WAITING, app.links.value[server.id]?.state)
+            device.executeShellCommand("svc data enable")
+            val end = SystemClock.elapsedRealtime() + 15_000
+            while (app.links.value[server.id]?.state != LinkState.CONNECTED && SystemClock.elapsedRealtime() < end) Thread.sleep(100)
+            assertEquals("connected without waiting for the end of the pause", LinkState.CONNECTED, app.links.value[server.id]?.state)
+            assertEquals("the app's network is still the same", vpn, connectivity.activeNetwork)
+        } finally {
+            device.executeShellCommand("svc data enable")
+            vpn(on = false)
+            waitFor("the relay to be in reach") { runCatching { relay.login() }.isSuccess }
+        }
+    }
+
     @Test
     fun theRelayMayRestartWithoutASecondNotice() {
         val server = watch()
         relay.put("build", "permission")
         waitForNotice(build, PendingKind.PERMISSION)
         val key = PendingItem.key(build, PendingKind.PERMISSION)
-        // It is written down just after it is shown.
-        waitFor("the record of it") { record(server)?.seen?.get(key)?.soundedAt != null }
         val before = record(server)?.seen?.get(key)?.soundedAt
         relay.control("/relay/restart")
         val back = System.currentTimeMillis()
@@ -141,6 +294,8 @@ class NotificationServiceTest {
             relay.put("build", "permission")
             waitForNotice(build, PendingKind.PERMISSION)
             assertEquals("the page's address stays the user's choice", entry, savedServers().single().current)
+            assertEquals("the test takes the way the notifications come", RelayClient.TestResult.SENT, runBlocking { app.sendTest(server.id) })
+            waitFor("the test notification") { notices().any { it.id == Notices.ID_TEST } }
         } finally {
             relay.control("/entry/open")
         }

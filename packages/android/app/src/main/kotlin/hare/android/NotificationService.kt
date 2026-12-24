@@ -1,9 +1,14 @@
 package hare.android
 
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.net.Uri
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
@@ -20,9 +25,12 @@ import kotlinx.coroutines.launch
 /** Holds one notification connection per server that has notifications on. It runs only while there is such a server. */
 class NotificationService : LifecycleService() {
     private val app get() = application as HareApp
-    private val network = MutableStateFlow(0)
+    private val network = MutableStateFlow(Reach())
     private val timer by lazy { WakeTimer(this) }
-    private val watch by lazy { NetworkWatch(this) { network.update { it + 1 } } }
+    private val watch by lazy { NetworkWatch(this) { change -> network.update { it.after(change) } } }
+    private val blockedOrAllowed = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = app.noticeBlocked()
+    }
     private val jobs = mutableMapOf<String, Job>()
 
     /** The names of the servers and how their connections are. */
@@ -31,15 +39,18 @@ class NotificationService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         app.notices.createChannels()
+        app.noticeBlocked()
         // Android allows only a few seconds until this call, so it comes before anything is read.
         goForeground()
         timer.start()
         watch.start()
+        val settings = IntentFilter(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED).apply { addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED) }
+        ContextCompat.registerReceiver(this, blockedOrAllowed, settings, ContextCompat.RECEIVER_NOT_EXPORTED)
         lifecycleScope.launch {
             app.servers.book.map { book -> book.servers.filter { it.watched }.mapTo(mutableSetOf()) { it.id } }.distinctUntilChanged().collect(::follow)
         }
         lifecycleScope.launch {
-            combine(app.servers.book, app.links) { book, links -> book.servers.mapNotNull { server -> links[server.id]?.let { server.name to it } } }
+            combine(app.servers.book, app.links) { book, links -> book.servers.mapNotNull { server -> links[server.id]?.let { server.name to it.state } } }
                 .distinctUntilChanged().collect {
                     states = it
                     app.notices.showService(app.notices.service(it))
@@ -54,8 +65,16 @@ class NotificationService : LifecycleService() {
         return START_STICKY
     }
 
+    /** The phone's language, for one. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        app.notices.createChannels()
+        app.notices.showService(app.notices.service(states))
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        unregisterReceiver(blockedOrAllowed)
         timer.stop()
         watch.stop()
         app.links.value = emptyMap()
@@ -96,13 +115,30 @@ class RestartReceiver : BroadcastReceiver() {
         val pending = goAsync()
         app.scope.launch {
             try {
-                if (app.servers.current().servers.any { it.watched }) {
-                    app.alerts.shadeWasEmptied()
-                    NotificationService.start(app)
-                }
+                if (app.servers.current().servers.any { it.watched }) NotificationService.start(app)
             } finally {
                 pending.finish()
             }
         }
+    }
+}
+
+/** Android tells it that the user swiped a notification away. */
+class DismissReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val (server, key) = checkNotNull(intent.data).schemeSpecificPart.split(' ', limit = 2)
+        val app = context.applicationContext as HareApp
+        val pending = goAsync()
+        app.scope.launch {
+            app.alerts.dismissed(server, setOf(key))
+            pending.finish()
+        }
+    }
+
+    companion object {
+        /** What it is about is in the address, because Android tells two of these apart by that. */
+        fun intent(context: Context, server: String, key: String): PendingIntent = PendingIntent.getBroadcast(
+            context, 0, Intent(context, DismissReceiver::class.java).setData(Uri.fromParts("hare", "$server $key", null)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 }

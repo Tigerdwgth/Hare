@@ -28,7 +28,14 @@ class HareApp : Application() {
     val notices by lazy { Notices(this) }
 
     /** The notification connections, by server; empty while the service does not run. */
-    val links = MutableStateFlow<Map<String, LinkState>>(emptyMap())
+    val links = MutableStateFlow<Map<String, Link>>(emptyMap())
+
+    /** The kinds of notifications the phone does not let through, as far as the app has noticed. */
+    val blocked = MutableStateFlow<Set<PendingKind>>(emptySet())
+
+    fun noticeBlocked() {
+        blocked.value = notices.blocked()
+    }
 
     /** The session whose terminal the user looks at; null while the app or the page is out of sight. For the main thread. */
     var viewing: Viewing? = null

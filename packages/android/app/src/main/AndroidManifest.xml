@@ -86,6 +86,10 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".DismissReceiver"
+            android:exported="false" />
+
         <!-- The scanner turns with the phone instead of always being landscape. -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"

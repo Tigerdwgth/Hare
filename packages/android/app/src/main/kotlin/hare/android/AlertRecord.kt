@@ -7,6 +7,21 @@ import kotlin.time.Duration.Companion.seconds
 /** An item to notify about. A quiet one appears without sound. */
 data class AlertPost(val item: PendingItem, val quiet: Boolean)
 
+/** What makes the one sound for the new items of a list. */
+data class Sound(
+    val kind: PendingKind,
+    /** The only item that can be heard. Several leave it to the summary of their group: null then. */
+    val alone: PendingItem?,
+) {
+    companion object {
+        /** Null when nothing is to be heard. @param audible whether the phone's settings give this kind a sound or vibration */
+        fun of(posts: List<AlertPost>, audible: (PendingKind) -> Boolean): Sound? {
+            val loud = posts.filter { !it.quiet && audible(it.item.kind) }.map { it.item }
+            return if (loud.isEmpty()) null else Sound(loud.minOf { it.kind }, loud.singleOrNull())
+        }
+    }
+}
+
 /**
  * What the app remembers of one server's list, so that a new connection, a restart or a reboot does not notify about the
  * same thing twice. The rules are in docs/notifications.md, section 7.2. Times are milliseconds since 1970.
@@ -32,6 +47,10 @@ data class AlertRecord(
         val listedAt: Long,
         /** When the phone last made a sound for it. */
         val soundedAt: Long? = null,
+        /** It belongs in the shade as long as it waits: it was news, and the user has not dealt with its notification. */
+        val wanted: Boolean = false,
+        /** It is in the shade. A wanted one may be missing because of the phone's settings or a restart; then it comes back. */
+        val posted: Boolean = false,
     )
 
     data class Outcome(val record: AlertRecord, val posts: List<AlertPost>)
@@ -40,44 +59,47 @@ data class AlertRecord(
      * Compares the relay's list with this record.
      * @param sameConnection the last list came on this connection too
      * @param viewed the session on screen
+     * @param blocked the kinds the phone's settings do not let through
      */
-    fun next(items: List<PendingItem>, now: Long, sameConnection: Boolean, viewed: SessionRef?): Outcome {
-        val posts = items.filter { it.session != viewed }.mapNotNull {
-            when {
-                isNews(it, sameConnection) -> AlertPost(it, quiet = soundedRecently(it, now))
-                isBack(it) -> AlertPost(it, quiet = true)
-                else -> null
-            }
+    fun next(items: List<PendingItem>, now: Long, sameConnection: Boolean, viewed: SessionRef?, blocked: Set<PendingKind> = emptySet()): Outcome {
+        val posts = mutableListOf<AlertPost>()
+        val current = items.associate { item ->
+            val last = seen[item.key]
+            val known = last != null && isKnown(item, last)
+            val news = started && !known && !(sameConnection && wasBehindAQuestion(item))
+            val onScreen = item.session == viewed
+            val inShade = known && last.posted
+            val wanted = if (news) !onScreen else known && last.wanted && (inShade || !onScreen)
+            val post = if (wanted && !inShade && item.kind !in blocked) AlertPost(item, quiet = !news || soundedRecently(last, now)) else null
+            post?.let(posts::add)
+            item.key to Seen(
+                item.at,
+                listedAt = now,
+                soundedAt = if (post?.quiet == false) now else last?.soundedAt,
+                wanted = wanted,
+                posted = wanted && item.kind !in blocked,
+            )
         }
-        val loud = posts.filterNot { it.quiet }.mapTo(mutableSetOf()) { it.item.key }
-        val current = items.associate { it.key to Seen(it.at, listedAt = now, soundedAt = if (it.key in loud) now else seen[it.key]?.soundedAt) }
         // Kept for a while: a dev machine that was offline comes back with the same times.
-        val gone = seen.filter { (key, last) -> key !in current && now - last.listedAt < MEMORY.inWholeMilliseconds }
+        val gone = seen.filter { (key, last) -> key !in current && now - last.listedAt < MEMORY.inWholeMilliseconds }.mapValues { it.value.copy(posted = false) }
         return Outcome(copy(heardAt = now, started = true, listed = current.keys, seen = gone + current), posts)
     }
 
-    private fun isNews(item: PendingItem, sameConnection: Boolean): Boolean {
-        val last = seen[item.key]
-        return when {
-            !started -> false
-            last?.at == item.at -> false
-            // Of two questions the later one was answered first.
-            last != null && item.key in listed && item.at < last.at -> false
-            // The question was answered; that the session had finished before only shows now.
-            sameConnection && item.kind == PendingKind.DONE && PendingItem.key(item.session, PendingKind.ASK) in listed -> false
-            else -> true
-        }
-    }
+    /** Nothing new: it has the time it had before, or an earlier one, because of two questions the later was answered first. */
+    private fun isKnown(item: PendingItem, last: Seen) = last.at == item.at || (item.key in listed && item.at < last.at)
 
-    /**
-     * After the relay restarted, its first list lacks the machines that are not back yet. What it took out of the shade then
-     * still waits. The same goes for a restart of the phone (see [AlertStore.shadeWasEmptied]).
-     */
-    private fun isBack(item: PendingItem) = item.key !in listed && seen[item.key]?.at == item.at
+    /** The question was answered; that the session had finished before only shows now. */
+    private fun wasBehindAQuestion(item: PendingItem) = item.kind == PendingKind.DONE && PendingItem.key(item.session, PendingKind.ASK) in listed
 
-    private fun soundedRecently(item: PendingItem, now: Long): Boolean {
-        val last = seen[item.key]?.soundedAt ?: return false
-        return now - last in 0 until COOLDOWN.inWholeMilliseconds
+    /** [keys] are in the shade. The system took the others away: it does so on a restart, a forced stop, or when the user blocks them. */
+    fun withShade(keys: Set<String>) = copy(seen = seen.mapValues { (key, last) -> if (key in keys) last else last.copy(posted = false) })
+
+    /** The user swiped or tapped these notifications away, so they do not come back for what was waiting then. */
+    fun dismissed(keys: Set<String>) = copy(seen = seen.mapValues { (key, last) -> if (key in keys) last.copy(wanted = false) else last })
+
+    private fun soundedRecently(last: Seen?, now: Long): Boolean {
+        val sounded = last?.soundedAt ?: return false
+        return now - sounded in 0 until COOLDOWN.inWholeMilliseconds
     }
 }
 
