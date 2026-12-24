@@ -254,7 +254,7 @@ export class Election {
   /** 醒来后问完了一轮：还有跟随者认自己、也没有另外的主，就是没换过，接着自己那一任；否则和没人作证的启动一样算。 */
   #recheck(alive: NodeStatus[]): void {
     this.#doubt = false;
-    if (isResuming(this.#cfg, this.#state, alive) && !alive.some((p) => p.role === 'leader' || p.promoting)) return;
+    if (isResuming(this.#cfg, this.#state, alive) && !alive.some((p) => p.role === 'leader')) return;
     this.#persistServed();
     this.#reign = this.#coldReign();
     this.#begin();
@@ -267,7 +267,11 @@ export class Election {
     const alive = reachablePeers(this.#cfg, this.#peers, now);
     if (alive.some(isHealthy)) this.#healthyAt = now;
     this.#count(now);
-    if (this.#doubt) this.#recheck(alive);
+    if (this.#doubt) {
+      // 有节点正在接任：等它见分晓，这期间不服务，免得写了又作废
+      if (alive.some((p) => p.promoting)) return { action: 'stay' };
+      this.#recheck(alive);
+    }
     this.#recognise(alive);
     this.#watchRivals(alive, now);
     const self = this.#self();

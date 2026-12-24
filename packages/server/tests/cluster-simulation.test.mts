@@ -165,6 +165,19 @@ test('关了一阵才回来的节点不顶掉在服务的主，哪怕它排得�
     assert.deepEqual([sim.serving().map((n) => n.id), sim.demotions, sim.problems], [['b'], [], []]);
     assert.ok(exclusive(had, b.disk.data!) === 0 && a.disk.backups.length > 0);
   }
+  // 只停了十来秒也一样：它停着的时候网络通了，回来看得到 b 在当主
+  for (let seed = 1; seed <= 5; seed++) {
+    const { sim, a, b } = four(seed);
+    sim.split([1, 0, 0, 0]);
+    sim.run(30 * MINUTE);
+    const had = b.disk.data!;
+    sim.down(a, RESPAWN, '崩溃');
+    sim.run(5 * POLL);
+    sim.heal();
+    sim.run(2 * MINUTE);
+    assert.deepEqual([sim.serving().map((n) => n.id), sim.demotions, sim.problems], [['b'], [], []]);
+    assert.ok(exclusive(had, b.disk.data!) === 0 && a.disk.backups.length > 0);
+  }
 });
 
 test('刚连通才转过来跟它的节点不算在它那一边', { skip: !!REPLAY }, () => {

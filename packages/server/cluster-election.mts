@@ -208,8 +208,8 @@ function mayContinue(p: NodeStatus, mine: History): boolean {
 
 /**
  * 不跟这台主、由自己接任：它拿换主之前的旧数据当了主，跟了它就会把新数据盖掉。
- * 新版主：来历比得出来；自己独有的不到一步（failoverMs）就不值得再换一次主。只是排名靠前的，要自己这边一直没断过（isSuccessor）才行：
- * 关了一阵才回来的不抢。
+ * 新版主：来历比得出来；自己独有的不到一步（failoverMs）就不值得再换一次主。只是排名靠前的，要自己这边一直有人用才行：
+ * 自己刚跟着的主失联了，或者自己就是主、还有跟随者在等。独自回来的不抢。
  * 旧版主只在自己排得更前时才行（自己一当主它就会让位）：不是最后那一任主本人、也没见过它和自己跟同一台主，
  * 而自己手里确定是最新的，或它不可能在接着自己这份写。
  */
@@ -218,7 +218,7 @@ function isStaleLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[],
   const mine = self.history!;
   if (!isOld(p)) {
     const theirs = liveHistory(p);
-    return compareHistory(mine, theirs, cfg, isSuccessor(cfg, self, alive)) > 0 && exclusiveMs(mine, theirs) > cfg.failoverMs;
+    return compareHistory(mine, theirs, cfg, self.fresh || isResuming(cfg, self, alive)) > 0 && exclusiveMs(mine, theirs) > cfg.failoverMs;
   }
   if (rankOf(cfg, p.id) < rankOf(cfg, cfg.self) || self.kin.has(p.id)) return false;
   if (mine.at(-1)?.by === p.id || mine.some((r) => r.id === oldReignId(p.id, p.term))) return false;

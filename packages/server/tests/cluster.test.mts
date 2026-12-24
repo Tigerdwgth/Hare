@@ -272,10 +272,11 @@ test('选主：两台都在当主时，新版之间由排在前面的裁定，�
   // 跟着那台主的入口不算数：那台主可能正要让位
   const follows = newer('c', 'follower', now, past('x:9 a:50'), { leader: 'a' });
   assert.deepEqual(decide(cfgFor('b'), leading('b', 'x:9 b:9?', { cleared: new Set(['a']) }), new Map([...rival('a', 'x:9 a:50'), follows]), now), { action: 'stay' });
-  // 只是排得更前：一直没断过的不跟它，关了一阵才回来的跟
+  // 只是排得更前：自己这边还有跟随者在等才不跟它，独自回来的跟
   const visible = rival('b', 'x:9 b:50');
   assert.deepEqual(decide(cfgFor('a'), me({ history: past('x:9 a:50'), bootAt: now - 20_000 }), visible, now), { action: 'follow', leader: 'b' });
-  assert.deepEqual(decide(cfgFor('a'), me({ history: past('x:9 a:50'), bootAt: now - 20_000, quick: true }), visible, now), { action: 'promote' });
+  assert.deepEqual(decide(cfgFor('a'), me({ history: past('x:9 a:50'), bootAt: now - 20_000, quick: true }), visible, now), { action: 'follow', leader: 'b' });
+  assert.deepEqual(decide(cfgFor('a'), me({ history: past('x:9 a:50'), bootAt: now }), new Map([...visible, newer('c', 'follower', now, past('x:9 a:50'), { leader: 'a' })]), now), { action: 'promote' });
   const back = (lost: boolean) => decide(cfgFor('b'), me({ history: past('x:9 b:50'), lost }), rival('a', 'x:9 a:9'), now).action;
   assert.deepEqual([back(false), back(true)], ['promote', 'follow']);
   const behind = (lost: boolean) => decide(cfgFor('a'), me({ history: past('x:9 y:9 a:9'), lost }), new Map([peer('b', 'leader', now)]), now).action;
@@ -414,7 +415,7 @@ test('进程被挂起过（笔记本睡眠）：醒来的主先不说自己是�
   assert.deepEqual(woken([]), { did: 'stay', same: false, lone: true, ready: true }, '一台都问不到');
   assert.deepEqual(woken([status('b', { leader: null, role: 'candidate' })]), { did: 'stay', same: false, lone: true, ready: true });
   assert.equal(woken([status('b'), status('c', { role: 'leader', leader: 'c', term: 6 })]).did, 'demote');
-  assert.deepEqual(woken([status('b'), status('c', { leader: null, role: 'candidate', promoting: true })]), { did: 'stay', same: false, lone: true, ready: true });
+  assert.deepEqual(woken([status('b'), status('c', { leader: null, role: 'candidate', promoting: true })]), { did: 'stay', same: true, lone: false, ready: false }, '等它见分晓，先不服务');
   // 只停了十秒：没有节点来得及接任，不用重新核对
   const brief = lead();
   brief.resumed(11_000, 10_000);
