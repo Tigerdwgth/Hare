@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import { duplexPair } from 'node:stream';
-import { connect } from 'node:net';
+import { connect, Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import WebSocket, { WebSocketServer } from 'ws';
 import { parseClusterConfig, signRequest, verifyRequest } from '../cluster-config.mts';
@@ -127,6 +127,10 @@ test('来历：接着写的比原来的新；分了岔先看是哪一种，再�
   assert.ok(compareHistory(joined('x:100 a:5 b:8000', ['a']), past('x:130 c:8390'), CFG) > 0, '多出没同步到的那一段也一样');
   const late = past('a:101 a:8000?').map((r) => (r.cold ? { ...r, with: { b: 7_993_000 } } : r));
   assert.ok(compareHistory(late, past('a:100 c:8390'), CFG) < 0, '刚连通才转过来跟它的不算');
+  // 四台里正好一半（主和一个跟随者）也算，少于两台不算
+  const four: ClusterConfig = { ...CFG, nodes: [...CFG.nodes, { id: 'd', url: 'http://d.example' }] };
+  assert.ok(compareHistory(past('x:100 b:900'), joined('x:100 c:910', ['d']), four) < 0);
+  assert.ok(compareHistory(past('x:100 b:900'), joined('x:100 c:910', []), four) > 0);
   assert.equal(cmp('a:101 a:8000?', 'a:100 b:60'), 1, '另一边整个停着，只有它在服务');
   assert.equal(cmp('a:100 b:10 b:100?', 'a:100 a:120?'), 1, '正当接过任的，后来自己单独重启过也比拿着旧数据的新');
   // 对不上共同的任期：核对过的届数大的
@@ -416,6 +420,18 @@ test('进程被挂起过（笔记本睡眠）：醒来的主先不说自己是�
   assert.deepEqual(woken([status('b', { leader: null, role: 'candidate' })]), { did: 'stay', same: false, lone: true, ready: true });
   assert.equal(woken([status('b'), status('c', { role: 'leader', leader: 'c', term: 6 })]).did, 'demote');
   assert.deepEqual(woken([status('b'), status('c', { leader: null, role: 'candidate', promoting: true })]), { did: 'stay', same: true, lone: false, ready: false }, '等它见分晓，先不服务');
+  // 单独启动的主：每台都问过了，但有一台正在接任，这份就还不算最新的
+  const lone = new Election({ cfg: cfgFor('a'), state: parseState(null, 'a'), hasData: () => true, save: () => true, stamp, now: 0 });
+  assert.equal(lone.step(19_000).action, 'promote');
+  assert.ok(lone.promoting(19_000));
+  lone.serving(20_000);
+  const seen = (now: number, over: Partial<NodeStatus>) => {
+    for (const p of [status('b'), status('c', over)]) lone.observe({ ...p, leader: null, role: 'candidate', term: 0, hasData: false }, true, now, now);
+    assert.equal(lone.step(now).action, 'stay');
+    return lone.lone;
+  };
+  assert.ok(seen(30_000, { promoting: true }));
+  assert.ok(!seen(31_000, {}));
   // 只停了十秒：没有节点来得及接任，不用重新核对
   const brief = lead();
   brief.resumed(11_000, 10_000);
@@ -1203,6 +1219,15 @@ test('真 Cluster：卡住过的主醒来，第一个用户请求回 503、直�
         net.legacy.b = { status: { ...follower, leader: 'c', history }, serving: true };
       }
       assert.ok(a.serving, '还没有请求或定时器来过，a 自己不知道');
+      if (taken) {
+        const [late, client] = duplexPair();
+        assert.equal(a.handleUpgrade({ headers: {}, url: '/ws' } as http.IncomingMessage, late, Buffer.alloc(0)), true, '不自己处理');
+        assert.match(String((await once(client, 'data'))[0]), /^HTTP\/1.1 503 /);
+      } else {
+        const req = Object.assign(new http.IncomingMessage(new Socket()), { url: '/', method: 'GET' });
+        const res = new http.ServerResponse(req);
+        assert.deepEqual([a.handleRequest(req, res), res.statusCode], [true, 503]);
+      }
       assert.match(String((await once(user, 'data'))[0]), /^HTTP\/1.1 503 /);
       user.destroy();
       assert.ok(near.destroyed);
@@ -1219,6 +1244,26 @@ test('真 Cluster：卡住过的主醒来，第一个用户请求回 503、直�
       }
     } finally { net.close(); }
   }
+});
+
+test('真 Cluster：卡住时正问着一轮，醒来不拿这一轮当问过，下一轮问完才接着原来那一任', async () => {
+  const net = await Net.of('a', 'b');
+  try {
+    net.write('a', 'v1');
+    const status: NodeStatus = { id: 'b', role: 'follower', leader: 'a', term: 1, hasData: true, history: [] };
+    let block = false;
+    net.legacy.b = { get status() {
+      if (block) { block = false; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2 * TIMING.failoverMs + 100); }
+      return status;
+    }, serving: true };
+    const a = net.start('a');
+    await net.until('a 当主', () => a.serving);
+    const before = (net.state('a').history as Reign[]).map((r) => r.id);
+    block = true;
+    await net.until('a 醒来', () => net.logs.a!.some((l) => l.includes('先不服务')));
+    await net.until('a 接着服务', () => a.serving);
+    assert.deepEqual((net.state('a').history as Reign[]).map((r) => r.id), before);
+  } finally { net.close(); }
 });
 
 test('真 Cluster：决定让位之后、进程退出之前，来问状态的看到的已经不是主', async () => {
