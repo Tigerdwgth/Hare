@@ -191,10 +191,16 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
   await t.test('the menu of the strip puts the tabs back on the left', async () => {
     await page.evaluate("document.querySelector('[data-session-tabs] [role=tab]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 90, clientY: 60 }))");
     assert.equal(await page.evaluate("[...document.querySelectorAll('[role=menuitem]')].some(item => item.textContent === 'Rename')"), true, 'the menu of the sidebar row');
+    assert.equal(await markTerminals(), 1);
+    sent.length = 0;
     await page.clickEl('[role=menuitem]', 'Move tabs back to the left');
     await eventually(async () => assert.equal(await page.evaluate("document.querySelector('[data-session-tabs]')"), null));
     await eventually(async () => assert.equal(await sidebarWidth(), 240));
     assert.equal(await page.evaluate("document.querySelectorAll('.sess-name').length"), 3);
+    await eventually(() => assert.equal(count('terminal_resize'), 1));
+    await sleep(500);
+    assert.equal(count('terminal_resize'), 1);
+    assert.equal(await sameTerminals(), true);
   });
   assert.deepEqual(page.logs.filter((entry: { type: string }) => entry.type === 'exception' || entry.type === 'error'), []);
 });

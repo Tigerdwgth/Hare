@@ -190,6 +190,16 @@ describe('标签条', () => {
     expect(menuLabels()).not.toContain('关闭右侧标签');
   });
 
+  test('从标签打开的菜单和对话框里点右键，不弹标签条的菜单', async () => {
+    await boot([S('one', { canShare: true }), S('two'), S('three')]);
+    await rightClick(tab('one'));
+    await pick('共享会话…');
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    await fire($(document, '[role=dialog]'), event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(menuLabels()).toEqual([]);
+  });
+
   test('关闭其他 / 关闭右侧：当前标签也被关掉时切到右键点的那个；不停会话', async () => {
     await boot();
     await click(tab('three'));

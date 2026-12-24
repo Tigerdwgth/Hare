@@ -123,7 +123,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const t = useT();
   const sidebar = useResizable({ collapsedWidth: 56, breakpoints: [COMPACT_SIDEBAR_WIDTH] });
   const tabsPosition = useTabsPosition();
-  useSidebarFollowsTabs(tabsPosition, sidebar);
+  const movingTabs = useSidebarFollowsTabs(tabsPosition, sidebar);
   const [sidebarTab, setSidebarTab] = useState('running');
   const docTabs = useDocTabs();   // 右侧面板里开着的标签，每个会话一组
   const [drafts] = useState(createDraftStore);
@@ -780,7 +780,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           background: T.material,
           borderRight: `1px solid ${T.border}`,
           display: 'flex', flexDirection: 'column',
-          transition: sidebar.dragging ? 'none' : 'width 0.2s ease, transform 0.25s ease',
+          transition: sidebar.dragging || movingTabs ? 'none' : 'width 0.2s ease, transform 0.25s ease',
           overflow: 'hidden', position: isMobile ? 'fixed' : 'relative',
           ...(isMobile ? {
             top: 0, left: 0, bottom: 0, zIndex: 1000,

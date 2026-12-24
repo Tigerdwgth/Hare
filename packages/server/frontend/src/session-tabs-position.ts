@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { loadTabsPosition, saveTabsPosition } from './machine-prefs';
 import { sessionKey } from './session-key';
 
@@ -30,14 +30,21 @@ export function useTabsPosition(): TabsPosition {
 /**
  * 换位置的那一刻侧栏跟着变：放到顶部就收成窄条、把宽度让给终端，放回左侧就展开。
  * 只认「变了」，不认「现在是哪个」：之后用户自己展开或收起侧栏，刷新页面也不会被改回去。
+ * @returns 正在换：这一下侧栏宽度不走过渡动画，终端的高和宽一起变，只重排、只通知开发机一次
  */
-export function useSidebarFollowsTabs(position: TabsPosition, sidebar: { collapsed: boolean; toggle: () => void }) {
+export function useSidebarFollowsTabs(position: TabsPosition, sidebar: { collapsed: boolean; toggle: () => void }): boolean {
   const applied = useRef(position);
   useLayoutEffect(() => {
     if (applied.current === position) return;
     applied.current = position;
     if (sidebar.collapsed !== (position === 'top')) sidebar.toggle();
   }, [position, sidebar]);
+  const [settled, setSettled] = useState(position);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(position), 200);   // 等新宽度画出来，再把过渡动画放回去
+    return () => clearTimeout(timer);
+  }, [position]);
+  return settled !== position;
 }
 
 /** 终端面板在页面里的次序：先打开的在前，拖动标签不改它。挪动页面上的 xterm 会丢掉它的焦点和滚动位置。 */

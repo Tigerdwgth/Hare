@@ -226,7 +226,9 @@ export default function SessionTabStrip(props: Props) {
   const waitingTabs = tabs.filter(tab => tab.waiting && !(shown && tab.key === activeKey)).length;
   const allTitle = t('sessions.allTabs', { count: tabs.length }) + (waitingTabs ? ` · ${t('sessions.needsYou', { count: waitingTabs })}` : '');
 
-  return <div className="session-tabs" data-session-tabs onContextMenu={event => openMenu(event, null)}>
+  return <div className="session-tabs" data-session-tabs
+    // 从这里打开的菜单和对话框挂在 body 上，React 仍把里面的右键冒泡到这里：不归标签条管
+    onContextMenu={event => { if (event.currentTarget.contains(event.target as Node)) openMenu(event, null); }}>
     <DndContext sensors={sensors} autoScroll={{ canScroll: el => el === list.current }} accessibility={SILENT}
       onDragStart={({ active: { id } }) => setDrag({
         key: String(id), dx: 0,
