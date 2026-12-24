@@ -15,6 +15,7 @@ import { matchesWhipError } from './helpers/legacy.mts';
 import type { ListedSession } from '../lib/terminal/types.mts';
 import { encodeNameLabel, decodeNameLabel, NAME_LABEL } from '../lib/terminal/session-name.mts';
 import * as zmx from '../lib/terminal/zmx-backend.mts';
+import { ZmxClient } from '../lib/terminal/zmx-client.mts';
 import * as zx from '../lib/terminal/zmx-exec.mts';
 import * as terminal from '../lib/terminal/index.mts';
 
@@ -183,17 +184,13 @@ test('放不下的名字（中文 / 带斜杠 / 太长）：zmx 名换成短哈�
 test('attaching to a session that exits between lookup and attach leaves no replacement shell', { skip }, async () => {
   iso.start('notes', ['/bin/cat']);
   const existing = zmx.findByName('notes')!;
-  const spec = zmx.attachSpec(existing.real, { env: { ...process.env, SHELL: '/bin/sh' } });
   assert.equal(iso.zmx(['kill', 'notes']).status, 0);
-  const client = pty.spawn(spec.file, spec.args, { name: 'xterm', cols: 80, rows: 24, env: spec.env });
-  let exited = false;
-  client.onExit(() => { exited = true; });
-  try {
-    await until(() => exited, 'attach exits when its target has gone');
-    assert.deepEqual(iso.names(), []);
-  } finally {
-    if (!exited) client.kill();
-  }
+  await until(() => !iso.names().length, 'the session ends');
+  let closed = false;
+  const client = new ZmxClient(existing.real, { cols: 80, rows: 24 }, { onReplay() {}, onData() {}, onSwitch() {}, onClose: () => { closed = true; } });
+  await until(() => closed, 'the connection closes when its target has gone');
+  assert.equal(client.closed, true);
+  assert.deepEqual(iso.names(), []);
 });
 
 test('createShellSession：不经网页终端建一个登录 shell 会话（迁移目标机），同名拒绝', { skip }, async () => {

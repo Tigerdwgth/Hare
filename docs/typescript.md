@@ -128,7 +128,8 @@ TypeScript 从 JS 组件的解构参数推断 props 时有两个坑（以 `Sessi
   git 检出的运行方式也照旧。结论与理由见 [install.md](install.md) 第 8 节。
   整包里的文件就是 `package.json` 的 `files` 白名单，所以它仍然要装得下 CLI 与 relay 引用到的每个文件（`tests/package-files.test.mts` 核对）。
 - Node 运行时**不读 tsconfig**：`paths` 别名之类只影响类型检查、不影响运行，所以不要用。
-- 测试脚本：根目录与 `packages/server` 的 `npm test` 是 `node --test --test-timeout=<毫秒> "tests/*.test.js" "tests/*.test.mts"`，两种后缀都跑。
+- 测试脚本：根目录与 `packages/server` 的 `npm test` 是 `node --test --test-timeout=<毫秒> "tests/*.test.js" "tests/*.test.mts"`，两种后缀都跑。根目录的经 `tests/run.mts` 启动，参数原样交给 `node --test`：
+  浏览器用例要的前端只构建一次，各测试文件共用，跑完删掉；源文件变了就重新构建。单独跑一个文件（`node --test tests/<名字>`）时它自己构建。
   单条用例的超时兜底：根目录 240 秒（最慢的端到端用例——真 opencode 的跨机迁移——在 Linux 上约 110 秒），`packages/server` 60 秒（最慢约 3.5 秒）。
   挂死的用例会报「test timed out」并点名，而不是整步没有输出；新写的用例比这还慢就拆开，别调大这个数。
 - 前端 eslint 对 `.ts` / `.tsx` 用 `typescript-eslint` 官方 `recommended`（flat config，见 `packages/server/frontend/eslint.config.js`）。

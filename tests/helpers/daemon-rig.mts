@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { removeDir } from './remove-dir.mts';
 import { stopChild } from './stop-child.mts';
 import type { ChildProcess } from 'node:child_process';
 import type { EnvPatch, IsolatedZmx } from './isolated-zmx.mts';
@@ -174,9 +175,9 @@ export async function createDaemonRig({ machine, prefix, zmx, host, extraEnv = {
       } finally {
         await relay.close();
         // 会话的工作目录、agent 的对话与日志都在 data 里：先结束会话再删，否则边删边写会 ENOTEMPTY。
-        // 会话结束后它里面的进程退出还要一点时间，rmSync 遇到 ENOTEMPTY 按 Node 自带的退避重试。
+        // 会话结束后它里面的进程退出还要一点时间。
         zmx?.endSessions();
-        fs.rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        removeDir(data);
       }
     },
   };

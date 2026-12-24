@@ -92,19 +92,29 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
   it('an open document requests a new signature when the account connects elsewhere', async () => {
     await restoreDocument();
     await visible(embed + ' [role=alert] button');
-    let polled = false, signedAfterPoll = false;
-    function observe(req: IncomingMessage) {
-      if (req.url === '/api/feishu') polled = true;
-      if (polled && req.url === '/api/feishu/embed') signedAfterPoll = true;
-    }
+    // The refused signature has been answered, so any request from here on is a new one.
+    let signedAgain = false;
+    const observe = (req: IncomingMessage) => { if (req.url === '/api/feishu/embed') signedAgain = true; };
     h.server.on('request', observe);
     try {
-      // Polling observes the new connection. Signing then discovers that the stored
+      // Reading the account state shows the new connection. Signing then discovers that the stored
       // authorization has expired, entirely within the real relay.
       connect(0);
-      await until(async () => signedAfterPoll, 'No new signature request after the connection poll');
+      await until(async () => signedAgain, 'No new signature request after the account connected');
       await until(() => page.evaluate(`document.querySelector('${embed} [role=alert]')?.textContent.includes('重新授权飞书')`), 'The embed did not show the new signature result');
     } finally { h.server.off('request', observe); }
+  });
+
+  it('an open document requests a new signature when the account connected before the page first read its state', async () => {
+    // Signing starts with the page, the account state only after the relay has told its features over the WebSocket.
+    await page.s('Fetch.enable', { patterns: [{ urlPattern: origin + '/api/feishu' }] });
+    const first = new Promise<string>(resolve => { page.on('Fetch.requestPaused', (e: { requestId: string }) => resolve(e.requestId)); });
+    await restoreDocument();
+    await visible(embed + ' [role=alert] button');
+    connect(0);
+    await page.s('Fetch.continueRequest', { requestId: await first });
+    await page.s('Fetch.disable', {});
+    await until(() => page.evaluate(`document.querySelector('${embed} [role=alert]')?.textContent.includes('重新授权飞书')`), 'The embed did not show the new signature result');
   });
 
   // Run the pinned docComponentSdk script to exercise the vendor's iframe
