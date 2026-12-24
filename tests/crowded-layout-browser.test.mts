@@ -2,6 +2,7 @@
 // Checks what gets a tap and which boxes overlap, in real Chrome against a real relay with acted machines.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { after, before, describe, test, type TestContext } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import { createFolder, assignSession } from '../packages/server/session-folders.mts';
@@ -116,13 +117,12 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     }
   });
 
-  test('desktop: the quota bar stays between the sidebar and the buttons of the top bar', async t => {
+  test('desktop: the quota bar has the top bar to itself, in a narrow window with the view buttons', async t => {
     for (const width of [600, 768, 900, 1024, 1300]) {
       const page = await open('/', width, 800, t.signal);
       await page.waitForEl('[data-question-dock] button');
       const narrow = await page.evaluate(`!!document.querySelector('button[aria-label="Open sidebar"]')`);
-      const top = ['.quota-strip', '.dashboard-topbar .view-pill:nth-of-type(1)', '.dashboard-topbar .view-pill:nth-of-type(2)', '.dashboard-topbar .view-pill:nth-of-type(3)',
-        ...['Docs', 'Terminal', 'Usage', 'Tasks'].map(button), narrow ? button('Open sidebar') : 'button[title="Collapse sidebar"]'];
+      const top = ['.quota-strip', ...['Docs', 'Terminal', 'Usage', 'Tasks'].map(button), narrow ? button('Open sidebar') : 'button[title="Collapse sidebar"]'];
       await reachable(t, page, top, `${width}px`);
       for (const position of ['left', 'center', 'right']) {
         await page.evaluate(`document.querySelector('.account-quota').dataset.position = '${position}'; true`);
@@ -136,6 +136,48 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
       await reachable(t, page, ['.reconnect-banner button', '.reconnect-banner [role=status]', ...top], `disconnected at ${width}px`);
       await page.close();
     }
+  });
+
+  test('desktop: the buttons beside "New session" fit at every sidebar width, and Settings holds the rest', async t => {
+    const shot = async (page: Page, name: string) => { if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `${name}.png`)); };
+    for (const [sidebar, locale] of [['280', 'en'], ['196', 'en'], ['196', 'zh-CN'], ['collapsed', 'zh-CN']]) {
+      const page = await open('/', 1280, 800, t.signal, { 'hare:locale': locale, ...sidebar === 'collapsed' ? { 'sidebar-collapsed': 'true' } : { 'sidebar-width': sidebar } });
+      const gear = 'button.sidebar-btn:has([data-icon=settings])', mail = 'button.sidebar-btn:has([data-icon=mail])';
+      await page.waitForEl(mail);
+      await reachable(t, page, [gear, mail, ...sidebar === 'collapsed' ? [] : ['.sidebar-create-actions button:first-child', '.sidebar-create-actions button:has([data-icon=folder-plus])']], `${sidebar} ${locale}`);
+      if (sidebar !== 'collapsed') assert.equal(await page.evaluate(`(() => { const row = document.querySelector('.sidebar-create-actions');
+        return row.scrollWidth <= row.clientWidth && row.offsetHeight < 40; })()`), true, `${sidebar} ${locale}: one row`);
+      await shot(page, `sidebar-${sidebar}-${locale}`);
+      await page.clickEl(gear);
+      await page.waitForEl('[role=dialog] [role=tab]');
+      for (let i = 1; i <= 7; i++) {
+        const tab = `[role=dialog] [role=tab]:nth-of-type(${i})`;
+        if (!await page.evaluate(`!!document.querySelector(${JSON.stringify(tab)})`)) break;
+        await page.clickEl(tab);
+        await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelectorAll('[role=dialog] section').length > 0`), true), { timeout: 5000 });
+        assert.equal(await page.evaluate(`[...document.querySelectorAll('[role=dialog] section *')].every(e => e.closest('[aria-hidden]') || e.getBoundingClientRect().right <= document.querySelector('[role=dialog] section').getBoundingClientRect().right + 1)`), true, `${tab} ${locale}: nothing sticks out`);
+        await shot(page, `settings-${i}-${sidebar}-${locale}`);
+      }
+      await page.close();
+    }
+  });
+
+  test('desktop: hiding the quota bar gives its row to the terminal, and Settings brings it back', async t => {
+    const page = await open('/?open=workbox%3A%3Ashop-api', 1280, 800, t.signal);
+    await page.waitForEl('.xterm-rows');
+    const top = async () => (await rect(page, '.xterm-rows')).top;
+    const before = await top();
+    await page.clickEl('.quota-strip');
+    await page.clickEl('.quota-panel button', 'Hide bar');
+    await t.waitFor(async () => assert.ok(before - await top() >= 40), { timeout: 5000 });
+    assert.equal(await page.evaluate(`document.querySelector('.dashboard-topbar')`), null);
+    await page.clickEl('button.sidebar-btn[aria-label="Settings"]');
+    await page.waitForEl('[role=dialog] [role=tab]');
+    await page.clickEl('[role=dialog] [role=tab]', 'Appearance');
+    await page.clickEl('[data-setting=quota-bar] [data-value=true]');
+    await page.waitForEl('.quota-strip');
+    assert.equal(await top(), before);
+    await page.close();
   });
 
   test('phone: a question gives way before the terminal, and the input never covers either', async t => {

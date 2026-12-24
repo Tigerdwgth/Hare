@@ -7,6 +7,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
 import { FakeWebSocket, installDashboardHost, confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
+import { openSettings } from './support/settings';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -189,15 +190,18 @@ describe('Opus / Fable 切模型只对 claude 会话', () => {
 });
 
 describe('「添加用户」只给管理员', () => {
-  test('普通用户看不到添加用户按钮', async () => {
+  const tabs = settings => [...settings.querySelectorAll('[role=tab]')].map(tab => tab.textContent);
+  const actions = settings => [...settings.querySelectorAll('button')].map(b => b.textContent);
+  test('普通用户的设置里没有「管理」这一页', async () => {
     await boot({ role: 'user', username: 'alice' });
-    expect(host.querySelector('button[aria-label="添加用户"]')).toBeNull();
-    // 修改密码这类自己的操作照常在
-    expect(host.querySelector('button[aria-label="修改密码"]')).not.toBeNull();
+    const settings = await openSettings(host);
+    expect(tabs(settings)).not.toContain('管理');
+    // 修改密码、退出登录这类自己的操作照常在
+    expect(actions(settings)).toEqual(expect.arrayContaining(['修改密码', '退出登录']));
   });
 
   test('管理员看得到', async () => {
     await boot({ role: 'admin', username: 'admin' });
-    expect(host.querySelector('button[aria-label="添加用户"]')).not.toBeNull();
+    expect(actions(await openSettings(host, '管理'))).toEqual(expect.arrayContaining(['添加用户', '管理开发机']));
   });
 });

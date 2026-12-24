@@ -16,11 +16,8 @@ const en: DomainShape<typeof zh> = {
   messagesTitle: 'Messages between sessions (what agents send each other)',
   messages: 'Messages',
   messagesUnreadAria: { other: 'Messages, {count} unread' },
-  changePassword: 'Change password',
   addUser: 'Add user',
-  settingsTitle: 'Settings (account / appearance / notifications / machine load)',
   settings: 'Settings',
-  machinesTitle: 'Dev machines (invite codes / revoke / trust shared accounts)',
   machines: 'Dev machines',
   logoutConfirm: 'Sign out? You will need your password next time.',
   logout: 'Sign out',
@@ -48,14 +45,6 @@ const en: DomainShape<typeof zh> = {
 
   openSidebar: 'Open sidebar',
 
-  hideOthersOnTitle: "Now: only my sessions. The server has stopped sending other users' session lists, terminal data and sounds (unowned sessions still show). Click to see all",
-  hideOthersOffTitle: "Now: all sessions (admin view). Click to hide other users' sessions",
-  onlyMine: 'Mine only',
-  allSessions: 'All sessions',
-  soundOnTitle: 'Sounds: on (only this browser on this machine). Click to mute',
-  soundOffTitle: 'Sounds: off (only this browser on this machine). Click to turn on',
-  toLight: 'Switch to light mode',
-  toDark: 'Switch to dark mode',
   awaitingSession: 'Connecting to session',
   modelSwitch: 'Switch to {model}',
 

@@ -18,6 +18,7 @@ import App from '../src/App.jsx';
 import { SettingsModal as TownSettings } from '../src/pixel-components/SettingsModal';
 import { signIn, readSessionToken } from '../src/session-ticket';
 import { FakeWebSocket, installDashboardHost, confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
+import { openSettings, settingOption, settingValue } from './support/settings';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -66,7 +67,6 @@ const click = async (el) => {
 };
 const item = (cwd) => Array.from(host.querySelectorAll('.sess-item')).find(d => d.textContent.includes(cwd));
 const tabBtn = (label) => Array.from(host.querySelectorAll('.tab-btn')).find(b => b.textContent.startsWith(label));
-const soundToggle = () => Array.from(host.querySelectorAll('button')).find(b => (b.title || '').startsWith('提示音'));
 const composers = () => host.querySelectorAll('textarea[aria-label="终端输入框"]');
 const openTerminalsStored = () => JSON.parse(localStorage.getItem('openTerminals') || '[]');
 
@@ -81,16 +81,17 @@ async function dropAndReconnecting() {
   return first;
 }
 
-test('像素小镇里改提示音，顶栏的铃铛跟着变；反过来也一样', async () => {
+test('像素小镇里改提示音，设置里跟着变；反过来也一样', async () => {
   await boot();
+  const settings = await openSettings(host, '通知');
   const town = document.createElement('div'), townRoot = createRoot(town);
   await act(async () => { townRoot.render(<TownSettings isOpen onClose={() => {}} isDebugMode={false} onToggleDebugMode={() => {}} />); });
   const inTown = () => Array.from(town.querySelectorAll('button')).find(b => b.textContent.startsWith('Sound Notifications'));
-  const states = () => [soundToggle().title.startsWith('提示音：开'), inTown().textContent.endsWith('X')];
+  const states = () => [settingValue(settings, 'sound') === 'true', inTown().textContent.endsWith('X')];
   expect(states()).toEqual([false, false]);
   await click(inTown());
   expect(states()).toEqual([true, true]);
-  await click(soundToggle());
+  await click(settingOption(settings, 'sound', false));
   expect(states()).toEqual([false, false]);
   await act(async () => { townRoot.unmount(); });
 });
@@ -138,8 +139,8 @@ describe('断线重连的握手期间', () => {
     await click(tabBtn('目录'));
     await dropAndReconnecting();
 
-    // 握手期间任何一次 Dashboard 重渲染（这里用切提示音）都会把还在握手的连接传给目录树
-    await click(soundToggle());
+    // 握手期间任何一次 Dashboard 重渲染（这里用打开设置）都会把还在握手的连接传给目录树
+    await openSettings(host);
     expect(tabBtn('目录')).toBeTruthy();                      // 页面还在，没被卸载
 
     await act(async () => { ws().open(); });
@@ -167,7 +168,7 @@ describe('退出登录', () => {
     expect(openTerminalsStored()).toHaveLength(1);
     expect(localStorage.getItem('lastDir:mA')).toBe('/w');
 
-    await click(host.querySelector('button[aria-label="退出登录"]'));
+    await click(Array.from((await openSettings(host)).querySelectorAll('button')).find(b => b.textContent === '退出登录'));
     await click(confirmDialogButton('confirm'));
     expect(readSessionToken()).toBeNull();
     expect(localStorage.getItem('openTerminals')).toBeNull();
@@ -283,8 +284,8 @@ describe('不白白重渲染', () => {
     let plans = 0;
     stage.getBoundingClientRect = () => { plans++; return Element.prototype.getBoundingClientRect.call(stage); };
     try {
-      await click(soundToggle());
-      await click(soundToggle());
+      const settings = await openSettings(host);
+      await click(Array.from(settings.querySelectorAll('button')).find(b => b.textContent === '关闭'));
       expect(plans).toBe(0);
 
       // 会话真的变了才重算

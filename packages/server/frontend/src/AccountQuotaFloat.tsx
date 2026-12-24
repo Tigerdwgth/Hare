@@ -5,6 +5,7 @@ import { Icon } from './icons';
 import ProviderLogo from './ProviderLogo';
 import { useTheme } from './theme';
 import { useSidewaysScroll } from './useSidewaysScroll';
+import { saveHidden, useQuotaHidden, type Hidden } from './quota-hidden';
 import {
   providers, WEEK, MINUTE, DAY_MINUTES, untilReset, summaryWindow, level, percentText, windowName, errorText,
   type AccountQuota,
@@ -13,16 +14,8 @@ import './account-quota.css';
 
 type Position = 'left' | 'center' | 'right';
 const POSITION_KEY = 'accountQuotaPosition';
-const HIDDEN_KEY = 'accountQuotaHidden';
 
-/** What this browser keeps out of sight: the whole bar, or single accounts. */
-interface Hidden { bar: boolean; accounts: string[] }
 const quotaKey = (account: AccountQuota) => JSON.stringify([account.provider, account.accountKey]);
-
-function storedHidden(): Hidden {
-  const saved = localStorage.getItem(HIDDEN_KEY);
-  return saved ? JSON.parse(saved) : { bar: false, accounts: [] };
-}
 
 function storedPosition(): Position {
   const position = localStorage.getItem(POSITION_KEY);
@@ -128,7 +121,7 @@ function AccountDetails({ account, now, hidden, onToggle }: {
 }
 
 function QuotaPanel({ accounts, onRefresh, connected, refreshing, id, now, hidden, onHide }: Props & {
-  id: string; now: number; hidden: Hidden; onHide: (next: Hidden) => void;
+  id: string; now: number; hidden: Hidden; onHide: (next: Partial<Hidden>) => void;
 }) {
   const t = useT();
   return <section className="quota-panel" aria-label={t('quota.title')} id={id}>
@@ -136,7 +129,7 @@ function QuotaPanel({ accounts, onRefresh, connected, refreshing, id, now, hidde
       <button type="button" disabled={!connected} aria-busy={refreshing} onClick={() => onRefresh(true)}>
         <Icon name="refresh" size={14}/>{t(refreshing ? 'quota.refreshing' : 'common.refresh')}
       </button>
-      <button type="button" onClick={() => onHide({ ...hidden, bar: !hidden.bar })}>
+      <button type="button" onClick={() => onHide({ bar: !hidden.bar })}>
         <Icon name={hidden.bar ? 'eye' : 'eye-off'} size={14}/>{t(hidden.bar ? 'quota.showBar' : 'quota.hideBar')}
       </button>
     </header>
@@ -147,7 +140,7 @@ function QuotaPanel({ accounts, onRefresh, connected, refreshing, id, now, hidde
         {group.map(account => {
           const key = quotaKey(account), off = hidden.accounts.includes(key);
           return <AccountDetails key={key} account={account} now={now} hidden={off} onToggle={() => onHide({
-            ...hidden, accounts: off ? hidden.accounts.filter(k => k !== key) : [...hidden.accounts, key],
+            accounts: off ? hidden.accounts.filter(k => k !== key) : [...hidden.accounts, key],
           })}/>;
         })}
       </section>;
@@ -169,9 +162,11 @@ export interface Props {
   refreshing: boolean;
   onRefresh: (force?: boolean) => void;
   mobile?: boolean;
+  /** The bar was hidden from its panel */
+  onHideBar?: () => void;
 }
 
-export default function FloatingQuota({ accounts, connected, refreshing, onRefresh, mobile = false }: Props) {
+export default function FloatingQuota({ accounts, connected, refreshing, onRefresh, mobile = false, onHideBar }: Props) {
   const T = useTheme(), t = useT();
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -181,11 +176,7 @@ export default function FloatingQuota({ accounts, connected, refreshing, onRefre
     return () => window.clearInterval(timer);
   }, []);
   const [position, setPosition] = useState(storedPosition);
-  const [hidden, setHidden] = useState(storedHidden);
-  function hide(next: Hidden) {
-    setHidden(next);
-    localStorage.setItem(HIDDEN_KEY, JSON.stringify(next));
-  }
+  const hidden = useQuotaHidden();
   const shown = hidden.bar ? [] : accounts.filter(account => !hidden.accounts.includes(quotaKey(account)));
   const wrapper = useRef<HTMLDivElement>(null), strip = useRef<HTMLButtonElement>(null);
   const [dragStart, setDragStart] = useState<number | null>(null);
@@ -254,6 +245,9 @@ export default function FloatingQuota({ accounts, connected, refreshing, onRefre
         <span className="quota-chevron"><Icon name={open ? 'chevron-up' : 'chevron-down'} size={14}/></span>
       </> : <Icon name="chart" size={14}/>}
     </button>
-    {open && <QuotaPanel accounts={accounts} connected={connected} refreshing={refreshing} onRefresh={onRefresh} id={panelId} now={now} hidden={hidden} onHide={hide}/>}
+    {open && <QuotaPanel accounts={accounts} connected={connected} refreshing={refreshing} onRefresh={onRefresh} id={panelId} now={now} hidden={hidden} onHide={next => {
+      saveHidden(next);
+      if (next.bar) onHideBar?.();
+    }}/>}
   </div>;
 }

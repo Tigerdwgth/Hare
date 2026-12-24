@@ -80,9 +80,9 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
     await page.clickEl('button[aria-label="Settings"]');
     await page.waitForEl('[role=dialog] [role=tab]');
     await page.clickEl('[role=dialog] [role=tab]', 'Appearance');
-    await page.waitForEl('[data-tabs-position=top]');
+    await page.waitForEl('[data-setting=session-tabs] [data-value=top]');
     sent.length = 0;
-    await page.clickEl('[data-tabs-position=top]');
+    await page.clickEl('[data-setting=session-tabs] [data-value=top]');
     await page.waitForEl('[data-session-tabs] [role=tab]');
     await page.clickEl('[role=dialog] button', 'Close');
     assert.deepEqual(await tabs(), NAMES);

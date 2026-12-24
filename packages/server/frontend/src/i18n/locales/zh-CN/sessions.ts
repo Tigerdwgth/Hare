@@ -57,7 +57,6 @@ export default {
   // ── 终端上方的标签 ──
   openTabs: '打开的会话',
   allTabs: { other: '全部标签（{count}）' },
-  tabsToTop: '把标签放到顶部',
   tabsToLeft: '把标签放回左侧',
   closeOtherTabs: '关闭其他标签',
   closeTabsToRight: '关闭右侧标签',

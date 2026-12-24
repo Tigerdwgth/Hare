@@ -12,21 +12,25 @@ import { ProfileEditor } from './ProfileModal';
 import NotificationSettings from './NotificationSettings';
 import PhoneSetting from './PhoneSetting';
 import { LanguageSetting } from './LanguagePicker';
-import { AccentSetting, ThemeModeSetting } from './AppearanceSettings';
+import { AccentSetting, QuotaBarSetting, ThemeModeSetting } from './AppearanceSettings';
 import SessionTabsSetting from './SessionTabsSetting';
+import SegmentSetting from './SegmentSetting';
+import { Icon } from './icons';
+import { setSoundEnabled } from './sound';
+import { useSoundEnabled } from './useSoundEnabled';
 import { useT } from './i18n/react';
 import type { PlainMessageKey } from './i18n';
 import type { Profile } from './profile';
 
 // 「设置」面板（侧栏的齿轮按钮）。页签：
 //
-// 账号 —— 头像、昵称（ProfileEditor，和手机版个人信息弹窗同一张表单）、登录账号、修改密码入口。
+// 账号 —— 头像、昵称（ProfileEditor，和手机版个人信息弹窗同一张表单）、登录账号、修改密码、退出登录。
 //   原来是侧栏顶部常驻的头像行 + 一个单独的「个人信息」弹窗，2026-11-29 用户要求都收进设置。
 //   profile 还没拉回来时调用方传 whoami 给的用户名顶上，头像自然是默认那只兔子。
 //
-// 外观 —— 深色 / 浅色、界面语言、强调色（docs/appearance.md）。都是点了立即生效，语言与强调色跟着账号走。
+// 外观 —— 深色 / 浅色、会话标签位置、额度条、界面语言、强调色（docs/appearance.md）。都是点了立即生效，语言与强调色跟着账号走。
 //
-// 通知 —— 这台设备的系统推送、飞书群机器人、推哪几种（NotificationSettings）。切到这页才挂载：
+// 通知 —— 提示音，以及这台设备的系统推送、飞书群机器人、推哪几种（NotificationSettings）。切到这页才挂载：
 //   它一挂载就去读 /api/notify，不该每次开设置都读一遍。
 //
 // 开发机负载（docs/agent-tasks.md 6.1）—— 每台机器一行 CPU / 内存 / GPU 小条与「跑 / 闲 / 等」数。
@@ -35,7 +39,9 @@ import type { Profile } from './profile';
 //   loads：负载的存放处，自己订阅。旧 relay 不带负载字段（available 为假）时给一句说明，不画空行。
 //
 // 手机 —— 手机版地址的二维码（PhoneSetting）。
-type SettingsTab = 'account' | 'appearance' | 'notify' | 'load' | 'phone' | 'feishu';
+//
+// 管理 —— 只有管理员有：看不看别人的会话、添加用户、开发机。
+type SettingsTab = 'account' | 'appearance' | 'notify' | 'load' | 'phone' | 'feishu' | 'admin';
 const TABS: ReadonlyArray<readonly [SettingsTab, PlainMessageKey]> = [
   ['account', 'settings.tabAccount'], ['appearance', 'settings.tabAppearance'], ['notify', 'settings.tabNotify'], ['load', 'settings.tabLoad'],
   ['phone', 'settings.tabPhone'],
@@ -49,10 +55,19 @@ interface SettingsModalProps {
   /** 保存成功后服务端返回的新资料 */
   onProfileSaved: (profile: Profile) => void;
   onChangePassword: () => void;
+  onLogout: () => void;
+  /** 管理员才给 */
+  admin?: {
+    /** 正在看所有人的会话 */
+    showsOthers: boolean;
+    onToggleOthers: () => void;
+    onAddUser: () => void;
+    onMachines: () => void;
+  };
   /** 在线的开发机 */
   machines: ReadonlyArray<{ machineId: string }>;
   loads: MachineLoadStore;
-  /** 当前是不是深色主题，以及切换它（和顶栏的主题按钮同一份状态） */
+  /** 当前是不是深色主题，以及切换它 */
   isDark: boolean;
   onToggleTheme: () => void;
   /** relay 配的 https 入口；没配是 null */
@@ -61,13 +76,19 @@ interface SettingsModalProps {
 }
 
 export default function SettingsModal({
-  token, profile, onProfileSaved, onChangePassword,
+  token, profile, onProfileSaved, onChangePassword, onLogout, admin,
   machines, loads, isDark, onToggleTheme, onClose, rebalance, publicHttpsOrigin,
 }: SettingsModalProps) {
   const feishu = useContext(FeishuEnabled);
   const dialogRef = useDialogFocus(onClose);
   const T = useTheme();
   const t = useT();
+  const soundOn = useSoundEnabled();
+  const tabs = [...TABS, ...feishu ? [['feishu', 'feishu.title'] as const] : [], ...admin ? [['admin', 'settings.tabAdmin'] as const] : []];
+  const button = {
+    display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: '30px', padding: '5px 12px', borderRadius: T.radiusSm,
+    border: `1px solid ${T.border}`, background: T.bgHover, color: T.textPrimary, fontSize: '0.78rem', cursor: 'pointer',
+  };
   const [tab, setTab] = useState<SettingsTab>(new URLSearchParams(location.search).has('feishu') ? 'feishu' : 'account');
 
   return (
@@ -98,7 +119,7 @@ export default function SettingsModal({
         </div>
 
         <div role="tablist" aria-label={t('settings.tabs')} style={{ display: 'flex', gap: '4px', padding: '0 20px', overflowX: 'auto', whiteSpace: 'nowrap', borderBottom: `1px solid ${T.border}` }}>
-          {(feishu ? [...TABS, ['feishu', 'feishu.title'] as const] : TABS).map(([key, label]) => (
+          {tabs.map(([key, label]) => (
             <button
               key={key} type="button" role="tab" aria-selected={tab === key}
               onClick={() => setTab(key)}
@@ -119,18 +140,16 @@ export default function SettingsModal({
               <DefaultMachineSetting />
               <WorkerSettings token={token} profile={profile} onSaved={onProfileSaved} />
               <div style={{
-                display: 'flex', alignItems: 'center', gap: '0.6rem',
+                display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap',
                 marginTop: '1.1rem', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}`,
               }}>
                 {/* 昵称可以随便改，用户名不能 —— 登录时要填的是它 */}
-                <span style={{ flex: 1, minWidth: 0, fontSize: '0.78rem', color: T.textMuted }}>{t('settings.signInAccount', { username: profile.username })}</span>
+                <span style={{ flex: '1 1 8rem', minWidth: 0, fontSize: '0.78rem', color: T.textMuted }}>{t('settings.signInAccount', { username: profile.username })}</span>
                 <button
-                  type="button" onClick={onChangePassword}
-                  style={{
-                    minHeight: '30px', padding: '5px 12px', borderRadius: T.radiusSm, border: `1px solid ${T.border}`,
-                    background: T.bgHover, color: T.textPrimary, fontSize: '0.78rem', cursor: 'pointer',
-                  }}
-                >{t('settings.changePassword')}</button>
+                  type="button" onClick={onChangePassword} style={button}
+                ><Icon name="key" size={14} />{t('settings.changePassword')}</button>
+                <button type="button" onClick={onLogout} style={{ ...button, background: 'none', color: T.danger }}
+                ><Icon name="power" size={14} />{t('dashboard.logout')}</button>
               </div>
             </section>
           )}
@@ -139,6 +158,7 @@ export default function SettingsModal({
             <section aria-label={t('settings.tabAppearance')} style={{ maxWidth: '380px', margin: '0 auto' }}>
               <ThemeModeSetting isDark={isDark} onToggleTheme={onToggleTheme} />
               <SessionTabsSetting />
+              <QuotaBarSetting />
               <div style={{ marginTop: '1.1rem', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}` }}>
                 <LanguageSetting token={token} profile={profile} onProfileSaved={onProfileSaved} />
               </div>
@@ -150,6 +170,10 @@ export default function SettingsModal({
 
           {tab === 'notify' && (
             <section aria-label={t('settings.tabNotify')} style={{ maxWidth: '380px', margin: '0 auto' }}>
+              <SegmentSetting name="sound" label={t('settings.sound')} hint={t('settings.soundHint')} value={soundOn} onChange={setSoundEnabled} options={[
+                { value: true, label: t('settings.on'), icon: 'bell' },
+                { value: false, label: t('settings.off'), icon: 'bell-off' },
+              ]} />
               <NotificationSettings token={token} />
             </section>
           )}
@@ -157,6 +181,25 @@ export default function SettingsModal({
           {tab === 'phone' && (
             <section aria-label={t('settings.tabPhone')} style={{ maxWidth: '380px', margin: '0 auto' }}>
               <PhoneSetting httpsOrigin={publicHttpsOrigin} />
+            </section>
+          )}
+
+          {tab === 'admin' && admin && (
+            <section aria-label={t('settings.tabAdmin')} style={{ maxWidth: '380px', margin: '0 auto' }}>
+              <SegmentSetting name="sessions-shown" label={t('settings.sessionsShown')} hint={t('settings.sessionsShownHint')}
+                value={admin.showsOthers} onChange={admin.onToggleOthers} options={[
+                  { value: false, label: t('settings.onlyMine'), icon: 'eye-off' },
+                  { value: true, label: t('settings.everyone'), icon: 'users' },
+                ]} />
+              {([['machines', 'machinesHint', 'monitor', admin.onMachines], ['addUser', 'addUserHint', 'user-plus', admin.onAddUser]] as const).map(([label, hint, icon, open]) => (
+                <div key={label} className="setting-row">
+                  <div style={{ flex: '1 1 9rem', minWidth: 0 }}>
+                    <div style={{ fontSize: '0.8rem', color: T.textSecondary }}>{t(`settings.${label}`)}</div>
+                    <div style={{ marginTop: 2, fontSize: T.fontCaption, color: T.textMuted }}>{t(`settings.${hint}`)}</div>
+                  </div>
+                  <button type="button" onClick={open} style={button}><Icon name={icon} size={14} />{t(`settings.${label}Open`)}</button>
+                </div>
+              ))}
             </section>
           )}
 

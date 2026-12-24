@@ -61,7 +61,7 @@ describe('an overlay closes only on a press that starts and ends beside the dial
     ['MachinesPanel', onClose => <MachinesPanel token="t" onClose={onClose} />],
     ['AddUser', onClose => <AddUser token="t" onClose={onClose} />],
     ['ChangePasswordModal', onClose => <ChangePasswordModal onClose={onClose} onSuccess={() => {}} />],
-    ['SettingsModal', onClose => <SettingsModal token="t" profile={{ username: 'alice' } as never} onProfileSaved={() => {}} onChangePassword={() => {}}
+    ['SettingsModal', onClose => <SettingsModal token="t" profile={{ username: 'alice' } as never} onProfileSaved={() => {}} onChangePassword={() => {}} onLogout={() => {}}
       machines={[]} loads={loads} isDark onToggleTheme={() => {}} onClose={onClose} rebalance={null} />],
     ['SessionSharing', onClose => <SessionSharing token="t" session={session} onClose={onClose} />],
     ['SessionTransfer', onClose => <SessionTransfer token="t" session={session} onClose={onClose} />],

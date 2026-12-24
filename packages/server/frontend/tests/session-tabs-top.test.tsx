@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App.jsx';
 import { loadTabsPosition } from '../src/machine-prefs.js';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { openSettings, settingOption } from './support/settings';
 import { $, $$, must } from './support/dom';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -61,7 +62,11 @@ const menuLabels = () => $$(document, '[role=menu] [role^=menuitem]').map(el => 
 const pick = (label: string) => click(must($$(document, '[role=menu] [role^=menuitem]').find(el => el.textContent === label), `菜单项 ${label}`));
 const rightClick = (el: Element) => fire(el, new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
 const openIds = () => JSON.parse(localStorage.getItem('openTerminals')!).map((t: { sessionId: string }) => t.sessionId);
-const toTop = () => click($(host, 'button[aria-label="把标签放到顶部"]'));
+async function toTop() {
+  const settings = await openSettings(host, '外观');
+  await click(settingOption(settings, 'session-tabs', 'top'));
+  await click(must($$(settings, 'button').find(b => b.textContent === '关闭'), '关闭'));
+}
 
 describe('选在哪里', () => {
   test('默认左侧，没有标签条；存了认不出的值也按左侧', async () => {
@@ -73,7 +78,7 @@ describe('选在哪里', () => {
     expect(rows()).toBe(3);
   });
 
-  test('侧栏的入口：放到顶部就收起侧栏；之后自己展开的留着，刷新也不收；标签条的菜单放回左侧', async () => {
+  test('放到顶部就收起侧栏；之后自己展开的留着，刷新也不收；标签条的菜单放回左侧', async () => {
     await boot();
     await toTop();
     expect(localStorage.getItem('sessionTabsPosition')).toBe('top');
@@ -97,9 +102,8 @@ describe('选在哪里', () => {
 
   test('设置「外观」里的分段控件，当场生效', async () => {
     await boot();
-    await click($(host, 'button[aria-label="设置"]'));
-    await click(must($$(host, '[role=dialog] [role=tab]').find(el => el.textContent === '外观'), '外观'));
-    const option = (position: string) => $(host, `[role=radiogroup] [data-tabs-position=${position}]`);
+    const settings = await openSettings(host, '外观');
+    const option = (position: string) => settingOption(settings, 'session-tabs', position);
     expect(option('left').getAttribute('aria-checked')).toBe('true');
     await click(option('top'));
     expect(option('top').getAttribute('aria-checked')).toBe('true');
@@ -122,14 +126,13 @@ describe('选在哪里', () => {
     window.innerWidth = 600;
     await boot();
     expect(strip()).toBeNull();
-    expect(host.querySelector('button[aria-label="把标签放回左侧"]')).toBeNull();
     act(() => root.unmount());
     root = createRoot(host);
     window.innerWidth = 1280;
     localStorage.setItem('openTerminals', '[]');
     await boot();
     expect(strip()).toBeNull();
-    expect(host.textContent).toContain('选择或新建会话');
+    await vi.waitFor(() => expect(host.textContent).toContain('选择或新建会话'), { timeout: 3000 });
   });
 });
 

@@ -36,9 +36,11 @@ try {
   await post('/api/admin/users', { username: 'bob', password: 'demo-password' });
   await post('/api/session-owners', { machineId: 'workbox', sessionId: 'docs-site', owner: 'bob' });
   await post('/api/session-owners', { machineId: 'gpubox1', sessionId: 'eval-nightly', owner: 'bob' });
-  // The admin toggle persists its scope; use the visible control if currently restricted.
-  const restricted = 'button[title^="当前：只看我的会话"]';
-  if (await page.evaluate(`!!document.querySelector(${JSON.stringify(restricted)})`)) await page.clickEl(restricted);
+  await page.clickEl('button[aria-label="设置"]');
+  await wait(`!!document.querySelector('[role=dialog] [role=tab]')`);
+  await page.clickEl('[role=dialog] [role=tab]', '管理');
+  await page.clickEl('[data-setting=sessions-shown] [data-value=true]');
+  await page.clickEl('[role=dialog] button', '关闭');
   await wait(`document.querySelectorAll('.owner-toggle').length === 2`);
   assert.deepEqual(await page.evaluate(`(() => {
     const button=[...document.querySelectorAll('.owner-toggle')].find(e=>e.textContent.includes('bob'));

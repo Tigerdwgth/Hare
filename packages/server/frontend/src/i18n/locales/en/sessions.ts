@@ -51,7 +51,6 @@ const en: DomainShape<typeof zh> = {
   closeTabTitle: 'Close this tab (the process keeps running)',
   openTabs: 'Open sessions',
   allTabs: { other: 'All tabs ({count})' },
-  tabsToTop: 'Move tabs to the top',
   tabsToLeft: 'Move tabs back to the left',
   closeOtherTabs: 'Close other tabs',
   closeTabsToRight: 'Close tabs to the right',

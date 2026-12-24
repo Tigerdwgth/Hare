@@ -6,6 +6,7 @@ import MobileApp from '../src/mobile/MobileApp';
 import { chooseLocale } from '../src/i18n';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness';
 import { $, $$, must } from './support/dom';
+import { openSettings, settingOption, settingValue } from './support/settings';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -327,14 +328,48 @@ test.each([['desktop', false], ['mobile', true]] as const)('%s keeps hidden acco
 
   click($(host, '.quota-strip'));
   click(button('Hide bar'));
-  await remount();
-  expect(names()).toEqual([]);
-  const strip = $(host, '.quota-strip', HTMLButtonElement);
-  expect(strip.textContent).toBe('Account quotas');
-  click(strip);
-  click(button('Show bar'));
+  if (mobile) {
+    await remount();
+    expect(names()).toEqual([]);
+    const strip = $(host, '.quota-strip', HTMLButtonElement);
+    expect(strip.textContent).toBe('Account quotas');
+    click(strip);
+    click(button('Show bar'));
+  } else {
+    // The top bar holds nothing else: it goes away, and the page says where to get it back
+    expect(host.querySelector('.dashboard-topbar')).toBeNull();
+    expect(host.textContent).toContain('You can show it again in Settings / Appearance');
+    await remount();
+    expect(host.querySelector('.dashboard-topbar')).toBeNull();
+    const settings = await openSettings(host, 'Appearance');
+    expect(settingValue(settings, 'quota-bar')).toBe('false');
+    click(settingOption(settings, 'quota-bar', true));
+    await act(() => vi.dynamicImportSettled());
+    click($(host, '.quota-strip'));
+  }
   click(button('Show quota for kai'));
   expect(names()).toEqual(['bob', 'kai', 'alice', 'bob']);
+});
+
+test('the top bar of the desktop is there only for accounts, and keeps its room from one visit to the next', async () => {
+  const bar = () => host.querySelector('.dashboard-topbar');
+  const visit = async () => {
+    act(() => root.unmount());
+    root = createRoot(host);
+    await start();
+  };
+  await start();
+  expect(bar()).toBeNull();
+  await push([]);
+  expect(bar()).toBeNull();
+  await push(data());
+  expect(bar()).not.toBeNull();
+  await visit();   // before the first snapshot: the terminal gets its final height at once
+  expect(bar()).not.toBeNull();
+  await push([]);
+  expect(bar()).toBeNull();
+  await visit();
+  expect(bar()).toBeNull();
 });
 
 test('the bar shrinks to its icon when every account is hidden, and a new account brings it back', async () => {

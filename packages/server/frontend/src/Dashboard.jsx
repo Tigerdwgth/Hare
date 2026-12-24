@@ -36,8 +36,8 @@ import SessionTabs from './SessionTabs';
 import { useCommittedCallback } from './useCommittedCallback';
 import { useTheme } from './theme';
 import useResizable from './useResizable';
-import { playSound, setSoundEnabled } from './sound';
-import { useSoundEnabled } from './useSoundEnabled';
+import { playSound } from './sound';
+import { useQuotaHidden } from './quota-hidden';
 import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { loadHideOthers, loadTabsPosition, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
@@ -75,18 +75,6 @@ import RailButton from './RailButton';
 import { useT } from './i18n/react';
 import { Icon, ICON_BUTTON_BOX } from './icons';
 import { DIRECT_FEATURE, directUrlsOf } from './direct-urls';
-
-// 顶栏胶囊按钮（隐藏他人会话等）同款，只有选中态不同
-const pillStyle = (T, active) => ({
-  background: active ? T.accentDim : 'none',
-  border: `1px solid ${active ? T.borderAccent : 'transparent'}`,
-  color: active ? T.accent : T.textMuted,
-  borderRadius: T.radiusPill,
-  cursor: 'pointer', padding: '3px 12px',
-  fontSize: T.fontCaption, fontWeight: 500,
-  fontFamily: T.fontSans,
-  transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-});
 
 // 只在切到对应视图时才用到的大块（像素引擎、markdown 解析、用量图表）按需加载，
 // 不进首屏包 —— 大多数时候只开终端，用不着它们。
@@ -185,8 +173,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const tabsOnTop = tabsPosition === 'top' && !isMobile;
   const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  // 提示音开关：按浏览器记忆（见 sound.js），默认静音，想听提醒的那台自己打开
-  const soundOn = useSoundEnabled();
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setWaited(true), 1000);
@@ -227,7 +213,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }, []);
   // 会话间消息（docs/session-messaging.md 6.1）。relay 没回过 session_messages（旧版本）时
   // available 为假：不显示入口、徽标和右键菜单项 —— 新前端配旧后端不能有「点了没反应」的按钮。
-  const { accounts, handleQuotaMessage, refreshQuota, quotaRefreshing } = useAccountQuota(sendWs, notify);
+  const { accounts, hasAccounts, handleQuotaMessage, refreshQuota, quotaRefreshing } = useAccountQuota(sendWs, notify);
   const messaging = useSessionMessages(sendWs, wsReady, activeSessions);
   const handleSessionMessage = messaging.handleMessage;   // 引用稳定，放进连接 effect 的依赖不会重连
   const [messagesOpen, setMessagesOpen] = useState(false);
@@ -696,19 +682,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   useAttentionFavicon(waitingCount > 0);
 
   const compact = !isMobile && !sidebar.collapsed && sidebar.width < COMPACT_SIDEBAR_WIDTH;
-  const moreActions = useRef(null);
-  const toolbarActions = [
-    ...(isMobile ? [] : [{ icon: tabsOnTop ? 'panel-left' : 'panel-top', label: t(tabsOnTop ? 'sessions.tabsToLeft' : 'sessions.tabsToTop'), run: () => chooseTabsPosition(tabsOnTop ? 'left' : 'top') }]),
-    { icon: 'key', label: t('dashboard.changePassword'), run: () => setShowPasswordModal(true) },
-    ...(isAdmin ? [{ icon: 'user-plus', label: t('dashboard.addUser'), run: () => { setMobileMenuOpen(false); setShowAddUser(true); } }] : []),
-    { icon: 'settings', label: t('dashboard.settings'), title: t('dashboard.settingsTitle'), run: () => { setMobileMenuOpen(false); setShowSettings(true); } },
-    ...(isAdmin ? [{ icon: 'monitor', label: t('dashboard.machines'), title: t('dashboard.machinesTitle'), run: () => { setMobileMenuOpen(false); setShowMachines(true); } }] : []),
-    { icon: 'power', label: t('dashboard.logout'), run: () => setConfirming({
-      title: t('dashboard.logout'), message: t('dashboard.logoutConfirm'), confirmLabel: t('dashboard.logout'), onConfirm: onLogout,
-    }) },
-  ];
+  // 顶栏：窄窗口放视图切换和额度条，宽窗口只放额度条，没有额度可看就不占这一行
+  const quotaHidden = useQuotaHidden().bar;
+  const topBar = isMobile || (hasAccounts && !quotaHidden);
+  const openSettings = () => { setMobileMenuOpen(false); setShowSettings(true); };
   const toolbarButton = { ...ICON_BUTTON_BOX, color: T.textMuted, borderRadius: T.radiusSm,
     background: 'none', border: '1px solid transparent', cursor: 'pointer' };
+  // 从设置里打开另一个对话框：设置先收起，不叠两层
+  const leaveSettings = open => () => { setShowSettings(false); open(true); };
 
   // 文档开关 + 主视图切换：侧栏顶部（桌面）或顶栏（窄窗口）画的是同一组按钮
   const viewSwitcher = {
@@ -821,67 +802,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             </div>
           )}
 
-          {/* 工具栏 */}
-          {(isMobile || !sidebar.collapsed) && (
-          <div style={{
-            padding: '4px 8px',
-            display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px', flexWrap: 'wrap',
-          }}>
-            {messaging.available && (
-              <button
-                type="button" className="sidebar-btn"
-                onClick={toggleMessageOverview}
-                title={t('dashboard.messagesTitle')}
-                aria-label={messaging.unreadTotal ? t('dashboard.messagesUnreadAria', { count: messaging.unreadTotal }) : t('dashboard.messages')}
-                aria-pressed={messagesOpen && !messageFilter}
-                style={{
-                  ...ICON_BUTTON_BOX, position: 'relative', cursor: 'pointer',
-                  background: messagesOpen ? T.accentDim : 'none', border: '1px solid transparent',
-                  color: messagesOpen ? T.accent : T.textMuted, borderRadius: T.radiusSm,
-                }}
-              >
-                <Icon name="mail" />
-                {messaging.unreadTotal > 0 && <span style={{
-                  position: 'absolute', top: '-4px', right: '-4px', padding: '0 3px',
-                  borderRadius: T.radiusPill, background: T.accentFill, color: T.onAccent,
-                  fontSize: T.fontBadge, lineHeight: '14px',
-                }}>{messaging.unreadTotal > 99 ? '99+' : messaging.unreadTotal}</span>}
-              </button>
-            )}
-            {toolbarActions.filter(action => !compact || action.icon === 'settings').map(action => (
-              <button key={action.icon} className="sidebar-btn" onClick={action.run}
-                title={action.title ?? action.label} aria-label={action.label} style={toolbarButton}>
-                <Icon name={action.icon} />
-              </button>
-            ))}
-            {compact && <>
-              <button className="sidebar-btn" popoverTarget="sidebar-more" title={t('common.more')}
-                aria-label={t('common.more')} style={toolbarButton}
-                onClick={e => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  moreActions.current.style.top = rect.bottom + 'px';
-                  moreActions.current.style.left = Math.max(4, rect.right - 160) + 'px';
-                }}><Icon name="more" /></button>
-              <div id="sidebar-more" popover="auto" ref={moreActions} aria-label={t('common.more')}
-                style={{ margin: 0, width: 160, padding: 4, background: T.material, backdropFilter: 'blur(16px)', boxShadow: T.shadow, border: `1px solid ${T.border}`, borderRadius: T.radiusMd }}>
-                {toolbarActions.filter(action => action.icon !== 'settings').map(action => (
-                  <button key={action.icon} className="sidebar-btn" style={{ ...toolbarButton, width: '100%', gap: 8, justifyContent: 'start', paddingLeft: 8 }}
-                    onClick={() => { moreActions.current.hidePopover(); action.run(); }}>
-                    <Icon name={action.icon} />{action.label}
-                  </button>
-                ))}
-              </div>
-            </>}
-          </div>
-          )}
-
           {/* Session Tabs */}
           {isMobile || !sidebar.collapsed ? (
             <>
-              <div className="sidebar-create-actions" style={{ display: 'flex', gap: '6px', margin: '6px 8px' }}>
+              <div className="sidebar-create-actions" style={{ display: 'flex', alignItems: 'center', gap: compact ? '4px' : '6px', margin: '6px 8px' }}>
                 <button aria-label={t('mobile.newSessionButton')} onClick={() => setNewSession({})}
-                  style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: T.space1, padding: '6px', background: T.accentFill, color: T.onAccent, border: '1px solid transparent', borderRadius: T.radiusSm }}>
-                  <Icon name="plus" size={14} /> {t('mobile.newSessionButton')}
+                  style={{ flex: '1 1 0', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: T.space1, padding: compact ? '6px 4px' : '6px', background: T.accentFill, color: T.onAccent, border: '1px solid transparent', borderRadius: T.radiusSm }}>
+                  <Icon name="plus" size={14} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('mobile.newSessionButton')}</span>
                 </button>
                 {projectFolders.available && <button type="button" aria-label={t('sessions.newFolder')} title={t('sessions.newFolder')}
                   // 不抢焦点：命名框开着时再点一下不会先让它失焦（失焦 = 取消或按已起的名字建）
@@ -890,6 +817,30 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
                   <Icon name="folder-plus" size={14} />
                 </button>}
+                {messaging.available && (
+                  <button
+                    type="button" className="sidebar-btn"
+                    onClick={toggleMessageOverview}
+                    title={t('dashboard.messagesTitle')}
+                    aria-label={messaging.unreadTotal ? t('dashboard.messagesUnreadAria', { count: messaging.unreadTotal }) : t('dashboard.messages')}
+                    aria-pressed={messagesOpen && !messageFilter}
+                    style={{
+                      ...toolbarButton, position: 'relative',
+                      background: messagesOpen ? T.accentDim : 'none',
+                      color: messagesOpen ? T.accent : T.textMuted,
+                    }}
+                  >
+                    <Icon name="mail" />
+                    {messaging.unreadTotal > 0 && <span style={{
+                      position: 'absolute', top: '-4px', right: '-4px', padding: '0 3px',
+                      borderRadius: T.radiusPill, background: T.accentFill, color: T.onAccent,
+                      fontSize: T.fontBadge, lineHeight: '14px',
+                    }}>{messaging.unreadTotal > 99 ? '99+' : messaging.unreadTotal}</span>}
+                  </button>
+                )}
+                <button type="button" className="sidebar-btn" onClick={openSettings}
+                  title={t('dashboard.settings')} aria-label={t('dashboard.settings')} style={toolbarButton}
+                ><Icon name="settings" /></button>
               </div>
               <SessionTabs {...rowActions} compact={compact}
                 tab={sidebarTab} onTabChange={setSidebarTab}
@@ -920,7 +871,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               />
             </>
           ) : (
-            // 折叠成窄条：页签 + 消息，图标带名字；点页签 = 展开侧栏并直接进那个页签
+            // 折叠成窄条：页签 + 消息 + 设置，图标带名字；点页签 = 展开侧栏并直接进那个页签
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', padding: '8px 0', overflowY: 'auto' }}>
               {[['running', 'sessions', t('sessions.tabSessions')], ['files', 'folder', t('sessions.tabFiles')]].map(([key, icon, name]) => (
                 <RailButton key={key} icon={icon} name={name} title={t('dashboard.railExpandTo', { name })} onClick={() => { setSidebarTab(key); sidebar.toggle(); }} />
@@ -933,6 +884,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   onClick={toggleMessageOverview}
                 />
               )}
+              <RailButton icon="settings" name={t('dashboard.settings')} onClick={openSettings} />
             </div>
           )}
 
@@ -967,95 +919,18 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           {relayState === 'disconnected' && <ReconnectBanner retryAt={retryAt} onRetry={() => relayRef.current?.now()} />}
           {tabError && <ErrorText>{tabError}</ErrorText>}
           {profileError && <ErrorText>{t('common.profileLoadFailed', { error: profileError })}</ErrorText>}
-          {/* 顶栏 */}
-          <div className="dashboard-topbar" style={{
-            position: 'relative',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            // 移动端左侧让出 52px 给固定定位的汉堡按钮，避免内容被盖住
-            padding: isMobile ? '6px 8px 6px 52px' : '6px 12px',
-            borderBottom: `1px solid ${T.border}`,
-            background: T.bgPanel, flexShrink: 0,
-            gap: isMobile ? '4px' : '8px',
+          {topBar && <div className="dashboard-topbar" style={{
+            position: 'relative', boxSizing: 'border-box',
+            display: 'flex', alignItems: 'center', flexWrap: 'wrap', flexShrink: 0,
+            // 额度条的分块晚一点到，高度先留好；窄窗口左侧让出 52px 给固定定位的汉堡按钮，避免内容被盖住
+            minHeight: 41, padding: isMobile ? '6px 8px 6px 52px' : '6px 12px', gap: isMobile ? '4px' : '8px',
+            borderBottom: `1px solid ${T.border}`, background: T.bgPanel,
           }}>
-            <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile={isMobile} onRefresh={refreshQuota}/>
-            <div style={{
-              display: 'flex', alignItems: 'center',
-              justifyContent: isMobile ? 'flex-start' : 'flex-end',
-              gap: isMobile ? '2px' : '4px',
-              flexWrap: 'nowrap',
-              flex: isMobile ? '1 1 0' : 'none',
-              minWidth: 0,
-              marginLeft: isMobile ? 0 : 'auto',
-              // 一排放不下时横向滚动，保证所有按钮都够得着
-              overflowX: isMobile ? 'auto' : 'visible',
-              WebkitOverflowScrolling: 'touch',
-            }}>
-              {/* 隐藏他人会话 —— 仅管理员可见（普通用户本来就只看得到自己的） */}
-              {isAdmin && (
-                <button
-                  className="view-pill"
-                  onClick={toggleHideOthers}
-                  title={hideOthers
-                    ? t('dashboard.hideOthersOnTitle')
-                    : t('dashboard.hideOthersOffTitle')}
-                  style={{
-                    ...pillStyle(T, hideOthers),
-                    padding: isMobile ? '3px 8px' : '3px 12px',
-                    fontSize: T.fontCaption,
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
-                    display: 'inline-flex', alignItems: 'center', gap: '5px',
-                  }}
-                >
-                  <Icon name={hideOthers ? 'eye-off' : 'users'} size={13} />
-                  {t(hideOthers ? 'dashboard.onlyMine' : 'dashboard.allSessions')}
-                </button>
-              )}
-              <button
-                className="view-pill"
-                onClick={() => setSoundEnabled(!soundOn)}
-                title={soundOn
-                  ? t('dashboard.soundOnTitle')
-                  : t('dashboard.soundOffTitle')}
-                style={{
-                  background: 'none',
-                  border: `1px solid transparent`,
-                  color: T.textMuted,
-                  borderRadius: T.radiusPill,
-                  cursor: 'pointer',
-                  ...ICON_BUTTON_BOX,
-                  transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-                  marginRight: '2px',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-              >
-                <Icon name={soundOn ? 'bell' : 'bell-off'} />
-              </button>
-              <button
-                className="view-pill"
-                onClick={onToggleTheme}
-                title={t(isDark ? 'dashboard.toLight' : 'dashboard.toDark')}
-                style={{
-                  background: 'none',
-                  border: `1px solid transparent`,
-                  color: T.textMuted,
-                  borderRadius: T.radiusPill,
-                  cursor: 'pointer',
-                  ...ICON_BUTTON_BOX,
-                  transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-                  marginRight: '2px',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-              >
-                <Icon name={isDark ? 'sun' : 'moon'} />
-              </button>
-              {/* 文档开关 + 视图切换：桌面在侧栏顶部（见上面的侧栏），窄窗口留在这一排 */}
-              {isMobile && <ViewSwitcher layout="bar" {...viewSwitcher} />}
-            </div>
-          </div>
+            <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile={isMobile} onRefresh={refreshQuota}
+              onHideBar={isMobile ? undefined : () => notify(t('quota.barHiddenNotice'))}/>
+            {/* 文档开关 + 视图切换：桌面在侧栏顶部（见上面的侧栏），窄窗口留在这一排；放不下时横向滚动 */}
+            {isMobile && <div style={{ flex: '1 1 0', minWidth: 0, overflowX: 'auto' }}><ViewSwitcher layout="bar" {...viewSwitcher} /></div>}
+          </div>}
 
           <QuestionStack
             questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
@@ -1262,7 +1137,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             token={token}
             profile={profile || { username }}
             onProfileSaved={setProfile}
-            onChangePassword={() => { setShowSettings(false); setShowPasswordModal(true); }}
+            onChangePassword={leaveSettings(setShowPasswordModal)}
+            onLogout={() => setConfirming({
+              title: t('dashboard.logout'), message: t('dashboard.logoutConfirm'), confirmLabel: t('dashboard.logout'), onConfirm: onLogout,
+            })}
+            admin={isAdmin ? {
+              showsOthers: !hideOthers, onToggleOthers: toggleHideOthers,
+              onAddUser: leaveSettings(setShowAddUser), onMachines: leaveSettings(setShowMachines),
+            } : undefined}
             machines={machines}
             loads={machineLoad} isDark={isDark} onToggleTheme={onToggleTheme}
             publicHttpsOrigin={publicHttpsOrigin}

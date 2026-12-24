@@ -50,7 +50,7 @@ try {
     const compact = sidebar.classList.contains('sidebar-compact');
     const failures: string[] = [];
     const views = one('.view-pill').parentElement!;
-    const toolbar = one('.sidebar-btn').parentElement!;
+    const toolbar = one('.sidebar-create-actions');
     const tabs = one('.tab-btn').parentElement!;
     const checkRow = (row: Element, singleLine = true) => {
       const children = Array.from(row.children).filter(e => e.getClientRects().length);
@@ -111,14 +111,6 @@ try {
     if (phase === 'after') {
       const measured = await page.evaluate(`(${layout.toString()})()`);
       assert.deepEqual(measured, {width, failures:[]});
-      if (width < 240) {
-        await page.clickEl('[popovertarget="sidebar-more"]');
-        assert.equal(await page.evaluate("document.querySelectorAll('#sidebar-more:popover-open button').length"), 4);
-        await page.s('Input.dispatchKeyEvent', {type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-        await page.s('Input.dispatchKeyEvent', {type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-        await wait("!document.querySelector(':popover-open')");
-        await page.evaluate('document.activeElement.blur()');
-      }
     }
     await page.shot(path.join(output, `${phase}-${width}.png`), {clip:{x:0,y:0,width,height:850}});
   }
@@ -142,9 +134,6 @@ try {
       await page.goto(base);
       await wait("!!document.querySelector('.sess-name') && document.querySelector('.tab-btn').title.startsWith('Sessions')");
       assert.deepEqual(await page.evaluate(`(${layout.toString()})()`), {width:196, failures:[]});
-      await page.clickEl('[popovertarget="sidebar-more"]');
-      await page.clickEl('#sidebar-more button:has([data-icon="key"])');
-      await wait("!!document.querySelector('input[type=password]') && !document.querySelector(':popover-open')");
     } finally { await setLanguage('zh-CN'); }
   }
 } finally { await browser.close(); }

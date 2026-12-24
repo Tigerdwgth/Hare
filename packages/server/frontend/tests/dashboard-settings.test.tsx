@@ -12,6 +12,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import App from '../src/App.jsx';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { openSettings as openSection } from './support/settings';
 import { $, $$, must } from './support/dom';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -103,13 +104,15 @@ describe('窄窗口：从侧栏抽屉打开设置', () => {
     expect(overlay()).toBeUndefined();
   });
 
-  test.each([['添加用户', '添加用户'], ['开发机', '开发机']])('「%s」同样收起抽屉，对话框盖在抽屉（1000）和它的按钮（1001）上面、确认框（1100）下面', async (label, title) => {
+  test.each([['添加用户', '添加用户'], ['管理开发机', '开发机']])('「%s」从设置里打开：设置和抽屉都收起，对话框盖在抽屉（1000）和它的按钮（1001）上面、确认框（1100）下面', async (label, title) => {
     window.innerWidth = 600;
     await boot('admin');
     await click(must(host.querySelector<HTMLElement>('button[aria-label="打开侧栏"]'), '打开侧栏按钮'));
     const drawer = must($(host, 'button[aria-label="设置"]').closest<HTMLElement>('div[style*="position: fixed"]'), '侧栏抽屉');
-    await click($(drawer, `button[aria-label="${label}"]`));
+    const settings = await openSection(host, '管理');
+    await click(must($$(settings, 'button').find(b => b.textContent === label), label));
     await act(() => vi.dynamicImportSettled());
+    expect(settingsDialog()).toBeNull();
     expect(drawer.style.transform).toBe('translateX(-100%)');
     const dialog = $(host, `[role="dialog"][aria-label="${title}"]`);
     const layer = Number(must(dialog.closest<HTMLElement>('[style*="z-index"]'), '对话框的外壳').style.zIndex);

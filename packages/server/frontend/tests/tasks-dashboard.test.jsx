@@ -9,6 +9,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
 import { FakeWebSocket, confirmDialogButton, installDashboardHost } from './support/dashboard-harness.js';
+import { openSettings } from './support/settings';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -243,7 +244,7 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
       ws().emit({ type: 'migrations', migrations: [] });
       ws().emit({ type: 'machine_list', machines: machinesNew(), rebalanceSuggestions: [{ machineId: 'mA', sessionId: 'api', to: 'mB' }] });
     });
-    await openLazy(host.querySelector('button[aria-label="开发机"]'));
+    await openLazy(buttons(await openSettings(host, '管理')).find(b => b.textContent === '管理开发机'));
     const machines = host.querySelector('[role="dialog"][aria-label="开发机"]');
     await openLazy(machines.querySelector('[aria-label="再均衡建议"] button'));
     const layer = el => Number(el.closest('[style*="z-index"]').style.zIndex);
@@ -266,7 +267,7 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     expect(account.querySelector('#profile-nickname').placeholder).toBe('alice');
     expect(account.textContent).toContain('登录账号 alice');
     // 界面语言、主题、强调色在「外观」页签（docs/appearance.md），账号页签只剩资料与密码
-    expect(buttons(account).map(b => b.textContent)).toEqual(['点击选择图片，或拖进来', '恢复默认头像', '保存', '修改密码']);
+    expect(buttons(account).map(b => b.textContent)).toEqual(['点击选择图片，或拖进来', '恢复默认头像', '保存', '修改密码', '退出登录']);
     await click(settingsTab('外观'));
     expect(settings.querySelector('[aria-label="外观"] [data-locale="en"]')).toBeTruthy();
     await click(settingsTab('账号'));
