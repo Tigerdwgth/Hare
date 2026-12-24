@@ -451,7 +451,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   // ── 终端上方的标签（SessionTabStrip.tsx）──────────────────
   function selectTab(term) {
-    if (docsPanel.expanded) docsPanel.toggleExpanded();   // 文档铺满时终端在它下面：回到并排
+    // 切过去之后文档会铺满、盖住终端：回到并排。看的是要去的那个会话：每个会话各记开没开
+    if (docsPanel.expanded && docsPanel.isOpen(docsScope(term))) docsPanel.toggleExpanded();
     openTerminal(term.machineId, term.sessionId, term.command, term.cwd);
   }
   function closeTabs(terms, keep) {
@@ -477,8 +478,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 终端直连（direct-terminal.ts）：relay 会签票时才试；开发机开没开看 machine_list 里的 direct
   const directEnabled = Array.isArray(relayFeatures) && relayFeatures.includes(DIRECT_FEATURE);
   const panelScope = activeTerminal ? sessionKey(activeTerminal.machineId, activeTerminal.sessionId) : NO_SESSION;
-  const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout(
-    !activeTerminal ? NO_SESSION : showEnabled ? JSON.stringify([username,activeTerminal.machineId,activeTerminal.sessionId]) : '');
+  const docsScope = term => showEnabled ? JSON.stringify([username, term.machineId, term.sessionId]) : '';
+  const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout(activeTerminal ? docsScope(activeTerminal) : NO_SESSION);
   const docsAvailable = !!activeTerminal || !!docTabs.groups[NO_SESSION]?.tabs.length;
   // 只在终端视图里显示；窄屏放不下并排，直接铺满
   const docsShown = docsPanel.open && viewMode === 'terminal' && docsAvailable;

@@ -264,3 +264,58 @@ describe('标签条', () => {
     expect(document.querySelector('[role=dialog]')).not.toBeNull();
   });
 });
+
+describe('文档面板铺满整宽时切标签', () => {
+  const PANEL = 'hare-docs-panel';
+  const shell = () => host.querySelector('[data-docs-shell]')?.getAttribute('data-docs-shell');
+  const expandedSaved = () => JSON.parse(localStorage.getItem(PANEL)!).expanded;
+  /** open：没单独开关过的会话开不开；sessions：单独开关过的 */
+  async function start(open: boolean, sessions: Record<string, boolean> = {}) {
+    localStorage.setItem('sessionTabsPosition', 'top');
+    localStorage.setItem(PANEL, JSON.stringify({ open, expanded: true, width: 520 }));
+    sessionStorage.setItem('hare-show-panels', JSON.stringify(Object.fromEntries(
+      Object.entries(sessions).map(([id, shown]) => [JSON.stringify(['alice', 'workbox', id]), shown]))));
+    await boot();
+    await emit({ type: 'whoami', role: 'user', username: 'alice', features: ['show/1'] });
+    // 从侧栏打开的不改铺满：先摆成「正看着 one」
+    await click($(host, 'button[title="展开侧边栏"]'));
+    await click(must($$(host, '.sess-name').find(el => el.textContent === 'one'), 'one'));
+  }
+  beforeEach(() => { localStorage.setItem('sidebar-collapsed', 'true'); });
+  afterEach(() => sessionStorage.clear());
+
+  test('要去的会话开着文档、会盖住终端：回到并排', async () => {
+    await start(true);
+    expect(shell()).toBe('expanded');
+    await click(tab('two'));
+    expect(shell()).toBe('side');
+    expect(expandedSaved()).toBe(false);
+  });
+
+  test('文档在要去的会话里收着、盖不住终端：记住的「铺满」不动', async () => {
+    await start(false);
+    expect(shell()).toBeUndefined();
+    await click(tab('two'));
+    await click(tab('one'));
+    expect(shell()).toBeUndefined();
+    expect(expandedSaved()).toBe(true);
+  });
+
+  test('每个会话各记开没开：看的是要去的那个，不是正看着的', async () => {
+    await start(false, { one: true });
+    expect(shell()).toBe('expanded');
+    await click(tab('two'));
+    expect(shell()).toBeUndefined();
+    expect(expandedSaved()).toBe(true);
+    await click(tab('one'));
+    expect(shell()).toBe('side');
+  });
+
+  test('正看着用量，点标签回到终端：文档也不盖住它', async () => {
+    await start(true);
+    await click($(host, 'button[aria-label="用量"]'));
+    expect(shell()).toBeUndefined();
+    await click(tab('one'));
+    expect(shell()).toBe('side');
+  });
+});
