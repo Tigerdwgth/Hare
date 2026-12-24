@@ -158,7 +158,7 @@ jobs:
       # 门禁就形同虚设。固定版本、从官方二进制装（不用会自动升级的装法），并核对 sha256。
       - *install-zmx
 
-      # 根测试跨三个 workspace。项目面板的 Chromium 用例会用 Vite 构建临时前端，
+      # 根测试跨三个 workspace。Chromium 用例共用一份 Vite 构建的临时前端（tests/run.mts），
       # packages/server 的 feishu-live.test.mts 用前端真实的 Markdown 渲染（react-markdown + jsdom）对照飞书官方导出，
       # 所以前端依赖完整安装；服务端只需 bcryptjs 等运行时依赖。
       - name: 安装依赖（根 + server + frontend）
@@ -173,7 +173,7 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run typecheck
 
-      # 两处的 npm test 都是 node --test --test-timeout=… "tests/*.test.js" "tests/*.test.mts"
+      # 两处的 npm test 都是 node --test --test-timeout=… "tests/*.test.js" "tests/*.test.mts"（根目录的经 tests/run.mts 启动）
       # runner 本身是 systemd 服务，测试进程的环境里带着 INVOCATION_ID：daemon 判断「是不是被托管拉起」不能只看它（lib/daemon.js
       # shouldRunForeground，2026-11-30 tests/install-e2e.test.mts 的 hare join 因此等了一个半小时）
       - name: 测试（根目录：daemon / CLI / hooks / 端到端）
