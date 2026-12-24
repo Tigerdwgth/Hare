@@ -116,7 +116,14 @@ function activateRow(e) {
 // inline 文本编辑（重命名会话/文件夹共用）。onSubmit / onBlur 的第二个参数是预填的文字：没改过就不该发改名。
 function EditableText({ value, onSubmit, onCancel, onBlur = undefined, ariaLabel = undefined, T }) {
   const ref = useRef(null);
-  useEffect(() => { if (ref.current) { ref.current.focus(); ref.current.select(); } }, []);
+  const byKey = useRef(false);
+  // 用回车 / Esc 结束的，焦点交还这一行的名字（新建文件夹没有这一行，还给打开它的按钮）；点到别处结束的不抢焦点
+  useEffect(() => {
+    const opener = document.activeElement, row = ref.current.closest('.sess-item, .folder-row');
+    ref.current.focus();
+    ref.current.select();
+    return () => { if (byKey.current) (row?.querySelector('.sess-name, .folder-name') ?? opener).focus({ preventScroll: true }); };
+  }, []);
   return (
     <input
       ref={ref}
@@ -126,6 +133,7 @@ function EditableText({ value, onSubmit, onCancel, onBlur = undefined, ariaLabel
       onMouseDown={e => e.stopPropagation()}
       onKeyDown={e => {
         if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        byKey.current = e.key === 'Enter' || e.key === 'Escape';
         if (e.key === 'Enter') { e.preventDefault(); onSubmit(e.currentTarget.value, e.currentTarget.defaultValue); }
         else if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
       }}

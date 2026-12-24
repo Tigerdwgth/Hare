@@ -250,7 +250,7 @@ describe('migration in English', () => {
     expect($(host, '[data-machine="laptop-a"]').title).toContain('claude is not installed');
     expect(host.textContent).not.toMatch(CJK);
 
-    reply(machines.map(({ reasonCodes, blockerCodes, ...old }) => old));
+    reply(machines.map(c => ({ ...c, reasonCodes: undefined, blockerCodes: undefined })));
     expect($(host, '[data-machine="laptop-a"] .migrate-candidate-blockers').textContent).toBe('没装 claude');
   });
 

@@ -1,8 +1,8 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTheme } from './theme';
 import { shortMachineId } from './machine-name';
 import {
-  TASK_COLUMNS, groupTasksByColumn, filterTasks, filterOptions, canMoveTask, moveTargets, isWaitingForWorker,
+  TASK_COLUMNS, TASK_STATUS_LABEL, groupTasksByColumn, filterTasks, filterOptions, canMoveTask, moveTargets, isWaitingForWorker,
   formatSince, eventSummary,
 } from './tasks';
 import { PriorityTag, SessionChip } from './TaskParts';
@@ -12,6 +12,7 @@ import TaskCreateForm from './TaskCreateForm';
 import OrchestrationTree from './OrchestrationTree';
 import FanoutForm from './FanoutForm';
 import { closeOnEscape } from './useDialogFocus';
+import { useReturnFocus } from './useReturnFocus';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 
@@ -87,7 +88,7 @@ function Column({ column, list, canceled, draggedTask, onDropTask, children }) {
   const legal = !!draggedTask && canMoveTask(draggedTask, column.status);
   return (
     <section
-      aria-label={column.label}
+      aria-label={TASK_STATUS_LABEL[column.status]}
       data-column={column.status}
       onDragOver={(e) => { if (legal) { e.preventDefault(); setOver(true); } }}
       onDragLeave={() => setOver(false)}
@@ -100,7 +101,7 @@ function Column({ column, list, canceled, draggedTask, onDropTask, children }) {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 10px', borderBottom: `1px solid ${T.border}` }}>
-        <span style={{ fontSize: T.fontCaption, fontWeight: 700, color: T.textPrimary }}>{column.label}</span>
+        <span style={{ fontSize: T.fontCaption, fontWeight: 700, color: T.textPrimary }}>{TASK_STATUS_LABEL[column.status]}</span>
         <span className="column-count" style={{ fontSize: T.fontCaption, color: T.textMuted }}>{list.length}</span>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '8px' }}>
@@ -124,8 +125,8 @@ function AssignToSessionDialog({ target, tasks, onCreate, onClose }) {
   const T = useTheme();
   const t = useT();
   const todo = useMemo(() => groupTasksByColumn(tasks.list).todo, [tasks.list]);
-  const ref = useRef(null);
-  useEffect(() => { ref.current.focus({ preventScroll: true }); }, []);
+  const ref = useReturnFocus();
+  useEffect(() => { ref.current.focus({ preventScroll: true }); }, [ref]);
   return (
     <div ref={ref} tabIndex={-1} onKeyDown={closeOnEscape(onClose)} role="dialog" aria-label={t('tasks.assignDialogLabel')} style={{
       outline: 'none',

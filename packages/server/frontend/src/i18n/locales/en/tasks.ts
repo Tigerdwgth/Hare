@@ -22,6 +22,7 @@ const en: DomainShape<typeof zh> = {
   toggleChildren: "Expand or collapse subtasks of {id}",
   childrenDone: "{done}/{total} complete",
   elapsed: "Elapsed {time}",
+  createdAgo: "Created {when}",
   blockedBy: "Waiting for {ids}",
   latestReport: "Latest report: {report}",
   parentTask: "Parent task",

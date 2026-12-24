@@ -102,7 +102,7 @@ function TaskRow({ task, tasks, now, onOpen }) {
   );
 }
 
-function TaskDetail({ task, tasks, username, activeSessions, now, onBack, onEdit, onOpenSession }) {
+function TaskDetail({ task, tasks, username, activeSessions, now, onBack, onEdit, onOpenSession, onClose }) {
   const T = useTheme();
   const t = useT();
   useTaskHistory(task, tasks.getTask);
@@ -110,13 +110,14 @@ function TaskDetail({ task, tasks, username, activeSessions, now, onBack, onEdit
   const req = requirementsText(task.requirements);
   return (
     <div role="dialog" aria-label={t('mobile.taskAria', { id: task.id })} style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '0 8px 8px', borderBottom: `1px solid ${T.border}` }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px', borderBottom: `1px solid ${T.border}` }}>
         <button type="button" aria-label={t('mobile.backToTaskList')} onClick={onBack} style={{ minWidth: '44px', minHeight: '44px', background: 'none', border: 'none', color: T.textSecondary, fontSize: '1.2rem' }}>‹</button>
         <span style={{ fontFamily: T.fontMono, color: T.textMuted, fontSize: '0.8rem' }}>{task.id}</span>
         <PriorityTag priority={task.priority} />
         <span className="task-status" style={{ fontSize: T.fontCaption, color: T.accent }}>{TASK_STATUS_LABEL[task.status]}</span>
         <span style={{ flex: 1 }} />
         <button type="button" onClick={onEdit} style={{ ...sheetBtn(T), minWidth: '64px' }}>{t('common.edit')}</button>
+        <CloseButton onClose={onClose} />
       </div>
       <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
         <div style={{ fontSize: '0.95rem', fontWeight: 700, wordBreak: 'break-word' }}>{task.title}</div>
@@ -143,6 +144,17 @@ function TaskDetail({ task, tasks, username, activeSessions, now, onBack, onEdit
   );
 }
 
+/** 详情页自己那一行标题里的关闭：关掉整个看板（退回列表是左边的 ‹）。 */
+function CloseButton({ onClose }) {
+  const T = useTheme();
+  const t = useT();
+  return (
+    <button type="button" aria-label={t('common.close')} onClick={onClose} style={{ minWidth: '44px', minHeight: '44px', padding: 0, display: 'grid', placeItems: 'center', background: 'none', border: 'none', color: T.textSecondary }}>
+      <Icon name="close" size={18} />
+    </button>
+  );
+}
+
 /** 会话 ⋯「派任务给它…」：挑一个待办任务派过去，或新建一个直接派给它（桌面 AssignToSessionDialog 的手机版）。 */
 function AssignToSession({ target, tasks, onCreate, onClose }) {
   const T = useTheme();
@@ -150,7 +162,7 @@ function AssignToSession({ target, tasks, onCreate, onClose }) {
   const todo = useMemo(() => groupTasksByColumn(tasks.list).todo, [tasks.list]);
   return (
     <div role="dialog" aria-label={t('mobile.assignToSessionAria')} style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '0 8px 8px', borderBottom: `1px solid ${T.border}` }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px', borderBottom: `1px solid ${T.border}` }}>
         <button type="button" aria-label={t('mobile.backToTaskList')} onClick={onClose} style={{ minWidth: '44px', minHeight: '44px', background: 'none', border: 'none', color: T.textSecondary, fontSize: '1.2rem' }}>‹</button>
         <span style={{ flex: 1, minWidth: 0, fontSize: '0.9rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('mobile.assignToTitle', { session: tasks.sessionLabel(target) })}</span>
       </div>
@@ -227,7 +239,7 @@ export default function MobileTasksSheet({ tasks, username, activeSessions, onCl
     content = (
       <TaskDetail
         key={task.id} task={task} tasks={tasks} username={username} activeSessions={activeSessions} now={now}
-        onBack={() => setOpenId(null)} onEdit={() => setEditing(true)} onOpenSession={onOpenSession}
+        onBack={() => setOpenId(null)} onEdit={() => setEditing(true)} onOpenSession={onOpenSession} onClose={onClose}
       />
     );
   } else if (tree) {
@@ -248,9 +260,10 @@ export default function MobileTasksSheet({ tasks, username, activeSessions, onCl
     );
   }
 
+  // 二级页各有自己的一行标题和退出按钮，面板那一行就不再画
   const onList = !creating && !assignTarget && !task;
   return (
-    <MobileSheetShell title={onList ? t('mobile.taskBoard') : null} subtitle={onList ? t('mobile.taskCount', { count: tasks.list.length }) : null} onClose={onClose}>
+    <MobileSheetShell title={onList ? t('mobile.taskBoard') : null} subtitle={onList ? t('mobile.taskCount', { count: tasks.list.length }) : null} closeButton={onList} onClose={onClose}>
       {onList && (
         <div style={{ padding: '0 14px 8px', flexShrink: 0, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
           <button type="button" onClick={() => setCreating({})} style={{ ...sheetBtn(T, 'accent'), ...PLUS_ROW }}><Icon name="plus" size={16} />{t('mobile.newTask')}</button>

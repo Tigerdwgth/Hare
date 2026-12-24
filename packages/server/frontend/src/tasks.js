@@ -30,12 +30,9 @@ export function codedErrorText(base, error) {
   return base || detail || t('tasks.errorUnknown');
 }
 
-/** 看板的四列。已取消的不单独成列，折叠在 Done 下面。 */
+/** 看板的四列，列名就是状态名（TASK_STATUS_LABEL）。已取消的不单独成列，折叠在「完成」下面。 */
 export const TASK_COLUMNS = [
-  { status: 'todo', label: 'Todo' },
-  { status: 'in_progress', label: 'In progress' },
-  { status: 'in_review', label: 'In review' },
-  { status: 'done', label: 'Done' },
+  { status: 'todo' }, { status: 'in_progress' }, { status: 'in_review' }, { status: 'done' },
 ];
 
 /** 状态名（读时按当前语言取词；手机看板等直接按状态下标取）。 */

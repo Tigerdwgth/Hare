@@ -186,6 +186,10 @@ test('task tree expands across columns and opens a focused orchestration with re
   const tree = host.querySelector('[aria-label="任务树"]');
   expect(tree.textContent).toContain('Package ready');
   expect(tree.textContent).toContain('等待 T-2');
+  // 还没开始的只说什么时候建的，不算耗时
+  expect(host.querySelector('[data-tree-task="T-3"]').textContent).toMatch(/创建/);
+  expect(host.querySelector('[data-tree-task="T-3"]').textContent).not.toContain('耗时');
+  expect(host.querySelector('[data-tree-task="T-2"]').textContent).toContain('耗时');
   await click(byText('查看编排', tree));
   expect(host.querySelector('[aria-label="编排详情"]').textContent).toContain('协调者');
   await click(host.querySelector('[data-tree-task="T-2"] button[data-open-task]'));
@@ -301,6 +305,7 @@ describe('看板', () => {
     expect(board().parentElement.style.position).toBe('absolute');
 
     expect(columnIds('todo')).toEqual(['T-1']);
+    expect(['todo', 'in_progress', 'in_review', 'done'].map(status => column(status).getAttribute('aria-label'))).toEqual(['待办', '进行中', '待审', '完成']);
     expect(columnIds('in_progress')).toEqual(['T-2']);
     expect(columnIds('in_review')).toEqual(['T-3']);
     expect(columnIds('done')).toEqual(['T-4']);

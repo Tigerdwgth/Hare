@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
+import { Icon } from './icons';
 import { sessionKey } from './session-key';
 import { assignableSessions, isTerminalStatus, TASK_TITLE_MAX, TASK_BODY_MAX } from './tasks';
 import { taskFormStyles } from './task-ui';
 import { closeOnEscape } from './useDialogFocus';
+import { useReturnFocus } from './useReturnFocus';
 import type { BoardTask, SessionRef } from './OrchestrationTree';
 
 interface Row { key: string; title: string; body: string; target: string; blockedBy: string[]; review: boolean }
@@ -19,8 +21,8 @@ export default function FanoutForm({ tasks, activeSessions, large = false, onClo
   const t = useT();
   const T = useTheme();
   const sequence = useRef(1);
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => { form.current!.focus({ preventScroll: true }); }, []);
+  const form = useReturnFocus<HTMLFormElement>();
+  useEffect(() => { form.current!.focus({ preventScroll: true }); }, [form]);
   const [parentId, setParent] = useState('');
   const [title, setTitle] = useState('');
   const [rows, setRows] = useState<Row[]>([row(1)]);
@@ -46,12 +48,16 @@ export default function FanoutForm({ tasks, activeSessions, large = false, onClo
     })) setSending(true);
   }
 
-  return <form ref={form} tabIndex={-1} onKeyDown={closeOnEscape(onClose)} onSubmit={submit} role="dialog" aria-label={t('tasks.fanout')} style={{ outline: 'none', display: 'grid', gap: 9, padding: 14,
+  return <form ref={form} tabIndex={-1} onKeyDown={closeOnEscape(onClose)} onSubmit={submit} role="dialog" aria-label={t('tasks.fanout')} style={{ outline: 'none', display: 'grid', gap: 9, padding: large ? '8px 14px 14px' : 14,
     color: T.textPrimary, background: T.bgPanel, overflowY: 'auto', minHeight: 0,
     ...(!large && { position: 'absolute', top: 44, left: '50%', transform: 'translateX(-50%)', zIndex: 41,
       width: 'min(520px, calc(100% - 24px))', maxHeight: 'calc(100% - 56px)', borderRadius: T.radiusMd, border: `1px solid ${T.border}`,
       background: T.material, backdropFilter: 'blur(16px)', boxShadow: T.shadow }) }}>
-    <strong>{t('tasks.fanout')}</strong>
+    <div style={{ display: 'flex', alignItems: 'center' }}>
+      <strong style={{ flex: 1 }}>{t('tasks.fanout')}</strong>
+      {large && <button type="button" aria-label={t('common.close')} onClick={onClose}
+        style={{ background: 'none', border: 0, color: T.textMuted, display: 'grid', placeItems: 'center', minWidth: 44, minHeight: 44 }}><Icon name="close" size={18} /></button>}
+    </div>
     <label style={label}>{t('tasks.parentTask')}
       <select style={input} value={parentId} onChange={e => setParent(e.target.value)}>
         <option value="">{t('tasks.newParent')}</option>
