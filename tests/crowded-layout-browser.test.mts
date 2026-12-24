@@ -25,7 +25,7 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
   let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>, browser: Browser, folderId: string;
 
   before(async () => {
-    relay = await taskRelay.startTaskRelay({ users: [['alice', 'password', 'admin']], machines: ['workbox', LONG_MACHINE] });
+    relay = await taskRelay.startTaskRelay({ users: [['alice', 'password', 'admin']], machines: ['workbox', LONG_MACHINE, 'laptop-a'] });
     cleanup.defer(() => relay.stop());
     await serveFrontend(relay.server, relay.dataDir);
     const machine = await relay.machine('workbox', [taskRelay.S('shop-api'), taskRelay.S('deploy', { phase: 'waiting' })],
@@ -315,5 +315,29 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     await terminal.waitForEl('[data-terminal-composer][aria-disabled]');
     assert.deepEqual(await cut(terminal, '[data-terminal-composer]'), []);
     await terminal.close();
+  });
+
+  test('session names: whole when the row has room, otherwise only the start gives way', async t => {
+    const short = ['a', 'ab', 'test', '测试', '测试用例', 'ios-app', 'api-测试', 'fix-WWWWWWWW'], long = ['long-session-name-that-ends-in-WWWWWWWW', '把结算页面的合计金额重新核对一遍并且补上回归测试'];
+    const laptop = await relay.machine('laptop-a', [...short, ...long].map(name => taskRelay.S(name)));
+    t.after(() => laptop.terminate());
+    const inner = createFolder('alice', 'Payments', folderId)!.id;
+    for (const name of [...short, ...long]) relay.owners.setOwner('laptop-a', name, 'alice');
+    for (const name of long) assignSession('alice', 'laptop-a', name, inner);
+    for (const [pathname, width] of [['/m', 390], ['/m', 320], ['/', 1300]] as const) {
+      const page = await open(pathname, width, 844, t.signal, { 'sidebar-width': '200' });
+      const names = () => page.evaluate(`[...document.querySelectorAll('.sess-name')].map(e => {
+        const [head, tail] = e.firstElementChild.children;
+        return { name: e.textContent, head: head.scrollWidth > head.clientWidth, tail: tail.scrollWidth > tail.clientWidth,
+          start: head.clientWidth, over: tail.getBoundingClientRect().right > e.getBoundingClientRect().right + 1 }; })`) as Promise<{ name: string; head: boolean; tail: boolean; start: number; over: boolean }[]>;
+      await t.waitFor(async () => {
+        const shown = (await names()).map(row => row.name);
+        assert.deepEqual([...short, ...long, LONG_NAME].filter(name => !shown.includes(name)), []);
+      }, { timeout: 10_000 });
+      const rows = await names(), of = (list: string[]) => rows.filter(row => list.includes(row.name));
+      assert.deepEqual(of(short).filter(row => row.head || row.tail || row.over), [], `${pathname} at ${width}px`);
+      assert.deepEqual(of(long).filter(row => !row.head || row.tail || row.over || row.start < 20), [], `${pathname} at ${width}px`);
+      await page.close();
+    }
   });
 });
