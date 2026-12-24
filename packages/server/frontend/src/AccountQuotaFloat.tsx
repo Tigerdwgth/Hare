@@ -241,7 +241,7 @@ export default function FloatingQuota({ accounts, connected, refreshing, onRefre
       cancel();
       if (Math.abs(e.clientX - dragStart) < 6) return;
       dragged.current = true;
-      const fraction = e.clientX / window.innerWidth;
+      const area = wrapper.current!.getBoundingClientRect(), fraction = (e.clientX - area.left) / area.width;
       const next = fraction < 1/3 ? 'left' : fraction > 2/3 ? 'right' : 'center';
       setPosition(next);
       localStorage.setItem(POSITION_KEY, next);

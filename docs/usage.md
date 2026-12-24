@@ -26,7 +26,7 @@ Run `hare show board/ --title "Usage report"` inside the session to display a ge
 
 ## Account quota / 账号额度
 
-The floating bar on desktop and `/m` shows one remaining percentage per subscription account. It takes the **lowest weekly allowance** across model groups. An account with no weekly window shows its longest window with its name. Open the bar to see every window, including five-hour limits, reset times, the plan and reporting machines. Values older than 15 minutes are marked stale. On desktop you can drag the bar left, center or right. Tab to the bar and press Enter to expand it, or Esc to close.
+The bar at the top of the page, on desktop and `/m`, shows one remaining percentage per subscription account. It takes the **lowest weekly allowance** across model groups. An account with no weekly window shows its longest window with its name. Open the bar to see every window, including five-hour limits, reset times, the plan and reporting machines. Values older than 15 minutes are marked stale. On desktop you can drag the bar left, center or right. Tab to the bar and press Enter to expand it, or Esc to close.
 
 To hide an account, open the bar and click the eye next to it. **Hide bar** shrinks the whole bar to a small icon. Click the icon to check the quotas or bring the bar back. Each browser remembers its own choice, and hidden accounts are still collected.
 

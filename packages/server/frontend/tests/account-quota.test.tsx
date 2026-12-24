@@ -205,7 +205,7 @@ test('opening quota leaves the mounted terminal and its negotiated dimensions in
   const resizeMessages = () => socket().sent.filter((msg: { type: string }) => msg.type === 'terminal_resize' || msg.type === 'open_terminal');
   const dimensions = resizeMessages();
   await push(data());
-  expect(window.getComputedStyle($(host, '.account-quota')).position).toBe('fixed');
+  expect($(host, '.account-quota').parentElement!.className).toBe('dashboard-topbar');
   click($(host, '.quota-strip'));
   expect(getComputedStyle($(host, '.quota-panel')).position).toBe('absolute');
   expect($(host, '.xterm')).toBe(terminal);
@@ -216,8 +216,10 @@ test('desktop drag ends outside the strip and restores its dock after remount; m
   await start();
   await push(data());
   const strip = $(host, '.quota-strip');
+  // The free part of the top bar, which the thirds are counted in
+  $(host, '.account-quota').getBoundingClientRect = () => new DOMRect(240, 0, 600, 32);
   act(() => strip.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 500 })));
-  act(() => document.body.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 15 })));
+  act(() => document.body.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 420 })));
   expect($(host, '.account-quota').dataset.position).toBe('left');
   await push([]); await push(data());
   expect($(host, '.account-quota').dataset.position).toBe('left');

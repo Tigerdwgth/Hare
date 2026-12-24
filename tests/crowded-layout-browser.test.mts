@@ -1,0 +1,151 @@
+// Pages with everything on them at once: five quota accounts, open questions, long names, a lost connection.
+// Checks what gets a tap and which boxes overlap, in real Chrome against a real relay with acted machines.
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { after, before, describe, test, type TestContext } from 'node:test';
+import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
+import { serveFrontend } from './helpers/serve-frontend.mts';
+
+const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+type Browser = Awaited<ReturnType<typeof cdp.launch>>;
+type Page = Awaited<ReturnType<Browser['newPage']>>;
+type Rect = { left: number; top: number; right: number; bottom: number };
+
+const PROMPT = ['Permission needed', '', '  git push origin fix/cart-total', '', '  Do you want to proceed?',
+  '> 1. Yes', '  2. Yes, and don\'t ask again for git push', '  3. No, and tell Claude what to do differently (esc)'].join('\r\n');
+
+describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
+  const cleanup = new FixtureCleanup();
+  let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>, browser: Browser;
+
+  before(async () => {
+    relay = await taskRelay.startTaskRelay({ users: [['alice', 'password', 'admin']], machines: ['workbox'] });
+    cleanup.defer(() => relay.stop());
+    await serveFrontend(relay.server, relay.dataDir);
+    const machine = await relay.machine('workbox', [taskRelay.S('shop-api'), taskRelay.S('deploy', { phase: 'waiting' })],
+      { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'quota/1'] });
+    for (const session of ['shop-api', 'deploy']) relay.owners.setOwner('workbox', session, 'alice');
+    machine.on('message', (data: Buffer) => {
+      const m = JSON.parse(String(data));
+      if (m.type === 'pty_open' || m.type === 'pty_resize') machine.send(JSON.stringify({ type: 'pty_data', sessionId: m.sessionId, browserId: m.browserId,
+        data: Buffer.from('\x1b[2J\x1b[H' + (m.sessionId === 'deploy' ? PROMPT : 'ready')).toString('base64') }));
+    });
+    machine.send(JSON.stringify({ type: 'account_quota', accounts: ['alice', 'bob', 'carol', 'dave', 'erin'].map(name => ({
+      provider: 'claude', accountKey: name, accountLabel: `${name}.with.a.long.name@example.com`, plan: 'Max', fetchedAt: Date.now(),
+      windows: [{ id: 'seven_day', minutes: 10080, label: '', remainingPercent: 60, resetsAt: Date.now() + 1e8 }],
+    })) }));
+    machine.call('shop-api', 'agent_ask', { question: 'Which branch should the pull request target? '.repeat(6), options: ['main', 'develop'], timeoutMs: 600_000 }).catch(() => {});
+    browser = await cdp.launch(['--no-proxy-server']);
+    cleanup.defer(() => browser.close());
+  });
+  after(() => cleanup.close());
+
+  async function open(pathname: string, width: number, height: number, signal: AbortSignal, storage: Record<string, string> = {}): Promise<Page> {
+    const page = await browser.newPage({ width, height, mobile: pathname.startsWith('/m'), scale: 1, isolated: true, signal });
+    const origin = `http://127.0.0.1:${relay.port}`;
+    await page.goto(origin + '/favicon-32.png', 0);
+    await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: relay.jwts.alice, 'hare:locale': 'en', ...storage })}); true`);
+    await page.goto(origin + pathname, 0);
+    await page.waitForEl('.quota-strip');
+    return page;
+  }
+  /** What a tap at the centre of each button hits, for the ones it does not reach */
+  const covered = (page: Page, buttons: string[]) => page.evaluate(`${JSON.stringify(buttons)}.flatMap(selector => {
+    const b = [...document.querySelectorAll(selector)].find(e => e.getClientRects().length);
+    if (!b) return [selector + ' is missing'];
+    const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return b.contains(hit) ? [] : [selector + ' is under ' + (hit ? hit.outerHTML.slice(0, 80) : 'nothing')];
+  })`) as Promise<string[]>;
+  /** Every one of these buttons gets the tap at its centre, once the page has settled */
+  const reachable = (t: TestContext, page: Page, buttons: string[], label?: string) =>
+    t.waitFor(async () => assert.deepEqual(await covered(page, buttons), [], label), { timeout: 5000 });
+  const rect = (page: Page, selector: string) => page.evaluate(`(() => {
+    const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })()`) as Promise<Rect>;
+  const button = (name: string) => `button[aria-label=${JSON.stringify(name)}]`;
+  /** Cuts the page off its relay: the banner with "Reconnect now" shows, and no new connection gets through */
+  async function disconnect(page: Page) {
+    await page.s('Network.setBlockedURLs', { urls: ['*/ws*'] });
+    for (const socket of relay.relay.browsers.values()) socket.ws.terminate();
+    await page.waitForEl('.reconnect-banner button');
+  }
+
+  test('phone: the quota bar has its own row, and nothing below or above it is covered', async t => {
+    for (const [width, height] of [[390, 844], [320, 568], [844, 390]]) {
+      const page = await open('/m', width, height, t.signal);
+      const newSession = button('New folder') + ' + button', messages = 'button[aria-label^="Messages"]';
+      await page.waitForEl(newSession);
+      await reachable(t, page, ['.quota-strip', messages, newSession, button('Sessions'), '[data-question-dock] button'], `${width}px`);
+      await page.clickEl(messages);
+      await page.waitForEl(button('Close messages'));
+      await reachable(t, page, [button('Close messages')], `Messages at ${width}px`);
+      await page.clickEl(button('Close messages'));
+      await page.clickEl('.mobile-header-more');
+      await page.clickEl('[role=dialog] button', 'Usage');
+      await page.waitForEl(button('Close'));
+      await reachable(t, page, [button('Close')], `Usage at ${width}px`);
+      await page.clickEl(button('Close'));
+      await disconnect(page);
+      await reachable(t, page, ['.reconnect-banner button', '.quota-strip', '.mobile-header-more'], `disconnected at ${width}px`);
+      await page.close();
+    }
+  });
+
+  test('phone: the icon of a hidden quota bar sits in the header without covering its buttons', async t => {
+    const hidden = { accountQuotaHidden: JSON.stringify({ bar: true, accounts: [] }) };
+    for (const [width, height] of [[390, 844], [844, 390]]) for (const terminal of [false, true]) {
+      const page = await open(terminal ? '/m?open=workbox%3A%3Ashop-api' : '/m', width, height, t.signal, hidden);
+      if (terminal) await page.waitForEl('.xterm-rows');
+      const folded = terminal && width > height;
+      await reachable(t, page, ['.quota-strip', '.mobile-question-count', ...folded ? ['.mobile-landscape-heading'] : ['.mobile-header-more', button('Sessions')]]);
+      const [icon, header] = [await rect(page, '.quota-strip'), await rect(page, '.mobile-header')];
+      assert.ok(icon.top >= header.top - 1 && icon.bottom <= header.bottom, JSON.stringify({ icon, header }));
+      await page.close();
+    }
+  });
+
+  test('desktop: the quota bar stays between the sidebar and the buttons of the top bar', async t => {
+    for (const width of [600, 768, 900, 1024, 1300]) {
+      const page = await open('/', width, 800, t.signal);
+      await page.waitForEl('[data-question-dock] button');
+      const narrow = await page.evaluate(`!!document.querySelector('button[aria-label="Open sidebar"]')`);
+      const top = ['.quota-strip', '.dashboard-topbar .view-pill:nth-of-type(1)', '.dashboard-topbar .view-pill:nth-of-type(2)', '.dashboard-topbar .view-pill:nth-of-type(3)',
+        ...['Docs', 'Terminal', 'Usage', 'Tasks'].map(button), narrow ? button('Open sidebar') : 'button[title="Collapse sidebar"]'];
+      await reachable(t, page, top, `${width}px`);
+      for (const position of ['left', 'center', 'right']) {
+        await page.evaluate(`document.querySelector('.account-quota').dataset.position = '${position}'; true`);
+        await reachable(t, page, top, `${position} at ${width}px`);
+        await page.clickEl('.quota-strip');
+        const panel = await rect(page, '.quota-panel');
+        assert.ok(panel.left >= (narrow ? 0 : 240) && panel.right <= width && panel.bottom <= 800, `panel ${position} at ${width}px: ${JSON.stringify(panel)}`);
+        await page.clickEl('.quota-strip');
+      }
+      await disconnect(page);
+      await reachable(t, page, ['.reconnect-banner button', '.reconnect-banner [role=status]', ...top], `disconnected at ${width}px`);
+      await page.close();
+    }
+  });
+
+  test('phone: a question gives way before the terminal, and the input never covers either', async t => {
+    for (const [width, height] of [[390, 480], [320, 568], [390, 330], [844, 390]]) {
+      const page = await open('/m?open=workbox%3A%3Adeploy', width, height, t.signal);
+      const parts = ['.mobile-terminal-screen .xterm-screen', '.mobile-terminal-composer', '.terminal-permission-answers', '.mobile-terminal-keys'];
+      await page.waitForEl('.terminal-permission-answers.numbered');
+      const layout = async () => {
+        const [screen, composer, answers, keys] = await Promise.all(parts.map(selector => rect(page, selector)));
+        const label = `${width}x${height} ${JSON.stringify({ screen, composer, answers, keys })}`;
+        const boxes = { screen, composer, answers, keys };
+        for (const [a, first] of Object.entries(boxes)) for (const [b, second] of Object.entries(boxes)) if (a < b) {
+          assert.ok(first.right <= second.left || second.right <= first.left || first.bottom <= second.top + 1 || second.bottom <= first.top + 1, `${a} overlaps ${b}: ${label}`);
+        }
+        assert.ok(keys.bottom <= height, label);
+        assert.ok(await page.evaluate(`document.querySelectorAll('.xterm-rows > div').length`) >= 5, label);
+        assert.match(await page.evaluate(`document.querySelector('.xterm-rows').innerText`), /1\. Yes/);
+      };
+      await t.waitFor(layout, { timeout: 5000 });
+      await page.close();
+    }
+  });
+});

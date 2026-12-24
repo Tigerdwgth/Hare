@@ -489,13 +489,14 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   }, [permissionPending, visible, connected]);
 
   return (
+    // As high as its parts need, so that a question above it gives way first (MobileShell); then the answers scroll
     <div style={{
-      flex: 1, minHeight: 0, display: visible ? 'flex' : 'none',
+      flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none',
       flexDirection: 'column', background: T.termBase, overflow: 'hidden',
     }}>
       {machineOffline && <ReconnectBanner machineId={machineId} />}
       {ended && <SessionEndedBanner onClose={() => onClose(machineId, sessionId)} />}
-      <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+      <div className="mobile-terminal-screen">
         <PendingInputNotice state={connected && pendingInput.state === 'queued' ? 'empty' : pendingInput.state} count={pendingInput.count} />
         <div
           ref={containerRef}

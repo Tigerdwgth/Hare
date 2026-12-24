@@ -544,7 +544,7 @@ export default function MobileSessionList({
   const folderHits = found ? found.folderHits : [];
   const matches = found ? found.sessions : null;
   return (
-    <div className="mobile-session-list" style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, background: T.bgPanel }}>
+    <div className="mobile-session-list" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: T.bgPanel }}>
 
 
       <div style={{

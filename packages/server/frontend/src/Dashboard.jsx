@@ -717,7 +717,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         background: T.bgBase, color: T.textPrimary,
         fontFamily: T.fontSans, overflow: 'hidden',
       }}>
-        <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile={isMobile} onRefresh={refreshQuota}/>
         {/* 移动端汉堡按钮 */}
         {isMobile && !mobileMenuOpen && (
           <button onClick={() => setMobileMenuOpen(true)}
@@ -937,21 +936,23 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
           {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
           {/* 顶栏 */}
-          <div style={{
+          <div className="dashboard-topbar" style={{
+            position: 'relative',
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            flexWrap: isMobile ? 'nowrap' : 'wrap',
+            flexWrap: 'wrap',
             // 移动端左侧让出 52px 给固定定位的汉堡按钮，避免内容被盖住
             padding: isMobile ? '6px 8px 6px 52px' : '6px 12px',
             borderBottom: `1px solid ${T.border}`,
             background: T.bgPanel, flexShrink: 0,
             gap: isMobile ? '4px' : '8px',
           }}>
+            <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile={isMobile} onRefresh={refreshQuota}/>
             <div style={{
               display: 'flex', alignItems: 'center',
               justifyContent: isMobile ? 'flex-start' : 'flex-end',
               gap: isMobile ? '2px' : '4px',
               flexWrap: 'nowrap',
-              flex: isMobile ? '1 1 auto' : 'none',
+              flex: isMobile ? '1 1 0' : 'none',
               minWidth: 0,
               marginLeft: isMobile ? 0 : 'auto',
               // 一排放不下时横向滚动，保证所有按钮都够得着
