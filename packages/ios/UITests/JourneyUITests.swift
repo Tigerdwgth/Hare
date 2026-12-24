@@ -6,7 +6,7 @@ final class JourneyUITests: HareUITestCase {
     XCUIDevice.shared.appearance = .light
   }
 
-  func testFromTheFirstStartToTypingAndBackAgain() async throws {
+  func testFromTheFirstStartToTypingAndBackAgain() throws {
     let relay = try LiveRelay.fromEnvironment()
     launch()
     submit(address: "ftp://workbox")
@@ -24,7 +24,7 @@ final class JourneyUITests: HareUITestCase {
     screenshot("keyboard")
     XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY + 1, "the keys are behind the keyboard")
     XCTAssertGreaterThan(send.frame.maxY, keyboard.frame.minY - 120, "room is made for the keyboard once, not twice")
-    try await run(writing: "typed-42", to: "typed.txt", on: relay)
+    try run(writing: "typed-42", to: "typed.txt", on: relay)
 
     assertTheEdgeClosesTheDrawer()
     assertTheScreenTurns()
@@ -32,10 +32,10 @@ final class JourneyUITests: HareUITestCase {
     // The relay goes away while the app is in the background.
     XCUIDevice.shared.press(.home)
     XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience))
-    try await relay.control("/relay/restart")
+    try finish { try await relay.control("/relay/restart") }
     app.activate()
     assertAppears(composer)
-    try await run(writing: "resumed-43", to: "resumed.txt", on: relay)
+    try run(writing: "resumed-43", to: "resumed.txt", on: relay)
 
     XCUIDevice.shared.press(.home)
     XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience))
@@ -43,7 +43,7 @@ final class JourneyUITests: HareUITestCase {
     launch(fresh: false)
     assertAppears(composer)
     XCTAssertFalse(web.secureTextFields.firstMatch.exists)
-    try await run(writing: "again-44", to: "again.txt", on: relay)
+    try run(writing: "again-44", to: "again.txt", on: relay)
     screenshot("after-restart")
   }
 
@@ -122,7 +122,7 @@ final class JourneyUITests: HareUITestCase {
     assertAppears(web.switches["English"])
   }
 
-  func testInChineseAnUnreachableServerIsExplained() async throws {
+  func testInChineseAnUnreachableServerIsExplained() throws {
     let relay = try LiveRelay.fromEnvironment()
     launch(language: "zh-Hans", locale: "zh_CN")
     assertAppears(app.navigationBars["添加服务器"])
@@ -136,12 +136,12 @@ final class JourneyUITests: HareUITestCase {
     submit(address: relay.entryOrigin, replacing: "http://192.0.2.1")
     assertAppears(web.switches["English"])
 
-    try await relay.control("/entry/close")
+    try finish { try await relay.control("/entry/close") }
     app.terminate()
     launch(fresh: false, language: "zh-Hans", locale: "zh_CN")
     let failure = text(startingWith: "打不开 \(relay.entryOrigin)")
     let isExplained = failure.waitForExistence(timeout: patience)
-    try await relay.control("/entry/open")
+    try finish { try await relay.control("/entry/open") }
     XCTAssertTrue(isExplained, app.debugDescription)
     screenshot("unreachable")
     XCTAssertTrue(app.buttons["切换服务器"].exists)

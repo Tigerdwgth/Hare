@@ -52,20 +52,37 @@ class HareUITestCase: XCTestCase {
 
   /// Types a command that writes `text` into a file, sends it, and looks for the file: what the terminal shows is hidden
   /// from the accessibility tree.
-  func run(writing text: String, to file: String, on relay: LiveRelay) async throws {
+  func run(writing text: String, to file: String, on relay: LiveRelay) throws {
     type("echo \(text) > \(file)", into: composer)
     send.tap()
     var content = ""
     for _ in 0..<30 {
-      content = try await relay.projectFile(file)
+      content = try finish { try await relay.projectFile(file) }
       if content.contains(text) { return }
-      try await Task.sleep(for: .seconds(1))
+      Thread.sleep(forTimeInterval: 1)
     }
     screenshot("no-\(file)")
     XCTFail("the session did not run the command: \(content.prefix(200))")
   }
 
   // MARK: Tools
+
+  /// Waits for `work`. An async test would not stop at its first failure.
+  func finish<Value: Sendable>(_ work: @escaping @Sendable () async throws -> Value) throws -> Value {
+    let outcome = Outcome<Value>()
+    let done = expectation(description: "the relay")
+    Task.detached {
+      do { outcome.result = .success(try await work()) } catch { outcome.result = .failure(error) }
+      done.fulfill()
+    }
+    wait(for: [done], timeout: patience)
+    return try XCTUnwrap(outcome.result).get()
+  }
+
+  /// Written once before the wait ends, read after it.
+  private final class Outcome<Value: Sendable>: @unchecked Sendable {
+    var result: Result<Value, any Error>?
+  }
 
   func type(_ text: String, into field: XCUIElement) {
     field.tap()
