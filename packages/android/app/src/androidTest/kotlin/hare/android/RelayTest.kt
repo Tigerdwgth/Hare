@@ -32,7 +32,7 @@ class RelayTest {
     private data class Socket(val url: String, val types: List<String>, val whoami: String?, val closed: Int?)
 
     @Test
-    fun signInAndTheWebSocketReceivesWhoami() = LivePage.open(relay) { live ->
+    fun signInAndTheWebSocketReceivesWhoami() = LivePage.open(relay.origin) { live ->
         live.addDocumentStartScript("record-websocket")
         live.addDocumentStartScript("sign-in")
         live.reopen()

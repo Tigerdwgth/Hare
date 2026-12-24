@@ -16,6 +16,7 @@
 // 切回前台时，在等退避就立刻重连，卡在握手里的换一条重连。续期还在路上时不抢着拿旧票重连，
 // 只把退避放回 1 秒：续完马上连，不用再等完断网时攒下的那 30 秒。
 
+import { flushSync } from 'react-dom';
 import { awaitsReply, replyArrived } from './awaited-replies';
 import { loadHideOthers } from './machine-prefs';
 import { nativeApp } from './native/app';
@@ -128,7 +129,10 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
         stopProbe();
         if (repeated) return;   // 只是答了探测，内容没变：不让整个页面跟着重渲染
       } else if (probe) waitForAnswer(probe.unsent);
-      if (msg && msg.type !== 'pty_data') o.onMessage(msg, mine);
+      // 改名的回执当场重画：行上早就显示新名，等 React 排队重画的话，这一刻点它会按旧名开标签，
+      // 而改标签的更新已经排在前面了，那个标签会一直停在「会话已结束」。
+      if (msg?.type === 'session_renamed') flushSync(() => o.onMessage(msg, mine));
+      else if (msg && msg.type !== 'pty_data') o.onMessage(msg, mine);
     };
     mine.onclose = (event) => {
       if (socket === mine) end(`${event.code} ${event.reason}`, event.code === UNAUTHORIZED);

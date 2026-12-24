@@ -10,8 +10,11 @@
 
 - 填服务器地址，打开 `<地址>/m`，用网页现有的登录页登录。地址开头要写明 `http://` 或 `https://`，下次打开时自动填好。
 - 打不开时显示原因，可以重试或换一个地址；还在连的时候也能直接换。
+- https 的证书不可信（自签、过期、名字不对）时不打开，也不能跳过；原因会写出来。
+- 页面的确认框、提示框和输入框由系统对话框显示。
 - 界面有中英文，跟随系统语言。
 - Android 系统 WebView 低于 120，或缺少安全的消息接口时，停在「请更新 Android System WebView」。
+- iOS 上页面固定原始大小，不能双指放大：不固定的话，选完语言、用户名框自动得到焦点时，WebKit 会把整页放大 5 倍（iOS 26.5 模拟器实测）。
 
 要求 iOS 17 或 Android 10（API 29）以上。
 
@@ -25,7 +28,7 @@
 | `packages/ios` | XcodeGen 工程（`project.yml`）、app、单元测试与界面测试。`Hare.xcodeproj` 由 `./generate.sh` 生成，不进仓库 |
 | `packages/android` | Gradle 工程，单模块 `app/` |
 | `packages/mobile-contract/bridge-v1.json` | 桥的消息名、字段和样例，两端的测试都读它 |
-| `packages/mobile-e2e/serve.mts` | 起一套真 relay、真 daemon 和一个真 zmx 会话给界面测试连；`page/` 是两端测试共用的页面脚本 |
+| `packages/mobile-e2e/serve.mts` | 起一套真 relay、真 daemon 和一个真 zmx 会话给界面测试连；`page/` 是两端测试共用的页面和脚本 |
 | `.github/workflows/mobile.yml` | 编译、测试、产物 |
 
 应用标识每个平台只写一处，自己编译时改这一行：iOS 在 `packages/ios/Config/App.xcconfig` 的 `HARE_BUNDLE_ID`，Android 在
@@ -143,4 +146,4 @@ iOS 没有第三方运行库。XcodeGen 的版本和 sha256 写在 `mobile.yml` 
 - app 处理页面发来的消息：登录票存进系统的安全存储、剪贴板、返回键、切换服务器、状态栏颜色。
 - Android：选图和拍照、后台通知、分享进来、网页进程崩溃后恢复、签名的正式包。
 - iOS：左缘返回、侧载说明、分享扩展、通知。
-- 真机验收：国产系统锁屏过夜、耗电、Wi-Fi 与蜂窝切换、中文输入法、iOS 17 / 18（CI 的模拟器只有 iOS 26）。
+- 真机验收：国产系统锁屏过夜、耗电、Wi-Fi 与蜂窝切换、中文输入法、iOS 上在 `/m` 终端点图片按钮再选「拍照」（模拟器没有相机）、长按图片存进相册、点密码框时软键盘是否弹出（模拟器里没出现）、iOS 17 / 18（CI 的模拟器只有 iOS 26）。

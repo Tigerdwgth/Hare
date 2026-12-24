@@ -9,6 +9,10 @@
     <string name="page_failed_hint">请确认服务器在运行；经 Tailscale 访问时，确认它已打开。</string>
     <string name="page_retry">重试</string>
     <string name="page_change">换一个地址</string>
+    <string name="certificate_untrusted">这台手机不信任服务器的证书，它可能是自签的。</string>
+    <string name="certificate_other_name">服务器的证书是给另一个地址用的。</string>
+    <string name="certificate_date">服务器的证书已过期或还没生效。也请核对这台手机的日期。</string>
+    <string name="certificate_invalid">服务器的证书无效。</string>
     <string name="webview_outdated">请更新 Android System WebView</string>
     <string name="webview_outdated_hint">Hare 需要 %1$d 或更高版本，这台手机上是 %2$s。请在应用商店更新它，再重新打开 Hare。</string>
 </resources>

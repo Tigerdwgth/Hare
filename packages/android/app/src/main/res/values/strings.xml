@@ -11,6 +11,10 @@
     <string name="page_failed_hint">Check that the server is running and that Tailscale is on if you use it.</string>
     <string name="page_retry">Try again</string>
     <string name="page_change">Use another address</string>
+    <string name="certificate_untrusted">This phone does not trust the server\'s certificate. It may be self-signed.</string>
+    <string name="certificate_other_name">The server\'s certificate is for another address.</string>
+    <string name="certificate_date">The server\'s certificate has expired or is not valid yet. Check the date on this phone too.</string>
+    <string name="certificate_invalid">The server\'s certificate is not valid.</string>
     <string name="webview_outdated">Update Android System WebView</string>
     <string name="webview_outdated_hint">Hare needs version %1$d or later. This phone has %2$s. Update it in your app store, then open Hare again.</string>
 </resources>

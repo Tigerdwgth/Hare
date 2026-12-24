@@ -1,17 +1,19 @@
 // packages/mobile-e2e/serve.mts
 // 手机客户端端到端测试的服务端：真 relay + 真 daemon + 一个真 zmx 会话（tests/helpers/daemon-rig.mts），
-// 另起一个「其他来源」的网页，用来证明原生桥不理它。
+// 另起两个网页服务：「其他来源」，用来证明原生桥不理它；「证书不可信」，https，证书现场自签。
 //
 //   node packages/mobile-e2e/serve.mts --state <文件> [--host 127.0.0.1] [--public-host <host>]
 //
 //   --host         relay 监听的本机地址（iOS 模拟器：给 lo0 加好的 100.64.0.10）
-//   --public-host  app 用来访问的主机名，默认同 --host（Android 模拟器：10.0.2.2 就是宿主机的 127.0.0.1）
+//   --public-host  app 用来访问的 IP 地址，默认同 --host（Android 模拟器：10.0.2.2 就是宿主机的 127.0.0.1）
 //   --state        准备好以后把连接信息写进这个文件（只有本人可读：里面有测试账号和预览凭据）
 //
 // 收到 SIGTERM / SIGINT 时结束会话与 daemon、删掉临时目录再退出。端口都由系统分配。
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { parseArgs } from 'node:util';
 import type { AddressInfo } from 'node:net';
@@ -26,6 +28,8 @@ export interface ServeState {
   origin: string;
   /** 同一主机、另一个端口上的网页：对 app 来说是另一个来源。 */
   otherOrigin: string;
+  /** https，证书是自签的。otherOrigin 的 /moved 会跳到这里。 */
+  untrustedOrigin: string;
   username: string;
   password: string;
   machineId: string;
@@ -56,16 +60,35 @@ function probePage(title: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body><h1>${title}</h1>\n${scripts.join('\n')}</body></html>\n`;
 }
 
-async function startOtherOrigin(cleanup: FixtureCleanup): Promise<number> {
-  const page = probePage('Other origin');
-  const server = http.createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page); });
+/** 听一个空闲端口，返回 app 用来访问它的 host:port。 */
+async function listen(server: http.Server | https.Server, cleanup: FixtureCleanup): Promise<string> {
   server.listen(0, host);
   await once(server, 'listening');
   cleanup.defer(() => new Promise<void>((resolve) => {
     server.close(() => resolve());
     server.closeAllConnections();
   }));
-  return (server.address() as AddressInfo).port;
+  return `${publicHost}:${(server.address() as AddressInfo).port}`;
+}
+
+/** /m 是对话框测试页（app 把它当服务器连），/moved 跳到 movedTo，其余地址是试桥的网页。 */
+async function startOtherOrigin(movedTo: string, cleanup: FixtureCleanup): Promise<string> {
+  const probe = probePage('Other origin');
+  const dialogs = fs.readFileSync(path.join(PAGE_DIR, 'dialogs.html'), 'utf8');
+  const server = http.createServer((req, res) => {
+    if (req.url === '/moved') res.writeHead(302, { Location: movedTo }).end();
+    else res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(req.url === '/m' ? dialogs : probe);
+  });
+  return `http://${await listen(server, cleanup)}`;
+}
+
+/** 名字和日期都对，只有签发者不可信。 */
+async function startUntrustedOrigin(dir: string, cleanup: FixtureCleanup): Promise<string> {
+  const [key, cert] = [path.join(dir, 'untrusted-key.pem'), path.join(dir, 'untrusted-cert.pem')];
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1',
+    '-keyout', key, '-out', cert, '-subj', '/CN=workbox', '-addext', `subjectAltName=IP:${publicHost}`], { stdio: 'pipe' });
+  const server = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (_req, res) => { res.end('unexpected'); });
+  return `https://${await listen(server, cleanup)}`;
 }
 
 async function start(cleanup: FixtureCleanup): Promise<ServeState> {
@@ -95,9 +118,11 @@ async function start(cleanup: FixtureCleanup): Promise<ServeState> {
   if (!grant.url) throw new Error(`拿不到预览凭据：${grant.error}`);
 
   const origin = `http://${publicHost}:${rig.relay.port}`;
+  const untrustedOrigin = await startUntrustedOrigin(rig.data, cleanup);
   return {
     origin,
-    otherOrigin: `http://${publicHost}:${await startOtherOrigin(cleanup)}`,
+    otherOrigin: await startOtherOrigin(`${untrustedOrigin}/m`, cleanup),
+    untrustedOrigin,
     ...ACCOUNT,
     machineId: MACHINE,
     sessionId: SESSION,

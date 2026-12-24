@@ -7,6 +7,7 @@ import XCTest
 struct LiveRelay: Decodable {
   let origin: String
   let otherOrigin: String
+  let untrustedOrigin: String
   let username: String
   let password: String
   let previewUrl: String
@@ -23,11 +24,11 @@ final class LivePage {
   let page: ServerPage
   private let window: UIWindow
 
-  /// Starts from a browser that has never seen the relay: these tests share the app's storage with the UI tests.
-  init(_ relay: LiveRelay, in test: XCTestCase) async throws {
+  /// Starts from a browser that has never seen the server: these tests share the app's storage with the UI tests.
+  init(_ address: String, in test: XCTestCase) async throws {
     await Self.forgetWebsites()
     test.addTeardownBlock { await Self.forgetWebsites() }
-    page = ServerPage(origin: try XCTUnwrap(ServerOrigin(address: relay.origin)))
+    page = ServerPage(origin: try XCTUnwrap(ServerOrigin(address: address)))
     let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
     window = UIWindow(windowScene: scene)
     let controller = UIViewController()
