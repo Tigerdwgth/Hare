@@ -20,11 +20,12 @@ type Tag = typeof TAG[keyof typeof TAG];
 const TAKES_LEAD = /^[\t\n\r\x20-\x7e]/;
 
 /**
- * Answers a terminal gives by itself: device attributes, status and cursor position, modes, window size, focus, colours.
+ * Answers a terminal gives by itself: device attributes, status and cursor position, modes, window size, focus, colours,
+ * graphics limits (`CSI ? … S`; without the `?` it is Shift+F4).
  * Every attached terminal gives them, so zmx must pass on only those of the leader: they go as `Input`.
  */
 // eslint-disable-next-line no-control-regex -- terminal replies start with ESC
-const REPLIES = /^(?:\x1b\[(?:[IO]|[?>=]?[\d;]*(?:\$y|[cnRtu]))|\x1b[\]P_][^\x07\x1b]*(?:\x07|\x1b\\))+$/;
+const REPLIES = /^(?:\x1b\[(?:[IO]|[?>=]?[\d;]*(?:\$y|[cnRtu])|\?[\d;]*S)|\x1b[\]P_][^\x07\x1b]*(?:\x07|\x1b\\))+$/;
 
 export interface Size { cols: number; rows: number }
 

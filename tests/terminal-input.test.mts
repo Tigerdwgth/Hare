@@ -101,7 +101,7 @@ test('every key reaches the program while the user\'s own terminal leads the ses
   let shown = '';
   mgr.create('desk', { cols: 48, rows: 38, attachOnly: true, onData: d => { shown += d; } });
   await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
-  for (const key of ['你好', '😀', 'é', '\x1b', '\x1b[A', '\x1bOB', '\x03', '\x7f', '\x1b[200~粘贴\x1b[201~', '\x1b[<64;3;4M', '\r', 'a']) {
+  for (const key of ['你好', '😀', 'é', '\x1b', '\x1b[A', '\x1bOB', '\x03', '\x7f', '\x1b[200~粘贴\x1b[201~', '\x1b[<64;3;4M', '\x1b[1;2S', '\r', 'a']) {
     desk.write('d');
     await t.waitFor(() => assert.ok(app.received().endsWith('d')), { timeout: 3000 });
     app.clear();
@@ -114,7 +114,7 @@ test('every key reaches the program while the user\'s own terminal leads the ses
   desk.write('d');
   await t.waitFor(() => assert.ok(app.received().endsWith('d')), { timeout: 3000 });
   app.clear();
-  for (const reply of ['\x1b[?62;4c', '\x1b[>0;276;0c', '\x1b[3;1R', '\x1b]11;rgb:0000/0000/0000\x1b\\', '\x1b[I', '\x1b[O']) mgr.write('desk', reply);
+  for (const reply of ['\x1b[?62;4c', '\x1b[>0;276;0c', '\x1b[3;1R', '\x1b]11;rgb:0000/0000/0000\x1b\\', '\x1b[?1;0;256S', '\x1b[I', '\x1b[O']) mgr.write('desk', reply);
   mgr.write('desk', '完');
   await arrives(t, app.received, '完');
 });
