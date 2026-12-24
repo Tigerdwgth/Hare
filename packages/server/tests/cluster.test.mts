@@ -149,6 +149,16 @@ test('来历：接着写的比原来的新；分了岔先看是哪一种，再�
   const next = (cold: boolean): Reign[] => [{ id: 'd3', by: 'd', term: 3, ms: 5000, ...(cold && { cold: true as const }) }];
   assert.ok(compareHistory(seen(1800), seen(600, next(false)), CFG) < 0, '早早看着它、后来离线的，比不过晚来但正当接任的');
   assert.ok(compareHistory(seen(1800), seen(600, next(true)), CFG) > 0);
+  // 从旧版主那一任岔开、两边都接着写了：旧版主（b）在岔开之后又写了多久没人知道，写得久的一边不能凭时长留下，不管量到的是多是少
+  const after = (seconds: number, by: string, ms: number, over: Partial<Reign> = {}) => seen(seconds, [{ id: `${by}3`, by, term: 3, ms: ms * 1000, ...over }]);
+  const wins = (x: History, y: History, why: string) => assert.ok(compareHistory(x, y, CFG) > 0 && compareHistory(y, x, CFG) < 0, why);
+  for (const measured of [60, 9000]) {
+    wins(after(600, 'b', 1), after(measured, 'a', 5000), 'b 升级之后接着写的，刚起来、还没有人跟满也一样，哪怕另一边排得更前');
+    wins(after(600, 'c', 60, { with: { b: 0 } }), after(measured, 'a', 5000), 'b 没了、由别的节点接任的：有一半节点在的那边');
+    wins(after(600, 'a', 5), after(measured, 'c', 5000), '都没有就看排名');
+    wins(after(600, 'a', 5), after(measured, 'c', 5000, { cold: true }), '单独启动的排在正当接任的后面');
+  }
+  wins(after(600, 'b', 5000, { cold: true }), after(600, 'c', 60), 'b 升级时没人作证，但它自己写了多久是清楚的');
 });
 
 test('来历：掐到最近几十任之后，跟得上的照样对得上共同的任期，离开太久的按届数比', () => {

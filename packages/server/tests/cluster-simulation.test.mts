@@ -129,6 +129,53 @@ test('d 被单独隔开几小时，另一边的主这时换人、一起重启、
   }
 });
 
+test('升级途中一台升级好的入口断了网，主之后才升级（或者没升级就崩溃、换了主）：它一回来，留下的还是其余几台的数据', { skip: !!REPLAY }, () => {
+  // 断开之后旧版的主又写了多久没有记下来，单看记下的时长，断开的那台写得久得多
+  for (const who of [1, 3]) {
+    for (const first of ['三台入口都升级了', '只升级了它，断开之后才升级另外两台'] as const) {
+      for (const then of ['升级主', '主崩溃', '主崩溃，换成新版再起来'] as const) {
+        // 断开很久、主那边刚动完就连通；和断开得短、主那边服务了一阵再连通
+        for (const [cut, heal] of [[30, 0.5], [30, 10], [2, 0.5]] as const) {
+          for (let seed = 1; seed <= 2; seed++) {
+            const only = first !== '三台入口都升级了';
+            const { sim, a, b, c, d } = four(seed, ['a', 'b', 'c', 'd'].filter((_, i) => (only ? i !== who : i === 0)));
+            const gone = sim.nodes[who]!;
+            const name = `断开的是 ${gone.id}，${first}，${then}，断开 ${cut} 分钟、之后 ${heal} 分钟连通，种子 ${seed}`;
+            // 它早就升级好了：旧版主这一任，它量到的比后来才升级的几台都长
+            if (only) sim.run(60 * MINUTE);
+            sim.split(sim.nodes.map((n) => Number(n === gone)));
+            sim.run(cut * MINUTE);
+            assert.deepEqual(sim.serving(), [a, gone], name);
+            for (const n of [b, c, d]) if (n.old) { n.old = false; sim.down(n, 3000, '升级'); sim.run(15_000); }
+            if (then !== '主崩溃') a.old = false;
+            sim.down(a, then === '升级主' ? 3000 : MINUTE, then === '升级主' ? '升级' : '崩溃');
+            sim.run(heal * MINUTE);
+            teamStays(sim, gone, name);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('升级途中主是别的节点（n3）、中间又用旧版重启过一次：断开的入口排在它前面，主刚升级完就回来，留下的也是主的数据', { skip: !!REPLAY }, () => {
+  for (const seconds of [4, 8, 60]) {
+    const sim = cluster({ oldNodes: [false, false, true, false], seed: 91 }, 2);
+    const [, b, c] = sim.nodes as [Node, Node, Node, Node];
+    sim.run(5 * MINUTE);
+    sim.split([0, 1, 0, 0]);
+    sim.run(10 * MINUTE);
+    sim.down(c, 3000, '重启');
+    sim.run(20 * MINUTE);
+    assert.deepEqual(sim.serving().map((n) => n.id), ['b', 'c']);
+    c.old = false;
+    sim.down(c, 3000, '升级');
+    while (!sim.serving().includes(c)) sim.step();
+    sim.run(seconds * 1000);
+    teamStays(sim, b, `升级好 ${seconds} 秒后连通`);
+  }
+});
+
 test('d 被隔开几小时，另一边的主正好在重启或停着时连通：跟着它的入口不去跟 d', { skip: !!REPLAY }, () => {
   for (const down of [3000, RESPAWN, 10 * MINUTE]) {
     for (let seed = 1; seed <= 5; seed++) {

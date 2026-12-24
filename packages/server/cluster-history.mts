@@ -56,7 +56,7 @@ function shared(x: History, y: History): [number, number] | null {
   return null;
 }
 
-interface Side { /** 共同的那一任里多写的 */ extra: number; tail: History }
+interface Side { /** 共同的那一任 */ root: Reign; /** 在它里面多写的 */ extra: number; tail: History }
 const written = ({ extra, tail }: Side): number => tail.reduce((ms, r) => ms + r.ms, extra);
 
 function sides(x: History, y: History): [Side, Side] | null {
@@ -67,18 +67,22 @@ function sides(x: History, y: History): [Side, Side] | null {
   // 旧版主的时长各台量的不一样，不能说明谁多写了；只有另一边是没人作证接着写的，才拿来看它是不是从更早的一份开始的
   const trust = (other: History) => !rx.old || !!other[0]?.cold;
   const extra = rx.ms - ry.ms;
-  return [{ extra: trust(ty) ? Math.max(0, extra) : 0, tail: tx }, { extra: trust(tx) ? Math.max(0, -extra) : 0, tail: ty }];
+  return [{ root: rx, extra: trust(ty) ? Math.max(0, extra) : 0, tail: tx }, { root: ry, extra: trust(tx) ? Math.max(0, -extra) : 0, tail: ty }];
 }
+
+/** 只为旧版主，旧版都没有了就删：共同的那一任是旧版主的，接着写的就是它自己（升级之后另记一任）。 */
+const upgraded = ({ root, tail }: Side): boolean => !!root.old && tail[0]?.by === root.by;
 
 /**
  * 岔开之后先看是哪一种：接着写原来那一任的（原来的主），或不少于一半的节点（至少两台）都在这一边的，2；其余正当接任的，1；
  * 单独启动的，0：它手里可能是换主之前的旧数据。
  * 跟着写了满 failoverMs 的才算在这一边：刚连通时别的节点可能已经转过来跟它了。
  */
-function standing({ extra, tail }: Side, cfg: ClusterConfig): number {
+function standing(s: Side, cfg: ClusterConfig): number {
+  const { extra, tail } = s;
   const side = new Set(tail.flatMap((r) => [r.by, ...Object.entries(r.with ?? {}).filter(([, at]) => r.ms - at >= cfg.failoverMs).map(([id]) => id)]));
   const count = cfg.nodes.filter((n) => side.has(n.id)).length;
-  if (extra || (count > 1 && 2 * count >= cfg.nodes.length)) return 2;
+  if (extra || (upgraded(s) && !tail[0]!.cold) || (count > 1 && 2 * count >= cfg.nodes.length)) return 2;
   return tail[0]!.cold ? 0 : 1;
 }
 
@@ -87,6 +91,7 @@ function standing({ extra, tail }: Side, cfg: ClusterConfig): number {
  *   - 一份是另一份接着往下写的：接着写的新，不管各写了多久；
  *   - 分了岔：一边写得比另一边的两倍还久就留下它；否则先看是哪一种（standing），再看最后写它的那台的排名。
  *     不看谁手里拿着：n3 手里是 n2 写的，就按 n2 算；
+ *     从旧版主那一任岔开的，它在岔开之后又写了多久没有记下来：不看时长，只有那台主自己升级之后接着写的那边还能凭时长留下；
  *   - 没有共同的任期（中间经过旧版主，或早就掐掉了）：核对过的届数大的新。
  * ranked = false：不看排名，那时 0 是分不出（在服务的主不会只因为排名就被回来的节点换下，cluster-election.mts）。
  * 分岔不止两边时这个比较可能绕成圈，挑一台要用 cluster-election.mts 的 freshest，不能只看两两结果。
@@ -97,11 +102,13 @@ export function compareHistory(x: History, y: History, cfg: ClusterConfig, ranke
   const [a, b] = both;
   if (!a.tail.length && !b.tail.length) return a.extra - b.extra;
   const slackMs = forkSlackMs(cfg);
-  const [sx, sy] = both.map((s) => ({ extra: s.extra > slackMs ? s.extra : 0, tail: s.tail })) as [Side, Side];
+  const [sx, sy] = both.map((s) => ({ ...s, extra: s.extra > slackMs ? s.extra : 0 })) as [Side, Side];
   if (!sx.extra && !sx.tail.length) return -1;
   if (!sy.extra && !sy.tail.length) return 1;
   const [mx, my] = [written(sx), written(sy)];
-  if (mx > 2 * my || my > 2 * mx) return mx - my;
+  const long = mx > 2 * my ? sx : my > 2 * mx ? sy : null;
+  const unmeasured = !!sx.root.old && sx.tail.length > 0 && sy.tail.length > 0;
+  if (long && (!unmeasured || upgraded(long))) return mx - my;
   const rank = (h: History) => { const at = rankOf(cfg, h.at(-1)!.by); return at < 0 ? Infinity : at; };
   return standing(sx, cfg) - standing(sy, cfg) || (ranked ? Math.sign(rank(y) - rank(x)) || mx - my : 0);
 }
