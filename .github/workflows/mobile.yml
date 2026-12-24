@@ -159,22 +159,29 @@ jobs:
             -parallel-testing-enabled NO \
             -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/results/unit.xcresult"
 
-      # 模拟器的辅助功能服务有时一分钟内起不来，这时一个测试都还没开始，只有这种情况再来一次
+      # 模拟器的辅助功能服务有时一分钟内起不来，这时一个测试都还没开始，只有这种情况再来一次。
+      # 深色只再跑一遍服务器列表：网页有自己的主题，跟手机设置走的只有 app 自己的界面
       - name: 界面测试（模拟器）
         timeout-minutes: 50
         working-directory: packages/ios
         run: |
           set -o pipefail
-          for attempt in 1 2; do
-            if TEST_RUNNER_HARE_E2E="$(cat "$RUNNER_TEMP/e2e.json")" xcodebuild test-without-building \
-              -project Hare.xcodeproj -scheme Hare -only-testing:HareUITests \
-              -destination "id=$SIMULATOR_UDID" \
-              -parallel-testing-enabled NO \
-              -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/results/ui-$attempt.xcresult" \
-              | tee "$RUNNER_TEMP/ui.log"; then exit 0; fi
-            grep -q 'Timed out waiting for AX loaded notification' "$RUNNER_TEMP/ui.log" || exit 1
-          done
-          exit 1
+          export TEST_RUNNER_HARE_E2E="$(cat "$RUNNER_TEMP/e2e.json")"
+          ui_tests() {
+            for attempt in 1 2; do
+              xcodebuild test-without-building -project Hare.xcodeproj -scheme Hare -only-testing:"$2" \
+                -destination "id=$SIMULATOR_UDID" -parallel-testing-enabled NO \
+                -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/results/$1-$attempt.xcresult" \
+                | tee "$RUNNER_TEMP/ui.log" && return
+              grep -q 'Timed out waiting for AX loaded notification' "$RUNNER_TEMP/ui.log" || return 1
+            done
+            return 1
+          }
+          failed=0
+          ui_tests light HareUITests || failed=1
+          xcrun simctl ui "$SIMULATOR_UDID" appearance dark
+          TEST_RUNNER_HARE_PHONE_IS_DARK=1 ui_tests dark HareUITests/JourneyUITests/testTheListOfServers || failed=1
+          exit $failed
 
       # WebSocket 的地址里有票，系统组件会把连不上的地址写进日志。只报有没有，不打印那几行
       - name: 系统日志里没有登录票
@@ -182,7 +189,8 @@ jobs:
         timeout-minutes: 15
         run: |
           log="$RUNNER_TEMP/system.log"
-          xcrun simctl spawn "$SIMULATOR_UDID" log show --last 90m --style compact > "$log"
+          xcrun simctl spawn "$SIMULATOR_UDID" log show --last 90m --style compact \
+            --predicate 'process == "Hare" OR eventMessage CONTAINS "token"' > "$log"
           grep -q ' Hare\[' "$log"
           if grep -qE 'token(=|":")ey' "$log"; then
             echo "$(grep -cE 'token(=|":")ey' "$log") 行里有登录票"
