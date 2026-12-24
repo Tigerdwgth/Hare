@@ -147,6 +147,10 @@ test('来历：接着写的比原来的新；分了岔先看是哪一种，再�
   // 旧版主写了多久各台量的不一样，不说明谁多写了；只有对没人作证接着写的才算数
   const seen = (seconds: number, tail: Reign[] = []): History => [{ id: 'b@2', by: 'b', term: 2, ms: seconds * 1000, old: true }, ...tail];
   const next = (cold: boolean): Reign[] => [{ id: 'd3', by: 'd', term: 3, ms: 5000, ...(cold && { cold: true as const }) }];
+  // 选主时不看这段时长，备份要看：量到的多就是可能多写了；由别的节点接着写的，量到的不比它多也算（断开的那台可能量得更久）
+  for (const measured of [60, 600, 1800]) for (const cold of [false, true]) assert.ok(losesWrites(seen(600), seen(measured, next(cold))), `旧版主写了 600 秒，断开的 d 量到 ${measured} 秒`);
+  const itself = (seconds: number): History => seen(seconds, [{ id: 'b3', by: 'b', term: 3, ms: 5000 }]);
+  assert.ok(losesWrites(seen(601), itself(600)) && !losesWrites(seen(600), itself(600)) && !losesWrites(seen(600), seen(600)), '旧版主自己升级之后接着写的，量到的不比它多就不用');
   assert.ok(compareHistory(seen(1800), seen(600, next(false)), CFG) < 0, '早早看着它、后来离线的，比不过晚来但正当接任的');
   assert.ok(compareHistory(seen(1800), seen(600, next(true)), CFG) > 0);
   // 从旧版主那一任岔开、两边都接着写了：旧版主（b）在岔开之后又写了多久没人知道，写得久的一边不能凭时长留下，不管量到的是多是少

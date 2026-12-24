@@ -156,6 +156,35 @@ test('升级途中一台升级好的入口断了网，主之后才升级（或�
   }
 });
 
+test('升级途中一台升级好的入口断了网，旧版的主随后崩溃或一起断电，网络先回来：其余几台跟了它，覆盖之前都留了一份旧版主写的', { skip: !!REPLAY }, () => {
+  // 盖掉和旧规则一样，差别在有没有备份：断开的那台量到的时长可能更久（它升级得早，别的入口在它断开之后才升级、从零量起），也不能当成没有多写
+  for (const then of ['主崩溃', '其余几台一起断电'] as const) {
+    for (const first of ['都升级了', '断开之后才升级其余的入口'] as const) {
+      for (const who of [1, 3]) {
+        for (let seed = 1; seed <= 3; seed++) {
+          const only = first !== '都升级了';
+          const { sim, a, b, c, d } = four(seed, ['a', 'b', 'c', 'd'].filter((_, i) => (only ? i !== who : i === 0)));
+          const gone = sim.nodes[who]!;
+          const rest = [b, c, d].filter((n) => n !== gone);
+          const name = `断开的是 ${gone.id}，${first}，${then}，种子 ${seed}`;
+          if (only) sim.run(10 * MINUTE);
+          sim.split(sim.nodes.map((n) => Number(n === gone)));
+          if (only) for (const n of rest) { n.old = false; sim.down(n, 3000, '升级'); sim.run(15_000); }
+          sim.run(40_000);
+          assert.deepEqual(sim.serving(), [a, gone], name);
+          const had = a.disk.data!;
+          if (then === '主崩溃') { sim.down(a, RESPAWN, '崩溃'); sim.run(5000); }
+          else { for (const n of [a, ...rest]) sim.down(n, 15_000, '断电'); sim.run(16_000); }
+          sim.heal();
+          assert.equal(sim.settle(3 * MINUTE), gone, name);
+          for (const n of rest) assert.ok(n.disk.backups.some((x) => exclusive(had, x) <= 5 * POLL), `${name}：${n.id} 留了一份`);
+          assert.deepEqual(sim.problems, [], name);
+        }
+      }
+    }
+  }
+});
+
 test('升级途中主是别的节点（n3）、中间又用旧版重启过一次：断开的入口排在它前面，主刚升级完就回来，留下的也是主的数据', { skip: !!REPLAY }, () => {
   for (const seconds of [4, 8, 60]) {
     const sim = cluster({ oldNodes: [false, false, true, false], seed: 91 }, 2);

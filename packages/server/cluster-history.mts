@@ -121,8 +121,13 @@ export function exclusiveMs(x: History, y: History): number {
   return written(both[0]);
 }
 
-/** 用 y 盖掉 x 会丢掉 y 没有的写入：多写了一点也算，多出一整任（哪怕刚开始）也算。 */
+/**
+ * 用 y 盖掉 x 会不会丢掉 y 没有的写入，只用来决定要不要先备份（选主不看它）：多写了一点也算，多出一整任（哪怕刚开始）也算。
+ * 从旧版主那一任岔开、由别的节点接着写的一律算：那一任各台量的不一样，量到的不比它多也可能真的多写了，宁可多备份一次。
+ */
 export function losesWrites(x: History, y: History): boolean {
-  const both = sides(x, y);
-  return both ? both[0].extra > 0 || both[0].tail.length > 0 : x.length > 0;
+  const at = shared(x, y);
+  if (!at) return x.length > 0;
+  const [root, next] = [x[at[0]]!, y[at[1] + 1]];
+  return at[0] < x.length - 1 || root.ms > y[at[1]]!.ms || (!!root.old && !!next && next.by !== root.by);
 }

@@ -248,7 +248,7 @@ export class Sim {
   readonly blocked = new Set<string>();
   /** 上一次有节点停、起、接任成败，或网络变了 */
   #lastEvent = 0;
-  /** 出现过旧版节点：旧版不报印记，跟随者手里比主新的那点数据认不出来，备份只查接任失败过的 */
+  /** 出现过旧版节点：旧版只看届数和排名，不管写了多久 */
   hadOld: boolean;
   problems: string[] = [];
   /** 有一次是一直等不到裁定、预告之后按排名让的，不比数据 */
@@ -370,8 +370,9 @@ export class Sim {
       // 关着的机器上的那一份不算：它可能再也不回来
       const holders = failed ? [n] : this.nodes;
       const kept = holders.some((h) => [...h.disk.backups, ...(h !== n && h.run && h.disk.data ? [h.disk.data] : [])].some((d) => exclusive(before, d) <= UNSEEN));
-      // 主失联前最后几秒没同步到是写明的代价；更多的就必须还留在某台的数据或备份里，接任失败过的那台必须自己先备份
-      if (!n.old && lost > UNSEEN && !kept && (failed || !this.hadOld)) this.bad(`R3 ${n.id} 的 ${lost} ms 写入被 ${leader} 的数据盖掉，没有备份`);
+      // 主失联前最后几秒没同步到是写明的代价；更多的就必须还留在某台的数据或备份里，接任失败过的那台必须自己先备份。
+      // 盖过来的是旧版主的除外：它不报来历，它自己跟丢过、接任时漏了一段，别人看不出来
+      if (!n.old && lost > UNSEEN && !kept && (failed || !l.old)) this.bad(`R3 ${n.id} 的 ${lost} ms 写入被 ${leader} 的数据盖掉，没有备份`);
     }
   }
 
