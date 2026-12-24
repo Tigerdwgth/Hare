@@ -175,10 +175,9 @@ class MainActivity : ComponentActivity(), ServerPage.Host, ServerPageActions, Se
         } else {
             open(server, server.current, link.session)
         }
-        // Only this app's own notifications name a record; other links name the relay. A tap takes the notification away.
-        if (link.server == server.id && link.session != null) {
-            app.scope.launch { app.alerts.dismissed(server.id, PendingKind.entries.mapTo(mutableSetOf()) { PendingItem.key(link.session, it) }) }
-        }
+        // Only this app's own notifications name a record; other links name the relay. Without a ticket it is the one that
+        // asks to sign in, and what waited comes back after that.
+        if (link.server == server.id && app.tickets.has(server.id)) app.scope.launch { app.alerts.touched(server.id) { it.opened(link.session) } }
         screen = Screen.PAGE
         return true
     }

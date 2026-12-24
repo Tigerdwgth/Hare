@@ -94,8 +94,17 @@ data class AlertRecord(
     /** [keys] are in the shade. The system took the others away: it does so on a restart, a forced stop, or when the user blocks them. */
     fun withShade(keys: Set<String>) = copy(seen = seen.mapValues { (key, last) -> if (key in keys) last else last.copy(posted = false) })
 
-    /** The user swiped or tapped these notifications away, so they do not come back for what was waiting then. */
-    fun dismissed(keys: Set<String>) = copy(seen = seen.mapValues { (key, last) -> if (key in keys) last.copy(wanted = false) else last })
+    /** The user swiped this notification away, so it does not come back for what was waiting then. */
+    fun dismissed(key: String) = dismissed { it == key }
+
+    /** The user tapped the notification of [session], or the summary of all of them when that is null. A tap takes it away too. */
+    fun opened(session: SessionRef?): AlertRecord {
+        val keys = session?.let { PendingKind.entries.map { kind -> PendingItem.key(it, kind) } }
+        return dismissed { keys == null || it in keys }
+    }
+
+    private fun dismissed(which: (String) -> Boolean) =
+        copy(seen = seen.mapValues { (key, last) -> if (last.posted && which(key)) last.copy(wanted = false) else last })
 
     private fun soundedRecently(last: Seen?, now: Long): Boolean {
         val sounded = last?.soundedAt ?: return false

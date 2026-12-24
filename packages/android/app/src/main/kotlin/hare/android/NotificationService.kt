@@ -130,7 +130,7 @@ class DismissReceiver : BroadcastReceiver() {
         val app = context.applicationContext as HareApp
         val pending = goAsync()
         app.scope.launch {
-            app.alerts.dismissed(server, setOf(key))
+            app.alerts.touched(server) { it.dismissed(key) }
             pending.finish()
         }
     }

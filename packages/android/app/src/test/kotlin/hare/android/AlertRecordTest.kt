@@ -103,11 +103,28 @@ class AlertRecordTest {
     fun whatTheUserSwipedAwayStaysAway() {
         list()
         list(permission(5), permission(5, build))
-        record = record.dismissed(setOf(permission(5).key))
+        record = record.dismissed(permission(5).key)
         assertEquals(none, list(permission(5), permission(5, build)))
         list(sameConnection = false)
         assertEquals(listOf("~build permission"), list(permission(5), permission(5, build), after = 5))
         assertEquals("the next one counts", listOf("notes permission"), list(permission(6), permission(5, build)))
+    }
+
+    @Test
+    fun whatTheUserTappedStaysAway() {
+        val blocked = setOf(PendingKind.ASK)
+        list()
+        list(permission(5), permission(5, build), ask(5, SessionRef("workbox", "docs")), blocked = blocked)
+        val before = record
+        record = before.opened(notes)
+        emptyShade()
+        assertEquals(listOf("~build permission"), list(permission(5), permission(5, build), sameConnection = false))
+        record = before.opened(null)
+        emptyShade()
+        assertEquals(
+            "the summary stands for all that were there", listOf("~docs ask"),
+            list(permission(5), permission(5, build), ask(5, SessionRef("workbox", "docs")), sameConnection = false),
+        )
     }
 
     @Test

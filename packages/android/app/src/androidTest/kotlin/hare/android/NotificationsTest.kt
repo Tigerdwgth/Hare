@@ -85,6 +85,27 @@ class NotificationsTest {
         waitFor("the tapped notification to go") { notice(docs, PendingKind.ASK) == null }
     }
 
+    /** How the shade shows and opens a group differs between phones, so this starts at what a tap on its summary sends. */
+    @Test
+    fun openingTheSummaryDealsWithAllOfThem() = watched { live, server ->
+        listOf(build, docs).forEach {
+            relay.put(it.sessionId, "permission")
+            waitForNotice(it, PendingKind.PERMISSION)
+        }
+        waitFor("the summary") { notices().any { it.id == Notices.ID_SUMMARY } }
+        live.onActivity { notices().first { it.id == Notices.ID_SUMMARY }.notification.contentIntent.send() }
+        // As the system does with a tapped group.
+        app.notices.clear(server.id)
+        val keys = listOf(build, docs).map { PendingItem.key(it, PendingKind.PERMISSION) }
+        waitFor("the app to know") { keys.all { record(server)?.seen?.get(it)?.wanted == false } }
+        relay.control("/relay/restart")
+        val back = System.currentTimeMillis()
+        waitFor("a list from the new relay with them") { record(server).let { it != null && it.heardAt > back && it.listed.containsAll(keys) } }
+        relay.put("docs", "question")
+        waitForNotice(docs, PendingKind.ASK)
+        assertNull(notice(build, PendingKind.PERMISSION))
+    }
+
     /** The user adds a second address of a server whose notifications are on. */
     @Test
     fun whatWaitsStaysWhenTwoRecordsBecomeOne() = watched { live, first ->

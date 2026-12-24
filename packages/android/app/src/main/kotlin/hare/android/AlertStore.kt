@@ -46,8 +46,8 @@ class AlertStore(private val file: DataStore<Map<String, AlertRecord>>) {
     /** The connection is alive. Not worth a write every few minutes: after a restart of the app the first list says it again. */
     fun heard(server: String, now: Long) = memory.update { all -> all?.get(server)?.let { all + (server to it.copy(heardAt = now)) } ?: all }
 
-    /** The user swiped or tapped notifications away. */
-    suspend fun dismissed(server: String, keys: Set<String>) = write { all -> all[server]?.let { all + (server to it.dismissed(keys)) } ?: all }
+    /** The user swiped or tapped notifications away; see [AlertRecord.dismissed] and [AlertRecord.opened]. */
+    suspend fun touched(server: String, change: (AlertRecord) -> AlertRecord) = write { all -> all[server]?.let { all + (server to change(it)) } ?: all }
 
     /** The record [from] becomes part of the record [to], and so does what is known about its notifications. */
     suspend fun move(from: String, to: String) = write { all -> all[from]?.takeIf { to !in all }?.let { all + (to to it) } ?: all }

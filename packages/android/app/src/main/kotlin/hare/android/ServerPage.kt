@@ -240,7 +240,13 @@ class ServerPage(
         // Also when the ticket cannot be read now: the page then says so and offers another try.
         greeted = true
         silent = false
-        val ticket = app.tickets.read(server.id)
+        val ticket = try {
+            app.tickets.read(server.id)
+        } catch (trouble: KeyStoreTrouble) {
+            // The page has no way to another server then, so the app's bar must offer it.
+            signedIn = false
+            throw trouble
+        }
         app.servers.opened(server, origin)
         recovering = false
         depth = 0
