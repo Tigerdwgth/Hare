@@ -91,7 +91,7 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
         onClick={e => { e.stopPropagation(); onLaunch(node.id); }}
         style={{ minWidth: 44, minHeight: 44, flexShrink: 0, background: 'none', border: 'none', color: T.accent, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="plus" size={20} /></button>
       <FolderStatus counts={{ permission, question, done, working, idle }} />
-      <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: 12, flexShrink: 0 }}><Icon name="terminal" size={13} /> {total}</span>
+      <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: 12, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 3 }}><Icon name="terminal" size={13} />{total}</span>
       <button
         type="button"
         aria-label={t('mobile.folderActionsAria', { name: node.name })}
@@ -250,12 +250,10 @@ function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolde
 // 新建会话面板：默认归到当前选中会话所在的文件夹（可以取消勾选），与桌面的新建会话对话框一致。只决定归类、不改目录。
 function NewSessionWithFolder({ defaultFolder, onCreate, ...panel }) {
   const { fileInto, setFileInto, target } = useDefaultFolderChoice(defaultFolder);
-  return <>
-    {defaultFolder && <div style={{ padding: '8px 12px 0' }}>
-      <DefaultFolderOption folder={defaultFolder} checked={fileInto} onChange={setFileInto} />
-    </div>}
+  return <div style={{ padding: '8px 12px' }}>
+    {defaultFolder && <DefaultFolderOption folder={defaultFolder} checked={fileInto} onChange={setFileInto} />}
     <NewSessionPanel {...panel} onCreate={(mid, cwd, command) => (target ? onCreate(mid, cwd, command, target) : onCreate(mid, cwd, command))} />
-  </>;
+  </div>;
 }
 
 function LoadButton({ loads, onClick, style }) {

@@ -65,6 +65,7 @@ export default {
   needsYou: { other: '需要你（{count}）' },
   selected: '已选中',
   opened: '已打开',
+  emptyStartHint: '点「新建」开始第一个。',
   emptyAdminHint: '用邀请码连接开发机，即可在这里查看它的会话。',
   emptyInviteHint: '请让管理员发一个邀请码。',
   pinFolder: '置顶文件夹',

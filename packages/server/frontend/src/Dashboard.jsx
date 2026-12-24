@@ -2,6 +2,7 @@ import AccountQuotaBar from './AccountQuota';
 import { useAccountQuota } from './useAccountQuota';
 import { useReadSessionCompletion } from './useReadSessionCompletion';
 import { hasSavedTabs, useOpenTerminals } from './useOpenTerminals';
+import ErrorText from './ErrorText';
 import ReconnectBanner from './ReconnectBanner';
 import ConfirmDialog from './ConfirmDialog';
 import { ConfirmContext } from './useConfirm';
@@ -170,7 +171,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   useDeepLinkOpen({
     activeSessions, onlineMachines, ready: wsReady,
     onOpen: (s) => openTerminal(s.machineId, s.sessionId, getRunningSessionCommand(s), s.cwd),
-    onFail: (message) => notify(message, 'error'),
+    notify, dismiss,
   });
   const [isMobile, setIsMobile]             = useState(() => window.innerWidth < 768);
   const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
@@ -933,8 +934,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         {/* ── 右侧主区域 ── */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           {relayState === 'disconnected' && <ReconnectBanner retryAt={retryAt} onRetry={() => relayRef.current?.now()} />}
-          {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
-          {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
+          {tabError && <ErrorText>{tabError}</ErrorText>}
+          {profileError && <ErrorText>{t('common.profileLoadFailed', { error: profileError })}</ErrorText>}
           {/* 顶栏 */}
           <div className="dashboard-topbar" style={{
             position: 'relative',

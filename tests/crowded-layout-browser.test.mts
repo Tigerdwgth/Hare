@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { after, before, describe, test, type TestContext } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import { createFolder, assignSession } from '../packages/server/session-folders.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
@@ -16,17 +17,25 @@ type Rect = { left: number; top: number; right: number; bottom: number };
 const PROMPT = ['Permission needed', '', '  git push origin fix/cart-total', '', '  Do you want to proceed?',
   '> 1. Yes', '  2. Yes, and don\'t ask again for git push', '  3. No, and tell Claude what to do differently (esc)'].join('\r\n');
 
+const LONG_MACHINE = 'gpubox-with-a-very-long-machine-name-01';
+const LONG_NAME = '修复购物车合计差一分并补上三件商品的回归测试用例';
+
 describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
   const cleanup = new FixtureCleanup();
   let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>, browser: Browser;
 
   before(async () => {
-    relay = await taskRelay.startTaskRelay({ users: [['alice', 'password', 'admin']], machines: ['workbox'] });
+    relay = await taskRelay.startTaskRelay({ users: [['alice', 'password', 'admin']], machines: ['workbox', LONG_MACHINE] });
     cleanup.defer(() => relay.stop());
     await serveFrontend(relay.server, relay.dataDir);
     const machine = await relay.machine('workbox', [taskRelay.S('shop-api'), taskRelay.S('deploy', { phase: 'waiting' })],
       { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'quota/1'] });
     for (const session of ['shop-api', 'deploy']) relay.owners.setOwner('workbox', session, 'alice');
+    const second = await relay.machine(LONG_MACHINE, [taskRelay.S(LONG_NAME), taskRelay.S('nightly', { phase: 'running' })]);
+    for (const session of [LONG_NAME, 'nightly']) relay.owners.setOwner(LONG_MACHINE, session, 'alice');
+    const folder = createFolder('alice', 'Checkout service')!.id;
+    for (const [id, session] of [['workbox', 'deploy'], [LONG_MACHINE, LONG_NAME], [LONG_MACHINE, 'nightly']]) assignSession('alice', id, session, folder);
+    cleanup.defer(() => second.terminate());
     machine.on('message', (data: Buffer) => {
       const m = JSON.parse(String(data));
       if (m.type === 'pty_open' || m.type === 'pty_resize') machine.send(JSON.stringify({ type: 'pty_data', sessionId: m.sessionId, browserId: m.browserId,
@@ -147,5 +156,47 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
       await t.waitFor(layout, { timeout: 5000 });
       await page.close();
     }
+  });
+
+  test('desktop: a folder row shows its whole name and keeps its buttons on the first line', async t => {
+    for (const width of ['240', '200']) {
+      const page = await open('/', 1300, 900, t.signal, { 'sidebar-width': width });
+      const row = '.folder-row', name = row + ' .folder-name';
+      await page.waitForEl(name);
+      await page.waitForEl(row + ' .folder-status');
+      assert.equal(await page.evaluate(`(() => { const e = document.querySelector('${name}'); return e.scrollWidth <= e.clientWidth; })()`), true, `${width}px: the name is cut`);
+      const height = await page.evaluate(`document.querySelector('${row}').offsetHeight`);
+      const { left, top, right } = await rect(page, row);
+      await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', x: (left + right) / 2, y: top + 12 });
+      const actions = row + ' .folder-actions button';
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${actions}')].map(b => b.getAttribute('aria-label'))`),
+        ['New session here', 'Project panel', 'New subfolder'], 'in the order of the Tab key');
+      await reachable(t, page, [1, 2, 3].map(n => `${actions}:nth-child(${n})`));
+      assert.equal(await page.evaluate(`document.querySelector('${row}').offsetHeight`), height);
+      const [status, count, last] = [await rect(page, row + ' .folder-status'), await rect(page, row + ' .folder-count'), await rect(page, actions + ':last-child')];
+      assert.ok(last.bottom <= status.top + 1, `the buttons cover the status: ${JSON.stringify({ last, status })}`);
+      assert.ok(count.bottom - count.top < 24, 'the count takes one line');
+      const outside = await page.evaluate(`[...document.querySelectorAll('.sess-machine')].filter(e => {
+        const row = e.closest('.sess-item').getBoundingClientRect(), r = e.getBoundingClientRect();
+        return r.right > row.right || getComputedStyle(e).textOverflow !== 'ellipsis'; }).map(e => e.textContent)`);
+      assert.deepEqual(outside, [], 'machine names stay inside their row');
+      await page.close();
+    }
+  });
+
+  test('phone: forms keep the margin of the list, and actions show their whole name', async t => {
+    const page = await open('/m', 320, 568, t.signal);
+    const newSession = button('New folder') + ' + button';
+    await page.waitForEl(newSession);
+    await page.clickEl(newSession);
+    const [field, search] = [await rect(page, 'form input[name=cwd]'), await rect(page, 'input[type=search]')];
+    assert.deepEqual([field.left, field.right], [search.left, search.right]);
+    await page.clickEl(newSession);
+    await page.waitForEl(button('Session actions'));
+    await page.evaluate(`document.querySelector(${JSON.stringify(button('Session actions'))}).click(); true`);
+    await page.waitForEl('[role=dialog] button');
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[role=dialog] button > span:not([data-menu-icon]):not([title])')]
+      .filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent)`), []);
+    await page.close();
   });
 });

@@ -71,6 +71,7 @@ const en: DomainShape<typeof zh> = {
   sessionGone: 'This session no longer exists',
   migratedNotListed: 'The new session is not in the list yet. Try again in a few seconds',
   passwordChanged: 'Password changed. Other devices need to sign in again',
+  deepLinkSearching: 'Looking for session "{session}" on {machine}…',
   deepLinkNoSession: 'Session "{session}" not found: it may have been closed, or it is not yours',
   deepLinkOffline: 'Dev machine "{machine}" is offline, so session "{session}" cannot be opened',
   noticeDismissTitle: 'Click to dismiss',

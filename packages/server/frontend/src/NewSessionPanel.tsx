@@ -151,12 +151,14 @@ export default function NewSessionPanel({ machines, sessions = [], initialDirect
   const machine = machines.find(m => m.machineId === machineId);
   const cwdSuggestions = [...new Set(sessions.filter(s => s.machineId === machineId).map(s => s.cwd).filter(Boolean))].slice(0, 6);
   return <div>
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: T.space1 }}>
     <select aria-label={t('dashboard.pickMachine')} value={machineId} onChange={e => { setError(''); choose(e.target.value); }}
-      style={{ ...makeInputBase(T), width: 'auto', display: 'inline-block', maxWidth: '100%', minHeight: T.controlSize, fontSize: '16px', marginRight: T.space2 }}>
+      style={{ ...makeInputBase(T), width: 0, flex: '1 1 12em', minHeight: T.controlSize, fontSize: '16px' }}>
       {!machineId && <option value="" disabled>{t('mobile.noOnlineMachines')}</option>}
       {options.map(m => <option key={m.machineId} value={m.machineId} disabled={offline && m.machineId === defaultMachine}>{shortMachineId(m.machineId)}{m.machineId === defaultMachine ? ` · ${t('settings.machineDefault')}` : ''}</option>)}
     </select>
     <SetDefaultMachine machineId={machineId} />
+    </div>
     {offline && <p style={{ margin: '0 12px 8px', fontSize: '0.75rem', color: T.textMuted }}>{t('settings.defaultMachineOffline', { name: shortMachineId(defaultMachine) })}</p>}
     {machine ? <SessionFields key={machineId} machine={machine} cwdSuggestions={cwdSuggestions}
       initialCwd={initialDirectory ? initialDirectory(machine) : undefined} initialCommand={typeof initialCommand === 'function' ? initialCommand(machine) : initialCommand}

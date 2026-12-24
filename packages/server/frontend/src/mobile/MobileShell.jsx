@@ -3,6 +3,7 @@ import { useReadSessionCompletion } from '../useReadSessionCompletion';
 import { hasSavedTabs, useOpenTerminals } from '../useOpenTerminals';
 import ReconnectBanner from '../ReconnectBanner';
 import ConfirmDialog from '../ConfirmDialog';
+import ErrorText from '../ErrorText';
 import { ConfirmContext } from '../useConfirm';
 import { PAGE_LAYER, SAFE_AREA_PADDING } from '../layers';
 import { useAccountProfile } from '../useAccountProfile';
@@ -186,7 +187,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   useDeepLinkOpen({
     activeSessions, onlineMachines, ready: wsReady,
     onOpen: (s) => openTerminal(s.machineId, s.sessionId, getRunningSessionCommand(s), s.cwd),
-    onFail: showActionError,
+    notify, dismiss,
   });
   useEffect(() => {
     if (active) {
@@ -366,8 +367,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
       paddingRight: 'var(--safe-right)',
     }}>
       {disconnected && <ReconnectBanner retryAt={retryAt} onRetry={reconnectNow} />}
-      {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
-      {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
+      {tabError && <ErrorText>{tabError}</ErrorText>}
+      {profileError && <ErrorText>{t('common.profileLoadFailed', { error: profileError })}</ErrorText>}
       <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} connected={wsReady}
         profile={profile || { username }} isDark={isDark} questions={messaging.questions.length}
         collapsed={questionDock.collapsed} onQuestions={questionDock.toggle}

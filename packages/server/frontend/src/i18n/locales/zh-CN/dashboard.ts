@@ -79,6 +79,7 @@ export default {
   sessionGone: '这个会话已经不在了',
   migratedNotListed: '新会话还没出现在列表里，稍等几秒再试',
   passwordChanged: '密码已修改，其他设备需要重新登录',
+  deepLinkSearching: '正在 {machine} 上找会话「{session}」…',
   deepLinkNoSession: '没找到会话「{session}」：可能已经关掉，或不属于你',
   deepLinkOffline: '开发机「{machine}」不在线，打不开会话「{session}」',
   noticeDismissTitle: '点一下关掉',
