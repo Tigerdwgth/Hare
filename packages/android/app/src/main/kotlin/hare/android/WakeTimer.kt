@@ -83,6 +83,4 @@ class StayAwake(context: Context, name: String) {
     private val lock = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hare:$name").apply { setReferenceCounted(false) }
 
     fun hold(milliseconds: Long) = lock.acquire(milliseconds)
-
-    fun release() = lock.release()
 }
