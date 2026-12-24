@@ -19,7 +19,7 @@
   },
   "scripts": {
     "perf:wire": "node website/tools/perf/wire.mts --check",
-    "test": "node --test --test-timeout=240000 \"tests/*.test.js\" \"tests/*.test.mts\"",
+    "test": "node tests/run.mts --test-timeout=240000 \"tests/*.test.js\" \"tests/*.test.mts\"",
     "typecheck": "tsc -p tsconfig.json"
   },
   "engines": {

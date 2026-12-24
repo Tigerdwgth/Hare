@@ -41,11 +41,12 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
   let h: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>;
   let machine: Awaited<ReturnType<typeof h.machine>>;
   let browser: Awaited<ReturnType<typeof cdp.launch>>;
+  let dist: string;
 
   before(async () => {
     h = await taskRelay.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox'] });
     cleanup.defer(() => h.stop());
-    await serveFrontend(h.server, h.dataDir);
+    dist = await serveFrontend(h.server, h.dataDir);
     for (const [session, owner] of [['notes', 'alice'], ['site', 'alice'], ['draft', 'bob']]) h.owners.setOwner('workbox', session, owner);
     machine = await h.machine('workbox', ['notes', 'site', 'draft'].map(id => taskRelay.S(id)));
     machine.on('message', raw => {
@@ -111,7 +112,7 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     // The app's tests try the bridge on the page while the page uses it: each gets its own answers. Here the page connects, in a
     // script it fetches on its own, after the probe has started and before the app has answered the probe.
     const held = new Promise<string>(resolve => { p.page.on('Fetch.requestPaused', (e: { requestId: string }) => resolve(e.requestId)); });
-    const assets = path.join(h.dataDir, 'dist/assets');
+    const assets = path.join(dist, 'assets');
     const connects = readdirSync(assets).filter(name => /^shared-.*\.js$/.test(name) && readFileSync(path.join(assets, name), 'utf8').includes('hareNative'));
     assert.equal(connects.length, 1);
     await p.page.s('Fetch.enable', { patterns: [{ urlPattern: `*/assets/${connects[0]}` }] });
