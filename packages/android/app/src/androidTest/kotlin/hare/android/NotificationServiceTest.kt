@@ -193,10 +193,12 @@ class NotificationServiceTest {
         relay.put("build", "permission")
         waitForNotice(build, PendingKind.PERMISSION)
         device.openNotification()
-        val shown = checkNotNull(device.wait(Until.findObject(By.textStartsWith("build ")), TIMEOUT_MS)) { "the notification in the shade" }
-        val y = shown.visibleCenter.y
-        device.swipe(device.displayWidth / 10, y, device.displayWidth * 9 / 10, y, 10)
-        waitFor("it to go") { notice(build, PendingKind.PERMISSION) == null }
+        waitFor("it to go") {
+            // Again when the shade was still opening.
+            device.wait(Until.findObject(By.textStartsWith("build ")), 1000)?.visibleCenter?.let { device.swipe(device.displayWidth / 10, it.y, device.displayWidth * 9 / 10, it.y, 10) }
+            Thread.sleep(1000)
+            notice(build, PendingKind.PERMISSION) == null
+        }
         device.pressBack()
         val key = PendingItem.key(build, PendingKind.PERMISSION)
         waitFor("the app to hear of it") { record(server)?.seen?.get(key)?.wanted == false }
@@ -293,6 +295,7 @@ class NotificationServiceTest {
         try {
             relay.put("build", "permission")
             waitForNotice(build, PendingKind.PERMISSION)
+            waitForLink(server, LinkState.CONNECTED)
             assertEquals("the page's address stays the user's choice", entry, savedServers().single().current)
             assertEquals("the test takes the way the notifications come", RelayClient.TestResult.SENT, runBlocking { app.sendTest(server.id) })
             waitFor("the test notification") { notices().any { it.id == Notices.ID_TEST } }
