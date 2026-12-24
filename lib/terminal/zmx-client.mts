@@ -32,10 +32,22 @@ export interface ZmxClientEvents {
   /** The whole screen with its history follows. */
   onReplay(): void;
   onData(data: string): void;
-  /** A command in the session asked its terminal to show another session (`zmx attach` inside a session). */
-  onSwitch(real: string, cwd: string | undefined): void;
+  /**
+   * A command in the session asked its terminal to show another session (`zmx attach` inside a session).
+   * cwdUri is the directory as the shell reported it, see directoryOf().
+   */
+  onSwitch(real: string, cwdUri: string | undefined): void;
   /** The session ended, or the connection is closed. */
   onClose(): void;
+}
+
+/**
+ * The path in a directory that a shell reported with OSC 7 (`file://host/directory`), read as zmx reads it (parseOsc7Cwd in
+ * util.zig). Prompts often print $PWD as it is, so a `%` that starts no valid escape stands for itself.
+ */
+export function directoryOf(uri: string): string {
+  const path = uri.replace(/^[^:]+:\/\/[^/?#]*/, '').replace(/[?#].*/s, '');
+  return path.replace(/(?:%[0-9a-f]{2})+/gi, bytes => Buffer.from(bytes.replaceAll('%', ''), 'hex').toString());
 }
 
 export class ZmxClient implements InputClient {
@@ -180,8 +192,8 @@ export class ZmxClient implements InputClient {
     if (tag === TAG.LabelData) this.#answered.shift()?.();
     else if (tag === TAG.Resize) this.resize(this.#size);   // we have the lead now: zmx asks for our size
     else if (tag === TAG.Switch) {
-      const [real, cwd] = payload.split('\n');
-      this.#events.onSwitch(real as string, cwd && decodeURIComponent(new URL(cwd).pathname));   // file://host/directory
+      const [real, cwdUri] = payload.split('\n');
+      this.#events.onSwitch(real as string, cwdUri);
     }
   }
 }

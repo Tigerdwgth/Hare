@@ -3,6 +3,7 @@
 // (Chinese text, emoji, Esc, Ctrl+C, arrows). It drops those bytes when they come from any other client.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -181,6 +182,39 @@ test('switching to a session that does not exist yet opens it in the directory o
   shown = '';
   mgr.write('origin', 'echo "[$ZMX_SESSION|$PWD]"\r');
   await t.waitFor(() => assert.ok(shown.includes(`[cc-brandnew|${cwd}]`), shown), { timeout: 5000 });
+});
+
+test('switching works from a directory whose name the shell reports without escaping it', { skip }, async t => {
+  const existing = program('existing');
+  iso.start('cc-existing', existing.argv);
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(iso.dir, 'raw-')));
+  // The last one reads as another directory, which does not exist: the new session starts at home, as with zmx itself
+  for (const [i, dir, opens] of [[1, '100%', '100%'], [2, '100% 完成', '100% 完成'], [3, 'a%20b', null]] as const) {
+    const cwd = path.join(base, dir);
+    fs.mkdirSync(cwd);
+    const mgr = manager(t);
+    let shown = '';
+    const id = `raw${i}`;
+    const open = () => mgr.create(id, { cols: 200, rows: 24, cwd, command: ['/bin/sh'], onData: d => { shown += d; } });
+    open();
+    await new Promise(resolve => setTimeout(resolve, 500));
+    mgr.write(id, `printf '\\033]7;file://%s%s\\033\\\\' "$(hostname)" "$PWD"; echo re""ported\r`);
+    await t.waitFor(() => assert.match(shown, /reported/), { timeout: 5000 });
+    shown = '';
+    mgr.write(id, `'${iso.real}' attach cc-existing\r`);
+    await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
+    existing.clear();
+    mgr.write(id, '你好');
+    await arrives(t, existing.received, '你好');
+    open();   // back to the session itself
+    await t.waitFor(() => assert.match(shown.slice(shown.lastIndexOf('READY')), /reported/), { timeout: 5000 });
+    mgr.write(id, `'${iso.real}' attach cc-fresh${i}\r`);
+    await t.waitFor(() => assert.ok(iso.names().includes(`cc-fresh${i}`)), { timeout: 5000 });
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    shown = '';
+    mgr.write(id, 'echo "[$ZMX_SESSION|$PWD]"\r');
+    await t.waitFor(() => assert.ok(shown.includes(`[cc-fresh${i}|${opens ? path.join(base, opens) : os.homedir()}]`), shown), { timeout: 5000 });
+  }
 });
 
 /** Every line differs, so that a missing piece shows where it was. */
