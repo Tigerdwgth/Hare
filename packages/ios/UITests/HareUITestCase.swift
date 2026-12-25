@@ -28,12 +28,6 @@ class HareUITestCase: XCTestCase {
     field.typeText("\n")
   }
 
-  /// Follows a `hare://add` link, as from another app.
-  func openLink(to address: String) throws {
-    app.open(try XCTUnwrap(URL(string: "hare://add?url=\(address)/m")))
-    XCTAssertTrue(becomes(app.textFields["server-address"], "value == %@", address), app.debugDescription)
-  }
-
   // A button that carries aria-pressed is a switch to the accessibility tree.
   var english: XCUIElement { web.switches["English"] }
 

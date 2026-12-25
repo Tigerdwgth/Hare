@@ -107,7 +107,7 @@ final class ServersTests: XCTestCase {
     let server = Server(at: old)
     try app.model.servers.change { $0.opened(server, at: old) }
     try app.model.tickets.save(ticket, for: server.id)
-    app.model.start(from: nil)
+    app.model.choose(.init(server: server, origin: old))
     try await app.wait(for: "the question") { app.model.page?.phase == .moved(app.origin) }
     XCTAssertEqual(try warnings(app), [String(localized: "origin.moved.signedIn \(app.relay.origin)")])
     app.model.use(.init(server: server, origin: app.origin))
