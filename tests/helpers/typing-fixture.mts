@@ -75,7 +75,8 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
     const origin = `http://127.0.0.1:${proxy.port}`;
     await page.goto(origin + '/favicon-32.png', 0);
     await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token, 'hare:locale': 'en' })}); true`);
-    await page.goto(`${origin}${mobile ? '/m' : '/'}?open=workbox%3A%3A${session}`, 0);
+    const url = `${origin}${mobile ? '/m' : '/'}?open=workbox%3A%3A${session}`;
+    await page.goto(url, 0);
     const wait = (check: () => void | Promise<void>, timeout = 15_000) => t.waitFor(check, { timeout, interval: 40 });
     const evaluate = (expression: string) => page.evaluate(expression);
     const p = {
@@ -97,6 +98,11 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
         assert.match(await evaluate(`document.querySelector('.xterm-rows')?.textContent ?? ''`), /2\. No/);
         assert.equal(await evaluate(`!!document.querySelector('.mobile-key-scroll-wrap:enabled, .terminal-toolbar:enabled')`), true);
       }),
+      /** A new page in the same tab, at the session again */
+      reload: async () => {
+        await page.goto(url, 0);
+        await p.ready();
+      },
       pickFile: async (file: string) => {
         const { root } = await page.s('DOM.getDocument');
         const { nodeId } = await page.s('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' });

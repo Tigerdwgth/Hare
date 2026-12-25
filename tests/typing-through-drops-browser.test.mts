@@ -12,7 +12,7 @@ import { BOX, DEVICES, NOT_CONNECTED, NOT_UPLOADED, startTypingFixture, typingSk
 describe('typing while the connection drops', { skip: typingSkipReason() }, () => {
   const cleanup = new FixtureCleanup();
   let f: Awaited<ReturnType<typeof startTypingFixture>>;
-  before(async () => { f = await startTypingFixture(cleanup, ['steady-desktop', 'steady-phone', 'short-desktop', 'short-phone', 'opening', 'upload', 'covered']); });
+  before(async () => { f = await startTypingFixture(cleanup, ['steady-desktop', 'steady-phone', 'short-desktop', 'short-phone', 'reload-desktop', 'reload-phone', 'opening', 'upload', 'covered']); });
   after(() => cleanup.close());
 
   for (const device of DEVICES) {
@@ -79,6 +79,20 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
       f.proxy.accept();
     });
   }
+
+  test('half a sentence is still there after a reload, and gone once it was sent', async t => {
+    for (const device of DEVICES) {
+      const p = await f.open(t, 'reload-' + device, { device });
+      await p.write('half a sent');
+      await p.reload();
+      assert.equal(await p.value(), 'half a sent');
+      await p.write('ence');
+      await p.enter();
+      await p.wait(() => assert.equal(p.received(), 'half a sentence\r'));
+      await p.reload();
+      assert.equal(await p.value(), '');
+    }
+  });
 
   test('a line sent the moment the page is usable again, before the terminal has reopened, arrives once', async t => {
     const p = await f.open(t, 'opening');

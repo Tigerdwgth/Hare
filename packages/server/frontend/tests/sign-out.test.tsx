@@ -58,13 +58,16 @@ describe.each([
     await act(async () => root.render(<Entry />));
     await act(async () => (FakeWebSocket.instances.at(-1) as FakeWebSocket).open());
     await reach();
+    for (const at of [localStorage, sessionStorage]) at.setItem('hare:drafts', '[]');
     await click(button('退出登录'));
     expect(readSessionToken()).toBe('tok-alice');   // 先问一句
     await click(confirmDialogButton('confirm'));
   }
 
-  test('推送关掉之后回到登录页', async () => {
+  test('推送关掉之后回到登录页，没写完的话不留在浏览器里', async () => {
     await signOut();
+    await vi.waitFor(() => expect(loginShown()).toBe(true));
+    expect([localStorage, sessionStorage].map(at => at.getItem('hare:drafts'))).toEqual([null, null]);
     await vi.waitFor(() => expect(loginShown()).toBe(true));
     expect(readSessionToken()).toBeNull();
     expect(removed).toEqual([['DELETE', 'Bearer tok-alice', { endpoint: ENDPOINT }]]);
