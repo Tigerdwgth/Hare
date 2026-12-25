@@ -63,7 +63,7 @@ Agent sessions end up scattered: a few on a laptop, a few on a workstation, a fe
 - Status lights for all three agents.
 - Notifications to the session owner when a session needs confirmation (`permission`), finishes (`done`), or an agent asks a question (`ask`): Web Push system notifications and Feishu group-bot cards. A notification contains only the session name, state and machine name. The same notification kind for the same session is sent at most once per 30 seconds; each kind can be turned off per user.
 - Pixel town: every session is a pixel character that moves according to its state (pixel art inspired by Pixel Agents by Pablo De Lucca, MIT License).
-- macOS menu bar light (`packages/menubar-macos/`, Swift): shows only a light and session names for your own sessions, never conversation content.
+- macOS menu bar light (`packages/menubar-macos/`, Swift): shows a light and session names for your own sessions, but no messages. Names in its menu can be titles generated from your prompt; what pops up by itself never shows one.
 
 ### Multi-agent collaboration
 

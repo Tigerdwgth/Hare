@@ -47,7 +47,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | daemon | `lib/`, `hooks/`, `bin/` | Runs on every dev machine:<br>• scans local sessions with zmx as the source of truth, including sessions created by hand<br>• opens PTY terminals for the browser<br>• reads agent hook events and derives the session status<br>• reports CPU, memory and GPU load<br>• offers MCP tools and a CLI to agents through a local socket<br>Sessions live in zmx, not in the daemon, so restarting the daemon does not affect them |
 | relay | `packages/server/` | Login, session ownership and sharing, pins, project folders (`project-folders.json`), the message inbox (memory only), the task board (`tasks.jsonl`), migration orchestration and notification delivery. Everything forwarded to a browser is filtered per user first |
 | front end | `packages/server/frontend/` | A React front end with two entry points: desktop `/` and mobile `/m` |
-| menu bar | `packages/menubar-macos/` | A small Swift app that shows only session status and names in the menu bar and around the notch, never any conversation content |
+| menu bar | `packages/menubar-macos/` | A small Swift app that shows the status and names of your sessions in the menu bar and around the notch, but no messages. The menu uses the same names as the session list, so a title generated from your prompt can appear there; what opens by itself around the notch never shows one |
 
 ## Features
 

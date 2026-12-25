@@ -46,7 +46,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | daemon | `lib/`、`hooks/`、`bin/` | 跑在每台开发机上，负责：<br>• 扫描本机的 zmx 会话，包括手动建的会话<br>• 给浏览器开 PTY 终端<br>• 读 agent 的 hook 事件，算出会话状态<br>• 上报 CPU、内存、GPU 负载<br>• 通过本机 socket 给 agent 提供 MCP 工具和命令行<br>会话本身托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话 |
 | relay | `packages/server/` | 负责账号登录、会话归属与共享、置顶、项目文件夹（`project-folders.json`）、消息收件箱（只存内存）、任务看板（`tasks.jsonl`）、迁移编排和通知下发。转发给浏览器的数据都先按用户过滤 |
 | 前端 | `packages/server/frontend/` | React 写的前端，有两个入口：桌面版 `/` 和手机版 `/m` |
-| 菜单栏 | `packages/menubar-macos/` | Swift 写的小应用，在菜单栏和刘海两侧只显示会话的状态和名称，不显示任何对话内容 |
+| 菜单栏 | `packages/menubar-macos/` | Swift 写的小应用，在菜单栏和刘海两侧显示会话的状态和名称，不显示消息。下拉菜单里的名称和会话列表一样，可能是 agent 按你的提问生成的标题；刘海两侧自己展开的部分从不显示标题 |
 
 ## 功能
 

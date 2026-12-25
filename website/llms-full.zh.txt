@@ -61,7 +61,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 - 三家 agent 的状态灯。
 - 通知：会话等你确认（`permission`）、做完了（`done`）、agent 在问你（`ask`）时，给会话的主人发 Web Push 系统通知和飞书群机器人卡片。通知里只有会话名、状态和机器名。同一会话同一种通知 30 秒内只发一次；每种通知可以按人关闭。
 - 像素小镇：每个会话是一个像素小人，按会话状态走动（像素美术参考 Pablo De Lucca 的 Pixel Agents，MIT 协议）。
-- macOS 菜单栏状态灯（`packages/menubar-macos/`，Swift）：只看属于你的会话，只显示灯和会话名，不显示对话内容。
+- macOS 菜单栏状态灯（`packages/menubar-macos/`，Swift）：只看属于你的会话，显示灯和会话名，不显示消息。菜单里的名字可能是 agent 按你的提问生成的标题，自己弹出来的部分从不显示标题。
 
 ### 多 agent 协作
 
