@@ -4,6 +4,8 @@
 #   ~/Library/LaunchAgents/com.hare.menubar.plist（登录自启；崩溃自动拉起，菜单里「退出」则不拉起）
 #   日志 ~/Library/Logs/HareMenuBar.log
 # 环境变量：
+#   HARE_MENUBAR_BIN  编好的可执行文件，给了就不在本机编译。macOS 27 的命令行工具不带 SwiftUI 的宏，没装 Xcode 的 Mac 编不了：
+#                  在别的 Mac 上 swift build -c release --product HareMenuBar，把产物拷过来
 #   SIGN_IDENTITY  codesign 身份，默认 ad-hoc（-）。ad-hoc 签名每次编译都不同，重装后第一次读钥匙串里的登录票
 #                  macOS 会问一次是否允许（点「始终允许」）；设成 "Apple Development: …" 证书则跨版本不变、不再问。
 #                  注意：ssh 会话里钥匙串不可用，用证书签名必须在图形会话（终端.app）里跑本脚本。
@@ -18,9 +20,12 @@ SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/haremenubar-build.XXXXXX")"
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/haremenubar-stage.XXXXXX")"
 trap 'rm -rf "$SCRATCH" "$STAGE"' EXIT
 
-echo "==> 编译（release）"
-swift build -c release --package-path "$SRC_DIR" --scratch-path "$SCRATCH" --product HareMenuBar
-BIN="$(swift build -c release --package-path "$SRC_DIR" --scratch-path "$SCRATCH" --show-bin-path)/HareMenuBar"
+BIN="${HARE_MENUBAR_BIN:-}"
+if [ -z "$BIN" ]; then
+  echo "==> 编译（release）"
+  swift build -c release --package-path "$SRC_DIR" --scratch-path "$SCRATCH" --product HareMenuBar
+  BIN="$(swift build -c release --package-path "$SRC_DIR" --scratch-path "$SCRATCH" --show-bin-path)/HareMenuBar"
+fi
 
 echo "==> 组装 .app"
 APP_STAGE="$STAGE/HareMenuBar.app"
