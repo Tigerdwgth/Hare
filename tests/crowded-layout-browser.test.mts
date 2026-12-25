@@ -7,6 +7,7 @@ import { after, before, describe, test, type TestContext } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import { createFolder, assignSession } from '../packages/server/session-folders.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { cutOff } from './helpers/cut-off.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 
@@ -78,8 +79,7 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
   const button = (name: string) => `button[aria-label=${JSON.stringify(name)}]`;
   /** Cuts the page off its relay: the banner with "Reconnect now" shows, and no new connection gets through */
   async function disconnect(page: Page) {
-    await page.s('Network.setBlockedURLs', { urls: ['*/ws*'] });
-    for (const socket of relay.relay.browsers.values()) socket.ws.terminate();
+    await cutOff(page, relay.relay.browsers);
     await page.waitForEl('.reconnect-banner button');
   }
 
@@ -629,8 +629,11 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     await terminal.waitForEl('[data-terminal-composer]');
     assert.deepEqual(await cut(terminal, '[data-terminal-composer]'), []);
     await disconnect(terminal);
-    await terminal.waitForEl('[data-terminal-composer][aria-disabled]');
-    assert.deepEqual(await cut(terminal, '[data-terminal-composer]'), []);
+    await terminal.evaluate(`document.querySelector('[data-terminal-composer]').focus()`);
+    await terminal.s('Input.insertText', { text: 'make test' });
+    await terminal.clickEl('.mobile-send');
+    await terminal.waitForEl('[data-composer-notice]');
+    assert.deepEqual(await cut(terminal, '[data-composer-notice]'), []);
     await terminal.close();
   });
 
