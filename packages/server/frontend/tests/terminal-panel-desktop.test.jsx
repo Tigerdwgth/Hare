@@ -38,6 +38,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  sessionStorage.clear();   // 没得到确认的行留在这里
 });
 
 function mount(props = {}) {
@@ -83,7 +84,7 @@ describe('桌面版终端的输入链路', () => {
     });
     expect(inputs()).toEqual([
       { type: 'terminal_input', machineId: 'workbox', sessionId: 's-1', data: b64('echo 你好') },
-      { type: 'terminal_input', machineId: 'workbox', sessionId: 's-1', data: b64('\r') },
+      { type: 'terminal_input', machineId: 'workbox', sessionId: 's-1', data: b64('\r'), requestId: expect.any(String) },
     ]);
   });
 
@@ -585,6 +586,6 @@ describe('往终端里粘贴文件', () => {
       ws.readyState = 3;
       ws.dispatchEvent(new window.Event('close'));
     });
-    expect(host.textContent).toContain('shot.png：连接中断，无法确认上传结果');
+    expect(host.textContent).toContain('没传上去：连接中断，无法确认上传结果（shot.png）');
   });
 });

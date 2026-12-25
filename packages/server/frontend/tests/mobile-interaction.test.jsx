@@ -90,8 +90,10 @@ describe('重连横幅', () => {
     await act(async () => { vi.advanceTimersByTime(1000); });
     const before = FakeWebSocket.instances.length;
     await act(async () => { ws().close(); });
+    expect(host.querySelector('.reconnect-banner')).toBeNull();   // 断开还不到两秒
+    await act(async () => { vi.advanceTimersByTime(1000); });
     const banner = host.querySelector('.reconnect-banner');
-    expect(banner.textContent).toContain('2 秒后重试');
+    expect(banner.textContent).toContain('1 秒后重试');
     await act(async () => { [...banner.querySelectorAll('button')].find(b => b.textContent === '立即重连').click(); });
     expect(FakeWebSocket.instances.length).toBe(before + 1);
   });
@@ -130,14 +132,20 @@ describe('断线期间的输入', () => {
     expect(sent('terminal_input').map(decode)).toEqual(['x']);
   });
 
-  test('输入框断线时只读但不失焦', async () => {
+  test('开发机掉线时输入框照样能打字，点发送只说没连上；会话结束了才只读', async () => {
     await openSession();
     const composer = host.querySelector('textarea[aria-label="终端输入框"]');
     act(() => composer.focus());
     await feed([]);
-    expect(composer.readOnly).toBe(true);
-    expect(composer.getAttribute('aria-disabled')).toBe('true');
+    expect(composer.readOnly).toBe(false);
     expect(document.activeElement).toBe(composer);
+    composer.value = '稍后发';
+    click(host.querySelector('.mobile-send'));
+    expect(host.querySelector('[data-composer-notice]').textContent).toBe('没连上，连上后再发');
+    await feed();
+    expect([composer.value, sent('terminal_input')]).toEqual(['稍后发', []]);   // 不会自己发出去
+    await feed([MACHINE], []);
+    expect([composer.readOnly, composer.getAttribute('aria-disabled')]).toEqual([true, 'true']);
   });
 });
 

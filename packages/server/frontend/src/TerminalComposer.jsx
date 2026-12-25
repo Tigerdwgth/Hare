@@ -10,6 +10,7 @@ import { createBackspacePress } from './terminal-ime';
 import { filesFromDataTransfer } from './terminal-upload';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
+import { useCommittedCallback } from './useCommittedCallback';
 
 // 终端输入框（composer）。桌面版 TerminalPanel 与手机版 MobileTerminal 共用同一份。
 //
@@ -33,6 +34,7 @@ import { useTheme } from './theme';
 // ── 空框时的后门 ──
 // 框里有字 = 在编辑，退格/方向/删除走浏览器默认，Tab 插制表符；
 // 框为空 = 这些键原样透传给终端（TUI 里要靠它们操作，否则打开 composer 就等于没法操作终端了）。
+// Shift+Tab 不管框里有没有字都透传（Claude Code 用它切换模式），框里的字不动。
 //
 // ── 删最后一个拼音字母，不能连带多删一个字 ──
 // macOS 的 Chrome 在「输入法删空了待选文字、又把这次退格交回给应用」时，同一次按键会派发两个
@@ -42,9 +44,14 @@ import { useTheme } from './theme';
 // 据此认出第二个并吞掉（11-15 真 Chrome 回放复现：框里「你好」+ 拼音 n，退格后只剩「你」）。
 //
 // ── 文字不能丢 ──
-// 连接断开时 onSendText 返回 false：文字留在框里，连上后再按一次回车即可。
-// 断开时框是 readOnly + aria-disabled 而不是 disabled：disabled 会把焦点踢走，连回来还得再点一下才能打字。
-// 这期间按键、粘贴、拖入、工具条的换行都不动框里的内容，也不往终端发东西。
+// 断线、开发机不在线时（offline）照样能打字、打拼音、换行，只是发不出去：回车把字留在框里，说一句「没连上」，
+// 连上后再按一次。空框透传的键和文件这时不接。会话已经结束（ended）才是 readOnly + aria-disabled ——
+// 不用 disabled，它会把焦点踢走。
+// - 页面刚醒来、连接还没确认通不通，或者终端刚打开、还不知道几行字该怎么发（whenSendable）：行先扣在框里，
+//   行了才发，只发一次；这期间改了字就不发了。
+// - 发出去的每一行都等一个回话。回话之前连接断了，这一行就可能没到：原文和附件放回框里，排在后来打的字前面，
+//   提示看一眼再发。不自动重发：说不准是不是已经到了。正在打拼音时先等这个词上屏。
+//   行记在草稿上，不在组件里：等结局的时候会话可能改了名、切走了，页面也可能刷新了。
 //
 // ── 长文字：框向上长，不挤终端 ──
 // 文字自动换行，框随内容长高，到上限后在框内上下滚动。框盖在终端底部而不是把终端往上推：
@@ -57,7 +64,7 @@ import { useTheme } from './theme';
 // ── 附件：粘贴 / 拖进来的图片、文档 ──
 // 调用方给了 onFiles 时，往框里粘贴或拖入文件由它接管（上传到开发机），并通过 tray 把「待发送的附件」
 // 画在框的正上方（和框一样盖在终端上，不改终端高度）；回车时 composeLine 把附件路径拼进这一行，
-// 返回 null 表示还有附件在传、这次不发。纯文字的粘贴不受影响。没给 onFiles（手机版）时行为不变。
+// 返回 null 表示还有附件没传好、这次不发。纯文字的粘贴不受影响。没给 onFiles（手机版）时行为不变。
 //
 // ── Esc ──
 // 有菜单时先关菜单，否则发给程序（打断 Claude Code 等），框里的字原样保留。
@@ -91,10 +98,27 @@ const IME_ENTER_ECHO_MS = 300;
 // 从前这一下被当成 ^V 发给了终端。只放行 V：空框没有东西可复制/剪切/全选，
 // Ctrl+C 在空框里必须照旧是打断，Ctrl+A/X 照旧是终端里的行首/编辑键。Mac 上粘贴是 Cmd+V。
 
+/** 提示显示这么久。会话藏着的时候不算 */
+const NOTICE_MS = 4000;
+
+/** 发出去的一行：有了结局之前记在草稿上，可能没送到就放回去。一次断线丢的几行一起放，先后不变 */
+function awaitOutcome(draft, line) {
+  draft.unconfirmed.push(line);
+  return (outcome) => {
+    draft.unconfirmed.splice(draft.unconfirmed.indexOf(line), 1);
+    if (outcome === 'lost' && draft.returned.push(line) === 1) queueMicrotask(() => draft.onReturned?.());
+    draft.save();
+  };
+}
+
 /**
  * @param {object} props
- * @param {import('./composer-drafts').ComposerDraft} props.draft 框里的字每次变化都写进 draft.text，挂载时从它恢复
- * @param {(text: string) => boolean} props.onSendText 把文本发进 PTY（调用方负责编码与 ws 发送），连接断开时返回 false
+ * @param {import('./composer-draft').ComposerDraft} props.draft 框里的字每次变化都写进 draft.text，挂载时从它恢复；
+ *   手机上另一页把这些字发出去了，也跟着变
+ * @param {(text: string, settle?: (outcome: string) => void) => boolean} props.onSendText 把文本发进 PTY（调用方负责编码与 ws 发送），
+ *   连接断开时返回 false。给了 settle 就确认送到没有（awaited-replies.ts 的 CheckOutcome）
+ * @param {(text: string, settle: (outcome: string) => void) => boolean} [props.whenSendable] 这一行现在还不能发（连接正在确认通不通，
+ *   或者还不知道几行字该怎么发）：返回 true，有结局时调 settle
  * @param {() => void} props.onBeforeSendLine 发送非空整行之前调用：查看最新输出
  * @param {() => boolean} props.isBracketedPaste 程序此刻是否开了 bracketed paste，决定多行内容怎么发
  * @param {object} [props.inputStyle]   叠加在默认样式上（手机版调大内边距/换主题色）
@@ -102,13 +126,15 @@ const IME_ENTER_ECHO_MS = 300;
  * @param {(files: File[]) => void} [props.onFiles] 粘贴 / 拖进输入框的文件（已滤掉目录）
  * @param {(text: string) => string|null} [props.composeLine] 回车时把框里的字变成真正要发的一行；null = 这次不发
  * @param {() => void} [props.onLineSent] 一行非空内容发出去之后
+ * @param {(attachments: object[]) => void} [props.onAttachmentsReturned] 没送到的行带着的附件
  * @param {React.ReactNode} [props.tray] 画在输入框正上方的内容（附件条）
  * @param {(hasText: boolean) => React.ReactNode} [props.action] 画在框里右端的按键（手机版的发送键），框里有没有字变了就重画；给它让出的位置由 inputStyle 的右内边距定
- * @param {React.Ref} ref 暴露 { sendLine, sendNow, insertNewline, insertText, focus, clear }，供外部的发送、换行键调用
+ * @param {React.Ref} ref 暴露 { sendLine, sendNow, insertNewline, insertText, notify, focus, clear }，供外部的发送、换行键调用
  */
 const TerminalComposer = forwardRef(function TerminalComposer({
   draft,
   onSendText,
+  whenSendable,
   onBeforeSendLine,
   isBracketedPaste,
   inputStyle,
@@ -116,11 +142,13 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   onFiles,
   composeLine,
   onLineSent,
+  onAttachmentsReturned,
   tray,
   action,
   skillContext,
-  disabled = false,
-  disabledHint = undefined,
+  visible = true,
+  offline = false,
+  ended = false,
 }, ref) {
   const t = useT();
   const T = useTheme();
@@ -131,6 +159,16 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   const menuId = useId();
   const [menuToken, setMenuToken] = useState(null);
   const [hasText, setHasText] = useState(!!draft.text);
+  const [notice, setNotice] = useState(null);
+  /** 说一句话，key 是词条的键。每次都是新对象：同一句再说一遍要重新计时 */
+  const notify = key => setNotice({ key });
+  useEffect(() => {
+    if (!notice || !visible) return undefined;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice, visible]);
+  /** 按了回车、还不能发的那一行 { submit, text } */
+  const heldRef = useRef(null);
   const composingRef = useRef(false);
   // IME 组合中按下的回车：见文件头「Android 回车竞态」
   const enterPendingRef = useRef(false);
@@ -142,10 +180,26 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   /** 框里的字变了之后调用 */
   function onValueChanged() {
     draft.text = inputRef.current.value;
+    if (heldRef.current?.text !== draft.text) heldRef.current = null;
     setHasText(!!draft.text);
     fitHeight();
+    takeReturned();
   }
 
+  const takeReturned = useCommittedCallback(() => {
+    if (composingRef.current || !draft.returned.length) return;
+    const lines = draft.returned.splice(0);
+    const el = inputRef.current;
+    const { selectionStart, selectionEnd, value } = el;
+    el.value = [...lines.map(line => line.text), value].filter(Boolean).join('\n');
+    const shift = el.value.length - value.length;
+    // 只挪正在用的光标：iOS 会因为设选区而得到焦点，把键盘弹出来
+    if (document.activeElement === el) el.setSelectionRange(selectionStart + shift, selectionEnd + shift);
+    setMenuToken(null);
+    onValueChanged();
+    onAttachmentsReturned?.(lines.flatMap(line => line.attachments));
+    notify('terminal.lineReturned');
+  });
   // 框高跟内容走。隐藏的面板量不出高度（scrollHeight=0），等它显示时由下面的 ResizeObserver 补量。
   function fitHeight() {
     const el = inputRef.current;
@@ -164,10 +218,23 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     if (h > 0) wrapRef.current?.style.setProperty('--composer-h', `${h}px`);
   }
 
+  /** 草稿里的字放进框里 */
+  const showDraft = useCommittedCallback(() => {
+    heldRef.current = null;
+    inputRef.current.value = draft.text;
+    setHasText(!!draft.text);
+    fitHeight();
+  });
+  useEffect(() => {
+    if (draft.text) showDraft();
+    const follow = () => { if (draft.reread()) showDraft(); };
+    window.addEventListener('storage', follow);
+    return () => window.removeEventListener('storage', follow);
+  }, [draft, showDraft]);
+
   // 宽度变了（旋转屏幕、拖分栏、面板从隐藏切回来）折行就变了，要重量
   useEffect(() => {
     const el = inputRef.current;
-    if (draft.text) { el.value = draft.text; fitHeight(); }
     let lastWidth = el.clientWidth;
     const ro = new ResizeObserver(() => {
       if (el.clientWidth === lastWidth) return;
@@ -176,7 +243,15 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [draft]);
+  }, []);
+
+  // 排在 showDraft 后面：框里先有了草稿，放回的行才排在它前面，而不是顶掉它
+  useEffect(() => {
+    draft.onReturned = takeReturned;
+    takeReturned();
+    if (draft.doubtful) { draft.doubtful = false; notify('terminal.lineReturned'); }
+    return () => { draft.onReturned = undefined; };
+  }, [draft, takeReturned]);
 
   // 脚本改了框里的字，浏览器就地结束组合，却不给 compositionend（12-24 真 Chrome 实测）：这里替它收尾，
   // 否则之后的回车一直被当成组合中的扣住，等下一条消息的第一个词上屏时自己发出去
@@ -227,32 +302,44 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   // submit 是代替回车的那个键（AGY 的 Alt+M）。
   function sendLine(submit = '\r') {
     const el = inputRef.current;
-    if (!el) return;
+    if (!el || ended) return;
+    if (offline) { notify('terminal.sendOffline'); return; }
     const val = composeLine ? composeLine(el.value) : el.value;
-    if (val === null) return;   // 还有附件在传：字留在框里，传完再按一次
-    if (val) {
-      onBeforeSendLine();
-      if (onSendText(formatTextBlock(val, isBracketedPaste())) === false) return;
-      setValue('');
-      onLineSent?.();
-    }
-    onSendText(submit);
+    if (val === null) return;   // 还有附件没传好：字留在框里，传好了再按一次
+    if (!val) { onSendText(submit); return; }
+    if (heldRef.current) return;
+    const held = { submit, text: el.value };
+    if (whenSendable?.(val, outcome => releaseHeld(held, outcome))) { heldRef.current = held; return; }
+    onBeforeSendLine();
+    if (onSendText(formatTextBlock(val, isBracketedPaste())) === false) { notify('terminal.sendOffline'); return; }
+    onSendText(submit, awaitOutcome(draft, { text: el.value, attachments: draft.attachments }));
+    setNotice(null);
+    setValue('');
+    onLineSent?.();
   }
+
+  const releaseHeld = useCommittedCallback((held, outcome) => {
+    if (heldRef.current !== held) return;   // 等的时候改了字
+    heldRef.current = null;
+    if (outcome === 'answered') sendLine(held.submit);
+    else if (outcome === 'lost') notify('terminal.sendOffline');
+  });
 
   // 粘贴 / 拖入：有文件就交给调用方，纯文字走浏览器默认
   function takeFiles(e, dt) {
     if (!onFiles) return;
     const files = filesFromDataTransfer(dt);
     if (!files.length) return;
-    // 断线时（只读）也要拦下默认动作：不拦的话浏览器会把拖进来的文件当页面打开
+    // 不接的时候也要拦下默认动作：不拦的话浏览器会把拖进来的文件当页面打开
     e.preventDefault();
-    if (!disabled) onFiles(files);
+    if (offline) notify('terminal.sendOffline');
+    else if (!ended) onFiles(files);
   }
 
   // 在输入框光标处插入字符（组合模式下 Tab 当作普通字符编辑）
   function insertAtCursor(text) {
     const el = inputRef.current;
-    if (!el || disabled) return;
+    if (!el || ended) return;
     const start = el.selectionStart ?? el.value.length;
     const end = el.selectionEnd ?? el.value.length;
     el.value = el.value.slice(0, start) + text + el.value.slice(end);
@@ -269,11 +356,13 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     // 从别处带进来的文字：放在光标处，不弹键盘、不弹菜单，也不发送
     insertText: (text) => { insertAtCursor(text); setMenuToken(null); },
     clear: () => setValue(''),
+    /** @param {string} key 词条的键：为什么这次没发 */
+    notify,
     // 工具条的换行键：在光标处插一个换行，焦点留在框里（键盘不收起）
     insertNewline: () => {
       const el = inputRef.current;
       el.focus();
-      if (disabled) return;
+      if (ended) return;
       insertAtCursor('\n');
       if (el.selectionEnd === el.value.length) el.scrollTop = el.scrollHeight;   // 末尾换行要看得见新行
     },
@@ -281,8 +370,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   }));
 
   function onKeyDown(e) {
-    // 断开时只留浏览器自己的光标移动 / Tab 走焦点，不发给终端也不改框里的字
-    if (disabled) return;
+    if (ended) return;   // 只留浏览器自己的光标移动 / Tab 走焦点
     const composing = composingRef.current || e.nativeEvent.isComposing;
     const isBackspace = e.key === 'Backspace' || e.code === 'Backspace';
     // 同一次 Backspace 按键补发的第二个 keydown，而待选文字已被这次按键删空：到此为止
@@ -307,7 +395,9 @@ const TerminalComposer = forwardRef(function TerminalComposer({
       if (e.shiftKey) return;   // 换行走浏览器默认，组合中的 Shift+Enter 也归输入法处理
       // 输入法还在组合：回车先记下来，等 compositionend 一起发，避免这一下回车丢失
       if (composingRef.current) {
-        enterPendingRef.current = true;
+        // 没连上：这个词留在框里就好，不能等连回来自己发出去
+        if (offline) notify('terminal.sendOffline');
+        else enterPendingRef.current = true;
         e.preventDefault();
         return;
       }
@@ -322,6 +412,12 @@ const TerminalComposer = forwardRef(function TerminalComposer({
       onSendText('\x1b');
       return;
     }
+    if (e.key === 'Tab' && e.shiftKey) {
+      if (composing || offline) return;
+      e.preventDefault();
+      onSendText('\x1b[Z');
+      return;
+    }
     const el = inputRef.current;
     const hasText = !!el && el.value.length > 0;
     if (hasText) {
@@ -329,6 +425,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
       if (e.key === 'Tab') { e.preventDefault(); insertAtCursor('\t'); }
       return;
     }
+    if (offline) return;   // 发不出去：留给浏览器自己的光标移动 / Tab 走焦点
     // 空框：工具键透传给终端
     const key = e.key;
     if (key === 'Tab') { e.preventDefault(); onSendText('\t'); }
@@ -351,27 +448,30 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   const mergedStyle = { ...BASE_INPUT_STYLE, background: T.termPanel, color: T.termText, '--hare-placeholder': T.termMuted,
     border: `1px solid ${T.termBorder}`, borderRadius: T.radiusMd, fontFamily: T.fontMono, ...inputStyle };
 
+  const aboveBox = { position: 'absolute', left: 0, right: 0, bottom: `calc(var(--composer-h, ${mergedStyle.minHeight}) + 4px)`,
+    display: 'grid', gap: 4 };
   return (
     // 占位层只占单行高度；zIndex 让长高的框压在 xterm 的画布上面
     <div ref={wrapRef} style={{ position: 'relative', flex: 1, minWidth: 0, height: mergedStyle.minHeight, zIndex: 30 }}>
-      {tray && (
-        <div style={{ position: 'absolute', left: 0, right: 0, bottom: `calc(var(--composer-h, ${mergedStyle.minHeight}) + 4px)` }}>
-          {tray}
-        </div>
-      )}
-      {skillContext && menuToken && !disabled && <ComposerSkillMenu ref={menuRef} context={skillContext} token={menuToken}
+      {(tray || notice) && <div style={aboveBox}>
+        {tray}
+        {notice && <div role="alert" data-composer-notice style={{ justifySelf: 'start', padding: '6px 12px', pointerEvents: 'none',
+          background: T.termPanel, color: T.termText, border: `1px solid ${T.termBorder}`, borderRadius: T.radiusSm,
+          fontSize: T.fontCaption, fontFamily: T.fontSans }}>{t(notice.key)}</div>}
+      </div>}
+      {skillContext && menuToken && !offline && !ended && <ComposerSkillMenu ref={menuRef} context={skillContext} token={menuToken}
         id={menuId} onInsert={insertSkill} onClose={() => { targetTail.current = ''; setMenuToken(null); }} />}
       <textarea
         ref={inputRef}
         data-terminal-composer
         rows={1}
-        readOnly={disabled}
-        aria-disabled={disabled || undefined}
-        title={disabled ? disabledHint ?? t('terminal.inputDisconnected') : undefined}
+        readOnly={ended}
+        aria-disabled={ended || undefined}
+        title={ended ? t('terminal.sessionEnded') : undefined}
         aria-label={t('terminal.composerLabel')}
         aria-autocomplete={skillContext ? 'list' : undefined}
         aria-controls={menuToken ? menuId : undefined}
-        placeholder={disabled ? disabledHint ?? t('terminal.inputDisconnected') : placeholder ?? t('terminal.composerPlaceholder')}
+        placeholder={ended ? t('terminal.sessionEnded') : placeholder ?? t('terminal.composerPlaceholder')}
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="off"
@@ -395,6 +495,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
             ignoreEnterUntilRef.current = Date.now() + IME_ENTER_ECHO_MS;   // 吞掉紧随其后的重复 Enter keydown
             sendLine();
           }
+          takeReturned();
         }}
         onKeyDown={onKeyDown}
         onKeyUp={(e) => {

@@ -2,10 +2,12 @@
 // The socket stands in for the browser's: closing it gives no event, as when the network is gone.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
-  openRelayConnection, CONNECT_TIMEOUT_MS, PROBE_TIMEOUT_MS, QUIET_PROBE_MS, BUSY_PROBE_TIMEOUT_MS, type RelayConnection,
+  openRelayConnection, relayCheck, CONNECT_TIMEOUT_MS, PROBE_TIMEOUT_MS, QUIET_PROBE_MS, type RelayConnection,
 } from '../src/relay-reconnect';
+import { BUSY_TIMEOUT_MS } from '../src/awaited-replies';
 import { HIDDEN_PAUSE_MS, PAUSE_RETRY_MS, savePower } from '../src/native/power';
 import { createDocClient } from '../src/docs/doc-client.js';
+import { createTerminalTransport } from '../src/terminal-transport';
 import { createUploadTransport } from '../src/upload-transport';
 
 class Socket extends EventTarget {
@@ -21,7 +23,11 @@ class Socket extends EventTarget {
   send(data: string) { this.sent.push(JSON.parse(data)); }
   close() { this.readyState = WebSocket.CLOSING; }
   open() { this.readyState = WebSocket.OPEN; this.onopen!(); }
-  receive(msg: object) { this.onmessage!(new MessageEvent('message', { data: JSON.stringify(msg) })); }
+  receive(msg: object) {
+    const event = new MessageEvent('message', { data: JSON.stringify(msg) });
+    this.onmessage!(event);
+    this.dispatchEvent(event);
+  }
   drop(code = 1006) { this.readyState = WebSocket.CLOSED; this.onclose!({ code, reason: '' }); }
   probes() { return this.sent.filter(m => m.type === 'list_session_questions').length; }
 }
@@ -129,7 +135,7 @@ test('waits longer while an upload has not been acknowledged', async () => {
   await vi.waitFor(() => expect(s.sent.map(m => m.type)).toEqual(['upload_file']));
   vi.useFakeTimers();
   wake();
-  vi.advanceTimersByTime(BUSY_PROBE_TIMEOUT_MS - 1);
+  vi.advanceTimersByTime(BUSY_TIMEOUT_MS - 1);
   expect(sockets).toHaveLength(1);
   vi.advanceTimersByTime(1);
   expect(sockets).toHaveLength(2);
@@ -149,7 +155,7 @@ test.each([
   await vi.advanceTimersByTimeAsync(1000);
   await refused;
   wake();
-  vi.advanceTimersByTime(BUSY_PROBE_TIMEOUT_MS - 1);
+  vi.advanceTimersByTime(BUSY_TIMEOUT_MS - 1);
   expect(sockets).toHaveLength(1);
   s.receive({ type: reply, requestId });
   vi.advanceTimersByTime(PROBE_TIMEOUT_MS - 1);
@@ -313,4 +319,150 @@ test('an upload whose terminal was closed does not keep the connection open', as
   vi.advanceTimersByTime(HIDDEN_PAUSE_MS);
   expect(log).toEqual(['down', 'no socket']);
   stop();
+});
+
+const outcomes = (s: Socket) => {
+  const seen: string[] = [];
+  const check = relayCheck(s as unknown as WebSocket)!;
+  return { seen, check, confirm: (name: string) => check.confirm(outcome => seen.push(`${name} ${outcome}`)) };
+};
+
+test('a line is confirmed by the answer to a check sent after it, not by an earlier one, and the page does not redraw for it', () => {
+  const s = live();
+  const { seen, confirm } = outcomes(s);
+  wake();
+  confirm('line');
+  expect(s.probes()).toBe(2);
+  s.receive({ type: 'pty_data' });
+  s.receive(answer);
+  expect(seen).toEqual([]);
+  s.receive(answer);
+  expect([seen, log]).toEqual([['line answered'], []]);
+  vi.advanceTimersByTime(PROBE_TIMEOUT_MS);
+  expect(sockets).toHaveLength(1);
+});
+
+test('lines on a dead connection are lost, in order, and sending more of them does not put off noticing it', () => {
+  const s = live();
+  const { seen, confirm } = outcomes(s);
+  s.bufferedAmount = 300;   // the line itself, not handed to the system yet
+  confirm('first');
+  s.bufferedAmount = 0;
+  vi.advanceTimersByTime(PROBE_TIMEOUT_MS - 1000);
+  confirm('second');
+  expect(seen).toEqual([]);
+  vi.advanceTimersByTime(1000);
+  expect([seen, sockets.length]).toEqual([['first lost', 'second lost'], 2]);
+});
+
+test('a long paste gets as long as an upload, whatever else arrives meanwhile; the line after it does not', () => {
+  const s = live();
+  const seen: string[] = [];
+  const terminal = createTerminalTransport({
+    machineId: 'workbox', sessionId: 'notes', getRelayWs: () => s as unknown as WebSocket, getTerm: () => null, getDirectUrls: () => undefined, onDirectLost: () => {},
+  });
+  const line = (name: string, unsent = 0) => {
+    s.bufferedAmount = unsent;
+    terminal.sendInput('AAA', outcome => seen.push(`${name} ${outcome}`));
+    s.bufferedAmount = 0;   // the system has taken it, the relay has not got it yet
+  };
+  line('before');
+  line('paste', 500_000);
+  s.receive({ type: 'pty_data' });
+  s.receive(answer);
+  vi.advanceTimersByTime(BUSY_TIMEOUT_MS - 1);
+  expect([seen, sockets.length]).toEqual([['before answered'], 1]);
+  s.receive(answer);
+  line('after');
+  vi.advanceTimersByTime(PROBE_TIMEOUT_MS);
+  expect([seen, sockets.length]).toEqual([['before answered', 'paste answered', 'after lost'], 2]);
+});
+
+test('a line the relay could not pass on is lost, once, whatever the answer behind it says', () => {
+  const s = live();
+  const seen: string[] = [];
+  const terminal = createTerminalTransport({
+    machineId: 'workbox', sessionId: 'notes', getRelayWs: () => s as unknown as WebSocket, getTerm: () => null, getDirectUrls: () => undefined, onDirectLost: () => {},
+  });
+  for (const name of ['first', 'second']) terminal.sendInput('AAA', outcome => seen.push(`${name} ${outcome}`));
+  const { requestId } = s.sent.filter(m => m.type === 'terminal_input')[1] as unknown as { requestId: string };
+  s.receive(answer);
+  s.receive({ type: 'terminal_input_lost', machineId: 'workbox', sessionId: 'notes', requestId });
+  s.receive(answer);
+  expect(seen).toEqual(['first answered', 'second lost']);
+});
+
+test('a connection that ends right after a line loses it; one the app closes itself to save power, or by signing out, does not', () => {
+  const first = outcomes(live());
+  first.confirm('cut');
+  sockets[0].drop();
+  expect(first.seen).toEqual(['cut lost']);
+
+  vi.advanceTimersByTime(1000);
+  sockets[1].open();
+  sockets[1].receive(answer);
+  const second = outcomes(sockets[1]);
+  second.confirm('paused');
+  relay.pause();
+  expect(second.seen).toEqual(['paused left']);
+
+  show('visible');
+  sockets[2].open();
+  sockets[2].receive(answer);
+  const third = outcomes(sockets[2]);
+  third.confirm('signed out');
+  relay.dispose();
+  expect(third.seen).toEqual(['signed out left']);
+});
+
+test('sending and putting the phone away at once: the answer counts whenever it comes, and going to the background loses nothing', () => {
+  const s = live();
+  const { seen, confirm } = outcomes(s);
+  confirm('line');
+  show('hidden');
+  vi.advanceTimersByTime(10 * PROBE_TIMEOUT_MS);
+  expect(seen).toEqual([]);
+  s.receive(answer);
+  expect(seen).toEqual(['line answered']);
+});
+
+test('an old relay that never answered is not asked about lines either', () => {
+  sockets[0].open();
+  const { seen, confirm, check } = outcomes(sockets[0]);
+  confirm('line');
+  wake();
+  expect([sockets[0].probes(), check.whenConfirmed(() => {}), seen]).toEqual([0, false, ['line left']]);
+});
+
+test('after waking up the connection is in doubt until the check sent then is answered', () => {
+  const s = live();
+  const { check, confirm } = outcomes(s);
+  const held: string[] = [];
+  const hold = () => check.whenConfirmed(outcome => held.push(outcome));
+  confirm('line');
+  expect(hold()).toBe(false);   // a line on its way is no reason to hold the next one
+  show('hidden');
+  show('visible');
+  expect(hold()).toBe(true);
+  s.receive(answer);   // the answer to the line, perhaps received before the phone slept
+  expect(held).toEqual([]);
+  expect(hold()).toBe(true);
+  s.receive(answer);
+  expect(held).toEqual(['answered', 'answered']);
+  expect(hold()).toBe(false);
+});
+
+test('coming back online right after a line: the answer to the line does not let a held one go', () => {
+  const s = live();
+  const { check, confirm } = outcomes(s);
+  confirm('line');
+  wake();
+  wake();
+  expect(s.probes()).toBe(2);   // one for the line, one for both wakings
+  const held: string[] = [];
+  expect(check.whenConfirmed(outcome => held.push(outcome))).toBe(true);
+  s.receive(answer);
+  expect(held).toEqual([]);
+  s.receive(answer);
+  expect(held).toEqual(['answered']);
 });

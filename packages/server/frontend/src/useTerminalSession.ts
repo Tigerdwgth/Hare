@@ -7,9 +7,12 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
+import type { Settle } from './awaited-replies';
 import { getLaunchCommand } from './launch-config';
 import { usePendingInput } from './pending-input';
+import { createPasteMode } from './paste-mode';
 import { encodeInput, measureTerminalSize } from './terminal-io';
+import { createPlaceKeeper } from './terminal-place';
 import { createTerminalTransport, type OpenOptions } from './terminal-transport';
 import { createUploadTransport, type UploadTransport } from './upload-transport';
 import { useCommittedCallback } from './useCommittedCallback';
@@ -63,18 +66,34 @@ export function useTerminalSession({
   // 会话已经结束、开发机离线时没有重放，提前清掉就把最后一屏弄丢了。
   // 走 ESC c 而不是 term.reset()：旧连接剩下的输出可能还排在 xterm 的写入队列里，要清在它们后面。
   const clearFirstRef = useRef(false);
+  const [place] = useState(createPlaceKeeper);
+  const [pasteMode] = useState(createPasteMode);
   const outputTerm = useCallback(() => {
-    if (clearFirstRef.current) {
+    const term = termRef.current;
+    if (clearFirstRef.current && term) {
       clearFirstRef.current = false;
-      termRef.current?.write(CLEAR_TERMINAL);
+      place.beforeClear(term);
+      pasteMode.beforeClear(term);
+      term.write(CLEAR_TERMINAL);
     }
-    return termRef.current;
-  }, [termRef]);
+    return term;
+  }, [termRef, place, pasteMode]);
+  const expectReplay = useCallback(() => {
+    clearFirstRef.current = true;
+    pasteMode.reopening(termRef.current);
+  }, [termRef, pasteMode]);
+  useEffect(() => place.forget, [place]);
+  useEffect(() => pasteMode.dispose, [pasteMode]);
+  useEffect(() => { if (!connected) pasteMode.disconnected(); }, [connected, pasteMode]);
+  function scrollToBottom() {
+    place.forget();
+    termRef.current?.scrollToBottom();
+  }
   // 开发机回来后由 relay 替所有观众重新打开，这个页面不会再发 open_terminal
   useEffect(() => {
     if (!machineOffline) return undefined;
-    return () => { clearFirstRef.current = true; };   // 回来时才算：掉线那一刻可能还有旧输出没写完
-  }, [machineOffline]);
+    return expectReplay;   // 回来时才算：掉线那一刻可能还有旧输出没写完
+  }, [machineOffline, expectReplay]);
 
   // 字节通道（terminal-transport.ts）：开发机开了直连就走直连，否则走 relay；直连断了经 relay 重开
   const directUrlsRef = useRef(directUrls);
@@ -107,12 +126,15 @@ export function useTerminalSession({
     return () => ws.removeEventListener('open', ready);
   }, [ws]);
 
-  function write(text: string, typed: boolean) {
+  function write(text: string, typed: boolean, settle?: Settle) {
     if (!connected || wsRef.current?.readyState !== WebSocket.OPEN) return false;
     onSend?.(text, typed);
-    return transport.sendInput(encodeInput(text));
+    return transport.sendInput(encodeInput(text), settle);
   }
-  const sendText = useCommittedCallback((text: string) => write(text, false));
+  /** 输入框的一行现在还不能发：返回 true，有了结局调一次 settle */
+  const whenSendable = (text: string, settle: Settle) =>
+    transport.whenConfirmed(settle) || (text.includes('\n') && pasteMode.whenKnown(settle));
+  const sendText = useCommittedCallback((text: string, settle?: Settle) => write(text, false, settle));
 
   // 终端里的按键：没连上时先暂存，连回来、终端重新打开后按原顺序补发（pending-input.ts）
   const pendingInput = usePendingInput(text => write(text, true), () => connected && openSentRef.current, ended);
@@ -160,7 +182,7 @@ export function useTerminalSession({
         ...extra,
       }));
       openSentRef.current = true;
-      clearFirstRef.current = true;
+      expectReplay();
       sentSizeRef.current = size;
       if (sizeWithheld()) releaseSize();   // 等直连的那一会儿切到了后台：这个尺寸是之前量的
       pendingInput.flush();
@@ -205,6 +227,7 @@ export function useTerminalSession({
   function forgetOpen() {
     openedRef.current = false;
     openSentRef.current = false;
+    pasteMode.reopening(termRef.current);
   }
 
   /** 不看了但面板还留着：退掉观众身份、停收输出。再显示时像第一次那样重新打开 */
@@ -219,7 +242,7 @@ export function useTerminalSession({
   const isSizeSent = (size: TerminalSize) => size.cols === sentSizeRef.current?.cols && size.rows === sentSizeRef.current.rows;
 
   return {
-    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, detach, outputTerm,
+    transport, uploadRef, pendingInput, sendText, whenSendable, isOpened, isSizeSent, forgetOpen, detach, outputTerm, scrollToBottom,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   };
 }

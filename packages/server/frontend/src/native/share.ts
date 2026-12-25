@@ -1,7 +1,7 @@
 // 从别的 app 分享进 Hare 的内容：先排队等用户挑会话（mobile/MobileShareSheet.tsx），挑好后交给那个会话的终端面板。
 // 两头都可能晚到：分享常常把 app 冷启动起来，那时还没登录、会话列表也没有；挑中的会话终端可能还没打开。
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import type { ComposerDraft } from '../composer-drafts';
+import type { ComposerDraft } from '../composer-draft';
 import { MAX_UPLOAD_BYTES } from '../upload-transport';
 import { nativeApp } from './app';
 import type { AppToPage, Request, ShareItem } from './host';
@@ -11,7 +11,7 @@ export type Share = AppToPage['share'];
 export interface Delivery { text: string; files: File[] }
 
 let offered: Share[] = [];
-/** 跟着那个会话的草稿走（composer-drafts.ts）：改名还在，关掉标签、退出登录就没了 */
+/** 跟着那个会话的草稿走（composer-draft.ts）：改名还在，关掉标签、退出登录就没了 */
 const deliveries = new WeakMap<ComposerDraft, Delivery[]>();
 const listeners = new Set<() => void>();
 const changed = () => { for (const listener of [...listeners]) listener(); };

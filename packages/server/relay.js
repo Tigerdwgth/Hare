@@ -1931,7 +1931,9 @@ class RelayServer {
       browser.pendingOpens.delete(watchKey());
       this._forwardTerminal(browserId, browser, msg, viewerSize);
     } else if (msg.type === 'terminal_input') {
-      this._toMachine(msg.machineId, { type: 'pty_input', sessionId: msg.sessionId, data: msg.data });
+      const sent = this._toMachine(msg.machineId, { type: 'pty_input', sessionId: msg.sessionId, data: msg.data });
+      // 输入框的一行带着 requestId：开发机已经不在，页面还没听说，让它把这一行放回输入框
+      if (!sent && msg.requestId) this._sendTo(browser, { type: 'terminal_input_lost', machineId: msg.machineId, sessionId: msg.sessionId, requestId: msg.requestId });
     } else if (msg.type === 'terminal_resize') {
       const size = sanitizeSize(msg.cols, msg.rows);
       if (!size) return;          // 容器没布局好时算出来的假尺寸，丢掉

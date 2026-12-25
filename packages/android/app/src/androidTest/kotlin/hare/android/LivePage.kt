@@ -158,7 +158,8 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
 
     private fun row(session: String) = "[...document.querySelectorAll('.mobile-session-row .sess-name')].find(e => e.textContent === ${JsonPrimitive(session)})"
 
-    fun waitForTerminal() = waitForPage("the terminal", "$TERMINAL && $COMPOSER && !$COMPOSER.disabled && !$COMPOSER.readOnly")
+    /** The box can be typed in without a connection, the keys below it cannot be pressed. */
+    fun waitForTerminal() = waitForPage("the terminal", "$TERMINAL && $COMPOSER && !$COMPOSER.readOnly && document.querySelector('.mobile-key-scroll-wrap:enabled')")
 
     /** Where an element is, in pixels of the screen. */
     class Box(val left: Int, val top: Int, val right: Int, val bottom: Int)

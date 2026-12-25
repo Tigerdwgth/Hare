@@ -7,10 +7,9 @@ export default {
   // ── 终端面板 ──
   selectCommandFirst: '先用鼠标选中命令，再点「复制命令」',
   uploading: '上传中 {name}…',
-  fileError: '{name}：{error}',
+  uploadFailed: '没传上去：{error}（{name}）',
   strayDeleteSaved: '已拦下一次多余的退格，并自动保存了输入诊断',
   inserted: '已插入 {name}',
-  attachmentsStillUploading: '附件还在上传，传完再按回车',
   dropHint: '松手上传到这台开发机，并把路径敲进终端',
   // ── 工具条（窄按钮，英文用短词） ──
   scrollLatest: '⤓ 最新',
@@ -43,7 +42,8 @@ export default {
   skillsLoading: '正在读取…',
   skillsNoMatches: '没有匹配项',
   composerPlaceholder: '输入内容，回车发送',
-  inputDisconnected: '连接中断，重连后可继续输入',
+  sendOffline: '没连上，连上后再发',
+  lineReturned: '刚才那句可能没送到，已放回输入框，看一眼再发',
   sessionEnded: '会话已结束或不可见',
   permissionAnswers: '权限确认',
   keyDirections: '方向键',
@@ -53,6 +53,7 @@ export default {
   // ── 输入框上方的附件条 ──
   attachmentsLabel: '待发送的附件',
   attachmentsUploadingHint: '上传中，传完再按回车',
+  attachmentsFailed: '有文件没传上去，重试或移除后再发',
   attachmentsReadyHint: '回车时路径会和输入框里的文字一起发出；点卡片可以放大检查',
   attachmentUploading: '上传中…',
   attachmentReady: '已上传',
@@ -67,7 +68,7 @@ export default {
   uploadDisconnected: '连接中断，无法确认上传结果',
   uploadOffline: '未连接到服务器',
   uploadReadFailed: '读取失败',
-  uploadTooLarge: '超过 {mb}MB，未上传',
+  uploadTooLarge: '太大，上限 {mb}MB',
   readFileFailed: '读取文件失败',
   // ── 输入诊断留痕（ime-trace.js：自动存到开发机的诊断文件） ──
   traceSourceTerminal: '终端',

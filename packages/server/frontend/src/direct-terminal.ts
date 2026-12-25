@@ -11,9 +11,13 @@
 //
 // 换 Wi-Fi / 合上盖子再打开时，旧的 TCP 连接往往不会马上报断，按键会发进一条死连接里。
 // 所以连着的时候每 3 秒发一次应用层 ping（浏览器发不了协议层 ping），发出的 ping 7 秒没有任何回话就认定断了，
-// 立刻让订阅它的终端退回 relay，不等浏览器自己发现；浏览器报离线（offline 事件）时也一样。
+// 立刻让订阅它的终端退回 relay，不等浏览器自己发现；浏览器报离线（offline 事件）时也一样。刚发了一大段文字的等 30 秒。
+// 输入框发出去的一行后面也跟一个 ping：开发机按顺序处理，回了 pong 就是收到了这一行；先断了就可能没到。
 // 直连只用 tailnet 地址，换了网络 Tailscale 重新连上后地址不变，terminal-transport.ts 会隔一阵自己升回直连。
 
+import {
+  awaitsReply, BUSY_TIMEOUT_MS, createChecks, expectReply, LARGE_SEND_BYTES, replyArrived, type CheckOutcome, type Settle,
+} from './awaited-replies';
 import { parseWsMessage } from './ws-message';
 
 const TICKET_TIMEOUT_MS = 2000;
@@ -30,8 +34,8 @@ type Msg = { type?: string; requestId?: string; subId?: string; code?: string; t
 export interface DirectSession {
   subId: string;
   socket: WebSocket;
-  /** 发一段键盘输入（base64）；直连已经断了返回 false，调用方改走 relay */
-  send(data: string): boolean;
+  /** 发一段键盘输入（base64）；直连已经断了返回 false，调用方改走 relay。给了 settle 就确认送到没有 */
+  send(data: string, settle?: Settle): boolean;
   /** 主动不用了（关标签、换会话、relay 重连）：退订并释放共用的连接 */
   close(): void;
   /** 订阅被断开（连接断了 / relay 收回）时调用一次；主动 close() 不触发 */
@@ -58,6 +62,8 @@ interface Link {
   heartbeat: ReturnType<typeof setInterval> | null;
   /** 还没等到回话的那个 ping 是什么时候发的；收到任何东西就清掉 */
   pingSentAt: number | null;
+  /** 每个 ping 一次查问，pong 是回话 */
+  checks: ReturnType<typeof createChecks>;
   /** 认定断了（心跳超时、离线、连接关闭）：之后不再复用，订阅它的终端各自退回 relay */
   dead: boolean;
   onDead: Set<() => void>;
@@ -96,14 +102,21 @@ function waitFor(socket: WebSocket, match: (msg: Msg) => boolean, timeoutMs: num
 }
 
 /** 认定这条连接断了：不再复用，通知订阅它的终端，关掉 socket（关闭事件可能很久以后才来，不等它）。 */
-function kill(link: Link): void {
+function kill(link: Link, outcome: CheckOutcome = 'lost'): void {
   if (link.dead) return;
   link.dead = true;
   if (link.heartbeat) clearInterval(link.heartbeat);
   if (link.idleTimer) clearTimeout(link.idleTimer);
   if (links.get(link.url) === link) links.delete(link.url);
   for (const cb of [...link.onDead]) cb();
+  link.checks.end(outcome);
   link.socket.close();
+}
+
+function ping(link: Link): Settle[] {
+  link.pingSentAt ??= Date.now();
+  link.socket.send(JSON.stringify({ type: 'ping' }));
+  return link.checks.ask();
 }
 
 let offlineWatch = false;
@@ -124,7 +137,8 @@ function acquire(url: string, createSocket: (url: string) => WebSocket): Link {
   watchOffline();
   const socket = createSocket(url);
   const created: Link = {
-    url, socket, ready: Promise.resolve(false), users: 1, idleTimer: null, heartbeat: null, pingSentAt: null, dead: false, onDead: new Set(),
+    url, socket, ready: Promise.resolve(false), users: 1, idleTimer: null, heartbeat: null, pingSentAt: null, checks: createChecks(),
+    dead: false, onDead: new Set(),
   };
   created.ready = new Promise<boolean>(resolve => {
     const timer = setTimeout(() => { resolve(false); kill(created); }, CONNECT_TIMEOUT_MS);
@@ -134,18 +148,18 @@ function acquire(url: string, createSocket: (url: string) => WebSocket): Link {
         // 只按「发出去的 ping 多久没回」判死，不按「多久没收到东西」：后台标签页的定时器会被浏览器
         // 拖到一分钟一次，两次 tick 之间本来就收不到 pong，按后者算会把好好的连接判死、终端掉回 relay
         if (created.pingSentAt !== null) {
-          if (Date.now() - created.pingSentAt > DEAD_AFTER_MS) kill(created);
-        } else if (socket.readyState === OPEN) {
-          created.pingSentAt = Date.now();
-          socket.send(JSON.stringify({ type: 'ping' }));
-        }
+          if (Date.now() - created.pingSentAt > (awaitsReply(socket) ? BUSY_TIMEOUT_MS : DEAD_AFTER_MS)) kill(created);
+        } else if (socket.readyState === OPEN) ping(created);
       }, HEARTBEAT_MS);
       resolve(true);
     }, { once: true });
     socket.addEventListener('close', () => { clearTimeout(timer); resolve(false); }, { once: true });
   });
   // 收到任何东西都说明连接活着（输出、回执、pong）
-  socket.addEventListener('message', () => { created.pingSentAt = null; });
+  socket.addEventListener('message', event => {
+    created.pingSentAt = null;
+    if ((parseWsMessage(event) as Msg | null)?.type === 'pong') created.checks.answer();
+  });
   socket.addEventListener('close', () => kill(created), { once: true });
   links.set(url, created);
   return created;
@@ -157,7 +171,7 @@ function release(url: string, link: Link): void {
   link.idleTimer = setTimeout(() => {
     link.idleTimer = null;
     if (link.users > 0) return;
-    kill(link);
+    kill(link, 'left');
   }, IDLE_CLOSE_MS);
 }
 
@@ -204,13 +218,20 @@ function attachSession(url: string, link: Link, subId: string): DirectSession {
   const { socket } = link;
   let active = true;
   const callbacks: (() => void)[] = [];
+  /** 发出去还没确认的行 */
+  const unconfirmed = new Set<Settle>();
+  const settleLine = (settle: Settle, outcome: CheckOutcome) => {
+    if (unconfirmed.delete(settle)) settle(outcome);
+  };
   const end = (notify: boolean) => {
     if (!active) return;
     active = false;
     socket.removeEventListener('message', onMessage);
     link.onDead.delete(onDead);
     release(url, link);
-    if (notify) for (const cb of callbacks) cb();
+    if (!notify) return;   // 自己不用了：连接还在，行有没有送到照旧等 pong
+    for (const cb of callbacks) cb();
+    for (const settle of [...unconfirmed]) settleLine(settle, 'lost');
   };
   const onMessage = (event: Event) => {
     const msg = parseWsMessage(event) as Msg | null;
@@ -222,9 +243,18 @@ function attachSession(url: string, link: Link, subId: string): DirectSession {
   return {
     subId,
     socket,
-    send(data) {
+    send(data, settle) {
       if (!active || link.dead || socket.readyState !== OPEN) return false;
       socket.send(JSON.stringify({ type: 'terminal_input', subId, data }));
+      if (settle) {
+        unconfirmed.add(settle);
+        const id = requestId();
+        if (socket.bufferedAmount > LARGE_SEND_BYTES) expectReply(socket, id);
+        ping(link).push(outcome => {
+          replyArrived(socket, { requestId: id });
+          settleLine(settle, outcome);
+        });
+      }
       return true;
     },
     close() {

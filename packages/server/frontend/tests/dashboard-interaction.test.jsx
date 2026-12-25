@@ -124,14 +124,12 @@ describe('重连横幅', () => {
 });
 
 describe('断线期间的输入', () => {
-  test('开发机掉线时终端里敲的字先暂存并提示，回来后按原顺序只发一次；输入框不丢焦点', async () => {
+  test('开发机掉线时终端里敲的字先暂存并提示，回来后按原顺序只发一次；输入框照样能打字', async () => {
     await openSession();
     const composer = host.querySelector('textarea[aria-label="终端输入框"]');
     act(() => composer.focus());
     await act(async () => { ws().emit({ type: 'machine_list', machines: [] }); });
-    expect(composer.disabled).toBe(false);
-    expect(composer.readOnly).toBe(true);
-    expect(composer.getAttribute('aria-disabled')).toBe('true');
+    expect([composer.disabled, composer.readOnly, composer.hasAttribute('aria-disabled')]).toEqual([false, false, false]);
     expect(document.activeElement).toBe(composer);
 
     typeInTerminal('ls');
@@ -181,6 +179,7 @@ describe('断线期间的输入', () => {
     expect(host.querySelector('.pending-input-notice')).not.toBeNull();
     await list([]);
     expect(host.querySelector('.session-ended-banner').textContent).toContain('会话已结束或不可见');
+    expect(host.querySelector('textarea[aria-label="终端输入框"]').readOnly).toBe(true);
     expect(host.querySelector('.pending-input-notice')).toBeNull();
     typeInTerminal('rm');
     expect(host.querySelector('.pending-input-notice')).toBeNull();
@@ -188,6 +187,31 @@ describe('断线期间的输入', () => {
     expect(host.querySelector('.session-ended-banner')).toBeNull();
     typeInTerminal('x');
     expect(sent('terminal_input').map(decode)).toEqual(['x']);
+  });
+
+  test('刚发的一句没等到回话连接就断了：人切到别的会话、会话又改了名，字回到它自己的输入框，回去看时才提示', async () => {
+    await openSession();
+    const box = () => [...host.querySelectorAll('textarea[aria-label="终端输入框"]')].find(el => el.checkVisibility?.() ?? el.closest('[style*="display: none"]') === null);
+    const write = text => act(async () => {
+      box().value = text;
+      box().dispatchEvent(new window.Event('input', { bubbles: true }));
+      fireKey(box(), 'keydown', { key: 'Enter' });
+    });
+    await act(async () => {
+      ws().emit({ type: 'session_questions', questions: [] });
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [SESSION, { ...SESSION, sessionId: 'other', cwd: '/w/b' }] });
+    });
+    await write('到了的');
+    await act(async () => { ws().emit({ type: 'session_questions', questions: [] }); });
+    await write('没到的');
+    expect(sent('terminal_input').map(decode)).toEqual(['到了的', '\r', '没到的', '\r']);
+    await act(async () => { item('/w/b').click(); });
+    await act(async () => { ws().emit({ type: 'session_renamed', machineId: 'workbox', oldSessionId: 'main', newSessionId: 'renamed' }); });
+    await act(async () => { ws().close(); });
+    expect(box().value).toBe('');
+    await act(async () => { item('/w/a').click(); });
+    expect(box().value).toBe('没到的');
+    expect(box().parentElement.querySelector('[data-composer-notice]').textContent).toContain('可能没送到');
   });
 
   test('暂存超过上限：提示已满，之后的字不保存', async () => {

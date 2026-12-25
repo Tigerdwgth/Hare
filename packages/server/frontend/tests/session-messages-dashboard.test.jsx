@@ -229,9 +229,10 @@ describe('新 relay', () => {
     await act(async () => { ws().emit(list([message()])); });
     const first = ws();
     expect(host.textContent).not.toContain('连接中断，正在重连…');
+    FakeWebSocket.startConnecting = true;
     await act(async () => { first.close(); });
+    await act(async () => { await sleep(2100); });
     expect(host.textContent).toContain('连接中断，正在重连…');
-    await act(async () => { await sleep(1100); });
     expect(ws()).not.toBe(first);
     await act(async () => { ws().open(); });
     expect(host.textContent).not.toContain('连接中断，正在重连…');

@@ -93,12 +93,7 @@ export default {
   directOffTitle: '输入框模式，点此将每个按键直接发给终端',
 
   // ── 终端（MobileTerminal）：提示条、手动复制 / 粘贴面板、输入框 ──
-  clipboardEmpty: '剪贴板是空的',
-  pastedToTerminal: '已粘贴到终端',
-  uploading: '上传中 {name}…',
   uploadWaiting: '连上之后就传 {name}…',
-  uploadFailed: '{name}：{error}',
-  inserted: '已插入 {name}',
   emptySelection: '选中的地方是空的',
   dropToUpload: '松手上传到这台开发机',
   copyBlockedTitle: '浏览器挡住了自动复制',
@@ -109,7 +104,6 @@ export default {
   pasteTextAria: '要粘贴到终端的内容',
   sendToTerminal: '发送到终端',
   composerDirect: '直连模式：按键直达终端',
-  composerPlaceholder: '输入内容，回车发送',
   copiedSelection: '已复制选中内容',
   copiedTerminal: '已复制终端内容',
   selectCommandFirst: '先长按命令的任意一行选中它，再点「复制命令」',

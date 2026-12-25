@@ -107,7 +107,7 @@ test('Chromium reconnects its saved terminal to the original conversation and la
   assert.equal(rig.bindings()[real]?.conversationId, id);
   assert.match(zmx.zmx(['get', real]).stdout, new RegExp('hare\\.recovery=' + id));
   const editor = 'textarea[aria-label="Terminal input box"]';
-  await mobile.waitForEl(editor + ':not([readonly])');
+  await mobile.waitForEl('.mobile-key-scroll-wrap:enabled');
   await mobile.evaluate(`document.querySelector('${editor}').focus()`);
   await mobile.s('Input.insertText', { text: '暗号是什么' });
   await mobile.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
