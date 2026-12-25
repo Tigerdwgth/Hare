@@ -34,6 +34,11 @@ final class AddressInputTests: XCTestCase {
       "hare://add?url=https%3A%2F%2Fhare.example.com%2Fm%3Fopen%3Da": "https://hare.example.com",
       "hare://add?url=https://hare.example.com/m": "https://hare.example.com",
       "hare://add/?url=workbox:3000": "workbox:3000",
+      "hare://add?url=laptop-a.example.com%2Fhare.example.com": "laptop-a.example.com",
+      "hare://add?url=laptop-a.example.com%23hare.example.com": "laptop-a.example.com",
+      "hare://add?url=laptop-a.example.com%3Fhare.example.com": "laptop-a.example.com",
+      "hare://add?url=%20laptop-a.example.com:3000/hare.example.com": "laptop-a.example.com:3000",
+      "hare://add?url=[fd7a:115c:a1e0::1]:3000/m": "[fd7a:115c:a1e0::1]:3000",
     ]
     for (link, address) in cases { XCTAssertEqual(AddressInput.fromLink(link), address, link) }
     for link in [

@@ -14,10 +14,11 @@ enum AddressInput {
     text.hasPrefix("hare:") ? fromLink(text) : ServerOrigin(address: text)?.text
   }
 
-  /// What to fill in for `hare://add?url=…`. The whole host is shown, without the path that could hide it.
+  /// What to fill in for `hare://add?url=…`: the host the app will ask and nothing after it, because a path can look like
+  /// the name of another server.
   static func fromLink(_ link: String) -> String? {
     guard let parts = URLComponents(string: link), parts.scheme == "hare", parts.host == "add",
-          let address = parts.queryItems?.first(where: { $0.name == "url" })?.value, !candidates(address).isEmpty else { return nil }
-    return ServerOrigin(address: address)?.text ?? address.trimmingCharacters(in: .whitespacesAndNewlines)
+          let address = parts.queryItems?.first(where: { $0.name == "url" })?.value, let first = candidates(address).first else { return nil }
+    return address.contains("://") ? first.text : first.name
   }
 }
