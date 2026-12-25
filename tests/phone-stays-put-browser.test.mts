@@ -190,4 +190,36 @@ describe('the phone page keeps its place', { skip: !existsSync(chrome) && 'Chrom
     await p.eventually(async () => assert.equal(await count(), before - 1));
     await p.page.close();
   });
+
+  test('what the page has to say appears under the header and stacks downwards, away from the keys', async t => {
+    const p = await open(t);
+    await p.row('job39');
+    await p.page.waitForEl('.mobile-terminal-keys');
+    // A session that ended while the list still showed it: its question names it
+    await machine.call('job5', 'agent_ask', { question: 'Which port?', options: ['3000', '3100'] });
+    await p.eventually(async () => assert.match(await p.page.evaluate(`document.querySelector('.mobile-question-count')?.ariaLabel ?? ''`), /new/));
+    await machine.sessions(MANY.filter(s => s.sessionId !== 'job5'));
+    await p.page.clickEl('.mobile-question-count');
+    const asker = `[...document.querySelectorAll('[data-question-dock] button')].find(b => b.textContent.includes('job5'))`;
+    await p.eventually(async () => assert.ok(await p.page.evaluate(`!!${asker}`)));
+    await p.page.evaluate(`${asker}.click(); true`);
+    // The second one comes from the machine: a name that is taken
+    await p.drawer();
+    await p.page.evaluate(`[...${LIST}.querySelectorAll('.mobile-session-row')].find(e => e.textContent.includes('job38')).querySelector('[aria-label="Session actions"]').click()`);
+    await p.eventually(() => p.page.evaluate(`[...document.querySelectorAll('.hare-sheet-up button')].find(b => b.textContent.startsWith('Rename')).click()`));
+    await p.page.waitForEl('.hare-sheet-up input');
+    await p.page.evaluate(`document.querySelector('.hare-sheet-up input').select()`);
+    await p.page.s('Input.insertText', { text: 'job37' });
+    await p.page.clickEl('.hare-sheet-up button', 'OK');
+    await p.eventually(async () => assert.ok(machine.msgs.some(m => m.type === 'rename_session')));
+    machine.send(JSON.stringify({ type: 'rename_error', sessionId: 'job38', error: 'There is a session of this name' }));
+    const notices = `[...document.querySelector('.mobile-header').parentElement.children].find(e => e.offsetHeight === 0 && e.querySelector('[role=status]')).children`;
+    await p.eventually(async () => assert.equal(await p.page.evaluate(`${notices}.length`), 2));
+    const [header, first, second] = await p.page.evaluate(`[document.querySelector('.mobile-header'), ...${notices}].map(e => { const { top, bottom, left, right } = e.getBoundingClientRect(); return { top, bottom, left, right }; })`) as { top: number; bottom: number; left: number; right: number }[];
+    assert.equal(first.top, header.bottom + 8);
+    assert.equal(second.top, first.bottom + 8);
+    for (const notice of [first, second]) assert.ok(notice.left >= 14 && notice.right <= 376, JSON.stringify(notice));
+    assert.ok(await p.page.evaluate(`!!document.querySelector('[data-question-dock]')`), 'the question stays');
+    await p.page.close();
+  });
 });

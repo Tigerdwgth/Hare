@@ -2,10 +2,10 @@ import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 
-// 行内提示的容器：右下角自下往上堆，点哪条关哪条。
+// 行内提示的容器：点哪条关哪条。
 //
-// 放右下角而不是屏幕正中：终端是这个页面的主体，提示不该盖住正在出字的区域；
-// 也不拦截鼠标 —— 容器 pointerEvents:none，只有提示本身能点，否则它会把下面的
+// 桌面在右下角自下往上堆，不盖住正在出字的区域。手机上那里是输入框和按键，所以从顶栏下面往下堆：
+// 调用处放在顶栏后面，它自己不占高度。都不拦截鼠标 —— 容器 pointerEvents:none，只有提示本身能点，否则它会把下面的
 // 终端点击吃掉。
 
 export default function NoticeStack({ notices, onDismiss, mobile = false }) {
@@ -16,9 +16,9 @@ export default function NoticeStack({ notices, onDismiss, mobile = false }) {
   return (
     <div
       style={{
-        position: 'fixed', right: '14px', bottom: 'calc(14px + var(--safe-bottom, 0px))', zIndex: 1300,
-        display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end',
-        pointerEvents: 'none', maxWidth: mobile ? 'calc(100% - 28px)' : 'min(420px, 60vw)',
+        display: 'flex', flexDirection: 'column', gap: '8px', pointerEvents: 'none', zIndex: 1300,
+        ...(mobile ? { position: 'relative', height: 0, top: '8px', padding: '0 14px', alignItems: 'center' }
+          : { position: 'fixed', right: '14px', bottom: '14px', maxWidth: 'min(420px, 60vw)', alignItems: 'flex-end' }),
       }}
     >
       {notices.map(n => {
@@ -29,7 +29,7 @@ export default function NoticeStack({ notices, onDismiss, mobile = false }) {
         return (
           <div
             key={n.id}
-            className="hare-slide-in-right"
+            className={mobile ? 'hare-fade' : 'hare-slide-in-right'}
             role="status"
             onClick={wholeBlockDismisses ? () => onDismiss(n.id) : undefined}
             tabIndex={wholeBlockDismisses ? 0 : undefined}
@@ -38,7 +38,7 @@ export default function NoticeStack({ notices, onDismiss, mobile = false }) {
             } : undefined}
             title={wholeBlockDismisses ? t('dashboard.noticeDismissTitle') : undefined}
             style={{
-              pointerEvents: 'auto', cursor: wholeBlockDismisses ? 'pointer' : 'default',
+              flexShrink: 0, pointerEvents: 'auto', cursor: wholeBlockDismisses ? 'pointer' : 'default',
               display: 'flex', alignItems: 'center', gap: '10px',
               padding: '8px 12px', borderRadius: T.radiusSm,
               background: T.material, backdropFilter: 'blur(16px)',
