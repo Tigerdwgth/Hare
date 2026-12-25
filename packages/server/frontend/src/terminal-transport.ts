@@ -13,11 +13,11 @@
 //   试不成什么也不发（不会多一次经 relay 的重开、整屏重放）。
 //   开发机重启后直连端口会变，标签页又常常一开好几天：不升回去的话，掉过一次的终端会一直绕 relay。
 //   面板重新可见、直连地址变了（kick）、网络恢复、页面回到前台时立刻试一次。
-//   打开时跳过上次没连上的地址（不等超时），只有这里的重试还会去试它。
+//   打开时跳过上次没连上的地址（不等超时）；因此走了 relay 的，打开之后马上在后台试一次，好了就升上去。
 // relay 上的输出订阅由面板自己一直挂着：直连期间 relay 不转这个会话的输出，两边不会重复。
 
 import { expectReply, LARGE_SEND_BYTES, replyArrived, type CheckOutcome, type Settle } from './awaited-replies';
-import { openDirectSession, type DirectSession } from './direct-terminal';
+import { openDirectSession, skipsAddress, type DirectSession } from './direct-terminal';
 import { relayCheck } from './relay-reconnect';
 import { subscribePtyOutput } from './terminal-io';
 import { parseWsMessage } from './ws-message';
@@ -185,8 +185,10 @@ export function createTerminalTransport(o: TerminalTransportOptions): TerminalTr
         finish(null);
         return true;
       }
+      const skipped = !upgradeOnly && skipsAddress(urls);
       openDirectSession({ relayWs: ws, machineId: o.machineId, sessionId: o.sessionId, urls, retrying: upgradeOnly })
-        .then(finish, () => finish(null));
+        .then(finish, () => finish(null))
+        .then(() => { if (skipped) kick(); });
       return true;
     },
     sendInput(data, settle) {

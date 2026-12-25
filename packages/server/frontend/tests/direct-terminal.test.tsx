@@ -150,7 +150,24 @@ describe('direct-terminal.ts', () => {
       await fail();
       const daemon = fakeDaemon(), other = 'ws://100.64.0.7:52000/';
       expect(await reopen(openDirectSession, fakeRelay(), { urls: [URL_A, other], createSocket: daemon.createSocket })).toEqual([1, 'sub-1']);
-      expect(daemon.sockets.map(s => s.url)).toEqual([other]);
+      expect(daemon.sockets.map(s => s.url)).toEqual([other, URL_A]);
+    });
+
+    test('用着别的地址时，连不上过的那个在后台试一次：有回话下次打开就用它，连上了不回话还是跳过', async () => {
+      const other = 'ws://100.64.0.7:52000/', urls = [URL_A, other];
+      const firstUsed = async (pong: boolean) => {
+        const daemon = fakeDaemon({ pong });
+        await reopen(openDirectSession, fakeRelay(), { urls, createSocket: daemon.createSocket });
+        await vi.advanceTimersByTimeAsync(1500);
+        resetDirectLinks();   // 下次打开重新连
+        return daemon.sockets[0].url;
+      };
+      await fail();
+      vi.useFakeTimers();
+      expect(await firstUsed(false)).toBe(other);
+      expect(await firstUsed(true)).toBe(other);
+      expect(await firstUsed(true)).toBe(URL_A);
+      vi.useRealTimers();
     });
 
     test('浏览器自己断网时连不上，不怪这个地址', async () => {
@@ -449,6 +466,31 @@ describe('terminal-transport.ts：掉回 relay 之后自己升回直连', () => 
     happen();
     await vi.advanceTimersByTimeAsync(0);
     expect(d.sockets).toHaveLength(2);
+    vi.unstubAllGlobals();
+  });
+
+  test('因为连不上过才走 relay 的：打开之后马上在后台试一次，好了就升上去；没好按 20、40 秒接着试', async () => {
+    vi.useFakeTimers();
+    const relay = fakeRelay();
+    let d = fakeDaemon({ reachable: false });
+    const { t, sent, send } = transportOn(relay, { ...d, createSocket: url => d.createSocket(url) }, () => [URL_A]);
+    const reopen = async () => { t.reset(); d.sockets.length = sent.length = 0; t.open(send); await vi.advanceTimersByTimeAsync(0); };
+    t.open(send);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(d.sockets).toHaveLength(1);   // 刚刚才没连上，不马上再试
+    await reopen();
+    expect(sent).toEqual([{}]);
+    expect(d.sockets).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(d.sockets).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(d.sockets).toHaveLength(3);
+    d = fakeDaemon();
+    await reopen();
+    expect(sent).toEqual([{}, { direct: 'sub-1' }]);
+    await reopen();
+    expect(sent).toEqual([{ direct: 'sub-1' }]);
+    t.reset();
     vi.unstubAllGlobals();
   });
 

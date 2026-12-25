@@ -12,29 +12,34 @@ describe('a direct address that does not answer', { skip: typingSkipReason() }, 
   before(async () => { f = await startTypingFixture(cleanup, ['first-desktop', 'second-desktop', 'first-phone', 'second-phone']); });
   after(() => cleanup.close());
 
+  type Page = Awaited<ReturnType<typeof f.open>>;
+  /**
+   * Waits until the page has asked the relay for exactly this: tickets for the direct connection, and terminals with or without it.
+   * Less than the 10 seconds after which a terminal on the relay tries again in any case.
+   */
+  async function asks(p: Page, ...expected: string[]) {
+    await p.wait(() => assert.deepEqual(p.frames.filter(({ type }) => type === 'direct_ticket' || type === 'open_terminal')
+      .map(frame => frame.type === 'direct_ticket' ? 'ticket' : 'direct' in frame ? 'direct' : 'relay'), expected), 8000);
+    await p.ready();
+    p.frames.length = 0;
+  }
+
   for (const device of DEVICES) {
     test(`${device}: only the first session waits for it, also after a reload; back online, the terminal moves over where it is`, async t => {
       const [first, second] = [`first-${device}`, `second-${device}`];
       const p = await f.open(t, first, { device, direct: true });
-      /** Waits until the page has asked the relay for exactly this: tickets for the direct connection, and terminals with or without it */
-      const asks = async (...expected: string[]) => {
-        await p.wait(() => assert.deepEqual(p.frames.filter(({ type }) => type === 'direct_ticket' || type === 'open_terminal')
-          .map(frame => frame.type === 'direct_ticket' ? 'ticket' : 'direct' in frame ? 'direct' : 'relay'), expected));
-        await p.ready();
-        p.frames.length = 0;
-      };
-      await asks('ticket', 'direct');
+      await asks(p, 'ticket', 'direct');
       f.directProxy.cut({ then: 'ignore' });
-      await asks('relay');
+      await asks(p, 'relay');
       const phone = device === 'phone';   // opens its terminal before it knows the addresses, and then tries them in the background
       await p.reload({ ready: false });
-      await asks(...phone ? ['relay', 'ticket'] : ['ticket', 'relay']);
+      await asks(p, ...phone ? ['relay', 'ticket'] : ['ticket', 'relay']);
       await p.wait(async () => assert.match(await p.evaluate(`localStorage.getItem('directFailed') ?? ''`) as string, /^\["ws:[^,]*"\]$/));
       await p.reload({ ready: false });
-      await asks(...phone ? ['relay', 'ticket'] : ['relay']);
+      await asks(p, 'relay', 'ticket');   // skipped, and tried in the background
       if (phone) await p.page.clickEl('[aria-label="Sessions"]');
       await p.page.clickEl('.sess-name', second);
-      await asks('relay');
+      await asks(p, 'relay', 'ticket');
 
       const lines = () => p.evaluate(`[...document.querySelectorAll('.xterm-rows > div')].filter(row => row.checkVisibility()).map(row => row.textContent.trim()).filter(Boolean).join()`) as Promise<string>;
       await p.wait(async () => assert.match(await lines(), /2\. No/));
@@ -52,6 +57,24 @@ describe('a direct address that does not answer', { skip: typingSkipReason() }, 
       await sleep(800);
       assert.equal(await lines(), reading);
       assert.equal(await p.evaluate(`localStorage.getItem('directFailed')`), '[]');
+    });
+
+    test(`${device}: an address that works again is used at once, by the session that is opened and by the next one`, async t => {
+      const [first, second] = [`first-${device}`, `second-${device}`];
+      const p = await f.open(t, first, { device, direct: true });
+      await asks(p, 'ticket', 'direct');
+      f.directProxy.cut({ then: 'refuse' });
+      await asks(p, 'relay');
+      await p.reload({ ready: false });
+      await p.wait(async () => assert.match(await p.evaluate(`localStorage.getItem('directFailed') ?? ''`) as string, /ws:/));
+      await p.ready();
+      f.directProxy.accept();
+      p.frames.length = 0;
+      await p.reload({ ready: false });
+      await asks(p, 'relay', 'ticket', 'direct');
+      if (device === 'phone') await p.page.clickEl('[aria-label="Sessions"]');
+      await p.page.clickEl('.sess-name', second);
+      await asks(p, 'ticket', 'direct');
     });
   }
 });

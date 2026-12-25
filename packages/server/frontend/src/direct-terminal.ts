@@ -8,7 +8,7 @@
 //
 // 同一台开发机的所有终端共用一条直连 WebSocket；没人用了过一会儿再关（切标签不必重连）。
 // 连不上的地址记在这台设备上（刷新后也在，退出登录时清掉），打开终端时跳过它、直接走 relay，不等超时。
-// 后台重试（terminal-transport.ts）照样试它，一有回话就不再跳过。
+// 打开之后马上在后台试它（terminal-transport.ts；用上了别的地址时由这里试），一有回话就不再跳过。
 //
 // 换 Wi-Fi / 合上盖子再打开时，旧的 TCP 连接往往不会马上报断，按键会发进一条死连接里。
 // 所以连着的时候每 3 秒发一次应用层 ping（浏览器发不了协议层 ping），发出的 ping 7 秒没有任何回话就认定断了，
@@ -91,6 +91,12 @@ function noteResult(url: string, reached: boolean): void {
 /** 这个页面能连的那些地址：https 页面只能连 wss://。 */
 export function usableDirectUrls(urls: readonly string[], pageProtocol = globalThis.location?.protocol): string[] {
   return urls.filter(u => (pageProtocol === 'https:' ? u.startsWith('wss://') : /^wss?:\/\//.test(u)));
+}
+
+/** 打开终端时会不会跳过其中的哪个地址 */
+export function skipsAddress(urls: readonly string[]): boolean {
+  const failed = failedUrls();
+  return usableDirectUrls(urls).some(u => failed.includes(u));
 }
 
 // http 页面上没有 crypto.randomUUID（只在安全上下文里有），这里只要在本页内不重复
@@ -191,6 +197,18 @@ function release(url: string, link: Link): void {
   }, IDLE_CLOSE_MS);
 }
 
+/** 跳过了的地址现在有没有回话，记下来给下次打开用 */
+async function check(url: string, createSocket: (url: string) => WebSocket): Promise<void> {
+  const link = acquire(url, createSocket);
+  let answer: Msg | null = null;
+  if (await link.ready) {
+    ping(link);
+    answer = await waitFor(link.socket, m => m.type === 'pong', SUBSCRIBE_TIMEOUT_MS);
+  }
+  release(url, link);
+  noteResult(url, !!answer);
+}
+
 /**
  * 给这个终端建一条直连订阅。返回 null = 这次用不了直连（调用方照旧经 relay 打开）。
  * 拿到订阅之后，调用方要在 open_terminal 里带上 subId，relay 才会停止转发这个会话的输出。
@@ -199,7 +217,8 @@ export async function openDirectSession({
   relayWs, machineId, sessionId, urls, pageProtocol, createSocket = url => new WebSocket(url), retrying = false,
 }: OpenDirectOptions): Promise<DirectSession | null> {
   const skipped = retrying ? [] : failedUrls();
-  const candidates = usableDirectUrls(urls, pageProtocol).filter(u => !skipped.includes(u));
+  const usable = usableDirectUrls(urls, pageProtocol);
+  const candidates = usable.filter(u => !skipped.includes(u));
   if (!candidates.length || relayWs.readyState !== OPEN) return null;
 
   const id = requestId();
@@ -226,6 +245,7 @@ export async function openDirectSession({
       release(url, link);
       return null;
     }
+    for (const other of usable) if (skipped.includes(other)) void check(other, createSocket);
     return attachSession(url, link, subId);
   }
   return null;
