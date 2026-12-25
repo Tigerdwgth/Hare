@@ -361,6 +361,28 @@ describe('关闭会话', () => {
     expect(terminals()).toHaveLength(1);
   });
 
+  test('依次看过 1 2 3 2 3，关掉 3 → 回到 2；改过名、已经结束的不会接错', () => {
+    mount();
+    const three = ['one', 'two', 'three'].map((name, i) => ({ sessionId: name, cwd: `/work/${name}`, isRunning: true, mtime: `2026-01-0${i + 1}T00:00:00.000Z` }));
+    feedSessions(three);
+    const list = () => { if (!host.querySelector('.mobile-session-list')) click(byLabel('会话列表')); };
+    const open = name => { list(); click(rowByCwd(`/work/${name}`)); };
+    const close = name => { list(); click(rowByCwd(`/work/${name}`).querySelector('button[aria-label="关闭标签"]')); };
+    const shown = () => localStorage.getItem('mobileActiveSession');
+    for (const name of ['one', 'two', 'three', 'two', 'three']) open(name);
+    close('three');
+    expect(shown()).toBe('two');
+    open('three');
+    act(() => ws().emit({ type: 'session_renamed', machineId: 'workbox', oldSessionId: 'two', newSessionId: 'second' }));
+    act(() => ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: three.map(s => (s.sessionId === 'two' ? { ...s, sessionId: 'second' } : s)) }));
+    close('three');
+    expect(shown()).toBe('second');
+    open('three');
+    act(() => ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: three.filter(s => s.sessionId !== 'two') }));
+    close('three');
+    expect(shown()).toBe('one');
+  });
+
   test('关掉最后一个 → 回到列表首页', () => {
     mount();
     feedSessions();

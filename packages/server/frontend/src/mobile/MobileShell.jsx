@@ -38,6 +38,7 @@ import { LazyPage, LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
 import { followKeyboard } from './keyboard-focus';
 import QuestionCards, { useQuestionCollapse } from '../QuestionCards';
+import { createLastViewed } from '../last-viewed';
 import { useDocClient } from '../docs/doc-client';
 import { useSessionShow } from '../docs/useSessionShow';
 import { SessionShowProvider, ShowBanner } from '../docs/ShowIndicators';
@@ -139,9 +140,10 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
 
   // 关闭一个标签（不杀进程）。relay 判定归属被拒时（pty_error）也走这里，
   // 而那是个 ws 回调，拿到的是首次渲染的旧闭包 —— 所以读的是 ref 而不是 state。
-  // 关掉的正好是当前那个时，接力给剩下的第一个还在跑的（都不在就第一个），别让界面空在那儿。
+  // 关掉的正好是当前那个时，回到上次看的那个还在跑的（都不在就第一个），别让界面空在那儿。
   const launchFolders = useRef(new Map());
   const [drafts] = useState(createDraftStore);   // 输入框里没发出去的字，跟着会话改名走
+  const [lastViewed] = useState(createLastViewed);
   const openTerminalsRef = useRef(openTerminals);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
   const activeSessionsRef = useRef([]);
@@ -152,7 +154,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
     openTerminalsRef.current = remaining;
     setOpenTerminals(remaining);
-    const next = remaining.find(t => activeSessionsRef.current.some(s => isSameSession(s, t.machineId, t.sessionId))) ?? remaining[0];
+    const next = lastViewed.latest(remaining.filter(t => activeSessionsRef.current.some(s => isSameSession(s, t.machineId, t.sessionId)))) ?? remaining[0];
     setActive(cur => (!isSameSession(cur, machineId, sessionId) ? cur
       : (next ? { machineId: next.machineId, sessionId: next.sessionId } : null)));
   }, []);
@@ -165,6 +167,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   const handleSessionRenamed = useCallback((machineId, oldSessionId, newSessionId) => {
     if (!oldSessionId || !newSessionId || oldSessionId === newSessionId) return;
     drafts.rename(machineId, oldSessionId, newSessionId);
+    lastViewed.rename(machineId, oldSessionId, newSessionId);
     setOpenTerminals(renameOpenTerminals(openTerminalsRef.current, machineId, oldSessionId, newSessionId));
     setActive(cur => (isSameSession(cur, machineId, oldSessionId) ? { machineId, sessionId: newSessionId } : cur));
   }, []);
@@ -228,6 +231,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     openTerminals.find(t => isSameSession(t, active?.machineId, active?.sessionId)) || openTerminals[0] || null
   ), [openTerminals, active]);
   const visibleKey = activeTerminal ? sessionKey(activeTerminal.machineId, activeTerminal.sessionId) : null;
+  useEffect(() => { if (visibleKey) lastViewed.see(visibleKey); }, [visibleKey, lastViewed]);
   function selectTerminal(machineId, sessionId, command, cwd, folderId) {
     const launchCommand = getLaunchCommand(command);
     if (folderId) launchFolders.current.set(sessionKey(machineId, sessionId), folderId);
