@@ -407,7 +407,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
         {questionDock.shown.length > 0 && <section data-question-dock aria-label={t('messages.pendingQuestions', { count: questionDock.shown.length })} style={{
           flex: '0 999 auto', minHeight: 0, overflowY: 'auto',
-          display: 'grid', gap: 8, padding: 8, borderBottom: `1px solid ${T.border}`, background: T.bgPanel,
+          display: 'grid', gap: 8, borderBottom: `1px solid ${T.border}`, background: T.bgPanel,
         }}>
           <QuestionCards questions={questionDock.shown} answering={messaging.answering} onAnswer={messaging.answerQuestion}
             sessionLabel={messaging.questionLabel} onOpenSession={ref => { if (openSessionFromMessage(ref)) questionDock.fold(); }}
@@ -440,11 +440,11 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
             <BackLayer onBack={() => setDrawerOpen(false)} />
             <div
               onClick={() => setDrawerOpen(false)}
-              style={{ position: 'absolute', inset: 0, background: T.scrim, zIndex: 45 }}
+              style={{ position: 'absolute', inset: '0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left))', background: T.scrim, zIndex: 45 }}
             />
             <div style={{
               position: 'absolute', top: 0, bottom: 0, left: 0, zIndex: 46,
-              width: 'min(86%, 360px)',
+              width: 'min(86%, 360px)', '--safe-right': '0px',   // 列表的右边是终端，不是屏幕边
               boxShadow: T.shadow,
               display: 'flex', flexDirection: 'column',
             }}>

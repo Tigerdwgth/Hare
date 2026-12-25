@@ -70,6 +70,9 @@
       }
       .page-header > button { flex: none; min-width: 44px; min-height: 44px; }
       .mobile-header-details, .page-title.page-title { max-width: calc(var(--header-title, 100vw) - 4px); margin-right: auto; }
+      /* 横屏时摄像头那一边的空当，底色归旁边的内容，不露出外壳 */
+      .mobile-session-list, .mobile-terminal, [data-question-dock] { margin: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left)); }
+      .mobile-session-list, .mobile-terminal { padding: 0 var(--safe-right) 0 var(--safe-left); }
       /* 会话文档（src/docs/session-show.css 只管桌面）：标签条就是顶栏。摄像头在中间时返回在它左边，标签从它右边开始排 */
       .session-show[data-mobile] { padding: 0 var(--safe-right) 0 var(--safe-left); }
       .session-show[data-mobile] .doc-tabs { height: auto; }
@@ -77,7 +80,7 @@
       .session-show[data-mobile] .doc-tab { max-width: min(200px, 100%); }
       .session-show[data-mobile] :is(.show-history:not(.show-attached), iframe) { padding-bottom: var(--safe-bottom); }
       /* 别处来的问题不许占掉大半屏；开着软键盘写回答时才用足上面的高度。点「发送」或选项时焦点到了按钮上，也还算在写，不然它会从手指下面挪走 */
-      [data-question-dock] { max-height: 42%; }
+      [data-question-dock] { max-height: 42%; padding: 8px calc(8px + var(--safe-right)) 8px calc(8px + var(--safe-left)); }
       [data-keyboard] [data-question-dock]:has(:focus) { max-height: none; }
       /* 「需要你」里的一行：等什么先让给名字，名字还放不下才省略；重名时后面那几个字留着 */
       .sess-mark { flex: none; max-width: max(45%, min(5em, 100% - 3em)); margin-left: 5px; overflow: hidden; text-overflow: ellipsis; color: var(--hare-muted); font-weight: 400; }

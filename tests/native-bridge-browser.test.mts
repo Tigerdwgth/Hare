@@ -369,6 +369,38 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     await p.page.close();
   });
 
+  test('Android on its side: the list and the terminal reach both edges, and the camera is made room for once', async t => {
+    const app = new StandInApp('android'), p = await openApp(t, app);
+    await p.load();
+    await p.signIn('alice');
+    await p.page.setViewport(844, 390);
+    type Side = { left: number; right: number };
+    const sides = (selector: string) => p.page.evaluate(`(({ left, right }) => ({ left, right }))([...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.checkVisibility()).getBoundingClientRect())`) as Promise<Side>;
+    const cameras = { left: { top: 0, right: 0, bottom: 20, left: 48 }, right: { top: 0, right: 48, bottom: 20, left: 0 } };
+    const each = async (check: (edges: Side) => Promise<void>) => {
+      for (const edges of Object.values(cameras)) {
+        await p.emit(app.event('edges', edges));
+        await p.eventually(() => check(edges));
+      }
+    };
+    const whole = { left: 0, right: 844 };
+    await each(async ({ left, right }) => {
+      assert.deepEqual(await sides('.mobile-session-list'), whole);
+      assert.deepEqual(await sides('.mobile-session-row'), { left, right: 844 - right });
+    });
+    await p.tap('notes');
+    await p.page.waitForEl('.mobile-terminal-keys');
+    await each(async ({ left, right }) => {
+      for (const part of ['.mobile-terminal', '.mobile-terminal-dock']) assert.deepEqual(await sides(part), whole);
+      assert.deepEqual(await sides('.mobile-terminal-screen'), { left, right: 844 - right });
+      assert.equal((await sides('.mobile-terminal-composer textarea')).left, left + 8);
+      const last = await sides('.mobile-terminal-keys button[popovertarget]');
+      assert.ok(844 - right - last.right <= 8, JSON.stringify(last));
+    });
+    assert.deepEqual(app.problems, []);
+    await p.page.close();
+  });
+
   test('iOS: a ticket from the last run opens the sessions; when the password changes elsewhere the app loses it too', async t => {
     const app = new StandInApp('ios');
     app.ticket = { token: h.jwts.bob, username: 'bob' };

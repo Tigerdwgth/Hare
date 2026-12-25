@@ -494,7 +494,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
 
   return (
     // As high as its parts need, so that a question above it gives way first (MobileShell); then the answers scroll
-    <div style={{
+    <div className="mobile-terminal" style={{
       flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none',
       flexDirection: 'column', background: T.termBase, overflow: 'hidden',
     }}>
