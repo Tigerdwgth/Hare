@@ -79,6 +79,7 @@ const links = new Map<string, Link>();
 const failedUrls = (): string[] => JSON.parse(localStorage.getItem(DIRECT_FAILED_KEY) ?? '[]');
 
 function noteResult(url: string, reached: boolean): void {
+  if (!reached && !navigator.onLine) return;   // 整个网络都断了，不是这个地址的问题
   const before = failedUrls();
   if (reached && !before.includes(url)) return;
   const others = before.filter(u => u !== url);
@@ -212,8 +213,7 @@ export async function openDirectSession({
     const link = acquire(url, createSocket);
     if (!(await link.ready) || link.socket.readyState !== OPEN) {
       release(url, link);
-      // 整个网络都断了，不是这个地址的问题
-      if (navigator.onLine && relayWs.readyState === OPEN) noteResult(url, false);
+      noteResult(url, false);
       continue;
     }
     const socket = link.socket;
