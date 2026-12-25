@@ -31,6 +31,8 @@ struct Server: Codable, Equatable, Identifiable {
   var current: ServerOrigin
   /// Addresses the relay says it has. Using one takes a tap of the user.
   var entries: [ServerOrigin] = []
+  /// Records that say they are this server too, but the user said no. Nil in files from before the app asked.
+  var apartFrom: Set<UUID>?
 
   init(id: UUID = UUID(), at origin: ServerOrigin) {
     self.id = id
@@ -44,6 +46,8 @@ struct Server: Codable, Equatable, Identifiable {
   func others(than origin: ServerOrigin) -> [ServerOrigin] {
     (origins + entries).unique().filter { $0 != origin }
   }
+
+  func isKept(apartFrom other: UUID) -> Bool { apartFrom?.contains(other) == true }
 }
 
 /// All servers of this phone and the one to open when the app starts.
@@ -68,25 +72,44 @@ struct ServerBook: Codable, Equatable {
     last = server.id
   }
 
-  /// The relay said who it is. Other records of the same server and user are the same server at another address, so they
-  /// become one. The record of the open page stays: the page and its ticket belong to it.
+  /// The page of this record said who its server is. That is only its word, so it changes no other record.
   mutating func identified(_ id: UUID, as info: ServerInfo) {
-    guard var open = self[id] else { return }
-    let isSame = { (one: Server) in one.id == id || (one.serverId == info.serverId && one.username == info.username) }
-    let same = servers.filter(isSame)
-    // It takes the place of the first of them, and nothing before that one goes away.
-    let place = servers.firstIndex(where: isSame)!
-    open.label = open.label ?? same.lazy.compactMap(\.label).first
-    open.serverId = info.serverId
-    open.username = info.username
-    open.origins = (open.origins + same.flatMap(\.origins)).unique()
-    open.entries = Array(info.entries.compactMap(ServerOrigin.init(address:)).unique().prefix(Self.maximumEntries))
-    servers.removeAll(where: isSame)
-    servers.insert(open, at: place)
+    guard let place = place(of: id) else { return }
+    servers[place].serverId = info.serverId
+    servers[place].username = info.username
+    servers[place].entries = Array(info.entries.compactMap(ServerOrigin.init(address:)).unique().prefix(Self.maximumEntries))
+  }
+
+  /// Another record with the same server and user: the same server at another address, or one that only claims to be it.
+  func twin(of id: UUID) -> Server? {
+    guard let one = self[id], let serverId = one.serverId else { return nil }
+    return servers.first {
+      $0.id != id && $0.serverId == serverId && $0.username == one.username && !$0.isKept(apartFrom: id) && !one.isKept(apartFrom: $0.id)
+    }
+  }
+
+  mutating func keepApart(_ id: UUID, from other: UUID) {
+    guard let place = place(of: id) else { return }
+    servers[place].apartFrom = (servers[place].apartFrom ?? []).union([other])
+  }
+
+  /// The user said that both records are one server: from now on one sign-in goes to the addresses of both. `id` stays,
+  /// the record of the open page, because the page and its ticket belong to it.
+  mutating func join(_ id: UUID, with other: UUID) {
+    guard id != other, var one = self[id], let absorbed = self[other], let place = servers.firstIndex(where: { [id, other].contains($0.id) }) else { return }
+    one.label = one.label ?? absorbed.label
+    one.origins = (one.origins + absorbed.origins).unique()
+    one.apartFrom = (one.apartFrom ?? []).union(absorbed.apartFrom ?? [])
+    // It takes the place of the first of the two, and nothing before that one goes away.
+    servers.removeAll { [id, other].contains($0.id) }
+    servers.insert(one, at: place)
+    // Whoever was kept apart from the record that goes stays apart from the one that is left.
+    for place in servers.indices where servers[place].isKept(apartFrom: other) { servers[place].apartFrom?.insert(id) }
+    if last == other { last = id }
   }
 
   mutating func rename(_ id: UUID, to label: String) {
-    guard let place = servers.firstIndex(where: { $0.id == id }) else { return }
+    guard let place = place(of: id) else { return }
     let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
     servers[place].label = label.isEmpty ? nil : label
   }
@@ -95,6 +118,8 @@ struct ServerBook: Codable, Equatable {
     servers.removeAll { $0.id == id }
     if last == id { last = nil }
   }
+
+  private func place(of id: UUID) -> Int? { servers.firstIndex { $0.id == id } }
 }
 
 private extension Array where Element: Hashable {

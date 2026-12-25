@@ -198,4 +198,24 @@ final class JourneyUITests: HareUITestCase {
     app.navigationBars.buttons["Cancel"].tap()
     assertAppears(web.staticTexts["confirm answered false"])
   }
+
+  /// The number of a server can be copied by anyone, so two records become one only by the user's word.
+  func testTheUserIsAskedWhetherTwoAddressesAreOneServer() throws {
+    let relay = try LiveRelay.fromEnvironment()
+    launch()
+    submit(address: relay.origin)
+    signIn(to: relay)
+    try openLink(to: relay.entryOrigin)
+    app.buttons["connect"].tap()
+    enterPassword(of: relay)
+    assertAppears(text(startingWith: "Is this the same server?"))
+    screenshot("same-server")
+    for address in [relay.origin, relay.entryOrigin] {
+      XCTAssertTrue(app.staticTexts.element(matching: NSPredicate(format: "label CONTAINS %@", address)).exists, app.debugDescription)
+    }
+    XCTAssertTrue(app.buttons["keep-apart"].exists)
+    app.buttons["join"].tap()
+    assertAppears(web.buttons[relay.sessionId].firstMatch)
+    XCTAssertFalse(app.buttons["join"].exists)
+  }
 }

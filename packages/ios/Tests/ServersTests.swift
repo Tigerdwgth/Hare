@@ -14,7 +14,10 @@ final class ServersTests: XCTestCase {
     try await app.connect(to: app.relay.entryOrigin)
     try await app.wait(for: "a second record") { app.servers.count == 2 }   // until someone signs in there
     try await app.signIn()
-    try await app.wait(for: "one record") { app.servers.count == 1 }
+    try await app.wait(for: "the question") { app.model.twin == first }
+    XCTAssertEqual(app.servers.count, 2, "until the user says so, both stay")
+    app.model.join(try app.page().server, with: first)
+    XCTAssertEqual(app.servers.count, 1)
     let merged = try XCTUnwrap(app.servers.first)
     XCTAssertEqual(Set(merged.origins), [app.origin, app.entry])
     XCTAssertEqual(merged.current, app.entry)
@@ -42,6 +45,37 @@ final class ServersTests: XCTestCase {
       throw error
     }
     try await app.relay.control("/entry/open")
+  }
+
+  /// Whoever has an account on a server knows its number and its users, and can put up a page that says it is that server.
+  func testAServerThatPretendsToBeAnotherGetsNothingOfIt() async throws {
+    let app = try await LiveApp.signedIn()
+    let real = try XCTUnwrap(app.servers.first)
+    let serverId = try XCTUnwrap(real.serverId)
+    let ticket = try XCTUnwrap(app.ticket(of: real)).token
+    app.model.add()
+    try await app.connect(to: app.relay.silentOrigin)
+    let pretender = try app.page()
+    func pretend() async throws {
+      let replies: [Bool] = try await app.run("""
+        const messages = [['hello', { api: 1, capabilities: [] }], ['ticket.set', { token: 'made-up', username }],
+          ['server.info', { serverId, username, features: [], entries: [] }]];
+        const ask = async ([type, payload], i) =>
+          JSON.parse(await webkit.messageHandlers.hareNative.postMessage(JSON.stringify({ v: 1, id: String(i), type, payload }))).ok;
+        return Promise.all(messages.map(ask));
+        """, ["serverId": serverId, "username": app.relay.username])
+      XCTAssertEqual(replies, [true, true, true])
+      XCTAssertEqual(app.model.servers.book[real.id], real)
+      // Not printed: it is a sign-in.
+      XCTAssertTrue(try app.ticket(of: real)?.token == ticket)
+      XCTAssertEqual(app.servers.filter { $0.id != real.id }.map(\.origins), [[pretender.origin]])
+    }
+    try await pretend()
+    XCTAssertEqual(app.model.twin, real, "the user is asked")
+    app.model.keepApart(pretender.server, from: real)
+    XCTAssertNil(app.model.twin)
+    try await pretend()
+    XCTAssertNil(app.model.twin, "it does not ask again")
   }
 
   /// The relay got another address after the server was added: the old one sends the page on.

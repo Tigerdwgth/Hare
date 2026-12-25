@@ -9,7 +9,13 @@ struct ServerPageView: View {
   var body: some View {
     switch page.phase {
     case .loading, .shown:
-      if page.isSilent, saved == nil { silent } else { webPage }
+      if page.isSilent, saved == nil {
+        silent
+      } else if let saved, let twin = model.twin {
+        sameServer(saved, twin)
+      } else {
+        webPage
+      }
     case .failed(let reason): failed(reason)
     case .moved(let origin): moved(to: origin)
     case .crashed: crashed
@@ -91,6 +97,30 @@ struct ServerPageView: View {
 
   func warnings(about origin: ServerOrigin) -> OriginWarnings {
     OriginWarnings(origin: origin, isMoved: true, isSignedIn: (try? model.tickets.read(page.server.id)) != nil)
+  }
+
+  /// `server` claims to be `known`. Any server can, so both are shown with all their addresses, and only the user can say
+  /// yes.
+  private func sameServer(_ server: Server, _ known: Server) -> some View {
+    Notice(title: String(localized: "join.title"), systemImage: "server.rack") {
+      Text("join.claim")
+      addresses(server)
+      Text("join.other")
+      addresses(known)
+      Text("join.hint")
+    } actions: {
+      Button("join.action") { model.join(server, with: known) }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("join")
+      Button("join.keepApart") { model.keepApart(server, from: known) }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("keep-apart")
+      switchServer
+    }
+  }
+
+  private func addresses(_ server: Server) -> some View {
+    ForEach(server.origins, id: \.self) { Text(verbatim: $0.text).bold().foregroundStyle(Color.primary) }
   }
 
   private var crashed: some View {

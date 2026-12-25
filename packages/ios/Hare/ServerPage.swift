@@ -165,15 +165,10 @@ final class ServerPage: NSObject {
     try model?.tickets.clear(token, of: server.id)
   }
 
+  /// The page's word about its own server. Whether that is one the app already has, only the user can say: AppModel.twin.
   func identify(_ info: ServerInfo) throws {
-    // Any server can claim any serverId. Records become one only around a sign-in of this user at this address, and the
-    // tickets of the other records are dropped, never handed to this page.
     guard let model, try model.tickets.read(server.id)?.username == info.username else { return }
-    var merged = model.servers.book
-    merged.identified(server.id, as: info)
-    // First the tickets: none may outlive its record.
-    for gone in model.servers.book.servers where merged[gone.id] == nil { try model.tickets.forget(gone.id) }
-    try model.servers.change { $0 = merged }
+    try model.servers.change { $0.identified(server.id, as: info) }
   }
 
   func show(_ appearance: Appearance) {

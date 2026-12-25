@@ -117,6 +117,27 @@ final class AppModel {
     return true
   }
 
+  // MARK: Two records of one server
+
+  /// Another record that has the same server and user as the open page, by that page's word.
+  var twin: Server? {
+    guard let page, page.phase == .shown, page.isSignedIn else { return nil }
+    return servers.book.twin(of: page.server.id)
+  }
+
+  /// The user said that `other` is `server` at another address.
+  func join(_ server: Server, with other: Server) {
+    attempt {
+      // In this order: when the joined record cannot be written, the other one stays, and so must its sign-in.
+      try servers.change { $0.join(server.id, with: other.id) }
+      try tickets.forget(other.id)
+    }
+  }
+
+  func keepApart(_ server: Server, from other: Server) {
+    attempt { try servers.change { $0.keepApart(server.id, from: other.id) } }
+  }
+
   // MARK: The list
 
   func openServers() {

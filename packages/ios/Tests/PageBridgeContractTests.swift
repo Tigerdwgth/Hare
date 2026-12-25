@@ -110,26 +110,27 @@ final class PageBridgeContractTests: XCTestCase {
     XCTAssertTrue(page.isSignedIn)
   }
 
-  /// A server can claim to be any other one. Only a sign-in of that user at this address makes them one.
-  func testRecordsMergeOnlyAroundASignIn() async throws {
+  /// A page can claim to be of any server and any user, and say that somebody signed in. It gets nothing for that.
+  func testAPageSpeaksOnlyForItsOwnRecord() async throws {
     let other = Server(at: ServerOrigin(address: "http://100.64.0.10:3000")!)
     try model.servers.change {
       $0.opened(other, at: other.current)
       $0.identified(other.id, as: ServerInfo(serverId: "cluster", username: "alice", features: [], entries: []))
     }
+    let known = try XCTUnwrap(model.servers.book[other.id])
     try vault.save(AuthSession(token: "other", username: "alice"), for: other.id)
     _ = try await ask("hello", ["api": 1, "capabilities": [String]()])
     let info = request("server.info", ["serverId": "cluster", "username": "alice", "features": [String](), "entries": [String]()])
     _ = try await answer(info)
-    XCTAssertEqual(model.servers.book.servers.count, 2)
-    XCTAssertEqual(try vault.read(other.id)?.token, "other")
+    XCTAssertEqual(model.servers.book.servers, [known, page.server], "nobody signed in here")
 
     _ = try await answer(request("ticket.set", ["token": "mine", "username": "alice"]))
     _ = try await answer(info)
-    XCTAssertEqual(model.servers.book.servers.map(\.id), [page.server.id])
-    XCTAssertEqual(model.servers.book.servers.first?.origins, [origin, other.current])
-    XCTAssertNil(try vault.read(other.id), "no ticket without its record")
-    XCTAssertEqual(try vault.read(page.server.id)?.token, "mine")
+    XCTAssertEqual(model.servers.book.servers.map(\.id), [other.id, page.server.id])
+    XCTAssertEqual(model.servers.book[other.id], known)
+    XCTAssertEqual(try vault.read(other.id)?.token, "other")
+    XCTAssertEqual(model.servers.book[page.server.id]?.origins, [origin])
+    XCTAssertEqual(model.servers.book.twin(of: page.server.id)?.id, other.id, "the user is asked")
   }
 
   func testPayloadsThatAreNotRightAreInvalid() async throws {
