@@ -58,6 +58,9 @@ final class BrowserTabScriptTests: XCTestCase {
       HareTab(browser: .chrome, place: .active, windowId: "88", tabId: "17", origin: workbox),
     ])
     XCTAssertEqual(HareTab.parse("", browser: .safari, origins: [workbox]), [])
+    let partly = "! -1728\n2 1 88 17 1\n! -1719\n"
+    XCTAssertEqual(HareTab.parse(partly, browser: .chrome, origins: [workbox]).map(\.tabId), ["17"])
+    XCTAssertEqual(HareTab.unreadable(partly), ["-1728", "-1719"])
   }
 
   func testPrefersVisibleTabThenRecentOriginThenBrowserOrder() {
@@ -76,7 +79,7 @@ final class BrowserTabScriptTests: XCTestCase {
   func testFocusAddressesByIdAndRetargetsLast() throws {
     let chrome = BrowserTabScript.focus(HareTab(browser: .chrome, place: .active, windowId: "71", tabId: "902", origin: workbox), fragment: "open=m%3A%3As")
     XCTAssertFalse(chrome.contains("in windows"))
-    let steps = ["set minimized of window id \"71\" to false", "set active tab index of window id \"71\" to p",
+    let steps = ["if p is 0 then return \"gone\"", "set minimized of window id \"71\" to false", "set active tab index of window id \"71\" to p",
                  "set index of window id \"71\" to 1", ##"set URL of active tab of window id "71" to base & "#open=m%3A%3As""##]
     let places = try steps.map { try XCTUnwrap(chrome.range(of: $0), $0).lowerBound }
     XCTAssertEqual(places, places.sorted())

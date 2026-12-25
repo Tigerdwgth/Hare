@@ -22,6 +22,7 @@ final class PageOpener {
   private let log: (String) -> Void
   private let tabs: BrowserTabs
   private var config = MenuBarConfig.defaults
+  /// nil = serverURL 不是网址
   private var known: KnownPages?
   private var opening: Task<Bool, Error>?
 
@@ -31,9 +32,9 @@ final class PageOpener {
   }
 
   /// 启动、登录或换了配置：读这个账号以前见过的网址；还没登录时 username 为 nil
-  func start(config: MenuBarConfig, username: String?) throws {
+  func start(config: MenuBarConfig, username: String?) {
     self.config = config
-    known = try KnownPages(config: config, username: username, saved: KnownPagesStore(serverURL: config.serverURL).load())
+    known = KnownPages(config: config, username: username, saved: KnownPagesStore(serverURL: config.serverURL).load())
   }
 
   /// 处理一条 relay 消息。开着的页面变了，就悄悄看一眼哪个是开在这台 Mac 上的（没给过权限的浏览器不看，也不弹询问）
@@ -78,7 +79,8 @@ final class PageOpener {
       if let fragment { checkHandoff(tab, fragment: fragment) }
       return true
     }
-    guard !Task.isCancelled, let known else { return false }
+    guard !Task.isCancelled else { return false }
+    guard let known else { throw ConfigError.badServerURL(config.serverURL) }
     let origin = await known.originToOpen()
     guard !Task.isCancelled else { return false }
     let target = config.forBrowser(origin: origin)

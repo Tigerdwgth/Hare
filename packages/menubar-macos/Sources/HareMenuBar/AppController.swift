@@ -40,12 +40,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     do {
       let loaded = try ConfigStore.loadOrCreate()
+      pages.start(config: loaded, username: nil)   // 没登录也能打开面板
       config = loaded
       if let auth = try TokenStore(account: loaded.serverURL).load() {
         startConnection(auth, config: loaded)
       } else {
         promptLogin(for: loaded)
-        try pages.start(config: loaded, username: nil)   // 没登录也能打开面板
       }
     } catch {
       showProblem(error.localizedDescription, server: config.serverURL)
@@ -95,7 +95,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     tracker.updateConfig(config)
     tracker.reset()
     stopFlash()
-    do { try pages.start(config: config, username: auth.username) } catch { showProblem(error.localizedDescription, server: config.serverURL) }
+    pages.start(config: config, username: auth.username)
     let conn = RelayConnection(config: config, auth: auth)
     conn.onState = { [weak self] state in self?.connectionChanged(state) }
     conn.onMessage = { [weak self] message in self?.received(message) }

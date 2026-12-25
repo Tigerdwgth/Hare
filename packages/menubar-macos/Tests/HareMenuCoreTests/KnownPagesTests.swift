@@ -10,7 +10,7 @@ final class KnownPagesTests: XCTestCase {
   private let relay = "https://relay.example.com"
 
   private func pages(_ saved: KnownPages.Saved? = nil, username: String? = "alice") throws -> KnownPages {
-    try KnownPages(config: .defaults, username: username, saved: saved)
+    try XCTUnwrap(KnownPages(config: .defaults, username: username, saved: saved))
   }
 
   func testOriginMatchesBrowserSpelling() {
@@ -23,7 +23,7 @@ final class KnownPagesTests: XCTestCase {
     }
     var cfg = MenuBarConfig.defaults
     cfg.serverURL = "not a url"
-    XCTAssertThrowsError(try KnownPages(config: cfg, username: "alice", saved: nil))
+    XCTAssertNil(KnownPages(config: cfg, username: "alice", saved: nil))
   }
 
   func testUnionOfAllSourcesConnectedOnesFirst() throws {

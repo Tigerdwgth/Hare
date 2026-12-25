@@ -25,9 +25,9 @@ public struct KnownPages: Equatable, Sendable {
   private var entries: [String] = []
   private let server: String
 
-  /// username 为 nil = 还没登录，沿用上次那个账号的
-  public init(config: MenuBarConfig, username: String?, saved: Saved?) throws {
-    guard let origin = Self.origin(of: config.serverURL) else { throw ConfigError.badServerURL(config.serverURL) }
+  /// username 为 nil = 还没登录，沿用上次那个账号的。serverURL 不是网址时返回 nil
+  public init?(config: MenuBarConfig, username: String?, saved: Saved?) {
+    guard let origin = Self.origin(of: config.serverURL) else { return nil }
     server = origin
     self.saved = saved.flatMap { username == nil || $0.username == username ? $0 : nil } ?? Saved(username: username ?? "")
   }

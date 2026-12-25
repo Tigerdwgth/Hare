@@ -29,17 +29,17 @@ struct BrowserTabs {
   }
 
   /// 已经给了权限的浏览器里开着的 Hare 标签页，最合适的在前。不切换任何东西，不弹询问
-  func find(_ origins: [String]) -> [HareTab] {
-    HareTab.ranked(searchOrder.flatMap { find(origins, in: $0) }, origins: origins)
+  func find(_ origins: [String], explain: Bool = false) -> [HareTab] {
+    HareTab.ranked(searchOrder.flatMap { find(origins, in: $0, explain: explain) }, origins: origins)
   }
 
   /// 同上；一个也没找到时，再去还没问过权限的浏览器里找（macOS 会问一次「HareMenuBar 想要控制 Google Chrome」）
   func findAskingPermission(_ origins: [String]) async -> [HareTab] {
-    let tabs = find(origins)
+    let tabs = find(origins, explain: true)
     guard tabs.isEmpty else { return tabs }
     for browser in searchOrder where Self.permission(browser) == .undecided {
       _ = await Task.detached { Self.permission(browser, ask: true) }.value
-      let tabs = find(origins, in: browser)
+      let tabs = find(origins, in: browser, explain: true)
       if !tabs.isEmpty { return HareTab.ranked(tabs, origins: origins) }
     }
     for browser in searchOrder where Self.permission(browser) == .denied {
@@ -63,10 +63,16 @@ struct BrowserTabs {
     return SupportedBrowser.searchOrder(defaultBundleId: defaultBrowser.flatMap { Bundle(url: $0)?.bundleIdentifier })
   }
 
-  func find(_ origins: [String], in browser: SupportedBrowser) -> [HareTab] {
+  /// explain：没找到时在日志里写一行原因（点了菜单才写，自己悄悄看的不写）
+  func find(_ origins: [String], in browser: SupportedBrowser, explain: Bool = false) -> [HareTab] {
     guard Self.permission(browser) == .granted,
           let reply = run(BrowserTabScript.find(in: browser, origins: origins), in: browser, doing: "找标签页") else { return [] }
-    return HareTab.parse(reply, browser: browser, origins: origins)
+    let tabs = HareTab.parse(reply, browser: browser, origins: origins)
+    if explain, tabs.isEmpty {
+      let errors = HareTab.unreadable(reply)
+      log("\(browser.displayName) 里没有 Hare 标签页" + (errors.isEmpty ? "" : "，\(errors.count) 个窗口读不到（\(errors.joined(separator: "、"))）"))
+    }
+    return tabs
   }
 
   private func run(_ source: String, in browser: SupportedBrowser, doing step: String) -> String? {

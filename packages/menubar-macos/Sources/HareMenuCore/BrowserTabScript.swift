@@ -50,6 +50,11 @@ public struct HareTab: Equatable, Sendable {
     }
   }
 
+  /// 读不到的窗口的错误码（`find` 返回值里「! 错误码」的行）
+  public static func unreadable(_ reply: String) -> [String] {
+    reply.split(separator: "\n").filter { $0.hasPrefix("! ") }.map { String($0.dropFirst(2)) }
+  }
+
   /// 最合适的在前：先按位置，同一位置按网址的先后（origins 里最近用的在前），再按 tabs 原来的顺序（默认浏览器先找）
   public static func ranked(_ tabs: [HareTab], origins: [String]) -> [HareTab] {
     tabs.enumerated().sorted { a, b in
@@ -88,7 +93,7 @@ public enum BrowserTabScript {
   private static let timeout = 3
 
   /// 一次取一整个窗口的地址和 id；窗口按 id 指（按次序指的话，别的窗口一动就指到另一个窗口去了）。
-  /// 单个窗口取不到（Safari 的设置窗口没有标签）就跳过，浏览器没应答（-1712）则整个放弃。
+  /// 单个窗口取不到（Safari 的设置窗口没有标签）就跳过，记一行「! 错误码」；浏览器没应答（-1712）则整个放弃。
   public static func find(in browser: SupportedBrowser, origins: [String]) -> String {
     let list = origins.map(literal).joined(separator: ", ")
     let tabs: (ids: String, current: String)
@@ -120,6 +125,7 @@ public enum BrowserTabScript {
             end repeat
           on error number code
             if code is -1712 then error number code
+            set matches to matches & "! " & code & linefeed
           end try
         end repeat
       end tell
@@ -179,9 +185,9 @@ public enum BrowserTabScript {
     set p to 0
     with timeout of \(timeout) seconds
       tell application id "\(tab.browser.rawValue)"
-        if \(minimized) of \(window) then set \(minimized) of \(window) to false
         \(locate)
         if p is 0 then return "\(gone)"
+        if \(minimized) of \(window) then set \(minimized) of \(window) to false
         \(select)
         set address to URL of \(current) of \(window)
         \(check)
