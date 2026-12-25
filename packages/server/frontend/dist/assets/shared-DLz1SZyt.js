@@ -1,0 +1,1 @@
+const T=["/clear","/compact"],_=50;function n(s,a,c={}){const{delayMs:o=50,schedule:t=setTimeout}=c;s(""),t(()=>s(`${a}\r`),o)}const E="var(--app-height)",I=16;export{E as F,_ as I,T as S,I as T,n as s};
