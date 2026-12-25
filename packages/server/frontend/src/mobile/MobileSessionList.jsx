@@ -25,7 +25,7 @@ import { isPinned } from '../session-pins';
 import { shortMachineId } from '../machine-name';
 import { sessionActions } from '../session-menu';
 import { sessionKey } from '../session-key';
-import { MobileActionSheet, MobilePromptSheet } from './MobileSheet';
+import LazySheet from './LazySheet';
 import SessionMessageBadge from '../SessionMessageBadge';
 import { ShowBadge } from '../docs/ShowIndicators';
 import MigrationBadge from '../MigrationBadge';
@@ -684,16 +684,16 @@ export default function MobileSessionList({
       {sheet?.kind === 'share' && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionSharing token={token} session={sheet.session} onClose={close} /></LazyPanel>, document.body)}
       {sheet?.kind === 'transfer' && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionTransfer token={token} session={sheet.session} onClose={close} /></LazyPanel>, document.body)}
       {sheet?.kind === 'session' && (
-        <MobileActionSheet
+        <LazySheet
           title={getRunningSessionTitle(sheet.session)}
           subtitle={sheet.session.title ? sessionAddress(sheet.session) : sheet.session.cwd}
           items={sessionMenuItems(sheet.session)}
           onClose={close}
         />
       )}
-      {sheet?.kind === 'position' && <MobileActionSheet title={t('sessions.choosePosition')} items={positionItems(sheet)} onClose={close} />}
+      {sheet?.kind === 'position' && <LazySheet title={t('sessions.choosePosition')} items={positionItems(sheet)} onClose={close} />}
       {sheet?.kind === 'move-session' && (
-        <MobileActionSheet
+        <LazySheet
           title={t('sessions.menuMoveToFolder')}
           subtitle={getRunningSessionTitle(sheet.session)}
           items={targetItems({ currentId: sheet.session.folderId, rootLabel: t('mobile.leaveFolder') })}
@@ -712,7 +712,7 @@ export default function MobileSessionList({
       </div>, document.body)}
       {launchFolder && createPortal(<FolderLaunch folderId={launchFolder} machines={machines} sessions={[...folderSessions, ...pinnedSessions]} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />, document.body)}
       {sheet?.kind === 'folder' && (
-        <MobileActionSheet
+        <LazySheet
           title={sheet.node.name}
           subtitle={t('mobile.folderSessionCount', { count: sheet.total })}
           items={folderMenuItems(sheet.node)}
@@ -720,7 +720,7 @@ export default function MobileSessionList({
         />
       )}
       {sheet?.kind === 'move-folder' && (
-        <MobileActionSheet
+        <LazySheet
           title={t('mobile.moveFolderTo')}
           subtitle={sheet.node.name}
           items={targetItems({ currentId: sheet.node.parentId, excludeId: sheet.node.id, rootLabel: t('mobile.topLevel') })}
@@ -728,7 +728,7 @@ export default function MobileSessionList({
         />
       )}
       {sheet?.kind === 'create-folder' && (
-        <MobilePromptSheet
+        <LazySheet
           title={t('sessions.newFolder')}
           subtitle={sheet.parentName ? t('mobile.createInside', { name: sheet.parentName }) : t('mobile.createAtTop')}
           placeholder={t('mobile.folderName')}
@@ -738,7 +738,7 @@ export default function MobileSessionList({
         />
       )}
       {sheet?.kind === 'rename-session' && (
-        <MobilePromptSheet
+        <LazySheet
           title={t('mobile.renameSession')}
           // 说清楚改的是什么：这不是给列表加个别名，是真去改开发机上的会话名，
           // 名字里的 . : 空格会被换成 -，撞名会被开发机拒掉（错误走上面那条行内提示）。
@@ -751,7 +751,7 @@ export default function MobileSessionList({
         />
       )}
       {sheet?.kind === 'rename-folder' && (
-        <MobilePromptSheet
+        <LazySheet
           title={t('mobile.renameFolder')}
           initial={sheet.node.name}
           placeholder={t('mobile.folderName')}

@@ -43,6 +43,10 @@ if (typeof window !== 'undefined') {
   bootLocale();
   window.localStorage.removeItem(LOCALE_STORAGE_KEY);
 
+  // 线上列表画完后就预取好手机的底部面板；用例里点 ⋯ 是同步断言的，先拉好它
+  const { loadMobileSheet, preloadChunk } = await import('../src/lazy-chunk');
+  await preloadChunk(loadMobileSheet);
+
   if (!window.ResizeObserver) {
     window.ResizeObserver = class {
       observe() {}
