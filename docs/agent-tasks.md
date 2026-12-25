@@ -119,7 +119,7 @@ Raft 的看板四列 Todo / In progress / In review / Done，agent 认领、交�
   dispatch: { messageId, kind, at } | null,     // 最近一次派活消息（第 2.5 节）
   result: string | null,            // 完成时的结论，≤8000 字
   version, createdAt, updatedAt, claimedAt, doneAt,
-  folderId: string | null,          // 明确放进的项目文件夹；下面这几个只发给浏览器（第 2.10 节）
+  folderId: string | null,          // 明确选过的项目文件夹，'none' = 选了不放进项目；下面这几个只发给浏览器（第 2.10 节）
   assigneeTitle, creatorTitle: string | null,                     // 接手、建任务的会话当时显示的名字
   handedBy: { user, ref?, title? } | null,                        // 最近一次是谁交办的
   events: [{ at, actor, kind, text? }] }        // 每任务最多 200 条，超出丢最旧的
@@ -214,7 +214,7 @@ sql.js 每次写入都是全库导出 + `writeFileSync`（`packages/server/sessi
 | 指派 / 自动指派 | 被派的会话 | `assign` | todo → in_progress，`claimedAt` |
 | 交接 | 新会话 | `handoff`（正文附上交接备注与最近 10 条事件） | 同上 |
 | 请求 review | reviewer 会话 | `review` | 无（已是 in_review） |
-| 打回修改 | 当前认领者 | `changes`（附 review 意见） | 无（已转 in_progress） |
+| 打回修改 | 当前认领者；它的机器离线时先排队，连上再发 | `changes`（附 review 意见） | 无（已转 in_progress） |
 
 **消息对象的改动**（`agent-messaging.js` / `session-messages.js`）：
 - 新增可选字段 `taskId`、`taskKind`。
@@ -325,18 +325,19 @@ agent 建的任务只在项目所在的机器上开新会话：发起会话归�
 
 **项目** `folderId` 是任务主人的一个[项目文件夹](session-folders.md)，任务显示在它的[项目页](project-page.md)上。按顺序取第一个有的：
 
-1. 明确放进的文件夹：人在页面上建任务或改任务时选的；agent 建的任务，是建的那一刻发起会话所在的文件夹；
+1. 明确选过的：人在页面上建任务时选的文件夹，改任务时选的文件夹或「不放进项目」；agent 建的任务，是建的那一刻发起会话所在的文件夹；
 2. 接手的会话所在的文件夹；
 3. 建任务的会话所在的文件夹；
 4. 父任务的项目。
 
 都没有就是 `null`（未归类）。后三条现算，会话挪了文件夹，任务跟着换。删除文件夹时，明确放在里面的任务提到上一层。
+任务失去它跟着的那个会话时（重开、退回待办、派活没送到、会话被停掉），relay 把当时的项目记成明确选过的，任务留在原处。
 改项目不记事件，任务「多久没动静」按最后一条事件算，不受影响。它**只决定任务显示在哪个项目里**，不改 agent 派活的范围（2.7 节）。
 
 文件夹是每个人私有的：`folderId` 只发给任务主人，管理员能看到、能改这个任务，但收到的任务里没有这个字段，也不能替主人改。
 
 **名字**：指派、交接、认领时记下接手会话在列表里显示的名字，建任务时记下发起会话的，会话没了以后还说得出是谁。
-会话改名后记成新名字。任务退回待办后 `assigneeTitle` 留着，是最近接手过的那个会话。这个版本之前的任务没有记，为 `null`。
+会话改名、后来有了标题，没结束的任务里记的名字跟着换。任务退回待办后 `assigneeTitle` 留着，是最近接手过的那个会话。这个版本之前的任务没有记，为 `null`。
 
 **谁交办的** `handedBy`：会话交办的带 `ref` 和 `title`，人交办的只有 `user`。自动指派、自己认领和旧任务没有交办人，用建任务的会话或人。
 会话做自己建的任务时为 `null`。
@@ -393,7 +394,7 @@ agent 建的任务只在项目所在的机器上开新会话：发起会话归�
 | 浏览器 → relay | `create_task` / `update_task` / `assign_task` / `review_task` / `set_task_worker` | 新增策略字段 `task: m => m.taskId`（校验任务归属）；指派类同时校验目标会话 `session` |
 | relay → 浏览器 | `tasks`（全量）、`task`（单条变更，含删除标记）、`task_result` / `task_error` / `task_fanout_result`（对请求的回复） | `PROJECTIONS` / `VISIBILITY` 登记，走 `_sendTo`；2.10 节的字段在投影里补上 |
 
-`create_task`、`fanout_tasks`（父任务和每个子任务）、`update_task` 可以带 `folderId`，须是任务主人自己的文件夹；`null` 表示不指定，跟着会话走。
+`create_task`、`fanout_tasks`（父任务和每个子任务）、`update_task` 可以带 `folderId`，须是任务主人自己的文件夹。建任务时不带或给 `null` 表示不指定，跟着会话走；`update_task` 给 `null` 表示不放进任何项目，之后不再跟着会话走。
 文件夹不存在或不是本人的，回同一个 `task_error`，code 为 `folder_not_found`。
 只有项目跟着会话变了的任务，`version` 不变，以 `task` 摘要补发给任务主人声明了 `task-summary/1` 的页面。
 

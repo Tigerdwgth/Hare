@@ -5,11 +5,22 @@ import type { TestContext } from 'node:test';
 import cdp from '../../website/tools/demo-screenshots/cdp.js';
 
 type Browser = Awaited<ReturnType<typeof cdp.launch>>;
+const DAY = 86_400_000, NOW = Date.now();
 
-export async function pageDriver(t: TestContext, browser: Browser, { origin, token, phone, folder, light = false }: { origin: string; token: string; phone: boolean; folder: string; light?: boolean }) {
+/** A line of tasks.jsonl as the relay writes it. */
+export function record(n: number, status: string, days: number, extra: Record<string, unknown> = {}) {
+  const t = NOW - days * DAY;
+  return { op: 'new', task: {
+    id: `T-${n}`, owner: 'alice', title: `任务 ${n}`, body: '', status, priority: 'P2', createdBy: { user: 'alice' }, assignee: null, reviewer: 'human',
+    requirements: {}, auto: false, dispatch: null, result: null, version: 1, createdAt: t, updatedAt: t, claimedAt: null, doneAt: ['done', 'canceled'].includes(status) ? t : null,
+    statusSince: t, parentId: null, blockedBy: [], pendingAssignment: null, latestReport: null, events: [{ at: t, actor: 'alice', kind: 'created', text: '' }], ...extra,
+  } };
+}
+
+export async function pageDriver(t: TestContext, browser: Browser, { origin, token, phone, folder, light = false, storage = {} }: { origin: string; token: string; phone: boolean; folder: string; light?: boolean; storage?: Record<string, string> }) {
   const page = await browser.newPage({ ...(phone ? { width: 390, height: 844, mobile: true } : { width: 1440, height: 900 }), isolated: true, signal: t.signal });
   await page.goto(origin + '/favicon-32.png', 0);
-  await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token, 'hare:locale': 'zh-CN', 'sidebar-width': '260', theme: light ? 'light' : 'dark' })}); true`);
+  await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token, 'hare:locale': 'zh-CN', 'sidebar-width': '260', theme: light ? 'light' : 'dark', ...storage })}); true`);
   await page.goto(origin + (phone ? '/m' : '/'), 0);
   const js = JSON.stringify;
   const eventually = (check: () => Promise<void>) => t.waitFor(check, { timeout: 20_000, interval: 60 })
@@ -63,8 +74,22 @@ export async function pageDriver(t: TestContext, browser: Browser, { origin, tok
       await page.evaluate(`document.querySelector(${js(selector)}).focus()`);
       await page.s('Input.insertText', { text: value });
     },
-    async enter() {
-      for (const type of ['rawKeyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    async key(key: string, code: number) {
+      // a button is pressed by the character of the Enter key, not by the key alone
+      for (const type of ['keyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, ...(key === 'Enter' && type === 'keyDown' && { text: '\r' }) });
+    },
+    enter() { return this.key('Enter', 13); },
+    /** Cuts the page off its relay and lets no new connection through; `online` lets it back. */
+    async offline(browsers: Map<string, { ws: { terminate(): void } }>) {
+      await page.s('Network.enable');
+      await page.s('Network.setBlockedURLs', { urls: ['*/ws*'] });
+      for (const socket of browsers.values()) socket.ws.terminate();
+      await page.waitForEl('.reconnect-banner button');
+    },
+    async online() {
+      await page.s('Network.setBlockedURLs', { urls: [] });
+      await page.clickEl('.reconnect-banner button');
+      await eventually(async () => assert.equal(await page.evaluate("!!document.querySelector('.reconnect-banner')"), false));
     },
     /** Buttons and links of the page lower than 44 px. */
     small: () => page.evaluate(`[...document.querySelectorAll('.project-page :is(button, a)')].filter(el => el.checkVisibility())

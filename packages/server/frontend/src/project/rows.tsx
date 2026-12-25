@@ -5,10 +5,9 @@ import { useT } from '../i18n/react';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import type { AgentPhase } from '../pixel-office/types';
 import { shortMachineId } from '../machine-name';
-import { FAILED_STATUSES, PENDING_STATUSES } from '../session-messages';
 import { Act, Block, Light, MenuButton, RequestAct, type MenuItem } from './parts';
 import { usePage, type PageValue, type Question } from './page-context';
-import { reportOf, type Last, type ProjectWork, type State, type WorkRow } from './project-work';
+import { arrival, reportOf, type Last, type ProjectWork, type State, type WorkRow } from './project-work';
 import { useTaskActions } from './task-actions';
 import { DAY, keyOf, type Session, type SessionRef, type Task } from './waiting';
 
@@ -167,8 +166,6 @@ function stateText({ p, nameOf }: PageValue, { state, task, waitingFor }: WorkRo
   }
 }
 
-/** Whether a message has arrived; one that has not must not read as said. */
-export const arrival = (status: string) => PENDING_STATUSES.has(status) ? 'pending' : status === 'unknown' ? 'unknown' : FAILED_STATUSES.has(status) ? 'failed' : 'said';
 const SAID = { said: 'someoneSaid', pending: 'someoneWillSay', failed: 'someoneCouldNotSay', unknown: 'someoneMaySay' } as const;
 
 /** The last message or report on one line; it opens the messages of the row. */

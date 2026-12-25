@@ -9,8 +9,7 @@ import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { assignableSessions } from '../tasks';
 import { Act, LayerBox, Light, PageLayer } from './parts';
 import { usePage, type Layer } from './page-context';
-import { exchangeOf, type Message } from './project-work';
-import { arrival } from './rows';
+import { arrival, exchangeOf, type Message } from './project-work';
 import { UNFILED, keyOf, type Session, type SessionRef, type Task } from './waiting';
 
 // What opens over the page: messages of a row, details of a task, choosing a session or a project, sending work back.

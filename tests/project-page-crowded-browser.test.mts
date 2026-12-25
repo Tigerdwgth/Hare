@@ -9,7 +9,7 @@ import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import { assignSession, createFolder, updatePanel } from '../packages/server/session-folders.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
-import { pageDriver } from './helpers/project-page.mts';
+import { pageDriver, record } from './helpers/project-page.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -17,16 +17,6 @@ type Page = Awaited<ReturnType<Awaited<ReturnType<typeof cdp.launch>>['newPage']
 const DAY = 86_400_000, HOUR = 3_600_000, NOW = Date.now();
 const { S } = taskRelay;
 const at = (sessionId: string, machineId = 'workbox') => ({ machineId, sessionId });
-
-/** A line of tasks.jsonl as the relay writes it. */
-function record(n: number, status: string, days: number, extra: Record<string, unknown> = {}) {
-  const t = NOW - days * DAY;
-  return { op: 'new', task: {
-    id: `T-${n}`, owner: 'alice', title: `任务 ${n}`, body: '', status, priority: 'P2', createdBy: { user: 'alice' }, assignee: null, reviewer: 'human',
-    requirements: {}, auto: false, dispatch: null, result: null, version: 1, createdAt: t, updatedAt: t, claimedAt: null, doneAt: ['done', 'canceled'].includes(status) ? t : null,
-    statusSince: t, parentId: null, blockedBy: [], pendingAssignment: null, latestReport: null, events: [{ at: t, actor: 'alice', kind: 'created', text: '' }], ...extra,
-  } };
-}
 
 describe('a project page with everything on it', { skip: !fs.existsSync(chrome) && 'Chrome unavailable' }, () => {
   const cleanup = new FixtureCleanup();
@@ -90,7 +80,7 @@ describe('a project page with everything on it', { skip: !fs.existsSync(chrome) 
     await on.rowReads('文案核对', /问你 · workbox/);
     await on.rowReads('首页设计', /做完了，等你点头 · workbox \/ 设计 · 你交办/);
     await on.rowReads('搭首页', /在做 · laptop-a \/ 前端 · 统筹 交办/);
-    await on.reads('section[aria-label="谁在做什么"]', /前端 对 统筹 说：前三屏好了，第四屏颜色偏暗/);
+    await on.reads('section[aria-label="谁在做什么"]', /前端 要对 统筹 说，还没送到：前三屏好了，第四屏颜色偏暗/);
     await on.rowReads('定价页插图', /接手的 插图 已经不在了/);
     await on.rowReads('定价页一起做', /分成 2 份，做完 1 份/);
     await on.reads('section[aria-label="放着的会话 30"]', /放着的会话 30/);

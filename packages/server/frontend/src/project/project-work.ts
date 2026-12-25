@@ -2,7 +2,7 @@ import type { FolderDocument, Todo } from '../FolderProjectPanel';
 import type { ShowItem } from '../docs/useSessionShow';
 import { isDescendant } from '../folder-tree';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
-import { involves, isAwaitingReply } from '../session-messages';
+import { FAILED_STATUSES, PENDING_STATUSES, involves, isAwaitingReply } from '../session-messages';
 import {
   DAY, goneFrom, heldTasks, isOldReview, keyOf, waitingCounts, waitingRows, waitsForUser,
   type Session, type SessionRef, type Task, type WaitingRow,
@@ -71,6 +71,9 @@ function taskState(task: Task, live: boolean, data: ProjectData, open: ReadonlyS
   if (task.status === 'in_progress') return 'taken';
   return task.blockedBy.some(id => open.has(id)) ? 'blocked' : 'queued';
 }
+
+/** Whether a message has arrived; one that has not must not read as said. */
+export const arrival = (status: string) => PENDING_STATUSES.has(status) ? 'pending' : status === 'unknown' ? 'unknown' : FAILED_STATUSES.has(status) ? 'failed' : 'said';
 
 /** The words a task was handed in with, else its last report, else its result. */
 export function reportOf({ lastEvent: { kind, code, text }, latestReport, result }: Task): string | undefined {
