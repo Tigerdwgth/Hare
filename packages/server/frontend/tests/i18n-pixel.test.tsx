@@ -296,14 +296,14 @@ describe('会话间消息与提问卡片：英文界面', () => {
       );
     });
     expect($(host, '[data-question-dock]').getAttribute('aria-label')).toBe('2 questions waiting for you');
-    const cards = $$(host, '[role="group"]');   // 新的在前
-    expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['Question from workbox/api', 'Question from gpubox1/train']);
-    expect(cards[1].textContent).toContain('Which experiment first?');
-    expect($$(cards[1], 'button').map((b) => b.textContent)).toEqual(['gpubox1/train', 'baseline', 'new method', 'Write a reply…']);
-    expect(cards[1].querySelector('input')).toBeNull();
-    expect($(cards[0], 'input', HTMLInputElement).placeholder).toBe('Write your answer…');
-    expect($(cards[1], '[role="alert"]').textContent).toBe('Someone has already answered this question');
-    expect($(cards[0], '[role="alert"]').textContent).toBe('The answer was not sent: mystery_code');
+    const cards = $$(host, '[role="group"]');
+    expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['Question from gpubox1/train', 'Question from workbox/api']);
+    expect(cards[0].textContent).toContain('Which experiment first?');
+    expect($$(cards[0], 'button:not([aria-expanded])').map((b) => b.textContent)).toEqual(['gpubox1/train', 'baseline', 'new method', 'Write a reply…']);
+    expect(cards[0].querySelector('input')).toBeNull();
+    expect($(cards[1], 'input', HTMLInputElement).placeholder).toBe('Write your answer…');
+    expect($(cards[0], '[role="alert"]').textContent).toBe('Someone has already answered this question');
+    expect($(cards[1], '[role="alert"]').textContent).toBe('The answer was not sent: mystery_code');
     expect(host.textContent).not.toMatch(HAN);
 
     // 收起：单数

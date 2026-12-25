@@ -20,11 +20,16 @@ export const answerErrorText = (t, error) => (ERROR_KEYS[error] ? t(ERROR_KEYS[e
 
 export function useQuestionCollapse(questions) {
   const [hiddenIds, setHiddenIds] = useState(() => new Set());
-  // 收起过的不会因为来了新问题又自己摊开；新的在前
-  const shown = questions.filter(q => !hiddenIds.has(q.id)).reverse();
+  // 手动摊开那一刻新的在前；之后来的一律排在最后，正在看的那张不挪地方
+  const [opened, setOpened] = useState(/** @type {string[]} */ ([]));
+  // 收起过的不会因为来了新问题又自己摊开
+  const shown = [
+    ...opened.flatMap(id => questions.filter(q => q.id === id)),
+    ...questions.filter(q => !hiddenIds.has(q.id) && !opened.includes(q.id)),
+  ];
   const collapsed = !shown.length;
-  const collapse = () => setHiddenIds(new Set(questions.map(q => q.id)));
-  const expand = () => setHiddenIds(new Set());
+  const collapse = () => { setHiddenIds(new Set(questions.map(q => q.id))); setOpened([]); };
+  const expand = () => { setHiddenIds(new Set()); setOpened(questions.map(q => q.id).reverse()); };
   const toggle = () => collapsed ? expand() : collapse();
   return { collapsed, collapse, expand, toggle, shown };
 }

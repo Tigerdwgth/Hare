@@ -36,7 +36,7 @@ const ws = () => FakeWebSocket.instances.at(-1);
 const sent = (type) => ws().sent.filter(m => m.type === type);
 const cards = () => Array.from(host.querySelectorAll('[role="group"][aria-label$="的提问"]'));
 const pill = () => Array.from(host.querySelectorAll('[data-question-dock] button')).find(b => b.textContent.includes('个问题等你回答'));
-const shownQuestion = card => card.querySelector('[role="button"]').textContent;
+const shownQuestion = card => card.querySelector('[data-question]').textContent;
 const buttonIn = (el, text) => Array.from(el.querySelectorAll('button')).find(b => b.textContent === text);
 const click = async (el) => {
   await act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
@@ -162,6 +162,19 @@ describe('桌面版', () => {
     await click(pill());
     expect(cards().map(shownQuestion)).toEqual(['第二个', '先跑哪个实验？\n第二行说明']);   // 新的在前
     expect(pill()).toBeUndefined();
+    await act(async () => { ws().emit({ type: 'session_question', question: question({ id: 'q_3', question: '第三个', createdAt: 1_700_000_002_000 }) }); });
+    expect(cards().map(shownQuestion)).toEqual(['第二个', '先跑哪个实验？\n第二行说明', '第三个']);   // 摊开之后来的排在最后
+  });
+
+  test('正在看一个问题时又来一个：新的排在后面，原来的不挪地方；重连后整份列表重发，次序也不变', async () => {
+    await bootDesktop();
+    await act(async () => { ws().emit({ type: 'session_questions', questions: [question()] }); });
+    const first = cards()[0], second = question({ id: 'q_2', question: '第二个', createdAt: 1_700_000_001_000 });
+    await act(async () => { ws().emit({ type: 'session_question', question: second }); });
+    expect(cards()[0]).toBe(first);
+    expect(cards().map(shownQuestion)).toEqual(['先跑哪个实验？\n第二行说明', '第二个']);
+    await act(async () => { ws().emit({ type: 'session_questions', questions: [question(), second] }); });
+    expect(cards().map(shownQuestion)).toEqual(['先跑哪个实验？\n第二行说明', '第二个']);
   });
 
   test('答完一个，下一张卡片补上来：双击的第二下不会把它也答了', async () => {
@@ -169,24 +182,31 @@ describe('桌面版', () => {
     await act(async () => { ws().emit({ type: 'session_questions', questions: [question(), question({ id: 'q_2', question: '第二个', createdAt: 1_700_000_001_000 })] }); });
     await settle();
     await click(buttonIn(cards()[0], 'A：基线'));
-    await act(async () => { ws().emit({ type: 'session_question', question: question({ id: 'q_2', status: 'answered' }), removed: true }); });
+    await act(async () => { ws().emit({ type: 'session_question', question: question({ status: 'answered' }), removed: true }); });
     await click(buttonIn(cards()[0], 'A：基线'));
-    expect(sent('answer_session_question').map(m => m.questionId)).toEqual(['q_2']);
+    expect(sent('answer_session_question').map(m => m.questionId)).toEqual(['q_1']);
     await settle();
     await click(buttonIn(cards()[0], 'A：基线'));
-    expect(sent('answer_session_question').map(m => m.questionId)).toEqual(['q_2', 'q_1']);
+    expect(sent('answer_session_question').map(m => m.questionId)).toEqual(['q_1', 'q_2']);
   });
 
-  test('长问题先显示两行，点一下看全文，再点收回去', async () => {
+  test('长问题先显示两行，点一下看全文；全文是普通文字，再点不收回去，整条收起再打开又是两行', async () => {
     await bootDesktop();
     await act(async () => { ws().emit({ type: 'session_question', question: question() }); });
     await settle();
-    const text = () => cards()[0].querySelector('[role="button"]');
-    expect([text().getAttribute('aria-expanded'), text().style.webkitLineClamp]).toEqual(['false', '2']);
+    const text = () => cards()[0].querySelector('[data-question]');
+    const shape = () => [text().getAttribute('role'), text().getAttribute('aria-expanded'), text().style.webkitLineClamp];
+    expect(shape()).toEqual(['button', 'false', '2']);
     await click(text());
-    expect([text().getAttribute('aria-expanded'), text().style.webkitLineClamp]).toEqual(['true', '']);
+    expect(shape()).toEqual([null, null, '']);
+    await click(text());
+    expect(shape()).toEqual([null, null, '']);
+    await click(host.querySelector('button[aria-label="收起问题"]'));
+    await settle();
+    await click(pill());
+    expect(shape()).toEqual(['button', 'false', '2']);
     await act(async () => { text().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
-    expect(text().getAttribute('aria-expanded')).toBe('false');
+    expect(shape()).toEqual([null, null, '']);
   });
 });
 
