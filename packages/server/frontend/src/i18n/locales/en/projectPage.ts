@@ -27,6 +27,7 @@ export default {
   askedInTerminal: 'Asks you in the terminal',
   wantsPermission: 'Waits for your permission',
   doneUnseen: 'Finished, you have not looked yet',
+  stoppedUnseen: 'Stopped, not looked at yet',
   doneReview: 'Finished, waits for your OK',
   goTerminal: 'Open terminal',
   goLook: 'Look',

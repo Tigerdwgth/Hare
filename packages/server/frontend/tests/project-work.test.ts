@@ -44,8 +44,8 @@ function everything(input: ProjectData) {
 }
 
 function liveShaped(): ProjectData {
-  const folders = [folder('film'), folder('stones', 'film'), folder('shop'), folder('empty')];
-  const place = ['film', 'stones', 'shop', null, 'deleted-folder'];
+  const folders = [folder('film'), folder('app', 'film'), folder('shop'), folder('empty')];
+  const place = ['film', 'app', 'shop', null, 'deleted-folder'];
   const sessions = Array.from({ length: 48 }, (_, i) => session(`s${i}`, {
     machineId: i % 3 ? 'workbox' : 'laptop-a', folderId: place[i % place.length],
     statusPhase: i === 1 ? 'working' : i === 2 ? 'question' : i === 3 ? 'permission' : i % 4 ? 'done' : 'idle',
@@ -58,7 +58,7 @@ function liveShaped(): ProjectData {
       folderId: i < 4 ? 'film' : null, assignee: i < 3 ? { machineId: 'workbox', sessionId: `s${10 + i}` } : ref(`gone-${i}`), assigneeTitle: `旧会话 ${i}`,
       parentId: i === 1 ? 'T-parent' : null,
     })),
-    old(20, { status: 'todo', folderId: 'stones', assigneeTitle: '分镜', lastEvent: { at: NOW - 20 * DAY, actor: 'relay', kind: 'released', code: 'task_session_stopped' } }),
+    old(20, { status: 'todo', folderId: 'app', assigneeTitle: '设计', lastEvent: { at: NOW - 20 * DAY, actor: 'relay', kind: 'released', code: 'task_session_stopped' } }),
     old(9, { status: 'in_progress', folderId: 'shop', assignee: ref('gone-x'), assigneeTitle: '铺货' }),
     old(3, { status: 'done', folderId: 'film' }), old(3, { status: 'canceled', folderId: 'film' }),
     old(2, { status: 'in_progress', folderId: 'film', assignee: { machineId: 'workbox', sessionId: 's1' } }),
@@ -102,8 +102,8 @@ describe('线上那种形状的数据', () => {
 
   test('子文件夹带着自己的数字和会话数', () => {
     const input = liveShaped(), [child] = projectWork('film', input).children;
-    expect(child).toMatchObject({ id: 'stones', waiting: projectWork('stones', input).waiting.length });
-    expect(child.sessions).toBe(input.sessions.filter(s => s.folderId === 'stones').length - 1);   // s1 跟着它的任务去了 film
+    expect(child).toMatchObject({ id: 'app', waiting: projectWork('app', input).waiting.length });
+    expect(child.sessions).toBe(input.sessions.filter(s => s.folderId === 'app').length - 1);   // s1 跟着它的任务去了 film
     expect(projectWork(null, input).children).toEqual([]);
   });
 });
@@ -181,7 +181,7 @@ describe('谁在做什么', () => {
   });
 
   test('relay 因为会话停了收回的任务要人决定，不混在待办里', () => {
-    const released = task('todo', { folderId: 'film', assigneeTitle: '分镜', lastEvent: { at: NOW - DAY, actor: 'relay', kind: 'released', code: 'task_auto_released' } });
+    const released = task('todo', { folderId: 'film', assigneeTitle: '设计', lastEvent: { at: NOW - DAY, actor: 'relay', kind: 'released', code: 'task_auto_released' } });
     const plain = task('todo', { folderId: 'film' });
     const page = film({ tasks: [released, plain] });
     expect(page.work).toMatchObject([{ key: released.id, state: 'gone' }]);
@@ -244,7 +244,7 @@ test('文档：项目里已有的不重复，几个会话打开同一篇只留�
 
 test('不在了的会话用任务记着的名字', () => {
   const names = rememberedNames([task('todo', {
-    createdBy: { user: 'alice', ref: ref('maker') }, creatorTitle: '排活', handedBy: { user: 'alice', ref: ref('giver'), title: '统筹' }, assigneeTitle: '分镜',
+    createdBy: { user: 'alice', ref: ref('maker') }, creatorTitle: '排活', handedBy: { user: 'alice', ref: ref('giver'), title: '统筹' }, assigneeTitle: '设计',
   })]);
   expect([...names]).toEqual([[keyOf(ref('maker')), '排活'], [keyOf(ref('giver')), '统筹']]);
 });

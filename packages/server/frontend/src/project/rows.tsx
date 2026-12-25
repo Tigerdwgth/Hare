@@ -87,7 +87,7 @@ function Waiting({ session, task }: WaitingRow) {
   const { menu } = useTaskActions(), open = useOpenRow(session, task), review = useReview(task);
   const phase = session ? effectiveSessionPhase(session) : 'done';
   const questions = session && phase === 'question' ? messaging.questions.filter(q => keyOf(q.from) === keyOf(session)) : [];
-  const reason = phase === 'permission' ? p('wantsPermission') : phase === 'question' ? p(questions.length ? 'askedYou' : 'askedInTerminal') : p(review ? 'doneReview' : 'doneUnseen');
+  const reason = phase === 'permission' ? p('wantsPermission') : phase === 'question' ? p(questions.length ? 'askedYou' : 'askedInTerminal') : p(review ? 'doneReview' : task ? 'stoppedUnseen' : 'doneUnseen');
   const at = questions.length ? questions[0].createdAt : review ? task!.statusSince : session!.statusAt!;
   return <Row phase={phase} title={task?.title ?? nameOf(session!)} tooltip={task?.id} at={at} onTitle={open} menu={task && menu(task, session)}
     state="waiting-you" facts={[reason, ...people(page, session, task)]}

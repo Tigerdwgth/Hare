@@ -27,6 +27,7 @@ export default {
   askedInTerminal: '在终端里问你',
   wantsPermission: '等你确认权限',
   doneUnseen: '做完了，你还没看',
+  stoppedUnseen: '停下来了，你还没看',
   doneReview: '做完了，等你点头',
   goTerminal: '去终端',
   goLook: '去看',
