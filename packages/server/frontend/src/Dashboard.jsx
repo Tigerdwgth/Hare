@@ -30,7 +30,6 @@ import useNotices from './useNotices';
 import useBuildWatch from './useBuildWatch';
 // 点小人打开会话时要拼启动命令（与侧栏点会话走同一套规则）
 import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt } from './session-list-utils';
-import { sessionHarness } from './session-harness';
 import { sendSlashCommand } from './slash-commands';
 import SessionTabs from './SessionTabs';
 import { useCommittedCallback } from './useCommittedCallback';
@@ -42,6 +41,7 @@ import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { loadHideOthers, loadTabsPosition, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
 import { compareMachineId } from './machine-name';
+import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { mergeActiveSessions, renameListedSession, dropOfflineMachines, mergeTownSessions } from './session-merge';
 import useProjectFolders from './useProjectFolders';
 import { foldersByMachine, launchDefaultFolder, needsYouSessions } from './folder-tree';
@@ -257,8 +257,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (!activeTerminal) return null;
     return shownSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
   }, [activeTerminal, shownSessions]);
-  const isClaude = listedSession && sessionHarness(listedSession)?.id === 'claude';
-  const canSwitchModel = wsReady && isClaude;
   const currentMigration = listedSession && migrations.forSession(listedSession.machineId, listedSession.sessionId);
   const openMigration = isOpenMigration(currentMigration) ? currentMigration : null;
 
@@ -664,17 +662,26 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (request({ type: 'pin_session', machineId, sessionId, pinned })) setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
   }
 
-  // 向当前激活的终端发送 /model <model>，快速切换模型省 token。
+  // 标题栏的 Opus / Fable。切换前要先 Ctrl+C：正在干活、或停着等你回答时会把它打断，先问一句
+  function switchModel(model) {
+    const busy = ['working', 'permission', 'question'].includes(effectiveSessionPhase(listedSession));
+    if (!busy) { sendModelCommand(activeTerminal, model); return; }
+    setConfirming({
+      title: t('dashboard.modelInterruptTitle'), message: t('dashboard.modelInterrupt', { model }),
+      confirmLabel: t('dashboard.modelInterruptButton'), onConfirm: () => sendModelCommand(activeTerminal, model),
+    });
+  }
+
+  // 向这个终端发送 /model <model>，快速切换模型省 token。
   // 先 Ctrl+C 打断当前输出回到输入框（和 /clear、/compact 按钮同一套路），再发命令。
-  function sendModelCommand(model) {
-    const term = activeTerminal;
+  function sendModelCommand(term, model) {
     const socket = wsRef.current;
-    if (!canSwitchModel || socket?.readyState !== WebSocket.OPEN) return;
+    if (socket?.readyState !== WebSocket.OPEN) { notConnected(); return; }
     sendSlashCommand(text => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({
         type: 'terminal_input', machineId: term.machineId, sessionId: term.sessionId, data: encodeInput(text),
       }));
-    }, `/model ${model}`);
+    }, `/model ${model.toLowerCase()}`);
   }
 
   // 像素小镇的会话列表。必须记住引用：PixelView 的主 effect 以它为依赖，每换一个新数组就
@@ -964,7 +971,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <div {...(tabStrip && activeTerminal && { role: 'tabpanel', 'aria-labelledby': 'session-tab-current' })}
               style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden' }}>
               {activeTerminal && <TerminalHeading terminal={activeTerminal} session={listedSession} connected={wsReady}
-                onModel={sendModelCommand} onStop={() => stopSession(activeTerminal.machineId, activeTerminal.sessionId)}
+                onModel={switchModel} onStop={() => stopSession(activeTerminal.machineId, activeTerminal.sessionId)}
                 onMigrate={migrations.available && (openMigration || canMigrate(listedSession))
                   ? () => setMigrateTarget({ ...active, migrationId: openMigration?.id }) : undefined}
               />}

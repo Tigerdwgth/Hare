@@ -46,7 +46,10 @@ const en: DomainShape<typeof zh> = {
   openSidebar: 'Open sidebar',
 
   awaitingSession: 'Connecting to session',
-  modelSwitch: 'Switch to {model}',
+  modelSwitch: 'Switch to {model} (interrupts with Ctrl+C first)',
+  modelInterruptTitle: 'Interrupt it first?',
+  modelInterrupt: 'It is working. Switching to {model} interrupts it first.',
+  modelInterruptButton: 'Interrupt and switch',
 
   emptyTitle: 'Select or start a session',
   emptyHint: 'Choose a session on the left or start one from Files',

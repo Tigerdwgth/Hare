@@ -52,7 +52,10 @@ export default {
 
   // ── 顶栏 ──
   awaitingSession: '正在连接会话',
-  modelSwitch: '切换到 {model}',
+  modelSwitch: '切换到 {model}（先 Ctrl+C 打断）',
+  modelInterruptTitle: '先打断它？',
+  modelInterrupt: '它正在干活，切换到 {model} 会先打断。',
+  modelInterruptButton: '打断并切换',
 
   // ── 空状态 ──
   emptyTitle: '选择或新建会话',

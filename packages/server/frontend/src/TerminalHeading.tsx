@@ -57,7 +57,7 @@ export function TerminalHeading({ terminal, session, connected, onModel, onStop,
     <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: T.fontCaption, opacity: connected ? 1 : 0.6 }}>
       {harness?.id === 'claude' && ['Opus', 'Fable'].map(label => <button key={label} type="button" className="model-pill"
         disabled={!connected} title={t('dashboard.modelSwitch', { model: label })}
-        style={button} onClick={() => onModel(label.toLowerCase())}>{label}</button>)}
+        style={button} onClick={() => onModel(label)}>{label}</button>)}
       {onMigrate && <button type="button" disabled={!connected} style={button}
         title={t('migrate.dialogLabel')} aria-label={t('migrate.dialogLabel')} onClick={onMigrate}><Icon name="truck" size={15} /></button>}
       {session && canStopSession(session) && <button type="button" disabled={!connected || session.stopping} style={button}
