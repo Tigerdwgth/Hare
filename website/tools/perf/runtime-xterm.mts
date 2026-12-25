@@ -7,12 +7,12 @@ type Env = Awaited<ReturnType<typeof createRuntimeEnv>>;
 type Page = Awaited<ReturnType<Env['openPage']>>;
 
 const visibleRows = "[...document.querySelectorAll('.xterm-rows')].find(el => el.offsetWidth)";
-const closeButton = 'button[title="关闭此 Tab（不杀进程）"]';
+const closeButton = 'button[title="关闭此标签页（会话继续运行）"]:not(.needs-you *)';   // rows of 需要你 repeat sessions listed below
 const afterPaint = 'new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))';
 
 function sessionRow(sessionId: string) {
-  const name = `.sess-name[title=${JSON.stringify(sessionId)}]`;
-  return `document.querySelector(${JSON.stringify(name)}).closest('.sess-item')`;
+  const row = `.sess-item:not(.needs-you *)[data-session-key$=${JSON.stringify('::' + sessionId)}]`;
+  return `document.querySelector(${JSON.stringify(row)})`;
 }
 
 async function waitFor(page: Page, condition: string) {

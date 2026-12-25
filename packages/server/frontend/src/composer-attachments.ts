@@ -91,14 +91,14 @@ export function retryingAttachment(a: ComposerAttachment): ComposerAttachment {
 /**
  * 回车时真正要发的那一行：已传完附件的路径（加好引号）在前，输入框里的字在后。
  * 还有附件在传：返回 null，这次回车不发（路径还不知道，先发了字就对不上了）。
- * 传失败的附件不带路径，由界面上那张红色卡片告诉用户。
+ * 有传失败的也返回 null：不能悄悄丢下它、只把字发走。
  */
 export function composeLineWithAttachments(
   text: string,
   attachments: ReadonlyArray<Pick<ComposerAttachment, 'status' | 'path'>>,
 ): string | null {
-  if (attachments.some(a => a.status === 'uploading')) return null;
-  const paths = attachments.filter(a => a.status === 'ready').map(a => quotePath(a.path)).join(' ');
+  if (attachments.some(a => a.status !== 'ready')) return null;
+  const paths = attachments.map(a => quotePath(a.path)).join(' ');
   if (!paths) return text;
   return text ? `${paths} ${text}` : paths;
 }

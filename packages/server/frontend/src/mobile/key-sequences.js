@@ -12,6 +12,4 @@ export const KEY_SEQUENCES = {
   right: '\x1b[C',
   ctrlC: '\x03',
   altM: '\x1bm',
-  // 「继续」：Claude Code 停在确认点 / checkpoint 时一键续跑，语义与桌面版同一条
-  resume: '继续\r', // i18n-allow: 发给 agent 的续跑指令（按钮文字另走词条），不随界面语言变
 };

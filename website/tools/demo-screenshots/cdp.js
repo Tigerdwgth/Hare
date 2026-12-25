@@ -7,6 +7,8 @@ const { once } = require('node:events');
 
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A machine without a mouse, as a CI runner is, would give desktop pages the layout for touch: (hover: none). Pages with `mobile` set stay touch pages.
+const MOUSE = '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4';
 
 /** @param {string[]} extraArgs */
 async function launch(extraArgs = []) {
@@ -14,13 +16,14 @@ async function launch(extraArgs = []) {
   // Chrome reads commands on fd 3 and writes NUL-delimited replies/events on fd 4.
   // The pipes exist at spawn, including while Chrome is still starting up.
   const proc = spawn(CHROME, ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run',
-    '--no-default-browser-check', '--hide-scrollbars', '--disable-extensions', '--force-color-profile=srgb', ...extraArgs, 'about:blank'],
+    '--no-default-browser-check', '--hide-scrollbars', '--disable-extensions', '--force-color-profile=srgb', MOUSE, ...extraArgs, 'about:blank'],
     { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
-  const closed = new Promise(resolve => proc.once('close', resolve));
+  // Not 'close', which waits for the pipes: on a Mac Chrome starts Google's updater, and that keeps Chrome's stderr open long after Chrome is gone.
+  const exited = new Promise(resolve => { proc.once('exit', resolve); proc.once('error', resolve); });
   try {
     await once(proc, 'spawn');
   } catch (error) {
-    await closed;
+    await exited;
     fs.rmSync(profile, { recursive: true, force: true });
     throw error;
   }
@@ -187,7 +190,8 @@ async function launch(extraArgs = []) {
     // Teardown also owns browsers whose main process has stopped handling IO.
     let forced = false;
     const deadline = setTimeout(() => { forced = proc.kill('SIGKILL'); }, 5000);
-    try { await closed; } finally { clearTimeout(deadline); }
+    try { await exited; } finally { clearTimeout(deadline); }
+    for (const pipe of proc.stdio) pipe?.destroy();
     fs.rmSync(profile, { recursive: true, force: true });
     if (forced) throw new Error(`Chromium did not exit on pipe EOF\n${diagnostics.trim()}`);
   }

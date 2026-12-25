@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
 import cdp from '../../website/tools/demo-screenshots/cdp.js';
+import { cutOff, letBack } from './cut-off.mts';
 
 type Browser = Awaited<ReturnType<typeof cdp.launch>>;
 const DAY = 86_400_000, NOW = Date.now();
@@ -81,13 +82,11 @@ export async function pageDriver(t: TestContext, browser: Browser, { origin, tok
     enter() { return this.key('Enter', 13); },
     /** Cuts the page off its relay and lets no new connection through; `online` lets it back. */
     async offline(browsers: Map<string, { ws: { terminate(): void } }>) {
-      await page.s('Network.enable');
-      await page.s('Network.setBlockedURLs', { urls: ['*/ws*'] });
-      for (const socket of browsers.values()) socket.ws.terminate();
+      await cutOff(page, browsers);
       await page.waitForEl('.reconnect-banner button');
     },
     async online() {
-      await page.s('Network.setBlockedURLs', { urls: [] });
+      await letBack(page);
       await page.clickEl('.reconnect-banner button');
       await eventually(async () => assert.equal(await page.evaluate("!!document.querySelector('.reconnect-banner')"), false));
     },

@@ -3,6 +3,7 @@ import { KEY_SEQUENCES } from './key-sequences';
 import { KEY_PRESS } from './key-press';
 import { useKeyRepeat } from './useKeyRepeat';
 import { SLASH_COMMANDS } from '../slash-commands';
+import { continueLine } from '../agent-line';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import TerminalMoreKeys from '../TerminalMoreKeys';
@@ -22,18 +23,18 @@ function ArrowKey({ icon, title, onSend, enabled }) {
 const SLASH_ICONS = { '/clear': 'eraser', '/compact': 'compress' };
 
 /** 「更多」里的一格：图标在上，字在下 */
-function PanelKey({ icon, label, title = label, onClick }) {
-  return <button type="button" {...KEY_PRESS} title={title} aria-label={title} className="mobile-key" onClick={onClick}>
+function PanelKey({ icon, label, title = label, disabled, onClick }) {
+  return <button type="button" {...KEY_PRESS} title={title} aria-label={title} disabled={disabled} className="mobile-key" onClick={onClick}>
     <Icon name={icon} size={20} /><span>{label}</span>
   </button>;
 }
 
-function PanelGroup({ label, children }) {
+function PanelGroup({ label, disabled, children }) {
   const id = useId();
-  return <div role="group" aria-labelledby={id}>
+  return <fieldset role="group" disabled={disabled} aria-labelledby={id}>
     <div id={id} className="mobile-more-label">{label}</div>
     <div className="mobile-more-grid">{children}</div>
-  </div>;
+  </fieldset>;
 }
 
 /** 输入框右端的发送键；AGY 的会话左边多一个 Alt M（不排队，立刻发）。框里有没有字决定它的样子，点了都是同一件事 */
@@ -49,10 +50,11 @@ export function MobileSendKeys({ hasText, harness, disabled, onSend, onSendNow }
   </div>;
 }
 
+/** disabled：发不出去（断线、开发机不在线）。换行只改框里的字，这时照样能用；会话结束了（ended）就全都不能用 */
 export default function MobileKeyBar({
   onSendText, onSendToProgram, onInsertNewline, onPickImage, onCopyAll, onCopyCommand,
   onPaste, onSlashCommand, onScrollToBottom, scrolledUp = false, directKeyboard, onToggleDirectKeyboard,
-  permissionPending, options, disabled = false, visible = true, harness,
+  permissionPending, options, disabled = false, ended = false, visible = true, harness,
 }) {
   const t = useT();
   const keys = useRef(null);
@@ -70,13 +72,13 @@ export default function MobileKeyBar({
   const send = seq => () => onSendText(seq);
   const arrow = { enabled: visible && !disabled };
   return <>
-    {permissionPending && !disabled && <div role="group" aria-label={t('terminal.permissionAnswers')}
+    {permissionPending && <fieldset role="group" disabled={disabled} aria-label={t('terminal.permissionAnswers')}
       className={'terminal-permission-answers' + (options.length ? ' numbered' : '')}>
       {(options.length ? options : ['1', '2', '3', 'y', 'n']).map(label =>
         <button type="button" {...KEY_PRESS} key={label} title={label} className="mobile-key" onClick={() => onSendToProgram(label[0])}><span>{label}</span></button>)}
-    </div>}
-    <fieldset disabled={disabled} className="mobile-terminal-keys">
-      <div className={'mobile-key-scroll-wrap' + (canScroll ? ' can-scroll' : '')}>
+    </fieldset>}
+    <fieldset disabled={ended} className="mobile-terminal-keys">
+      <fieldset disabled={disabled} className={'mobile-key-scroll-wrap' + (canScroll ? ' can-scroll' : '')}>
         <div ref={keys} className="mobile-key-scroll" onScroll={syncScroll}>
           <BarKey label="Esc" title="Escape" onClick={send(KEY_SEQUENCES.esc)} />
           <BarKey label="^C" title={t('mobile.ctrlCTitle')} onClick={send(KEY_SEQUENCES.ctrlC)} />
@@ -89,23 +91,23 @@ export default function MobileKeyBar({
           </div>
           <BarKey icon="arrow-down-to-line" title={t('terminal.scrollLatestTitle')} onClick={onScrollToBottom} className={scrolledUp ? 'on' : ''} />
         </div>
-      </div>
+      </fieldset>
       <TerminalMoreKeys mobile visible={visible}>
         <PanelGroup label={t('terminal.keyControl')}>
-          <PanelKey icon="shift" label="Shift ←" title={t('mobile.keyShiftLeft')} onClick={send(KEY_SEQUENCES.shiftLeft)} />
+          <PanelKey icon="shift" label="Shift ←" title={t('mobile.keyShiftLeft')} disabled={disabled} onClick={send(KEY_SEQUENCES.shiftLeft)} />
           <PanelKey icon="text-wrap" label={t('terminal.newline')} title={t('terminal.newlineTitle')} onClick={onInsertNewline} />
         </PanelGroup>
-        {harness !== 'shell' && <PanelGroup label={t('terminal.keyAgent')}>
-          <PanelKey icon="play" label={t('terminal.continue')} title={t('mobile.resumeTitle')} onClick={() => onSendToProgram(KEY_SEQUENCES.resume)} />
+        {harness !== 'shell' && <PanelGroup label={t('terminal.keyAgent')} disabled={disabled}>
+          <PanelKey icon="play" label={t('terminal.continue')} title={t('mobile.resumeTitle')} onClick={() => onSendToProgram(continueLine(harness))} />
           {SLASH_COMMANDS.map(cmd => <PanelKey key={cmd} icon={SLASH_ICONS[cmd]} label={cmd} title={t('terminal.slashTitle', { cmd })} onClick={() => onSlashCommand(cmd)} />)}
         </PanelGroup>}
-        <PanelGroup label={t('mobile.keyClipboardFiles')}>
+        <PanelGroup label={t('mobile.keyClipboardFiles')} disabled={disabled}>
           <PanelKey icon="copy" label={t('common.copy')} title={t('mobile.copyTitle')} onClick={onCopyAll} />
           <PanelKey icon="terminal" label={t('terminal.copyCommand')} title={t('mobile.copyCommandTitle')} onClick={onCopyCommand} />
           <PanelKey icon="clipboard" label={t('terminal.paste')} title={t('mobile.pasteTitle')} onClick={onPaste} />
           <PanelKey icon="image" label={t('mobile.imageKey')} title={t('mobile.imageTitle')} onClick={onPickImage} />
         </PanelGroup>
-        <button type="button" {...KEY_PRESS} role="switch" aria-checked={directKeyboard} className="mobile-key mobile-direct"
+        <button type="button" {...KEY_PRESS} role="switch" aria-checked={directKeyboard} disabled={disabled} className="mobile-key mobile-direct"
           title={directKeyboard ? t('mobile.directOnTitle') : t('mobile.directOffTitle')} onClick={onToggleDirectKeyboard}>
           <Icon name="keyboard" size={20} />
           <span className="mobile-direct-text">{t('mobile.directKey')}<small>{t('mobile.directHint')}</small></span>

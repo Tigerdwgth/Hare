@@ -6,7 +6,7 @@ import { getLocale, loadCatalog } from './i18n'
 import App from './App.jsx'
 import { installAppHeightSync } from './app-height.js'
 import { installImeTrace } from './ime-trace.js'
-import { restoreLinkedProject } from './feishu-embed'
+import { restoreLinkedProject } from './feishu-link'
 
 // 真实可视高度 → --app-height（html/body/#app 共用）。实现与手机版入口共用同一份，
 // 见 src/app-height.js 顶部说明。

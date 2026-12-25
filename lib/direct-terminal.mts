@@ -16,7 +16,7 @@ import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
 import os from 'node:os';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import { WebSocketServer, WebSocket } from 'ws';
 import { verifyTicket, isDirectUrl, TICKET_TTL_MS } from './direct-ticket.mts';
 
@@ -35,7 +35,10 @@ export interface DirectTerminalConfig {
 
 /** 单条浏览器消息的上限：一次粘贴几十 KB 的文本很常见，1 MB 足够，又不至于被一帧撑爆内存。 */
 const MAX_PAYLOAD = 1024 * 1024;
-/** 心跳：这么久没回 pong 的连接直接断掉（浏览器睡眠、断网后不会自己说再见）。 */
+/**
+ * 心跳：这么久没回 pong、也没有收到任何字节的连接直接断掉（浏览器睡眠、断网后不会自己说再见）。
+ * 慢网络发一大段文字时 pong 排在它后面，插不进一条消息的中间：字节还在来就不算断。
+ */
 const HEARTBEAT_MS = 20_000;
 /** 一条连接里积着没发出去的字节超过这么多就断开（对端不读）；页面断了直连会退回 relay，从那里拿到新的屏幕。 */
 const MAX_BUFFERED = 8 * 1024 * 1024;
@@ -72,6 +75,7 @@ interface ServerOptions {
   now?: () => number;
   /** 多久没有订阅成功过就断开（测试用短的） */
   firstSubscribeMs?: number;
+  heartbeatMs?: number;
 }
 
 interface IncomingMessage {
@@ -88,6 +92,7 @@ export class DirectTerminalServer {
   readonly #write: (sessionId: string, base64: string) => void;
   readonly #now: () => number;
   readonly #firstSubscribeMs: number;
+  readonly #heartbeatMs: number;
   /** 当前与上一把签名密钥：daemon 重连 relay 时换钥匙，换的那一瞬间刚签出去的票仍然认 */
   #keys: string[] = [];
   /** relay 进程的编号：变了说明 relay 重启过，它记着的订阅全没了，这里的也一并作废 */
@@ -103,15 +108,18 @@ export class DirectTerminalServer {
   #wss: WebSocketServer | null = null;
   #heartbeat: NodeJS.Timeout | null = null;
   readonly #alive = new WeakSet<WebSocket>();
+  /** 每条连接底下的 TCP（TLS）连接，和上次心跳时它收到过多少字节 */
+  readonly #received = new WeakMap<WebSocket, { net: Socket; bytes: number }>();
   /** 还没订阅成功过的连接 → 到点断开它的定时器。订阅过一次就摘掉：页面退订后会留着连接 30 秒等下一个终端 */
   readonly #unproven = new Map<WebSocket, NodeJS.Timeout>();
   urls: string[] = [];
 
-  constructor({ machineId, write, now = Date.now, firstSubscribeMs = FIRST_SUBSCRIBE_MS }: ServerOptions) {
+  constructor({ machineId, write, now = Date.now, firstSubscribeMs = FIRST_SUBSCRIBE_MS, heartbeatMs = HEARTBEAT_MS }: ServerOptions) {
     this.#machineId = machineId;
     this.#write = write;
     this.#now = now;
     this.#firstSubscribeMs = firstSubscribeMs;
+    this.#heartbeatMs = heartbeatMs;
   }
 
   /** 开始监听；返回报给 relay 的地址。没有可监听的地址（本机不在 tailnet 里）返回空数组、什么也不开。 */
@@ -123,7 +131,7 @@ export class DirectTerminalServer {
       : http.createServer();
     server.on('request', (_req, res) => { res.writeHead(426, { 'content-type': 'text/plain' }).end('websocket only'); });
     const wss = new WebSocketServer({ server, maxPayload: MAX_PAYLOAD, perMessageDeflate: false });
-    wss.on('connection', socket => this.#accept(socket));
+    wss.on('connection', (socket, req) => this.#accept(socket, req.socket));
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
       server.listen(cfg.port ?? 0, host, () => { server.off('error', reject); resolve(); });
@@ -134,7 +142,7 @@ export class DirectTerminalServer {
     const urlHost = cfg.tls ? cfg.tls.hostname : (host.includes(':') ? `[${host}]` : host);
     const urls = cfg.advertise?.length ? cfg.advertise : [`${cfg.tls ? 'wss' : 'ws'}://${urlHost}:${port}/`];
     this.urls = urls.filter(isDirectUrl);
-    this.#heartbeat = setInterval(() => this.#beat(), HEARTBEAT_MS);
+    this.#heartbeat = setInterval(() => this.#beat(), this.#heartbeatMs);
     this.#heartbeat.unref();
     return this.urls;
   }
@@ -181,8 +189,9 @@ export class DirectTerminalServer {
     this.#server = null;
   }
 
-  #accept(socket: WebSocket): void {
+  #accept(socket: WebSocket, net: Socket): void {
     this.#alive.add(socket);
+    this.#received.set(socket, { net, bytes: net.bytesRead });
     this.#unproven.set(socket, setTimeout(() => socket.terminate(), this.#firstSubscribeMs));
     socket.on('pong', () => this.#alive.add(socket));
     socket.on('message', (raw, isBinary) => {
@@ -264,7 +273,9 @@ export class DirectTerminalServer {
     const now = this.#now();
     for (const [subId, { until }] of this.#spent) if (until < now) this.#spent.delete(subId);
     for (const client of this.#wss?.clients ?? []) {
-      if (!this.#alive.has(client)) { client.terminate(); continue; }
+      const received = this.#received.get(client)!, { bytesRead } = received.net;
+      if (!this.#alive.has(client) && bytesRead === received.bytes) { client.terminate(); continue; }
+      received.bytes = bytesRead;
       this.#alive.delete(client);
       client.ping();
     }

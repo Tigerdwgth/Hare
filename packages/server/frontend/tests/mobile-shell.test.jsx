@@ -549,13 +549,16 @@ describe('会话自己结束', () => {
 });
 
 describe('断线提示', () => {
-  test('首次握手时不报警，断开后显示重连提示，连上后消失', () => {
+  test('首次握手时不报警，断开两秒才显示重连提示，连上后消失', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     mount();
     expect(host.textContent).not.toContain('连接中断，正在重连…');
     act(() => { ws().onopen?.(); });
     act(() => { ws().close(); });
+    act(() => { vi.advanceTimersByTime(1900); });
+    expect(host.textContent).not.toContain('连接中断，正在重连…');
+    act(() => { vi.advanceTimersByTime(100); });
     expect(host.textContent).toContain('连接中断，正在重连…');
-    act(() => { window.dispatchEvent(new window.Event('online')); });   // 不等退避
     act(() => { FakeWebSocket.instances.at(-1).onopen?.(); });
     expect(host.textContent).not.toContain('连接中断，正在重连…');
   });

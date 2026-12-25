@@ -7,6 +7,7 @@ import { after, before, describe, test, type TestContext } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import { createFolder, assignSession } from '../packages/server/session-folders.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { cutOff } from './helpers/cut-off.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 
@@ -53,8 +54,8 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
   });
   after(() => cleanup.close());
 
-  async function open(pathname: string, width: number, height: number, signal: AbortSignal, storage: Record<string, string> = {}): Promise<Page> {
-    const page = await browser.newPage({ width, height, mobile: pathname.startsWith('/m'), scale: 1, isolated: true, signal });
+  async function open(pathname: string, width: number, height: number, signal: AbortSignal, storage: Record<string, string> = {}, mobile = pathname.startsWith('/m')): Promise<Page> {
+    const page = await browser.newPage({ width, height, mobile, scale: 1, isolated: true, signal });
     const origin = `http://127.0.0.1:${relay.port}`;
     await page.goto(origin + '/favicon-32.png', 0);
     await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: relay.jwts.alice, 'hare:locale': 'en', ...storage })}); true`);
@@ -78,8 +79,7 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
   const button = (name: string) => `button[aria-label=${JSON.stringify(name)}]`;
   /** Cuts the page off its relay: the banner with "Reconnect now" shows, and no new connection gets through */
   async function disconnect(page: Page) {
-    await page.s('Network.setBlockedURLs', { urls: ['*/ws*'] });
-    for (const socket of relay.relay.browsers.values()) socket.ws.terminate();
+    await cutOff(page, relay.relay.browsers);
     await page.waitForEl('.reconnect-banner button');
   }
 
@@ -226,6 +226,298 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     }
   });
 
+  /** Moves the real pointer onto the middle of an element, or a point of it counted from its left edge */
+  async function point(page: Page, selector: string, fromLeft?: number) {
+    const { left, top, right, bottom } = await rect(page, selector);
+    const at = { x: fromLeft === undefined ? (left + right) / 2 : left + fromLeft, y: (top + bottom) / 2 };
+    await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+    return at;
+  }
+  const click = async (page: Page, at: { x: number; y: number }, clickCount = 1) => {
+    for (const type of ['mousePressed', 'mouseReleased']) await page.s('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
+  };
+  const GIT = { root: '/w/shop', repoRoot: '/w/shop', repoName: 'shop', head: 'c09a5e8', linked: false, worktree: null };
+  const worktree = (name: string) => ({ ...GIT, root: `/w/.worktrees/${name}`, branch: `feature/${name}-for-the-checkout-page`, linked: true, worktree: name });
+  const finished = (name: string, timestamp: number, extra: object = {}) => taskRelay.S(name, { createdAt: 1000, mtime: Date.now() - 600_000, statusHook: { hookEvent: 'Stop', timestamp }, ...extra });
+  async function finishedSessions(t: TestContext) {
+    const laptop = await relay.machine('laptop-a', [
+      finished('newest', 5000), finished('middle', 4000), finished('oldest', 3000), finished(LONG_NAME, 2900),
+      finished('cart', 2500, { git: worktree('cart'), cwd: '/w/.worktrees/cart' }), finished('coupons', 2400, { git: worktree('coupons'), cwd: '/w/.worktrees/coupons' }),
+    ]);
+    t.after(() => laptop.terminate());
+    for (const name of ['newest', 'middle', 'oldest', LONG_NAME, 'cart', 'coupons']) relay.owners.setOwner('laptop-a', name, 'alice');
+  }
+  const needsYou = (page: Page) => page.evaluate(`[...document.querySelectorAll('.needs-you .sess-item')].map(e => e.dataset.sessionKey.split('::')[1])`) as Promise<string[]>;
+
+  test('desktop: a double click on a finished session opens that one and leaves the next one unread', async t => {
+    await finishedSessions(t);
+    const page = await open('/', 1440, 900, t.signal), row = '.needs-you [data-session-key$="::newest"]';
+    await page.waitForEl('.needs-you [data-session-key$="::cart"]');
+    await t.waitFor(async () => assert.ok((await needsYou(page)).includes('coupons')), { timeout: 5000 });
+    const before = await needsYou(page);
+    // The end of the row, where the button that closes the session appears once it is open
+    for (const [name, fromLeft] of [['newest', 40], ['middle', 180]] as const) {
+      const at = await point(page, `.needs-you [data-session-key$="::${name}"]`, fromLeft);
+      await click(page, at);
+      await new Promise(resolve => setTimeout(resolve, 180));
+      await click(page, at, 2);
+      await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelector('[data-terminal-heading] strong')?.textContent`), name), { timeout: 5000 });
+      assert.deepEqual(await needsYou(page), before, 'nothing moves while the pointer is in the list');
+    }
+    const unread = () => (relay.relay as unknown as { _notifier: { project(...of: unknown[]): { completionUnread: boolean } } })._notifier;
+    await t.waitFor(() => assert.deepEqual(['newest', 'middle', 'oldest'].map(name => unread().project('laptop-a', name, 'alice', null).completionUnread), [false, false, true]), { timeout: 5000 });
+    assert.equal(await page.evaluate(`document.querySelector('${row} .sess-name').getAttribute('aria-current')`), null);
+    assert.equal(await page.evaluate(`document.querySelector('.needs-you [aria-current]').closest('.sess-item').dataset.sessionKey`), 'laptop-a::middle');
+    await point(page, '[data-terminal-heading]');
+    await t.waitFor(async () => assert.deepEqual(await needsYou(page), before.filter(name => name !== 'newest' && name !== 'middle')), { timeout: 5000 });
+    await page.close();
+  });
+
+  test('desktop: a session that needs you takes one line, and names of repositories stay readable', async t => {
+    await finishedSessions(t);
+    t.after(() => relay.request('PATCH', '/api/profile', { token: relay.jwts.alice, body: { language: 'en' } }));
+    for (const language of ['zh-CN', 'en']) for (const width of ['240', '196']) {
+      await relay.request('PATCH', '/api/profile', { token: relay.jwts.alice, body: { language } });
+      const page = await open('/', 1440, 900, t.signal, { 'sidebar-width': width, 'hare:locale': language });
+      for (const name of ['deploy', 'shop-api', 'cart']) await page.waitForEl(`.needs-you [data-session-key$="::${name}"]`);
+      const label = `${language} at ${width}px`;
+      const rows = await page.evaluate(`[...document.querySelectorAll('.needs-you .sess-item')].map(e => {
+        const name = e.querySelector('.sess-name'), wait = e.querySelector('.sess-status-text'), right = e.getBoundingClientRect().right;
+        return { key: e.dataset.sessionKey, height: e.offsetHeight, name: name.clientWidth, cut: [...name.firstElementChild.children].slice(0, 2).some(part => part.scrollWidth > part.clientWidth), wait: wait?.clientWidth, waitText: wait?.scrollWidth,
+          out: [...e.querySelectorAll('span, button')].filter(x => !x.closest('.sess-tools') && x.getBoundingClientRect().right > right + 1).length }; })`) as
+        { key: string; height: number; name: number; cut: boolean; wait?: number; waitText?: number; out: number }[];
+      for (const name of ['deploy', 'shop-api', LONG_NAME, 'cart', 'oldest']) assert.ok(rows.some(row => row.key.endsWith(`::${name}`)), `${label}: ${name}`);
+      assert.deepEqual(rows.filter(row => row.height > 32 || row.out), [], label);
+      assert.deepEqual(rows.filter(row => row.cut).map(row => row.key.split('::')[1]), [LONG_NAME], `${label}: names that are cut`);
+      assert.deepEqual(rows.filter(row => row.name < 100 && row.cut), [], label);
+      assert.deepEqual(rows.filter(row => row.wait !== undefined && (row.wait < 45 || language === 'zh-CN' && row.wait < row.waitText!)), [], `${label}: what it waits for`);
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.sess-mark')].map(e => [e.textContent, e.scrollWidth > e.clientWidth])`), [['laptop-a', false]], `${label}: the machine of the second session of that name`);
+      // Rows far down the list are not drawn yet: they take the same height, or the list moves as they are
+      assert.deepEqual(await page.evaluate(`(e => { const undrawn = e.cloneNode(true); undrawn.style.contentVisibility = 'hidden'; e.after(undrawn);
+        const heights = [e, undrawn].map(row => row.getBoundingClientRect().height); undrawn.remove(); return Math.abs(heights[0] - heights[1]) < 1 || heights; })(document.querySelector('.needs-you .sess-item'))`), true, `${label}: a row that is not drawn`);
+      const views = await page.evaluate(`(() => { const all = [...document.querySelectorAll('.view-switcher .view-pill')]; return {
+        height: document.querySelector('.view-switcher').offsetHeight, icons: all.filter(e => e.querySelector('svg').getClientRects().length).length, names: all.filter(e => e.querySelector('span').getClientRects().length).length }; })()`);
+      if (width === '196') assert.deepEqual(views, { height: 28, icons: 5, names: 0 }, label);
+      else assert.deepEqual(views, { height: language === 'en' ? 58 : 28, icons: 0, names: 5 }, label);
+      if (width === '240') {
+        assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.unfiled-list .sess-git-repo')].map(e => [e.textContent, e.scrollWidth > e.clientWidth])`), [['shop', false], ['shop', false]], label);
+        assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.unfiled-list .sess-git-worktree-name')].map(e => [e.textContent, e.scrollWidth > e.clientWidth])`), [['cart', false], ['coupons', false]], label);
+      }
+      if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `needs-you-${language}-${width}.png`));
+      await page.close();
+    }
+  });
+
+  const card = '[data-question-dock] [role=group]';
+  /** A click within half a second of a question coming or going does not count */
+  const settled = () => new Promise(resolve => setTimeout(resolve, 550));
+  /** A session that asks; `answers` lists the questions that were answered, in that order */
+  async function asking(t: TestContext) {
+    const laptop = await relay.machine('laptop-a', [taskRelay.S('release', { phase: 'running' })]);
+    const { questions } = (relay.relay as unknown as { _agents: { questions: { idsForSession(...of: string[]): string[]; onSessionGone(machine: string, session: string, ids: string[]): void } } })._agents;
+    t.after(() => {
+      questions.onSessionGone('laptop-a', 'release', questions.idsForSession('laptop-a', 'release'));
+      laptop.terminate();
+    });
+    relay.owners.setOwner('laptop-a', 'release', 'alice');
+    const answers: string[] = [];
+    const ask = (question: string, options = ['yes', 'no']) => laptop.call('release', 'agent_ask', { question, options, timeoutMs: 600_000 })
+      .then(() => { answers.push(question); }, () => {});
+    return { ask, answers };
+  }
+
+  test('desktop: a question takes two lines, a folded one stays folded, and a double click answers only one', async t => {
+    const { ask, answers } = await asking(t);
+    ask('Ship the release today?');
+    const page = await open('/?open=laptop-a%3A%3Arelease', 1440, 900, t.signal);
+    const questions = () => page.evaluate(`[...document.querySelectorAll('${card} [data-question]')].map(e => e.textContent.slice(0, 20))`) as Promise<string[]>;
+    const heights = () => page.evaluate(`[document.querySelector('[data-question-dock]'), ...document.querySelectorAll('${card}')].map(e => e.offsetHeight)`) as Promise<number[]>;
+    await t.waitFor(async () => assert.deepEqual(await questions(), ['Which branch should ', 'Ship the release tod']), { timeout: 5000 });
+    // The question of the fixture is long: two lines of it until it is clicked
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${card} [data-question]')].map(e => e.clientHeight)`), [40, 20]);
+    const short = await heights();
+    assert.ok(short[1] <= 82 && short[0] <= short[1] + 9, `the bar is ${short}`);
+    assert.deepEqual(await page.evaluate(`[...new Set([...document.querySelectorAll('${card} button')].map(e => e.offsetHeight))]`), [28]);
+    await settled();
+    await click(page, await point(page, `${card} [data-question]`));
+    await t.waitFor(async () => assert.ok(await page.evaluate(`(e => e.clientHeight > 40 && e.scrollHeight <= e.clientHeight)(document.querySelector('${card} [data-question]'))`)), { timeout: 3000 });
+    if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, 'questions.png'));
+
+    await click(page, await point(page, button('Fold the questions')));
+    await t.waitFor(async () => assert.deepEqual(await questions(), []), { timeout: 3000 });
+    ask('Tag it as well?');
+    await t.waitFor(async () => assert.deepEqual(await questions(), ['Tag it as well?']), { timeout: 5000 });
+    await new Promise(resolve => setTimeout(resolve, 550));
+    await page.clickEl('[data-question-dock] > button', '2 questions waiting for you');
+    await t.waitFor(async () => assert.equal((await questions()).length, 3), { timeout: 3000 });
+
+    await new Promise(resolve => setTimeout(resolve, 550));
+    const yes = await page.evaluate(`(() => { const b = [...document.querySelector('${card}').querySelectorAll('button')].find(b => b.textContent === 'yes'), r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`) as { x: number; y: number };
+    await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', ...yes });
+    await click(page, yes);
+    await t.waitFor(async () => assert.equal((await questions()).length, 2), { timeout: 3000 });
+    await click(page, yes, 2);
+    await new Promise(resolve => setTimeout(resolve, 600));
+    assert.deepEqual(answers, ['Tag it as well?']);
+    assert.deepEqual(await questions(), ['Ship the release tod', 'Which branch should ']);
+    await page.close();
+  });
+
+  for (const width of [1440, 1000]) test(`desktop: a double click or a drag in an opened question at ${width}px selects text and answers nothing`, async t => {
+    const { ask, answers } = await asking(t);
+    const page = await open('/?open=laptop-a%3A%3Arelease', width, 900, t.signal), mine = `${card}[aria-label*="release"]`;
+    ask('Delete the old database now, or keep it until the report is written? '.repeat(6).trim(), ['Keep it for now', 'Delete it now']);
+    await page.waitForEl(mine);
+    await settled();
+    // Where the second option stands while the question is folded, there is text of it once it is open
+    const option = await point(page, `${mine} button:not([title]) + button`);
+    await click(page, await point(page, `${mine} [data-question]`));
+    const height = () => page.evaluate(`document.querySelector('${mine} [data-question]').clientHeight`) as Promise<number>;
+    await t.waitFor(async () => assert.ok(await height() > 60), { timeout: 3000 });
+    const opened = await height(), selected = () => page.evaluate('String(getSelection()).trim()') as Promise<string>;
+    await settled();
+    await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', ...option });
+    await click(page, option);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    await click(page, option, 2);
+    await settled();
+    assert.deepEqual(answers, []);
+    assert.equal(await height(), opened);
+    assert.match(await selected(), /^\w+$/);
+
+    const { left, top } = await rect(page, `${mine} [data-question]`);
+    const drag = (type: string, x: number, buttons: number) => page.s('Input.dispatchMouseEvent', { type, x: left + x, y: top + 14, button: 'left', buttons, clickCount: 1 });
+    await drag('mousePressed', 2, 1);
+    for (const x of [40, 90, 140]) await drag('mouseMoved', x, 1);
+    await drag('mouseReleased', 140, 0);
+    assert.match(await selected(), /^Delete the old/);
+    assert.equal(await height(), opened);
+    await page.close();
+  });
+
+  for (const width of [1440, 1000]) test(`desktop: at ${width}px a new question comes last and moves nothing of the others`, async t => {
+    const { ask, answers } = await asking(t);
+    const page = await open('/?open=laptop-a%3A%3Arelease', width, 900, t.signal);
+    ask('Tag the release?', ['Yes, tag it and push the tag to the public repository', 'No, wait until the notes are written']);
+    await page.waitForEl(`${card}:nth-child(2)`);
+    const places = () => page.evaluate(`[...document.querySelectorAll('${card}:nth-child(-n+2) button')].map(e => { const r = e.getBoundingClientRect(); return [e.textContent, r.x, r.y, r.width]; })`);
+    const before = await places(), yes = await point(page, `${card}:nth-child(2) button:not([title])`);
+    ask('Delete the old database?', ['Yes, delete it', 'No, keep it']);
+    await page.waitForEl(`${card}:nth-child(3)`);
+    if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `questions-three-${width}.png`));
+    assert.deepEqual(await places(), before);
+    await settled();
+    await click(page, yes);
+    await t.waitFor(() => assert.deepEqual(answers, ['Tag the release?']), { timeout: 3000 });
+    await page.close();
+  });
+
+  const TWINS = ['checkout-rounding-and-regression-tests', 'checkout-rounding-second-attempt'];
+  let turn = 5000;
+  /** Two finished sessions of one title on one machine, both with a task and an unread message */
+  async function twins(t: TestContext) {
+    const title = 'Fix the rounding of the cart total in checkout';
+    const laptop = await relay.machine('laptop-a', TWINS.map(name => finished(name, turn++, { mtime: Date.now(), title, titleSource: 'auto', agentTitle: title })), { capabilities: ['messaging/1', 'tasks/1', 'titles/1'] });
+    const tasks: [string, string][] = [];
+    t.after(async () => {
+      for (const [name, id] of tasks) await laptop.call(name, 'agent_task_update', { id, status: 'done' });
+      laptop.terminate();
+    });
+    for (const name of TWINS) {
+      relay.owners.setOwner('laptop-a', name, 'alice');
+      const { result } = await laptop.call(name, 'agent_task_create', { title: 'Round the total' }) as { result: { task: { id: string } } };
+      await laptop.call(name, 'agent_task_claim', { id: result.task.id });
+      tasks.push([name, result.task.id]);
+      laptop.call(TWINS.find(other => other !== name)!, 'agent_send', { to: [{ machineId: 'laptop-a', sessionId: name }], text: 'The preview is up' }).catch(() => {});
+    }
+  }
+
+  const neededRow = (name: string) => `.needs-you [data-session-key$="::${name}"]`;
+  async function openTwins(t: TestContext, width: string, tablet = false) {
+    await twins(t);
+    const page = await open('/', tablet ? 1024 : 1440, tablet ? 768 : 900, t.signal, { 'sidebar-width': width }, tablet);
+    for (const name of TWINS) for (const badge of ['.sess-task-badge', '.sess-msg-badge']) await page.waitForEl(`${neededRow(name)} ${badge}`);
+    return page;
+  }
+
+  for (const width of ['240', '196']) test(`desktop: two sessions of one title are told apart at ${width}px`, async t => {
+    const page = await openTwins(t, width);
+    if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `twins-${width}.png`));
+    const names = await page.evaluate(`${JSON.stringify(TWINS)}.map(id => { const name = document.querySelector('.needs-you [data-session-key$="::' + id + '"] .sess-name'), mark = name.querySelector('.sess-mark');
+      return { start: name.firstElementChild.firstElementChild.clientWidth, mark: mark.textContent, seen: mark.clientWidth, out: Math.max(0, Math.round(mark.getBoundingClientRect().right - name.getBoundingClientRect().right)) }; })`) as { start: number; mark: string; seen: number; out: number }[];
+    assert.deepEqual(names.filter(name => name.start < 20 || name.seen < 25 || name.out), [], 'the start of the title, the mark');
+    assert.deepEqual(names.map(name => name.mark), ['and-regression-tests', 'second-attempt']);
+    await page.close();
+  });
+
+  for (const width of ['240', '196']) test(`desktop: the badges of a row get the click, open or not, at ${width}px`, async t => {
+    const page = await openTwins(t, width), row = neededRow(TWINS[0]), waiting = neededRow('shop-api');
+    /** Every badge stands still when the pointer comes, and is what a click there hits */
+    const badgesGetTheClick = async (row: string, badges = ['.sess-task-badge', '.sess-msg-badge']) => {
+      for (const badge of badges) {
+        await point(page, '.needs-you h3');
+        const before = await rect(page, `${row} ${badge}`), at = await point(page, `${row} ${badge}`);
+        await t.waitFor(async () => assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('${row} .sess-tools')).pointerEvents`), 'auto'), { timeout: 3000 });
+        assert.ok(Math.abs((await rect(page, `${row} ${badge}`)).left - before.left) < 1);
+        assert.equal(await page.evaluate(`document.elementFromPoint(${at.x}, ${at.y}).closest('button').className`), badge.slice(1));
+      }
+    };
+    await badgesGetTheClick(row);
+    await badgesGetTheClick(waiting, ['.sess-msg-badge']);
+    await click(page, await point(page, waiting, 40));
+    await page.waitForEl(`${waiting} button[title^="Close"]`);
+    await badgesGetTheClick(waiting, ['.sess-msg-badge']);
+    // The badges make room for the button that closes: the second press of a double click there does not open the task
+    const { left } = await rect(page, `${row} .sess-task-badge`), { top, bottom } = await rect(page, row), end = { x: left - 8, y: (top + bottom) / 2 };
+    await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', ...end });
+    await click(page, end);
+    await page.waitForEl(`${row} button[title^="Close"]`);
+    assert.equal(await page.evaluate(`document.elementFromPoint(${end.x}, ${end.y}).closest('button').className`), 'sess-task-badge');
+    await click(page, end, 2);
+    await badgesGetTheClick(row);
+    assert.equal(await page.evaluate(`document.querySelector('[data-terminal-heading] strong').checkVisibility()`), true, 'the terminal is still shown, not the task');
+    if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `twins-open-${width}.png`));
+    await click(page, await point(page, `${row} .sess-msg-badge`));
+    await page.waitForEl('[role=dialog][aria-label="Session messages"]');
+    await page.waitForEl(`${row} button[title^="Close"]`);
+    await page.close();
+  });
+
+  for (const width of ['240', '196']) test(`tablet: a row with badges shows its name, and each button gets the tap, at ${width}px`, async t => {
+    const page = await openTwins(t, width, true);
+    if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `twins-tablet-${width}.png`));
+    const rows = await page.evaluate(`${JSON.stringify([...TWINS, 'shop-api'])}.map(id => { const row = document.querySelector('.needs-you [data-session-key$="::' + id + '"]'), [start, , mark] = row.querySelector('.sess-name').firstElementChild.children;
+      const starts = e => { const letter = document.createRange(); letter.setStart(e.firstChild, 0); letter.setEnd(e.firstChild, 1); return letter.getBoundingClientRect().width <= e.clientWidth; };
+      return { id, height: row.offsetHeight, start: starts(start), whole: start.scrollWidth <= start.clientWidth, mark: !mark || starts(mark), low: [...row.querySelectorAll('button')].filter(b => b.offsetHeight < 44 || b.offsetWidth < 28).map(b => b.className) }; })`) as
+      { id: string; height: number; start: boolean; whole: boolean; mark: boolean; low: string[] }[];
+    assert.deepEqual(rows.filter(row => row.height > 48 || row.low.length || !row.start || !row.mark), [], 'one line, and at least the first letter of the title and of the mark');
+    assert.equal(rows.find(row => row.id === 'shop-api')!.whole, true, 'a short name is whole');
+    await reachable(t, page, [...TWINS.flatMap(name => ['.sess-name', '.sess-task-badge', '.sess-msg-badge', '.sess-more'].map(part => `${neededRow(name)} ${part}`)),
+      ...['.sess-name', '.sess-msg-badge', '.sess-more'].map(part => `${neededRow('shop-api')} ${part}`)]);
+    await page.close();
+  });
+
+  test('desktop: a row that was opened leaves the list after a choice in its menu, once the pointer is in the terminal', async t => {
+    await finishedSessions(t);
+    const page = await open('/', 1440, 900, t.signal, { 'sidebar-width': '240' }), row = neededRow('newest');
+    await page.waitForEl(neededRow('coupons'));
+    await click(page, await point(page, row, 80));
+    const at = await point(page, row, 200);
+    await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelector('[data-terminal-heading] strong')?.textContent`), 'newest'), { timeout: 5000 });
+    for (const type of ['mousePressed', 'mouseReleased']) await page.s('Input.dispatchMouseEvent', { type, ...at, button: 'right', clickCount: 1 });
+    await page.waitForEl('[role=menu] [role^=menuitem]');
+    const item = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu] [role^=menuitem]')].find(e => e.textContent === 'Copy address'), r = e.getBoundingClientRect(); return { x: r.right - 12, y: r.y + r.height / 2 }; })()`) as { x: number; y: number };
+    assert.ok(item.x > 260, 'that part of the menu lies over the terminal');
+    await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', ...item });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.ok((await needsYou(page)).includes('newest'), 'the menu belongs to the list');
+    await click(page, item);
+    await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelector('[role=menu]')`), null), { timeout: 3000 });
+    await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', x: item.x + 40, y: item.y });
+    await t.waitFor(async () => assert.ok(!(await needsYou(page)).includes('newest')), { timeout: 3000 });
+    await page.close();
+  });
+
   test('phone: forms keep the margin of the list, and actions show their whole name', async t => {
     const page = await open('/m', 320, 568, t.signal);
     const newSession = button('New folder') + ' + button';
@@ -354,8 +646,11 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     await terminal.waitForEl('[data-terminal-composer]');
     assert.deepEqual(await cut(terminal, '[data-terminal-composer]'), []);
     await disconnect(terminal);
-    await terminal.waitForEl('[data-terminal-composer][aria-disabled]');
-    assert.deepEqual(await cut(terminal, '[data-terminal-composer]'), []);
+    await terminal.evaluate(`document.querySelector('[data-terminal-composer]').focus()`);
+    await terminal.s('Input.insertText', { text: 'make test' });
+    await terminal.clickEl('.mobile-send');
+    await terminal.waitForEl('[data-composer-notice]');
+    assert.deepEqual(await cut(terminal, '[data-composer-notice]'), []);
     await terminal.close();
   });
 

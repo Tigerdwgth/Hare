@@ -88,9 +88,9 @@ describe('终端面板（英文）', () => {
     mountTerminal(fakeWs());
     for (const label of ['⤓ Latest', 'Newline', 'Continue', 'Copy', 'Copy cmd', 'Paste']) buttonByText(label);
     const input = $(host, 'textarea[aria-label="Terminal input box"]', HTMLTextAreaElement);
-    expect(input.placeholder).toBe('Type here, press Enter to send');
+    expect(input.placeholder).toBe('Type here, Enter to send');
     expect(buttonByText('Newline').title).toBe('Insert a line break in the input box (does not send)');
-    expect(buttonByText('/clear').title).toBe('Interrupt with Ctrl+C, then send /clear');
+    expect(buttonByText('/clear').title).toBe('Interrupt, then send /clear');
     expect(host.textContent).not.toMatch(HAN);
   });
 

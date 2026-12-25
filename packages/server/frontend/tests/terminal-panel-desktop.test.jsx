@@ -38,6 +38,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  sessionStorage.clear();   // 没得到确认的行留在这里
 });
 
 function mount(props = {}) {
@@ -83,7 +84,7 @@ describe('桌面版终端的输入链路', () => {
     });
     expect(inputs()).toEqual([
       { type: 'terminal_input', machineId: 'workbox', sessionId: 's-1', data: b64('echo 你好') },
-      { type: 'terminal_input', machineId: 'workbox', sessionId: 's-1', data: b64('\r') },
+      { type: 'terminal_input', machineId: 'workbox', sessionId: 's-1', data: b64('\r'), requestId: expect.any(String) },
     ]);
   });
 
@@ -492,6 +493,14 @@ describe('斜杠命令', () => {
     expect(inputs().map(m => m.data)).toEqual([b64('\x03'), b64('/clear\r')]);
   });
 
+  test('给 Codex 的命令先发 Esc（Ctrl+C 会让空闲的 Codex 退出），命令和「继续」都按粘贴发', async () => {
+    mount({ harness: 'codex' });
+    act(() => { byText('/clear').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    await act(async () => { await new Promise(r => setTimeout(r, 120)); });
+    act(() => { byText('继续').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    expect(inputs().map(m => m.data)).toEqual([b64('\x1b'), b64('\x15\x1b[200~/clear\x1b[201~\r'), b64('\x1b[200~继续\x1b[201~\r')]);
+  });
+
   test('/compact 同理', async () => {
     mount();
     act(() => { byText('/compact').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
@@ -585,6 +594,6 @@ describe('往终端里粘贴文件', () => {
       ws.readyState = 3;
       ws.dispatchEvent(new window.Event('close'));
     });
-    expect(host.textContent).toContain('shot.png：连接中断，无法确认上传结果');
+    expect(host.textContent).toContain('没传上去：连接中断，无法确认上传结果（shot.png）');
   });
 });

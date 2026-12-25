@@ -45,6 +45,11 @@ export function encodeInput(text) {
 export function formatTextBlock(text, bracketedPaste) {
   if (!text.includes('\n')) return text;
   if (!bracketedPaste) return text.replace(/\r?\n/g, '\r');
+  return pasteBlock(text);
+}
+
+/** 一段文字按粘贴发，不管几行。 */
+export function pasteBlock(text) {
   // eslint-disable-next-line no-control-regex -- 要匹配的就是这段控制序列
   const body = text.replace(/\r?\n/g, '\r').replace(/\x1b\[20[01]~/g, '');
   return `\x1b[200~${body}\x1b[201~`;

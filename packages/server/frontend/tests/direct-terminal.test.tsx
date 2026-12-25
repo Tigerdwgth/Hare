@@ -7,6 +7,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import TerminalPanel from '../src/TerminalPanel.jsx';
 import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
+import { BUSY_TIMEOUT_MS } from '../src/awaited-replies';
 import { openDirectSession, usableDirectUrls, resetDirectLinks } from '../src/direct-terminal';
 import { directUrlsOf } from '../src/direct-urls';
 import { createTerminalTransport, RETRY_DELAYS_MS } from '../src/terminal-transport';
@@ -24,6 +25,7 @@ type Sent = Record<string, unknown> & { type: string };
 class FakeSocket extends EventTarget {
   static OPEN = 1;
   readyState = 0;
+  bufferedAmount = 0;
   sent: Sent[] = [];
   url: string;
   constructor(url = 'relay') { super(); this.url = url; }
@@ -202,6 +204,74 @@ describe('换网络：死连接要尽快认出来', () => {
     const again = await openDirectSession({ relayWs: relay as unknown as WebSocket, machineId: 'workbox', sessionId: 'build', urls: [URL_A], pageProtocol: 'http:', createSocket: daemon.createSocket });
     expect(again?.subId).toBe('sub-1');
     expect(daemon.sockets).toHaveLength(2);
+  });
+});
+
+describe('直连上的一行送到没有', () => {
+  async function connect() {
+    const daemon = fakeDaemon();
+    const session = (await openDirectSession({ relayWs: fakeRelay() as unknown as WebSocket, machineId: 'workbox', sessionId: 'build', urls: [URL_A], pageProtocol: 'http:', createSocket: daemon.createSocket }))!;
+    const seen: string[] = [];
+    return { session, sock: daemon.sockets[0], seen, line: (name: string) => session.send('AAA', outcome => seen.push(`${name} ${outcome}`)) };
+  }
+
+  test('行后面跟一个 ping；只有它的 pong 算数，程序的输出不算', async () => {
+    const { sock, seen, line } = await connect();
+    line('一');
+    line('二');
+    expect(sock.sent.slice(-4).map(m => m.type)).toEqual(['terminal_input', 'ping', 'terminal_input', 'ping']);
+    sock.receive({ type: 'pty_data', data: '' });
+    expect(seen).toEqual([]);
+    sock.receive({ type: 'pong' });
+    expect(seen).toEqual(['一 answered']);
+    sock.receive({ type: 'pong' });
+    expect(seen).toEqual(['一 answered', '二 answered']);
+  });
+
+  test('连接先断了，或者 relay 先收回了订阅：没送到，只说一次', async () => {
+    const cut = await connect();
+    cut.line('断');
+    cut.sock.close();
+    expect(cut.seen).toEqual(['断 lost']);
+    const revoked = await connect();
+    revoked.line('收回');
+    revoked.sock.receive({ type: 'direct_closed', subId: 'sub-1' });
+    revoked.sock.receive({ type: 'pong' });
+    expect(revoked.seen).toEqual(['收回 lost']);
+  });
+
+  test('一大段文字后面的 pong 可以来得晚：慢网络发得完；之后的行照旧 7 秒', async () => {
+    vi.useFakeTimers();
+    const { sock, seen, line } = await connect();
+    sock.bufferedAmount = 500_000;
+    line('长');
+    sock.bufferedAmount = 0;   // 交给系统了，还在路上
+    await vi.advanceTimersByTimeAsync(BUSY_TIMEOUT_MS + 60_000);
+    expect(seen).toEqual([]);
+    sock.receive({ type: 'pong' });
+    line('短');
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(seen).toEqual(['长 answered', '短 lost']);
+    vi.useRealTimers();
+  });
+
+  test('一大段文字发进断了的连接：过了慢网络要用的时间就放回来', async () => {
+    vi.useFakeTimers();
+    const { sock, seen, line } = await connect();
+    sock.bufferedAmount = 500_000;
+    line('长');
+    await vi.advanceTimersByTimeAsync(BUSY_TIMEOUT_MS + 70_000);
+    expect(seen).toEqual(['长 lost']);
+    vi.useRealTimers();
+  });
+
+  test('面板自己退订（relay 重连）时连接还在，照旧等 pong', async () => {
+    const { session, sock, seen, line } = await connect();
+    line('一');
+    session.close();
+    expect(seen).toEqual([]);
+    sock.receive({ type: 'pong' });
+    expect(seen).toEqual(['一 answered']);
   });
 });
 

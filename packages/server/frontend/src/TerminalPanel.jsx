@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import ReconnectBanner, { SessionEndedBanner } from './ReconnectBanner';
+import { MachineOfflineBanner, SessionEndedBanner } from './TerminalBanners';
 import { useCommittedCallback } from './useCommittedCallback';
 import MountWhenShown from './MountWhenShown';
 import { Terminal } from '@xterm/xterm';
@@ -19,11 +19,12 @@ import {
 } from './terminal-io';
 import { copyTextToClipboard as copyToClipboard } from './clipboard';
 import { selectionAsCommand, selectionText } from './terminal-command-copy';
-import { sendSlashCommand } from './slash-commands';
+import { continueLine, sendAgentCommand } from './agent-line';
 import TerminalToolbar from './TerminalToolbar';
 import { isAgySendNow } from './agy-send-now';
 import { KEY_SEQUENCES } from './mobile/key-sequences';
 import TerminalComposer from './TerminalComposer';
+import { draftOf } from './composer-draft';
 import { createDraftStore } from './composer-drafts';
 import { imeTrace, buildDiagnosticReport } from './ime-trace';
 import { attachUploadHandlers, inferFileName, quotePath } from './terminal-upload';
@@ -39,10 +40,6 @@ import { useLocale } from './i18n/react';
 import {
   newAttachment, withUploadResult, retryingAttachment, readTextPreview, composeLineWithAttachments,
 } from './composer-attachments';
-
-// 「继续」按钮发给终端里 agent 的那句话
-// i18n-allow: 发给 agent 的提示词（Claude Code 停在确认点时续跑），不随界面语言变
-const CONTINUE_PROMPT = '继续';
 
 // 开着终端的人多半会点右侧的「文档」：空闲时先把那块代码拉回来，点的时候只等清单。手机上不拉，省流量
 if (!isTouchOnlyDevice()) prefetchChunk(loadSessionDocuments);
@@ -73,16 +70,16 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     onSend: (text, typed) => imeTrace.recordSend(t(typed ? 'terminal.traceSourceTerminal' : 'terminal.traceSourceComposer'), text),
   });
   const {
-    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, outputTerm,
+    transport, uploadRef, pendingInput, sendText, whenSendable, isOpened, isSizeSent, forgetOpen, outputTerm, scrollToBottom,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   } = session;
 
   // 终端操作共用一条提示，拖入文件时另外高亮落点。
   const [uploadNotice, setUploadNotice] = useState(null);
   const [dragActive, setDragActive] = useState(false);
-  // 没发出去的内容记在 drafts 里（composer-drafts.ts），会话改名、面板重建之后还在。
+  // 没发出去的内容记在 drafts 里（composer-draft.ts），会话改名、面板重建之后还在。
   // attachments：贴 / 拖进输入框的附件（结构见 composer-attachments.ts）
-  const [draft] = useState(() => (drafts ?? createDraftStore()).of(machineId, sessionId));
+  const [draft] = useState(() => draftOf(drafts ?? createDraftStore(), machineId, sessionId));
   const [attachments, showAttachments] = useState(draft.attachments);
   const setAttachments = (change) => {
     draft.attachments = change(draft.attachments);
@@ -109,11 +106,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   function sendToProgram(text) {
     scrollToBottom();
     return sendText(text);
-  }
-
-  // zmx history is replayed into the browser terminal.
-  function scrollToBottom() {
-    termRef.current?.scrollToBottom();
   }
 
   // 统一复制入口（HTTP 非 secure context 下的回退实现见 clipboard.js）。
@@ -158,7 +150,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       uploadRef.current.upload({
         file, name, machineId, sessionId,
         onResult: (result) => {
-          if (!result.ok) notifyUpload(t('terminal.fileError', { name, error: result.error }), true);
+          if (!result.ok) notifyUpload(t('terminal.uploadFailed', { name, error: result.error }), true);
           else if (silent) notifyUpload(t('terminal.strayDeleteSaved'));
           else {
             sendToProgram(`${quotePath(result.path)} `);
@@ -206,10 +198,10 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     uploadAttachment(a);
   };
 
-  // 回车时要发的那一行 = 附件路径 + 框里的字；还有附件在传就先不发
+  // 回车时要发的那一行 = 附件路径 + 框里的字；还有附件在传、有的没传上去，就先不发
   const composeLine = (text) => {
-    const line = composeLineWithAttachments(text, attachments);
-    if (line === null) notifyUpload(t('terminal.attachmentsStillUploading'), true);
+    const line = composeLineWithAttachments(text, draft.attachments);
+    if (line === null) composerRef.current.notify(draft.attachments.some(a => a.status === 'error') ? 'terminal.attachmentsFailed' : 'terminal.attachmentsUploadingHint');
     return line;
   };
 
@@ -584,11 +576,12 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     <div style={{
       flex: 1, height: '100%',
       background: '#0d1117', overflow: 'hidden',
+      isolation: 'isolate',   // 输入框的 zIndex 只在面板里比：不能盖到展开的文档、项目页上去
       display: visible ? 'flex' : 'none',
       flexDirection: 'column',
       ...style,
     }}>
-      {machineOffline && <ReconnectBanner machineId={machineId} />}
+      {machineOffline && <MachineOfflineBanner machineId={machineId} />}
       {ended && <SessionEndedBanner />}
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative', contain: 'strict', transform: 'translateZ(0)' }}>
         <div
@@ -654,15 +647,18 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
           draft={draft}
-          disabled={!connected}
-          disabledHint={ended ? t('terminal.sessionEnded') : undefined}
+          visible={visible}
+          offline={!connected}
+          ended={ended}
           onSendText={sendText}
+          whenSendable={whenSendable}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
           onFiles={attachFiles}
           composeLine={composeLine}
           onLineSent={() => setAttachments(() => [])}
-          tray={attachments.length > 0 && (
+          onAttachmentsReturned={back => setAttachments(list => [...back, ...list])}
+          tray={visible && attachments.length > 0 && (   // 放大的预览画在 body 上，面板藏起来时它不会跟着藏
             <ComposerAttachments
               attachments={attachments}
               onRemove={(id) => setAttachments(list => list.filter(a => a.id !== id))}
@@ -675,8 +671,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
       <TerminalToolbar shell={harness === 'shell'} disabled={!connected}
         sendKey={sendText} sendLine={sendLine} sendNow={harness === 'agy' ? () => composerRef.current.sendNow() : undefined} insertNewline={() => composerRef.current.insertNewline()}
-        scrollToBottom={scrollToBottom} resume={() => sendToProgram(`${CONTINUE_PROMPT}\r`)}
-        slash={cmd => sendSlashCommand(sendText, cmd)}
+        scrollToBottom={scrollToBottom} resume={() => sendToProgram(continueLine(harness))}
+        slash={cmd => sendAgentCommand(sendText, cmd, harness)}
         copy={copyTerminal} copyCommand={copyAsCommand} paste={pasteClipboard} />
     </div>
   );

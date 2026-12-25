@@ -7,18 +7,18 @@ import type { PlainMessageKey } from './i18n';
 import { Icon } from './icons';
 import { normalizeHex } from './accent/color';
 import {
-  ACCENT_PRESETS, DEFAULT_ACCENT, accentBase, isAccentChoice, isAccentPresetId,
+  ACCENT_PRESETS, DEFAULT_ACCENT, accentBase, isAccentPresetId,
   type AccentChoice, type AccentPresetId,
 } from './accent/presets';
-import { applyAccountAccent, chooseAccent, getAccentState, markAccentPushed } from './accent/store';
+import { chooseAccent, getAccentState } from './accent/store';
 import { useAccentState } from './accent/react';
-import { accountSupports, patchProfile, resolveAccountPreference } from './account-preference';
-import type { Profile } from './profile';
+import { pushAccent, type AccountProps } from './account-accent-sync';
+import { accountSupports } from './account-preference';
 
 // 外观设置（docs/appearance.md）：
 //   ThemeModeSetting —— 深色 / 浅色（桌面版设置的「外观」页签；手机版在顶栏有自己的切换按钮）；
 //   AccentSetting —— 强调色：预设、取色器 + 十六进制、恢复默认。选了立即生效（整个界面当场换），不用点保存；
-//   AccountAccentSync —— 登录后把账号里的强调色与本机对一遍（同界面语言的 AccountLanguageSync）。
+//   登录后把账号里的强调色与本机对一遍在 account-accent-sync.tsx。
 
 const PRESET_NAMES: Readonly<Record<AccentPresetId, PlainMessageKey>> = {
   brand: 'appearance.presetBrand',
@@ -34,47 +34,6 @@ const PRESET_NAMES: Readonly<Record<AccentPresetId, PlainMessageKey>> = {
 /** 拖取色器时一路都在换色，只在停下来一会儿后才写账号 */
 const DRAG_SAVE_DELAY_MS = 400;
 const HEX6_INPUT = /^#?[0-9a-f]{6}$/i;
-
-interface AccountProps {
-  token: string;
-  /** /api/me 的结果；还没回来时为 null（或只有用户名的占位） */
-  profile: Profile | null;
-  onProfileSaved: (profile: Profile) => void;
-}
-
-/** 写进账号；成功后先 markAccentPushed 再交出新资料（新资料会触发 AccountAccentSync 再对一遍）。 */
-async function pushAccent(token: string, choice: AccentChoice, onProfileSaved: (profile: Profile) => void): Promise<void> {
-  const saved = await patchProfile<Profile>(token, { accent: choice });
-  if (getAccentState().value === choice) markAccentPushed();
-  onProfileSaved(saved);
-}
-
-/**
- * 登录后对一遍强调色（Dashboard 与手机版 MobileShell 各挂一个）：
- * 账号里有 → 用账号的；本机选过而账号没有 → 回填进账号；都没有 → 默认，什么也不写。旧 relay（没有 accent 字段）只按本机来。
- */
-export function AccountAccentSync({ token, profile, onProfileSaved }: AccountProps) {
-  const latest = useRef(onProfileSaved);
-  useEffect(() => { latest.current = onProfileSaved; }, [onProfileSaved]);
-  // 同一个值已经在往上写了：资料先回来一份旧的（别的字段的保存）时不重复写
-  const inFlight = useRef<AccentChoice | null>(null);
-  const serverAccent = accountSupports(profile, 'accent') ? profile?.accent : undefined;
-
-  useEffect(() => {
-    if (!profile) return;
-    const decision = resolveAccountPreference(serverAccent, getAccentState(), isAccentChoice);
-    if (decision.apply) applyAccountAccent(decision.apply);
-    const push = decision.push;
-    if (push && inFlight.current !== push) {
-      inFlight.current = push;
-      pushAccent(token, push, latest.current)
-        .catch(() => { /* 下次打开再回填；本机照常用 */ })
-        .finally(() => { if (inFlight.current === push) inFlight.current = null; });
-    }
-  }, [token, profile, serverAccent]);
-
-  return null;
-}
 
 const rowLabel = (T: ReturnType<typeof useTheme>): CSSProperties => ({ flex: 1, minWidth: 0, fontSize: '0.8rem', color: T.textSecondary });
 

@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
-import { awaitsReply } from '../src/awaited-replies';
+import { replyTimeout } from '../src/awaited-replies';
 import FileBrowser from '../src/FileBrowser';
 import { requireServer } from './support/server-source';
 
@@ -95,7 +95,7 @@ test('an offline machine answers at once: the error is shown with a retry button
   socket.send = ((raw: string) => { sent.push(JSON.parse(raw)); send(raw); }) as typeof socket.send;
   await act(async () => retry!.click());
   expect(sent).toEqual([{ type: 'list_dir', machineId: 'gpubox1', path: '/srv/app', requestId: expect.any(String) }]);
-  expect(awaitsReply(socket)).toBe(true);   // a listing on its way keeps the dead-connection probe patient
+  expect(replyTimeout(socket)).toBeGreaterThan(0);   // a listing on its way keeps the dead-connection probe patient
   await act(async () => {
     await vi.waitFor(() => expect(socket.msgs.length).toBeGreaterThan(before));
   });

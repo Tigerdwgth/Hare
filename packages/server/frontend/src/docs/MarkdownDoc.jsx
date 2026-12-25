@@ -1,4 +1,4 @@
-import { feishuDocumentUrl } from '../feishu-embed';
+import { feishuDocumentUrl } from '../feishu-link';
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useTheme } from '../theme';
 import { resolveDocHref } from './doc-paths';

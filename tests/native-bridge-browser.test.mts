@@ -52,6 +52,7 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     machine = await h.machine('workbox', ['notes', 'site', 'draft'].map(id => taskRelay.S(id)));
     machine.on('message', raw => {
       const msg = JSON.parse(raw.toString());
+      if (msg.type === 'pty_open') machine.send(JSON.stringify({ type: 'pty_data', sessionId: msg.sessionId, data: btoa('\x1bc\x1b[?2004h') }));
       if (msg.type !== 'upload_file') return;
       const { browserId, uploadId, sessionId, name } = msg;
       machine.send(JSON.stringify({ type: 'file_uploaded', browserId, uploadId, sessionId, name, path: `/tmp/${name}` }));

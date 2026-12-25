@@ -11,7 +11,7 @@ import ErrorText from '../ErrorText';
 const DocViewer = lazy(() => import('./DocViewer'));
 import { siteSupport } from './site-preview';
 import { AnnotationPanel } from './AnnotationPanel';
-import { feishuDocumentUrl } from '../feishu-embed';
+import { feishuDocumentUrl } from '../feishu-link';
 import type { ShowItem } from './useSessionShow';
 
 const supportsAnnotations = (path: string) => /\.(md|markdown|html|htm)$/i.test(path);

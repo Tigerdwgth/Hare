@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { useLaunchMachine } from '../DefaultMachine';
 import { documentToAdd } from '../docs/FolderDocuments';
-import { feishuDocumentUrl } from '../feishu-embed';
+import { feishuDocumentUrl } from '../feishu-link';
 import { Icon } from '../icons';
 import { shortMachineId } from '../machine-name';
 import { Docs } from '../docs/FolderDocsProvider';

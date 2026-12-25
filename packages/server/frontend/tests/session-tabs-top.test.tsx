@@ -23,6 +23,7 @@ const saved = (...tabs: [string, string][]) => localStorage.setItem('openTermina
 beforeEach(() => {
   window.innerWidth = 1280;
   localStorage.clear();
+  sessionStorage.clear();
   localStorage.setItem('token', 'ticket');
   localStorage.setItem('sidebar-collapsed', 'false');
   saved(['workbox', 'one'], ['workbox', 'two'], ['workbox', 'three']);

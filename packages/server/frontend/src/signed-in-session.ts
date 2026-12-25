@@ -1,4 +1,5 @@
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { clearStoredDrafts } from './composer-drafts';
 import { t } from './i18n';
 import { clearSignedInState } from './machine-prefs';
 import { disablePush } from './notify-client';
@@ -20,6 +21,8 @@ export function useSignedInSession() {
   const { subscribe } = ticketStore();
   const token = useSyncExternalStore(subscribe, readSessionToken);
   const loginId = useSyncExternalStore(subscribe, readLoginId);
+  // 没写完的话不留给下一个人，在别的标签页退出的也算
+  useEffect(() => { if (!token) clearStoredDrafts(); }, [token]);
   const currentToken = useCallback(() => readLoginId() === loginId ? readSessionToken() : null, [loginId]);
   // In the app the write is confirmed later, and the reason already says what to do
   const notStored = (reason: Error) => setError(reason.message);

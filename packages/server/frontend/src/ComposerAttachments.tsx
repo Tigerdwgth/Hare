@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { formatSize } from './composer-attachments';
 import type { AttachmentStatus, ComposerAttachment } from './composer-attachments';
 import type { PlainMessageKey } from './i18n';
@@ -11,13 +12,14 @@ import { Icon } from './icons';
 //
 // 图片出缩略图，点开看原图；文本类文档点开看开头的内容；其它文件只有名字和大小。
 // 每张卡片右上角 ✕ 移除（已经传到开发机的文件留在那边的上传目录里，只是这次不发它的路径）。
-// 因为连接的问题没传上去的（没连上 / 回执前断了）卡片上有「重试」。
+// 因为连接的问题没传上去的（没连上 / 开发机不在线 / 回执前断了）卡片上有「重试」。
 //
 // 图片的缩略图和大图都用原 File 的对象 URL：画出来时才建，卡片 / 预览卸下时释放 ——
 // 移除、发送（附件条整个卸下）、终端面板卸载都会走到卸下这一步。
 //
 // 预览是模态对话框：打开时焦点移进去并被限制在里面，关掉后还给输入框。原来焦点一直留在输入框里，
 // 预览开着按回车照样把附件和草稿发了出去，空框里的方向键、Ctrl+C 也透传给终端（2026-11-30 审查）。
+// 它画在 document.body 上：终端面板自成一层（isolation），留在里面会被旁边展开的文档盖住。
 //
 // attachments 的结构见 composer-attachments.ts 的 ComposerAttachment。
 interface ComposerAttachmentsProps {
@@ -75,9 +77,9 @@ export default function ComposerAttachments({ attachments, onRemove, onRetry, on
           <AttachmentCard key={a.id} a={a} onOpen={() => setOpenId(a.id)} onRemove={() => onRemove(a.id)} onRetry={() => onRetry(a.id)} />
         ))}
         <span style={{ flexBasis: '100%', fontSize: '11px', color: '#8b949e' }}>
-          {attachments.some(a => a.status === 'uploading')
-            ? t('terminal.attachmentsUploadingHint')
-            : t('terminal.attachmentsReadyHint')}
+          {t(attachments.some(a => a.status === 'uploading') ? 'terminal.attachmentsUploadingHint'
+            : attachments.some(a => a.status === 'error') ? 'terminal.attachmentsFailed'
+            : 'terminal.attachmentsReadyHint')}
         </span>
       </div>
       {open && <AttachmentPreview a={open} onClose={() => setOpenId(null)} />}
@@ -106,7 +108,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
   return (
     <div
       role="listitem" data-status={a.status}
-      title={a.status === 'error' ? t('terminal.fileError', { name: a.name, error: a.error ?? '' }) : (a.path || a.name)}
+      title={a.status === 'error' ? t('terminal.uploadFailed', { name: a.name, error: a.error ?? '' }) : (a.path || a.name)}
       style={{
         position: 'relative', display: 'flex', alignItems: 'center', gap: '8px',
         padding: '4px calc(var(--hare-control-size,28px) + 4px) 4px 4px', borderRadius: T.radiusSm, maxWidth: '260px',
@@ -195,7 +197,7 @@ function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () 
     next?.focus();
   };
 
-  return (
+  return createPortal(
     <div
       ref={dialogRef}
       role="dialog" aria-modal="true" aria-label={t('terminal.previewName', { name: a.name })} tabIndex={-1}
@@ -225,6 +227,7 @@ function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () 
           fontSize: '13px', lineHeight: '19px', fontFamily: '"JetBrains Mono", monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
         }}>{a.text}{a.textTruncated ? `\n\n${t('terminal.previewTruncated')}` : ''}</pre>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -141,6 +141,22 @@ test('越权 terminal_input 被拦截，不下发给开发机', () => {
   assert.strictEqual(bob.messages[0]?.type, 'pty_error');
 });
 
+test('开发机已经不在：带 requestId 的一行回给发它的人说没送到，按键照旧不作声', () => {
+  const relay = new RelayServer();
+  const machine = fakeMachine(relay);
+  owners.setOwner('m1', 'a-sess', 'alice');
+  const alice = fakeBrowser(relay, ALICE), other = fakeBrowser(relay, ALICE);
+  const send = (fields) => {
+    alice.messages.length = other.messages.length = 0;
+    relay.handleBrowserMessage(alice.id, JSON.stringify({ type: 'terminal_input', machineId: 'm1', sessionId: 'a-sess', data: 'eA==', ...fields }));
+    return [alice.messages, other.messages];
+  };
+  assert.deepStrictEqual(send({ requestId: 'line-1' }), [[], []]);
+  machine.ws.readyState = 3;
+  assert.deepStrictEqual(send({ requestId: 'line-2' }), [[{ type: 'terminal_input_lost', machineId: 'm1', sessionId: 'a-sess', requestId: 'line-2' }], []]);
+  assert.deepStrictEqual(send({}), [[], []]);
+});
+
 test('旧页面还会发的 scroll_to_bottom、没登记的类型：直接丢弃，不回错误，后面的输入照常转发', () => {
   const relay = new RelayServer();
   const machine = fakeMachine(relay);

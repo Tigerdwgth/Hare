@@ -130,17 +130,17 @@ describe('高频消息不连带终端与会话行重渲染', () => {
       expect([age('/p/3/'), age('/p/4/')]).toEqual(['刚刚', '刚刚']);
       resetCounts();
       await act(async () => { vi.advanceTimersByTime(12_000); });
-      expect([age('/p/3/'), age('/p/4/')]).toEqual(['1m', '刚刚']);
+      expect([age('/p/3/'), age('/p/4/')]).toEqual(['1 分钟', '刚刚']);
       await act(async () => { vi.advanceTimersByTime(10_000); });
-      expect([age('/p/3/'), age('/p/4/')]).toEqual(['1m', '1m']);
+      expect([age('/p/3/'), age('/p/4/')]).toEqual(['1 分钟', '1 分钟']);
       expect(counts.list).toBe(0);
 
       hidden = true;
       await act(async () => { document.dispatchEvent(new Event('visibilitychange')); vi.advanceTimersByTime(120_000); });
-      expect(age('/p/3/')).toBe('1m');
+      expect(age('/p/3/')).toBe('1 分钟');
       hidden = false;
       await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
-      expect(age('/p/3/')).toBe('3m');
+      expect(age('/p/3/')).toBe('3 分钟');
     } finally {
       delete document.hidden;
       vi.useRealTimers();

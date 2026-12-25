@@ -403,7 +403,7 @@ relay 从不下发工具粒度的 `agent_status`，要做只能走 Claude Code �
 
 - **真 agent 走一遍**：回信推送、任务进展推送、`hare_ask` 都只在测试替身 agent（真 zmx + 真 daemon + 真 CLI / MCP）上测过，
   还没让真的 Claude Code、Codex 各发一次消息等回信粘回、各问一次 `hare_ask` 再按回答继续。
-- **真浏览器走查**：提问卡片在真 Chrome 里只核对过排版和按钮点得到（`tests/crowded-layout-browser.test.mts`），没有真的点一次选项走完回答，也没在真手机上点过。
+- **真浏览器走查**：手机的提问卡片在真 Chrome 里只核对过排版和按钮点得到（`tests/crowded-layout-browser.test.mts`），没有真的点一次选项走完回答，也没在真手机上点过。
 - **任务进展推送的频率**：每条汇报（含每轮 Stop 的自动回复）都推一次，建任务的会话正忙时会在它空闲后合并成一次粘贴；
   实际用起来嫌吵的话，再加「只推完成 / 失败」的开关。
 

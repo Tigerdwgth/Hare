@@ -5,12 +5,14 @@
 // 重点锁死 2026-08-17 那条教训：Android 中文输入法按「发送」时 keydown Enter 先于
 // compositionend 到达，处理顺序错了就表现为「点一下发不出去，要按两次」。
 
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createRef } from 'react';
 import TerminalComposer from '../src/TerminalComposer.jsx';
 import { SkillMenuList } from '../src/ComposerSkillMenu';
+import { draftOf } from '../src/composer-draft';
+import { createDraftStore } from '../src/composer-drafts';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -18,13 +20,15 @@ let host;
 let root;
 let sent;
 
+const newDraft = () => { sessionStorage.clear(); return draftOf(createDraftStore(), 'workbox', 'notes'); };
+
 function render(props = {}) {
   const ref = createRef();
   act(() => {
     root.render(
       <TerminalComposer
         ref={ref}
-        draft={{ text: '', attachments: [] }}
+        draft={newDraft()}
         onSendText={(t) => sent.push(t)}
         onBeforeSendLine={() => {}}
         isBracketedPaste={() => true}
@@ -48,6 +52,19 @@ function composition(input, type, data) {
     input.dispatchEvent(new window.CompositionEvent(type, { bubbles: true, data }));
   });
 }
+
+describe('a line for Codex', () => {
+  test('is a paste followed by Enter, however short; other programs get it as typed', () => {
+    const to = harness => ({ harness, machineId: 'workbox', sessionId: 'notes', supportsSkills: false });
+    for (const [harness, line] of [['codex', '\x1b[200~看一下测试\x1b[201~'], ['claude', '看一下测试']]) {
+      sent = [];
+      const { input } = render({ skillContext: to(harness) });
+      input.value = '看一下测试';
+      key(input, 'Enter');
+      expect(sent).toEqual([line, '\r']);
+    }
+  });
+});
 
 describe('composer skill menu', () => {
   const agent = { harness: 'claude', machineId: 'workbox', sessionId: 'notes', supportsSkills: false };
@@ -442,6 +459,18 @@ describe('框里有字时是编辑，不是透传', () => {
     expect(sent).toEqual([]);
   });
 
+  test('Shift+Tab 空框、有字都发给程序，框里的字和光标不动；断线时、打拼音时不发', () => {
+    const { input } = render();
+    key(input, 'Tab', { shiftKey: true });
+    type(input, '写到一半', 2);
+    key(input, 'Tab', { shiftKey: true });
+    expect([sent, input.value, input.selectionStart]).toEqual([['\x1b[Z', '\x1b[Z'], '写到一半', 2]);
+    key(input, 'Tab', { shiftKey: true, isComposing: true });
+    render({ offline: true });
+    key(input, 'Tab', { shiftKey: true });
+    expect([sent.length, input.value]).toEqual([2, '写到一半']);
+  });
+
   test('Tab 在框里是插入制表符，不是补全', () => {
     const { input } = render();
     input.value = 'a';
@@ -640,5 +669,215 @@ describe('AGY 的 Alt+M', () => {
     render(session('agy'));
     expect(key(input, 'Â', { ...altM, shiftKey: true }).defaultPrevented).toBe(false);
     expect(sent).toEqual([]);
+  });
+});
+
+const notice = () => host.querySelector('[data-composer-notice]')?.textContent;
+const type = (input, value, caret = value.length) => act(() => {
+  input.value = value;
+  input.setSelectionRange(caret, caret);
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+});
+
+describe('没连上的时候', () => {
+  test('照样能打字；回车和发送键不发，字留着并说一句', () => {
+    const { input, ref } = render({ offline: true });
+    expect([input.readOnly, input.hasAttribute('aria-disabled')]).toEqual([false, false]);
+    act(() => { ref.current.insertText('一行'); ref.current.insertNewline(); });
+    type(input, input.value + '两行');
+    key(input, 'Enter');
+    expect([sent, input.value, notice()]).toEqual([[], '一行\n两行', '没连上，连上后再发']);
+    act(() => ref.current.sendLine());
+    expect([sent, input.value]).toEqual([[], '一行\n两行']);
+  });
+
+  test('打拼音时按回车：词留在框里，之后连上了也不自己发出去', () => {
+    const draft = newDraft();
+    const { input } = render({ offline: true, draft });
+    composition(input, 'compositionstart');
+    input.value = '你好';
+    expect(key(input, 'Enter', { isComposing: true }).defaultPrevented).toBe(true);
+    render({ offline: false, draft });
+    composition(input, 'compositionend', '你好');
+    expect([sent, input.value, notice()]).toEqual([[], '你好', '没连上，连上后再发']);
+  });
+
+  test('空框透传的键不发，留给浏览器自己的动作', () => {
+    const { input } = render({ offline: true });
+    expect(['Tab', 'ArrowUp', 'Backspace'].map(k => key(input, k).defaultPrevented)).toEqual([false, false, false]);
+    key(input, 'c', { ctrlKey: true });
+    expect(sent).toEqual([]);
+  });
+
+  test('会话结束了才是只读', () => {
+    const { input, ref } = render({ ended: true, offline: true });
+    act(() => { ref.current.insertText('字'); ref.current.sendLine(); });
+    key(input, 'Enter');
+    expect([input.readOnly, input.value, notice(), sent]).toEqual([true, '', undefined, []]);
+  });
+});
+
+describe('这一行现在还不能发', () => {
+  let settle;
+  const checking = { whenSendable: (_line, callback) => { settle = callback; return true; } };
+  const settled = (outcome) => act(() => { const callback = settle; settle = undefined; callback(outcome); });
+
+  test('行扣在框里，确认了正好发一次；多按几下回车也是一次', () => {
+    const { input } = render(checking);
+    type(input, '发一次');
+    key(input, 'Enter');
+    key(input, 'Enter');
+    expect([sent, input.value]).toEqual([[], '发一次']);
+    checking.whenSendable = () => false;
+    render(checking);
+    settled('answered');
+    expect([sent, input.value]).toEqual([['发一次', '\r'], '']);
+    checking.whenSendable = (_line, callback) => { settle = callback; return true; };
+  });
+
+  test('Alt+M 的行确认之后仍按 Alt+M 发', () => {
+    let doubtful = true;
+    const { input, ref } = render({ whenSendable: (_line, callback) => { settle = callback; return doubtful; } });
+    type(input, '插队');
+    act(() => ref.current.sendNow());
+    doubtful = false;
+    settled('answered');
+    expect(sent).toEqual(['插队', '\x1bm']);
+  });
+
+  test('等的时候改了字：不发', () => {
+    const { input } = render(checking);
+    type(input, '改之前');
+    key(input, 'Enter');
+    type(input, '改之前，再想想');
+    settled('answered');
+    expect([sent, input.value]).toEqual([[], '改之前，再想想']);
+  });
+
+  test('等的时候手机上另一页把这些字发走了：框空了，不补发一个空回车', () => {
+    const elsewhere = newDraft();
+    elsewhere.text = '那边写的';
+    const draft = draftOf(createDraftStore(), 'workbox', 'notes');
+    const { input } = render({ ...checking, draft });
+    key(input, 'Enter');
+    elsewhere.text = '';
+    act(() => { window.dispatchEvent(new Event('storage')); });
+    render({ draft });
+    settled('answered');
+    expect([input.value, sent]).toEqual(['', []]);
+  });
+
+  test('连接已经断了：字留着并说没连上；页面自己断开的不说', () => {
+    const { input } = render(checking);
+    type(input, '留着');
+    key(input, 'Enter');
+    settled('left');
+    expect([sent, input.value, notice()]).toEqual([[], '留着', undefined]);
+    key(input, 'Enter');
+    settled('lost');
+    expect([sent, input.value, notice()]).toEqual([[], '留着', '没连上，连上后再发']);
+  });
+
+  test('空框的回车不等', () => {
+    const { input } = render(checking);
+    key(input, 'Enter');
+    expect(sent).toEqual(['\r']);
+  });
+});
+
+describe('没送到的行放回输入框', () => {
+  let settles;
+  const props = () => { settles = []; return { onSendText: (text, settle) => { sent.push(text); if (settle) settles.push(settle); return true; } }; };
+  const settle = (outcome, ...which) => act(async () => { for (const i of which) settles[i](outcome); });
+  const LOST = '刚才那句可能没送到，已放回输入框，看一眼再发';
+
+  test('原文排在后来打的字前面，先后不变，光标还在原来的字上，不自己重发，不抢焦点', async () => {
+    const { input } = render(props());
+    for (const line of ['第一句', '第二句\n有两行']) { type(input, line); key(input, 'Enter'); }
+    sent.length = 0;
+    type(input, '后来打的', 2);
+    act(() => input.focus());
+    await settle('lost', 0, 1);
+    expect(input.value).toBe('第一句\n第二句\n有两行\n后来打的');
+    expect(input.value.slice(input.selectionStart)).toBe('打的');
+    expect([sent, notice()]).toEqual([[], LOST]);
+
+    act(() => input.blur());
+    type(input, '再来');
+    key(input, 'Enter');
+    await settle('lost', 2);
+    expect([input.value, document.activeElement === input]).toEqual(['再来', false]);
+  });
+
+  test('有回话的、页面自己断开的都不放回；空回车和透传的键不跟踪', async () => {
+    const { input } = render(props());
+    key(input, 'Enter');
+    key(input, 'ArrowUp');
+    expect(settles).toEqual([]);
+    for (const line of ['到了', '自己断开']) { type(input, line); key(input, 'Enter'); }
+    await settle('answered', 0);
+    await settle('left', 1);
+    expect([input.value, notice()]).toEqual(['', undefined]);
+  });
+
+  test('正在打拼音时等这个词上屏', async () => {
+    const { input } = render(props());
+    type(input, '丢的');
+    key(input, 'Enter');
+    composition(input, 'compositionstart');
+    input.value = 'xin';
+    await settle('lost', 0);
+    expect(input.value).toBe('xin');
+    input.value = '新';
+    composition(input, 'compositionend', '新');
+    expect([input.value, notice()]).toEqual(['丢的\n新', LOST]);
+  });
+
+  test('附件跟着回来；会话藏着的时候放回，提示等看得见了才开始计时', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const returned = [];
+    const draft = Object.assign(newDraft(), { attachments: [{ id: 'a', status: 'ready', path: '/up/a.png' }] });
+    const common = { ...props(), draft, composeLine: text => `/up/a.png ${text}`, onAttachmentsReturned: back => returned.push(...back) };
+    const { input } = render(common);
+    type(input, '看图');
+    key(input, 'Enter');
+    draft.attachments = [];
+    render({ ...common, visible: false });
+    await settle('lost', 0);
+    act(() => vi.advanceTimersByTime(60_000));
+    expect([input.value, returned.map(a => a.id), draft.text]).toEqual(['看图', ['a'], '看图']);
+    render(common);
+    expect(notice()).toBe(LOST);
+    act(() => vi.advanceTimersByTime(4000));
+    expect(notice()).toBeUndefined();
+    vi.useRealTimers();
+  });
+
+  test('刷新时还没得到确认的行：在框里，说一句；手机上另一页确认了它，这边没动过就跟着清掉', () => {
+    const sentBefore = newDraft();
+    sentBefore.unconfirmed.push({ text: '刷新前发的', attachments: [] });
+    sentBefore.save();
+    const { input } = render({ draft: draftOf(createDraftStore(), 'workbox', 'notes') });
+    expect([input.value, notice()]).toEqual(['刷新前发的', LOST]);
+    sentBefore.unconfirmed.length = 0;
+    sentBefore.save();
+    act(() => { window.dispatchEvent(new Event('storage')); });
+    expect(input.value).toBe('');
+  });
+
+  test('行还等着放回时面板重建了（打着拼音时会话改名）：放在已有的字前面，不顶掉它', () => {
+    const draft = Object.assign(newDraft(), { text: '后来打的', returned: [{ text: '丢的', attachments: [] }] });
+    const { input } = render({ draft });
+    expect([input.value, draft.text]).toEqual(['丢的\n后来打的', '丢的\n后来打的']);
+  });
+
+  test('等结局的时候组件换了一个（会话改名）：放进新的那个', async () => {
+    const draft = newDraft();
+    const common = { ...props(), draft };
+    type(render({ ...common, key: 'old' }).input, '改名前发的');
+    key(host.querySelector('textarea'), 'Enter');
+    const { input } = render({ ...common, key: 'new' });
+    await settle('lost', 0);
+    expect(input.value).toBe('改名前发的');
   });
 });

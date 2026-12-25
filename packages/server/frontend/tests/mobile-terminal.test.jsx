@@ -10,6 +10,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
 import { closeTop, depth } from '../src/back-stack';
+import { draftOf } from '../src/composer-draft';
+import { createDraftStore } from '../src/composer-drafts';
 import { installDashboardHost } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -39,6 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  sessionStorage.clear();   // 没得到确认的行留在这里
 });
 
 function mount(props = {}) {
@@ -82,15 +85,15 @@ describe('基本构件都在', () => {
     expect(byText('2. Always allow')).toBeUndefined();
   });
 
-  test('断线时输入框只读（不 disabled，焦点留着），重连后恢复原有草稿', () => {
+  test('断线时输入框照样能打字；会话结束了才只读（不 disabled，焦点留着）', () => {
     mount({ connected: true });
     const input = host.querySelector('textarea[aria-label="终端输入框"]');
     input.value = 'later';
     mount({ connected: false });
-    expect(input.disabled).toBe(false);
-    expect(input.readOnly).toBe(true);
-    expect(input.getAttribute('aria-disabled')).toBe('true');
-    expect(input.title).toMatch(/连接/);
+    expect([input.disabled, input.readOnly]).toEqual([false, false]);
+    mount({ connected: false, ended: true });
+    expect([input.disabled, input.readOnly, input.getAttribute('aria-disabled')]).toEqual([false, true, 'true']);
+    expect(input.title).toMatch(/会话已结束/);
     mount({ connected: true });
     expect(input.readOnly).toBe(false);
     expect(input.hasAttribute('aria-disabled')).toBe(false);
@@ -151,8 +154,9 @@ describe('输入链路', () => {
   });
 
   test('草稿恢复出来时发送键就是有字的样子', () => {
-    const draft = { text: '没写完' };
-    mount({ drafts: { of: () => draft } });
+    const drafts = createDraftStore();
+    draftOf(drafts, 'workbox', 's-1').text = '没写完';
+    mount({ drafts });
     expect(byText(SEND).classList.contains('has-text')).toBe(true);
   });
 
@@ -164,8 +168,10 @@ describe('输入链路', () => {
     expect(inputs().map(m => decode(m.data))).toEqual(['\x03', '\x1b', '继续\r']);
   });
 
-  test('工具条换行键 → 输入框里多一行，回车后整段发出', () => {
+  test('工具条换行键 → 输入框里多一行，回车后等历史重放过来、知道程序收不收整段粘贴，再整段发出', async () => {
+    const restore = installDashboardHost();
     mount();
+    await vi.waitFor(() => expect(ws.sent.some(m => m.type === 'open_terminal')).toBe(true));
     const input = host.querySelector('textarea[aria-label="终端输入框"]');
     input.value = '第一行';
     input.setSelectionRange(3, 3);
@@ -175,7 +181,15 @@ describe('输入链路', () => {
     act(() => {
       input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     });
-    expect(inputs().map(m => decode(m.data))).toEqual(['第一行\r第二行', '\r']);
+    expect([inputs(), input.value]).toEqual([[], '第一行\n第二行']);
+    await act(async () => {
+      ws.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({
+        type: 'pty_data', machineId: 'workbox', sessionId: 's-1', data: b64('\x1bchistory\r\n\x1b[?2004h'),
+      }) }));
+      await vi.waitFor(() => expect(inputs().map(m => decode(m.data))).toEqual(['\x1b[200~第一行\r第二行\x1b[201~', '\r']));
+    });
+    expect(input.value).toBe('');
+    restore();
   });
 
   test('ws 没连上时不发也不炸', () => {
@@ -345,7 +359,7 @@ describe('相册选图 → 上传 → 路径敲进终端', () => {
 
     await act(async () => { await new Promise(r => setTimeout(r, 50)); });
     expect(ws.sent.filter(m => m.type === 'upload_file')).toEqual([]);
-    expect(host.textContent).toContain('c.png：未连接到服务器');
+    expect(host.textContent).toContain('没传上去：未连接到服务器（c.png）');
   });
 
   describe('刚拍完照回来，连接正在重连', () => {
@@ -385,7 +399,7 @@ describe('相册选图 → 上传 → 路径敲进终端', () => {
       await advance(14_900);
       expect(host.textContent).not.toContain('未连接到服务器');
       await advance(200);
-      expect(host.textContent).toContain('c.png：未连接到服务器');
+      expect(host.textContent).toContain('没传上去：未连接到服务器（c.png）');
       ws = fakeWs();
       mount({ connected: true });
       await advance(1000);
@@ -409,7 +423,7 @@ describe('相册选图 → 上传 → 路径敲进终端', () => {
       oldWs.readyState = 3;
       oldWs.dispatchEvent(new window.Event('close'));
     });
-    expect(host.textContent).toContain('d.png：连接中断，无法确认上传结果');
+    expect(host.textContent).toContain('没传上去：连接中断，无法确认上传结果（d.png）');
     ws = fakeWs();
     mount();
     act(() => {
@@ -873,5 +887,13 @@ describe('斜杠命令', () => {
     expect(inputs().map(m => decode(m.data))).toEqual(['\x03']);
     await act(async () => { await new Promise(r => setTimeout(r, 120)); });
     expect(inputs().map(m => decode(m.data))).toEqual(['\x03', '/clear\r']);
+  });
+
+  test('给 Codex 的命令先发 Esc，命令和「继续」都按粘贴发', async () => {
+    mount({ harness: 'codex' });
+    click('/clear');
+    await act(async () => { await new Promise(r => setTimeout(r, 120)); });
+    click('继续');
+    expect(inputs().map(m => decode(m.data))).toEqual(['\x1b', '\x15\x1b[200~/clear\x1b[201~\r', '\x1b[200~继续\x1b[201~\r']);
   });
 });

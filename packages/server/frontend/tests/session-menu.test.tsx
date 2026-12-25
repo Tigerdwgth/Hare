@@ -107,7 +107,7 @@ test.each([['desktop', desktop], ['phone', phone]] as const)('%s: one entry take
 test('desktop: the row shows the title, its tooltip the address; the rename box starts with the title and sends only a change', () => {
   const menu = desktop({ ...SESSION, title: 'Fix login', agentTitle: 'Fix login' });
   const name = $(host, '.sess-name');
-  expect([name.textContent, name.title]).toEqual(['Fix login', 'Fix login\nworkbox/api']);
+  expect([name.textContent, name.title.split('\n').slice(0, 2)]).toEqual(['Fix login', ['Fix login', 'workbox/api']]);
   const rename = (value?: string) => {
     click(must(menu().find(row => row.textContent === '重命名'), 'rename'));
     const input = $(host, '.sess-item input') as HTMLInputElement;

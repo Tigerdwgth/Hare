@@ -93,12 +93,7 @@ const en: DomainShape<typeof zh> = {
   directOffTitle: 'Using the input box. Tap to send each key straight to the terminal.',
 
   // ── terminal ──
-  clipboardEmpty: 'Clipboard is empty',
-  pastedToTerminal: 'Pasted into the terminal',
-  uploading: 'Uploading {name}…',
   uploadWaiting: 'Will upload {name} once connected…',
-  uploadFailed: '{name}: {error}',
-  inserted: 'Inserted {name}',
   emptySelection: 'Nothing to copy here',
   dropToUpload: 'Drop to upload to this dev machine',
   copyBlockedTitle: 'Automatic copying is blocked',
@@ -109,7 +104,6 @@ const en: DomainShape<typeof zh> = {
   pasteTextAria: 'Text to paste into the terminal',
   sendToTerminal: 'Send to terminal',
   composerDirect: 'Keys go to the terminal',
-  composerPlaceholder: 'Type here, Enter to send',
   copiedSelection: 'Selection copied',
   copiedTerminal: 'Terminal contents copied',
   selectCommandFirst: 'Long-press any line of a command to select it, then tap "Copy cmd"',

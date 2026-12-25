@@ -16,13 +16,49 @@
   content-visibility: auto;
   contain-intrinsic-block-size: auto 3.5rem;
 }
-.workspace-sidebar :is(.view-pill,.tab-btn,.folder-row button,.sidebar-create-actions button,.sess-item button) {
-  min-inline-size: var(--hare-control-size,28px);
-  min-block-size: var(--hare-control-size,28px);
+/* 需要你: one line for a session */
+.session-scroller .needs-you .sess-item { contain-intrinsic-block-size: auto var(--hare-control-size); }
+/* What it waits for gives way to the name, down to 等你回答 or "Waiting…"; only then is the name shortened. */
+.needs-you .sess-status-text {
+  flex: 0 1000000 auto;
+  min-width: 4.5em;
+  text-align: end;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--hare-caption);
 }
+/* Never so wide that nothing is left of the name before it, never too narrow for its first few letters */
+.sess-mark {
+  flex: none;
+  max-width: max(45%, min(5em, 100% - 3em));
+  margin-inline-start: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--hare-muted);
+  font-weight: 400;
+}
+/* The buttons that come with the pointer cover what stands to the right of the badges, never a badge: there is room for them. */
+.sess-badges { display: flex; align-items: center; gap: 5px; flex: none; }
+.sess-badges:empty { display: none; }
+.sess-badges:not(:empty) ~ :is(.sess-time, .sess-stopping) {
+  min-width: calc(var(--sess-tools) * var(--hare-control-size));
+  text-align: end;
+}
+.sidebar-compact .sess-badges:not(:empty) ~ .sess-time { display: block; width: 0; visibility: hidden; }
+.workspace-sidebar :is(.view-pill,.tab-btn,.folder-row button,.sidebar-create-actions button,.sess-item button) {
+  min-inline-size: var(--hare-control-size);
+  min-block-size: var(--hare-control-size);
+}
+/* On touch ⋯ stays in the row and a button is 44px. Beside badges the name comes first: the age goes, what it waits for may go, and a badge keeps only its height. */
+@media (hover: none) {
+  .sess-badges:not(:empty) ~ .sess-time { display: none; }
+  .sess-badges:not(:empty) ~ .sess-status-text { min-width: 0; }
+  .workspace-sidebar .sess-badges button { min-inline-size: 28px; }
+}
+.workspace-sidebar:not(.sidebar-compact) .view-pill svg { display: none !important; }
 .sidebar-compact .view-switcher {
   flex-wrap: nowrap !important;
-  gap: 2px !important;
 }
 .sidebar-compact .view-pill {
   flex: 1 1 0 !important;
@@ -52,7 +88,6 @@
 .sidebar-compact .folder-row:not(:hover):not(:focus-within) button:not(.folder-name),
 .sidebar-compact .sess-item:not(:hover):not(:focus-within) .sess-stop { display: none !important; }
 .sidebar-compact .sess-item > div:first-child { gap: 3px !important; }
-.sidebar-compact .sess-name { min-width: 0; }
 .sidebar-compact .sess-meta .sess-cwd { flex-basis: 2rem !important; }
 .sidebar-compact .folder-row:hover > svg,
 .sidebar-compact .folder-row:focus-within > svg { display: none !important; }

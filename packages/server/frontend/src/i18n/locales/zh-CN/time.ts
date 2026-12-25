@@ -8,9 +8,9 @@ export default {
   daysAgo: { other: '{count} 天前' },
   /** 紧凑形式（会话列表右侧那一小列） */
   shortJustNow: '刚刚',
-  shortMinutes: '{count}m',
-  shortHours: '{count}h',
-  shortDays: '{count}d',
+  shortMinutes: '{count} 分钟',
+  shortHours: '{count} 小时',
+  shortDays: '{count} 天',
   /** 时长（「在这一列待了多久」） */
   durationMinutes: { other: '{count} 分钟' },
   durationHours: { other: '{count} 小时' },
