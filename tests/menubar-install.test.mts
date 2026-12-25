@@ -53,7 +53,7 @@ test('旧的应用还在退出时等它的 label 消失，再装上新的 Launch
   assert.equal(m.calls().filter(c => c === 'bootstrap').length, 1);
 });
 
-test('一直退不掉：说清楚怎么办，旧的 plist 不动（重跑时才认得出内容变了）', async t => {
+test('一直退不掉：说清楚怎么办，旧的 plist 不动', async t => {
   const m = machine(t, 1000);
   const r = await m.install();
   assert.equal(r.code, 1, r.out);
@@ -70,4 +70,11 @@ test('给了编好的可执行文件就不编译，装上的就是它（没装 X
   const r = await m.install({ HARE_MENUBAR_BIN: built });
   assert.equal(r.code, 0, r.out);
   assert.equal(fs.readFileSync(path.join(m.root, 'home/Applications/HareMenuBar.app/Contents/MacOS/HareMenuBar'), 'utf8'), 'built elsewhere');
+});
+
+test('再装一次、LaunchAgent 没变：照样重新登记，不踢旧的服务（它记着旧程序的签名，新程序会被系统拦下）', async t => {
+  const m = machine(t, 2);
+  for (let i = 0; i < 2; i++) { const r = await m.install(); assert.equal(r.code, 0, r.out); }
+  assert.equal(m.calls().filter(c => c === 'bootstrap').length, 2);
+  assert.ok(!m.calls().includes('kickstart'));
 });

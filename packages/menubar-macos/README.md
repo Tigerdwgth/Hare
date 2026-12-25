@@ -143,7 +143,7 @@ HARE_MENUBAR_BIN=/path/to/HareMenuBar ./install.sh                 # 要装的�
 ```
 
 - LaunchAgent：`~/Library/LaunchAgents/com.hare.menubar.plist`（崩溃自动拉起；菜单里「退出」则不拉起）；
-  已安装时 `install.sh` 用 `launchctl kickstart -k` 按服务名重启。日志：`~/Library/Logs/HareMenuBar.log`（只记连接状态）。
+  已安装时 `install.sh` 先注销旧服务，再重新登记。日志：`~/Library/Logs/HareMenuBar.log`（只记连接状态）。
 - 首次运行弹登录框，之后按服务器记住上次填写的用户名。「重新登录…」在新登录成功后才替换旧票。换到的登录票存**钥匙串**，不存密码；启动、每 6 小时、睡眠唤醒后自动续期，
   票失效时再弹登录框。断线按 1s→30s 指数退避重连；relay 卡死或对端机器消失时一分钟内发现并重连。菜单中可查看断线原因并点「立即重连」，睡眠唤醒或切换网络也会重连。
 - 默认 ad-hoc 签名：重装后第一次读钥匙串里的登录票，macOS 会问一次是否允许，点「始终允许」。

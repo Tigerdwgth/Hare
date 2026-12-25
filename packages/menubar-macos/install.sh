@@ -113,25 +113,20 @@ plutil -lint "$STAGE/launchagent.plist" >/dev/null
 
 echo "==> 启动"
 SERVICE="gui/$(id -u)/$LABEL"
-if launchctl print "$SERVICE" >/dev/null 2>&1 && cmp -s "$STAGE/launchagent.plist" "$PLIST"; then
-  # 已在跑、LaunchAgent 没变：按服务名重启（不按进程名杀）
-  launchctl kickstart -k "$SERVICE"
-else
-  # 首次安装，或 LaunchAgent 内容变了（launchd 只在 bootstrap 时读 plist）
-  launchctl bootout "$SERVICE" 2>/dev/null || true
-  # bootout 不等进程退干净就返回，这时 bootstrap 会报「5: Input/output error」（lib/service.js 的 waitLaunchdUnloaded 同理）。
-  # 等到了再换 plist：先换的话，失败后重跑会当成「内容没变」，只做 kickstart，新内容读不进去
-  for _ in $(seq 50); do
-    launchctl print "$SERVICE" >/dev/null 2>&1 || break
-    sleep 0.2
-  done
-  if launchctl print "$SERVICE" >/dev/null 2>&1; then
-    echo "旧的 $LABEL 10 秒内没有退出。先运行 launchctl bootout $SERVICE，再重跑本脚本" >&2
-    exit 1
-  fi
-  mv "$STAGE/launchagent.plist" "$PLIST"
-  launchctl bootstrap "gui/$(id -u)" "$PLIST"
+# 每次都重新登记，不用 kickstart：较新的 macOS 给已登记的服务记着旧程序的签名，换了程序再 kickstart，新程序会被拦下
+# （Launch Constraint Violation）。bootout 不等进程退干净就返回，这时 bootstrap 会报「5: Input/output error」
+# （lib/service.js 的 waitLaunchdUnloaded 同理），所以等到它消失
+launchctl bootout "$SERVICE" 2>/dev/null || true
+for _ in $(seq 50); do
+  launchctl print "$SERVICE" >/dev/null 2>&1 || break
+  sleep 0.2
+done
+if launchctl print "$SERVICE" >/dev/null 2>&1; then
+  echo "旧的 $LABEL 10 秒内没有退出。先运行 launchctl bootout $SERVICE，再重跑本脚本" >&2
+  exit 1
 fi
+mv "$STAGE/launchagent.plist" "$PLIST"
+launchctl bootstrap "gui/$(id -u)" "$PLIST"
 sleep 1
 launchctl print "gui/$(id -u)/$LABEL" | grep -E '^\s*(state|pid) =' || true
 echo "完成。首次运行会弹登录框，登录后菜单栏出现状态灯。"
