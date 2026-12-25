@@ -67,8 +67,8 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
   useBackLayer(mobile && visible && !!selected, () => navigation.index > 0 ? setNavigation(n => ({ ...n, index: n.index - 1 })) : backToList());
   const panelActions = onClose && <button onClick={onClose} aria-label={t('project.close')} title={t('project.close')}><Icon name="close" /></button>;
   return <section data-folder-project-panel style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, background: T.bgBase, color: T.textPrimary, fontFamily: T.fontSans, fontSize: 13 }}>
-    {!selected && !page && <header style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 12, background: T.bgPanel, borderBottom: `1px solid ${T.border}` }}>
-      <strong style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{folder.name}</strong>
+    {!selected && !page && <header className="page-header" style={{ display: 'flex', alignItems: 'center', gap: 8, ...(!mobile && { padding: 12 }), background: T.bgPanel, borderBottom: `1px solid ${T.border}` }}>
+      <strong className="page-title" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{folder.name}</strong>
       <button type="button" style={{ ...button, minHeight: mobile ? 44 : 32, color: T.accent }} onClick={() => onLaunch(folder.id)}>{t('sessions.newSession')}</button>
       {onClose && <button style={button} onClick={onClose} aria-label={t('project.close')}><Icon name="close" size={14} /></button>}
     </header>}

@@ -107,11 +107,11 @@ async function openSuggested() {
 const migrateDialog = () => host.querySelector('[role="dialog"][aria-label="迁移会话"]');
 
 describe('新 relay', () => {
-  test('再均衡建议打开的迁移页铺满整屏，让开刘海和底部横条', async () => {
+  test('再均衡建议打开的迁移页铺满整屏：外壳只让左右，顶边归顶栏，底边归滚动区', async () => {
     await boot({ withMigrations: false });
     await emit({ type: 'migrations', migrations: [] });
     await openSuggested();
-    expect(migrateDialog().closest('[style*="position: fixed"]').style.padding).toBe('var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)');
+    expect(migrateDialog().closest('[style*="position: fixed"]').style.padding).toBe('0 var(--safe-right) 0 var(--safe-left)');
   });
 
   test('进行中显示「迁移中 → 目标机」，刚迁走显示「已迁到 目标机」；单条推送更新', async () => {

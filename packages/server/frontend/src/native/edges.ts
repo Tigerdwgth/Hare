@@ -6,7 +6,7 @@ import type { Edges } from './host';
 const GAP = 8;
 
 /**
- * 顶栏放在摄像头那一行：摄像头在中间时标题到它左边为止，在角上时整条顶栏让到另一侧。
+ * 顶栏放在摄像头那一行：摄像头在中间时标题到它左边为止，右边的从它后面接着排（--header-after），在角上时整条顶栏让到另一侧。
  * 缺口宽过屏幕三分之一（老式刘海）时两边放不下，顶栏还在它下面。
  */
 function layOut({ top, right, bottom, left, hole }: Edges) {
@@ -16,16 +16,17 @@ function layOut({ top, right, bottom, left, hole }: Edges) {
   const beside = !hole || hole.right - hole.left > width / 3 ? null
     : (hole.left + hole.right) / 2 < width / 3 ? { '--header-left': hole.right }
     : (hole.left + hole.right) / 2 > width * 2 / 3 ? { '--header-right': width - hole.left }
-    : { '--header-title': hole.left - GAP, '--header-quota': 0 };
+    : { '--header-title': hole.left - GAP, '--header-after': hole.right + GAP, '--header-quota': 0 };
   const values: Record<string, number | undefined> = {
     '--safe-top': top, '--safe-right': right, '--safe-bottom': bottom, '--safe-left': left,
     '--header-top': beside ? 0 : undefined, '--header-left': undefined, '--header-right': undefined,
-    '--header-title': undefined, '--header-quota': undefined, ...beside,
+    '--header-title': undefined, '--header-after': undefined, '--header-quota': undefined, ...beside,
   };
   for (const [name, value] of Object.entries(values)) {
     if (value === undefined) style.removeProperty(name);
     else style.setProperty(name, `${value}px`);
   }
+  document.documentElement.toggleAttribute('data-camera-between', !!beside && '--header-after' in beside);
 }
 
 let latest: Edges | undefined;

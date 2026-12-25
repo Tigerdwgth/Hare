@@ -133,11 +133,14 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     // A click at its centre reaches the button: neither the notch nor the strip behind the status bar covers it
     const reachable = `(() => { const b = document.querySelector(${JSON.stringify(close)}), r = b.getBoundingClientRect();
       return { top: r.top, height: r.height, hit: b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }; })()`;
-    assert.deepEqual(await page.evaluate(reachable), { top: 59, height: 44, hit: true });
+    assert.deepEqual(await page.evaluate(reachable), { top: 60, height: 44, hit: true });
     const end = await page.evaluate(`(() => { const body = document.querySelector(${JSON.stringify(close)}).closest('[role=dialog]').lastElementChild;
       body.scrollTop = body.scrollHeight; return { scrolled: body.scrollTop > 0, bottom: body.getBoundingClientRect().bottom }; })()`);
-    assert.deepEqual(end, { scrolled: true, bottom: PHONE.height - insets.bottom });
-    assert.deepEqual(await page.evaluate(reachable), { top: 59, height: 44, hit: true });
+    // The page goes down to the edge; its last button can be scrolled clear of the gesture bar
+    assert.deepEqual(end, { scrolled: true, bottom: PHONE.height });
+    const lastButton = await page.evaluate(`[...document.querySelectorAll('[role=dialog][aria-label="Profile"] button')].at(-1).getBoundingClientRect().bottom`);
+    assert.ok(lastButton <= PHONE.height - insets.bottom, `the last button ends at ${lastButton}`);
+    assert.deepEqual(await page.evaluate(reachable), { top: 60, height: 44, hit: true });
     const strip = () => page.evaluate(`(() => { const e = document.querySelector('[data-status-bar]');
       return e && [e.getBoundingClientRect().height, getComputedStyle(e).backgroundColor]; })()`);
     assert.deepEqual(await strip(), [59, 'rgb(10, 10, 15)']);

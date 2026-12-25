@@ -3,6 +3,7 @@
 .project-page button { font: inherit; color: inherit; cursor: pointer; }
 .project-page p, .project-page h2, .project-page h3 { margin: 0; }
 .pp-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--hare-panel); border-bottom: 1px solid var(--hare-border); }
+.pp-title-side { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
 .pp-head h2 { display: flex; flex: 1; align-items: baseline; gap: 6px; min-width: 0; font-size: 15px; font-weight: 650; }
 .pp-head h2 span { min-width: 0; overflow-wrap: anywhere; }
 .pp-head h2 button { flex: 0 1 auto; min-width: 0; overflow: hidden; padding: 0; border: 0; background: none; color: var(--hare-muted); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
@@ -79,7 +80,7 @@
 
 .project-page:focus-visible, .pp-layer:focus-visible { outline: 0 !important; }   /* they only hold the focus between two controls */
 .pp-layer { position: absolute; z-index: 5; inset: 0; display: flex; flex-direction: column; background: var(--hare-bg); }
-.pp-layer > header { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--hare-border); background: var(--hare-panel); }
+.pp-layer > header { display: flex; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--hare-border); background: var(--hare-panel); }
 .pp-layer > header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pp-layer > footer { margin: 0; padding: 10px 14px; border-top: 1px solid var(--hare-border); }
 .pp-bubble { max-width: 92%; margin-top: 12px; padding: 8px 11px; border: 1px solid var(--hare-border); border-radius: 10px; background: var(--hare-panel); }
@@ -90,9 +91,13 @@
 
 .project-page[data-mobile="true"] { font-size: 15px; }
 .project-page[data-mobile="true"] :is(.pp-who, .pp-note, .pp-child > small, .pp-block > h3) { font-size: 13px; }
-.project-page[data-mobile="true"] .pp-head { padding: 4px 10px 4px 4px; }
-.project-page[data-mobile="true"] .pp-head h2 { font-size: 17px; }
+/* Beside the camera there is room for a few words: two short lines, the parent project on one of its own. */
+.project-page[data-mobile="true"] .pp-head h2 { flex-wrap: wrap; gap: 0 6px; font-size: 17px; line-height: 20px; }
+.project-page[data-mobile="true"] .pp-head h2 button { max-width: 100%; margin: -12px 0; border: solid transparent; border-width: 12px 0; font-size: 13px; }
+.project-page[data-mobile="true"] :is(.pp-head h2 span, .pp-layer > header strong) { display: -webkit-box; overflow: hidden; line-height: 20px; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.project-page[data-mobile="true"] .pp-title-side, .project-page[data-mobile="true"] .pp-head { gap: 0; }
 .project-page[data-mobile="true"] .pp-act { min-height: 44px; padding: 4px 15px; }
+.project-page[data-mobile="true"] .pp-head > .pp-act { padding: 4px 8px; }
 .project-page[data-mobile="true"] .pp-more { width: 44px; height: 44px; margin: -8px -6px -8px 0; }
 .project-page[data-mobile="true"] :is(.pp-head, .pp-layer > header) .pp-more { margin: 0; }
 .project-page[data-mobile="true"] :is(.pp-fold > button, .pp-child, .pp-all) { min-height: 48px; }
@@ -101,5 +106,8 @@
 .project-page[data-mobile="true"] .pp-title { margin: -14px 0 -9px; border-width: 14px 0 9px; }
 .project-page[data-mobile="true"] .pp-said { margin: -9px 0 -12px; border-width: 11px 0 12px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .project-page[data-mobile="true"] :is(.pp-add textarea, .pp-input) { font-size: 16px; }
-.pp-foot { padding: 8px 14px; border-top: 1px solid var(--hare-border); background: var(--hare-panel); }
+/* What stands at the bottom goes down to the edge of the screen in its own colour, its buttons stay above the gesture bar. */
+.pp-foot { margin: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left)); padding: 8px calc(14px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(14px + var(--safe-left)); border-top: 1px solid var(--hare-border); background: var(--hare-panel); }
 .pp-foot > .pp-act { width: 100%; }
+.project-page[data-mobile="true"] .pp-scroll:not(:has(+ footer)) { padding-bottom: calc(24px + var(--safe-bottom)); }
+.project-page[data-mobile="true"] .pp-layer > footer { padding-bottom: calc(10px + var(--safe-bottom)); }

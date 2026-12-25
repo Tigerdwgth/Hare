@@ -5,7 +5,7 @@ import ReconnectBanner from '../ReconnectBanner';
 import ConfirmDialog from '../ConfirmDialog';
 import ErrorText from '../ErrorText';
 import { ConfirmContext } from '../useConfirm';
-import { PAGE_LAYER, SAFE_AREA_PADDING } from '../layers';
+import { PAGE_LAYER, SIDE_INSETS } from '../layers';
 import { useAccountProfile } from '../useAccountProfile';
 import { FolderDocsProvider } from '../docs/FolderDocsProvider';
 import { launchSession } from '../launch-session';
@@ -488,7 +488,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
         </LazyPage>
       )}
 
-      {migrateTarget && <LazyPage onBack={() => setMigrateTarget(null)} style={{ zIndex: 90, padding: SAFE_AREA_PADDING, background: T.bgPanel }}>
+      {migrateTarget && <LazyPage onBack={() => setMigrateTarget(null)} style={{ zIndex: 90, padding: SIDE_INSETS, background: T.bgPanel }}>
         <MigrateDialog session={tasks.findSession(migrateTarget) ?? migrateTarget}
           migrations={migrations} initialTarget={migrateTarget.to} onClose={() => setMigrateTarget(null)}
           onOpenSession={openSessionFromMessage} />

@@ -82,7 +82,7 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, c
           }}
         />
       </div>
-      <div data-doc-list style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: '6px' }}>
+      <div data-doc-list style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(6px + var(--safe-bottom, 0px))' }}>
         {list.docs.length === 0 && (
           <div style={{ padding: '10px 12px', color: T.textMuted, fontSize: rowFont }}>
             {t('docs.noCoreDocs')}

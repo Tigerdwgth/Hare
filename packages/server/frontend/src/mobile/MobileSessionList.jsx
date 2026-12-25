@@ -43,7 +43,7 @@ import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { useConfirm } from '../useConfirm';
 import { BackLayer } from '../back-stack';
-import { DIALOG_LAYER, PAGE_LAYER, SAFE_AREA_PADDING } from '../layers';
+import { DIALOG_LAYER, PAGE_LAYER, SIDE_INSETS } from '../layers';
 import { SessionAge } from '../SessionAge';
 
 const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
@@ -710,7 +710,7 @@ export default function MobileSessionList({
       {project && createPortal(<div data-project-page style={{
         color: T.textPrimary, fontFamily: T.fontSans,
         position: 'fixed', inset: 0, zIndex: PAGE_LAYER, display: 'flex', height: 'var(--app-height, 100dvh)',
-        padding: SAFE_AREA_PADDING, background: T.bgBase,
+        padding: SIDE_INSETS, background: T.bgBase,
       }}>
         <BackLayer onBack={() => setProjectId(null)} />
         <LazyPanel>

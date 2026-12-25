@@ -101,7 +101,7 @@ export default function SessionDocuments(props: Props) {
     <div key={id ?? 'list'} role="tabpanel" tabIndex={-1} className="doc-tab-panel" data-active={id === active} aria-hidden={id !== active}>{content}</div>
   );
   return <section className="session-show" data-session-show data-mobile={mobile}>
-    <header className="doc-tabs">
+    <header className="doc-tabs page-header">
       {mobile && <button type="button" className="doc-tabs-back" onClick={onClose}><Icon name="arrow-left" size={16} />{t('docs.toTerminal')}</button>}
       <div role="tablist" aria-label={t('docs.tabs')} className="doc-tabs-list" ref={strip} onKeyDown={onKeyDown}>
         {session && <Tab id={null} active={active === null} icon="sessions" title={t('docs.list')} onSelect={() => docTabs.select(scope, null)} />}

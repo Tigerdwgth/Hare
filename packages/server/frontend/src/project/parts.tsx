@@ -81,9 +81,11 @@ export function PageLayer({ title, onClose, children }: { title: string; onClose
   useBackLayer(visible, onClose);
   useEscape(visible ? onClose : undefined);
   return <LayerBox role="dialog" aria-label={title}>
-    <header>
-      <button type="button" className="pp-more" aria-label={p('back')} title={p('back')} onClick={onClose}><Icon name="arrow-left" size={16} /></button>
-      <strong>{title}</strong>
+    <header className="page-header">
+      <div className="pp-title-side page-title">
+        <button type="button" className="pp-more" aria-label={p('back')} title={p('back')} onClick={onClose}><Icon name="arrow-left" size={16} /></button>
+        <strong>{title}</strong>
+      </div>
     </header>
     {children}
   </LayerBox>;

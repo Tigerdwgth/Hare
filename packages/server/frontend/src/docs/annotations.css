@@ -11,7 +11,7 @@
   display: flex;
 }
 .annotation-list {
-  padding: 0.6rem 0.9rem;
+  padding: 0.6rem 0.9rem calc(0.6rem + var(--safe-bottom, 0px));
   max-height: 42%;
   overflow: auto;
   border-top: 1px solid var(--annotation-border);
