@@ -323,7 +323,7 @@ agent 建的任务只在项目所在的机器上开新会话：发起会话归�
 
 规则在 `packages/server/task-project.mts`。这几个字段只发给浏览器，agent 的返回里没有。
 
-**项目** `folderId` 是任务主人的一个[项目文件夹](session-folders.md)。按顺序取第一个有的：
+**项目** `folderId` 是任务主人的一个[项目文件夹](session-folders.md)，任务显示在它的[项目页](project-page.md)上。按顺序取第一个有的：
 
 1. 明确放进的文件夹：人在页面上建任务或改任务时选的；agent 建的任务，是建的那一刻发起会话所在的文件夹；
 2. 接手的会话所在的文件夹；
