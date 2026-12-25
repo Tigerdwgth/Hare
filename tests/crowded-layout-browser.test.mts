@@ -287,6 +287,7 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     for (const key of ['Escape', 'Enter']) {
       const row = '[data-session-key*="shop-api"]';
       await page.evaluate(`document.querySelector('${row}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 90, clientY: 200 })); true`);
+      await page.waitForEl('[role=menuitem]');
       await page.clickEl('[role=menuitem]', 'Rename');
       await page.waitForEl(row + ' input');
       await press(page, key);

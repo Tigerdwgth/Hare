@@ -215,6 +215,7 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
 
   await t.test('the menu of the strip puts the tabs back on the left', async () => {
     await page.evaluate("document.querySelector('[data-session-tabs] [role=tab]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 90, clientY: 60 }))");
+    await page.waitForEl('[role=menuitem]');
     assert.equal(await page.evaluate("[...document.querySelectorAll('[role=menuitem]')].some(item => item.textContent === 'Rename')"), true, 'the menu of the sidebar row');
     assert.equal(await markTerminals(), 1);
     sent.length = 0;
