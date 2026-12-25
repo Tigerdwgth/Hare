@@ -75,6 +75,13 @@ interface RelayCheck {
 const relayChecks = new WeakMap<WebSocket, RelayCheck>();
 export const relayCheck = (socket: WebSocket) => relayChecks.get(socket);
 
+const openListeners = new Set<() => void>();
+/** 每次和 relay 连上就叫一声；返回退订函数 */
+export function onRelayOpen(listener: () => void): () => void {
+  openListeners.add(listener);
+  return () => { openListeners.delete(listener); };
+}
+
 function createSocket(ticket: string): WebSocket {
   const basePath = location.pathname.replace(/\/m(\/.*)?$/, '').replace(/\/+$/, '');
   const endpoint = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${basePath}/ws`;
@@ -138,6 +145,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
       lastMessageAt = Date.now();
       console.log('[relay] WebSocket connected');
       o.onOpen(mine);
+      for (const listener of [...openListeners]) listener();
     };
     mine.onmessage = (event) => {
       if (socket !== mine) return;
