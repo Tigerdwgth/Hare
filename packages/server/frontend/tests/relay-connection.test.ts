@@ -478,3 +478,24 @@ test('coming back online right after a line: the answer to the line does not let
   s.receive(answer);
   expect(held).toEqual(['answered']);
 });
+
+test.each([
+  ['the first list of sessions', { type: 'active_sessions', machineId: 'workbox', sessions: [] }],
+  ['an empty list of machines, for an account without any', { type: 'machine_list', machines: [] }],
+])('what is fetched ahead waits for %s', async (_name, list) => {
+  vi.resetModules();   // a page that has not heard from the relay yet
+  const load = vi.fn(async () => ({}));
+  (await import('../src/lazy-chunk.js')).prefetchChunk(load);
+  const { openRelayConnection } = await import('../src/relay-reconnect');
+  const page = openRelayConnection({ ticketRef, onSocket: () => {}, onOpen: () => {}, onMessage: () => {}, onDown: () => {}, renewTicket: async () => null, onRetryAt: () => {} });
+  const socket = sockets.at(-1)!;
+  socket.open();
+  socket.receive({ type: 'whoami' });
+  socket.receive({ type: 'machine_list', machines: [{ machineId: 'workbox' }] });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(load).not.toHaveBeenCalled();
+  socket.receive(list);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(load).toHaveBeenCalledTimes(1);
+  page.dispose();
+});

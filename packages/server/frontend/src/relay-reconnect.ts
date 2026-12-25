@@ -21,6 +21,7 @@
 
 import { flushSync } from 'react-dom';
 import { createChecks, LARGE_SEND_BYTES, replyArrived, replyTimeout, type CheckOutcome, type Settle } from './awaited-replies';
+import { sessionListArrived } from './lazy-chunk';
 import { loadHideOthers } from './machine-prefs';
 import { nativeApp } from './native/app';
 import { parseWsMessage } from './ws-message';
@@ -154,6 +155,8 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
       // 而改标签的更新已经排在前面了，那个标签会一直停在「会话已结束」。
       if (msg?.type === 'session_renamed') flushSync(() => o.onMessage(msg, mine));
       else if (msg && msg.type !== 'pty_data') o.onMessage(msg, mine);
+      // 一台开发机都没有的账号等不到会话列表
+      if (msg?.type === 'active_sessions' || (msg?.type === 'machine_list' && !msg.machines.length)) sessionListArrived();
     };
     mine.onclose = (event) => {
       if (socket === mine) end(`${event.code} ${event.reason}`, event.code === UNAUTHORIZED);

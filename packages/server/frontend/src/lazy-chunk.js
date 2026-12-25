@@ -33,7 +33,7 @@ const importChunk = (importer) => Promise.all([...failedStyles].map(loadStyle)).
 /** 已经预取好的分块：加载器 → 模块。 */
 const loaded = new WeakMap();
 
-/** 手机会话列表的底部面板（⋯ 菜单、选文件夹、改名）：列表画完、浏览器空闲时先拉好，点开时不用等。 */
+/** 手机会话列表的底部面板（⋯ 菜单、选文件夹、改名）：列表到了、浏览器空闲时先拉好，点开时不用等。 */
 export const loadMobileSheet = () => import('./mobile/MobileSheet');
 
 /** 桌面侧栏和标签的右键菜单（LazyMenu.tsx）。 */
@@ -63,13 +63,20 @@ export function lazyPanel(importer) {
 /** 拉一个分块，拉到之后 lazyPanel 当场给出它。 */
 export const preloadChunk = (importer) => importChunk(importer).then((module) => { loaded.set(importer, module); });
 
+/** 收到第一份会话列表时调用（relay-reconnect.ts） */
+export let sessionListArrived;
+const firstList = new Promise((resolve) => { sessionListArrived = resolve; });
+
 /**
- * 提前拉一个懒加载分块，免得用到时才开始下载。soon：马上拉；否则等浏览器空闲。
+ * 提前拉一个懒加载分块，免得用到时才开始下载。soon：马上拉；否则等会话列表到了、浏览器空闲时再拉。
+ * 不等列表的话，网慢时它们和列表抢网速：页面在等 relay 的回话，浏览器看着就是空闲的。
  * 这里的失败不报：真正用到时 lazyPanel 会再 import 一次，由 LazyPanel 照常提示。
  */
 export function prefetchChunk(importer, soon) {
   const load = () => { preloadChunk(importer).catch(() => {}); };
   if (soon) load();
-  else if (window.requestIdleCallback) window.requestIdleCallback(load, { timeout: 5000 });
-  else setTimeout(load, 2000);   // Safari 没有 requestIdleCallback
+  else firstList.then(() => {
+    if (window.requestIdleCallback) window.requestIdleCallback(load, { timeout: 5000 });
+    else setTimeout(load, 2000);   // Safari 没有 requestIdleCallback
+  });
 }
