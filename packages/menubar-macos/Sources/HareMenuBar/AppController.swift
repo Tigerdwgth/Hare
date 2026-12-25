@@ -20,6 +20,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var lastPathSignature: String?
   private var loginInFlight = false
   private var lastSummary = ""
+  private var island: IslandController?
   /// 与 install.sh 的 STATUS_ITEM_NAME 一致
   static let statusItemAutosaveName = "HareMenuBarLight"
 
@@ -34,6 +35,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     statusItem.menu = menu
     look = .loggedOut
     render()
+    island = makeIsland()
+    island?.linkChanged(islandLink, server: config.serverURL)
     observeSystem()
 
     do {
@@ -116,6 +119,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
       promptLogin(for: config, error: MenuText.get("error.expired"))
     }
     render()
+    island?.linkChanged(islandLink, server: config.serverURL)
   }
 
   private func received(_ message: RelayMessage) {
@@ -124,6 +128,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     look = .light(tracker.light)
     if !newlyAttention.isEmpty { startFlash() }
     render()
+    island?.received(message, sessions: tracker.sessions, isAdmin: tracker.isAdmin)
     logSummaryIfChanged()
   }
 
@@ -174,6 +179,33 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     flashTimer = nil
     flashUntil = nil
     flashDim = false
+  }
+
+  // MARK: - 岛
+
+  private func makeIsland() -> IslandController? {
+    let settings = IslandSettings(defaults: .standard)
+    if !settings.showsLamp { LampSwitch.set(false, for: statusItem) }
+    return IslandController(settings: settings, actions: IslandActions(
+      openSession: { [weak self] in self?.open($0) },
+      markRead: { [weak self] in self?.markRead($0) },
+      openDashboard: { [weak self] in self?.openDashboard() },
+      addMachine: { [weak self] in self?.addMachine() },
+      logIn: { [weak self] in self?.relogin() },
+      reconnect: { [weak self] in self?.reconnect() },
+      editRules: { [weak self] in self?.openConfig() },
+      reloadRules: { [weak self] in self?.reloadConfig() },
+      quit: { [weak self] in self?.quit() },
+      showLamp: { [weak self] in if let item = self?.statusItem { LampSwitch.set($0, for: item) } },
+      isHarePageInFront: { false }))
+  }
+
+  private var islandLink: IslandLink {
+    switch look {
+    case .light: .connected
+    case .loggedOut: .loggedOut
+    case .disconnected: connection?.disconnectReason.map { .disconnected(reason: $0) } ?? .connecting
+    }
   }
 
   // MARK: - 菜单
@@ -287,16 +319,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   /// 点会话：已经开着 Dashboard 的标签页就切过去、改 hash 让它打开那个会话（不刷新）；没开着才用深链接新开一个
   @objc private func openSession(_ sender: NSMenuItem) {
     guard let row = sender.representedObject as? TrackedSession else { return }
+    open(row)
+  }
+
+  private func open(_ row: TrackedSession) {
     do {
       let url = try browserConfig.openSessionURL(machineId: row.machineId, sessionId: row.sessionId)
       let fragment = browserConfig.openSessionFragment(machineId: row.machineId, sessionId: row.sessionId)
-      guard openReusingTab(newTabURL: url, fragment: fragment), let receipt = row.receipt, let conn = connection else { return }
-      Task {
-        do { try await conn.markRead(receipt) }
-        catch { showProblem(connectionProblem(error), server: config.serverURL) }
-      }
+      if openReusingTab(newTabURL: url, fragment: fragment) { markRead(row) }
     } catch {
       showProblem(error.localizedDescription, server: config.serverURL)
+    }
+  }
+
+  private func markRead(_ row: TrackedSession) {
+    guard let receipt = row.receipt, let conn = connection else { return }
+    Task {
+      do { try await conn.markRead(receipt) }
+      catch { showProblem(connectionProblem(error), server: config.serverURL) }
     }
   }
 

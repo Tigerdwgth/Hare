@@ -47,7 +47,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | daemon | `lib/`, `hooks/`, `bin/` | Runs on every dev machine:<br>• scans local sessions with zmx as the source of truth, including sessions created by hand<br>• opens PTY terminals for the browser<br>• reads agent hook events and derives the session status<br>• reports CPU, memory and GPU load<br>• offers MCP tools and a CLI to agents through a local socket<br>Sessions live in zmx, not in the daemon, so restarting the daemon does not affect them |
 | relay | `packages/server/` | Login, session ownership and sharing, pins, project folders (`project-folders.json`), the message inbox (memory only), the task board (`tasks.jsonl`), migration orchestration and notification delivery. Everything forwarded to a browser is filtered per user first |
 | front end | `packages/server/frontend/` | A React front end with two entry points: desktop `/` and mobile `/m` |
-| menu bar | `packages/menubar-macos/` | A small Swift app that shows only a status light and session names, never any conversation content |
+| menu bar | `packages/menubar-macos/` | A small Swift app that shows only session status and names in the menu bar and around the notch, never any conversation content |
 
 ## Features
 
@@ -77,7 +77,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Status lights | The desktop, phone and menu bar share five states: Working, Needs approval, Waiting for your answer, Done and Idle. Needs you groups approvals, questions and unread completions of your own sessions and those shared with you; an admin sees other people's sessions in the list but not in Needs you. Opening a session marks that completion as read across your devices. The browser tab title starts with how many sessions are waiting for you, for example "(2) ", also on the pixel, usage and board views, and the tab icon gets a dot. |
 | Phone / Feishu notifications | When a session needs confirmation, finishes, or an agent asks you something, the session's owner gets a system notification (Web Push) and a Feishu group-bot card. A notification contains only the session name, the state and the machine name ([docs/notifications.md](docs/notifications.md)) |
 | Pixel town | Every session is a pixel character that moves around according to the session's state |
-| macOS menu bar light | Watches only your own sessions. Pinned sessions come first in the menu, the rest are ordered by creation time. Clicking a session switches to the Dashboard tab that is already open and opens the session there ([packages/menubar-macos/README.md](packages/menubar-macos/README.md)) |
+| macOS menu bar light and island | Watches only your own sessions. An island around the notch, modelled on Claude Island, shows who is working, finished or waiting, and opens by itself when a session waits for you. Pinned sessions come first in the menu, the rest are ordered by creation time. Clicking a session switches to the Dashboard tab that is already open and opens the session there ([packages/menubar-macos/README.md](packages/menubar-macos/README.md)) |
 
 ### Multi-agent collaboration
 

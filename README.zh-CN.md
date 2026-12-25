@@ -46,7 +46,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | daemon | `lib/`、`hooks/`、`bin/` | 跑在每台开发机上，负责：<br>• 扫描本机的 zmx 会话，包括手动建的会话<br>• 给浏览器开 PTY 终端<br>• 读 agent 的 hook 事件，算出会话状态<br>• 上报 CPU、内存、GPU 负载<br>• 通过本机 socket 给 agent 提供 MCP 工具和命令行<br>会话本身托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话 |
 | relay | `packages/server/` | 负责账号登录、会话归属与共享、置顶、项目文件夹（`project-folders.json`）、消息收件箱（只存内存）、任务看板（`tasks.jsonl`）、迁移编排和通知下发。转发给浏览器的数据都先按用户过滤 |
 | 前端 | `packages/server/frontend/` | React 写的前端，有两个入口：桌面版 `/` 和手机版 `/m` |
-| 菜单栏 | `packages/menubar-macos/` | Swift 写的小应用，只显示状态灯和会话名，不显示任何对话内容 |
+| 菜单栏 | `packages/menubar-macos/` | Swift 写的小应用，在菜单栏和刘海两侧只显示会话的状态和名称，不显示任何对话内容 |
 
 ## 功能
 
@@ -76,7 +76,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | 状态灯 | 桌面、手机和菜单栏共用五种状态：工作中、等你确认、等你回答、已完成、空闲。「需要你」集中显示自己的会话和共享给你的会话里的权限、提问和未读的完成事件；管理员能在列表里看到别人的会话，但它们不进「需要你」。在任一端打开会话，即可同步已读。浏览器标签页标题前显示有几个会话在等你，例如「(2) 」，切到像素、用量、看板页也保留；这时标签页图标多一个圆点。 |
 | 手机 / 飞书通知 | 会话等你确认、做完了、或者 agent 在问你时，给会话的主人发系统通知（Web Push）和飞书群机器人卡片。通知里只有会话名、状态和机器名（[docs/notifications.md](docs/notifications.md)） |
 | 像素小镇 | 每个会话对应一个像素小人，按会话状态走动 |
-| macOS 菜单栏状态灯 | 只看属于你的会话。菜单里置顶的会话排在最上面，其余按创建先后排。点一个会话，会切到已经开着的 Dashboard 标签页并打开它（[packages/menubar-macos/README.md](packages/menubar-macos/README.md)） |
+| macOS 菜单栏状态灯和岛 | 只看属于你的会话。刘海两侧的岛（样式参考 Claude Island）显示哪些会话在工作、做完了、在等你，有会话等你时自己展开。菜单里置顶的会话排在最上面，其余按创建先后排。点一个会话，会切到已经开着的 Dashboard 标签页并打开它（[packages/menubar-macos/README.md](packages/menubar-macos/README.md)） |
 
 ### 多 agent 协作
 
