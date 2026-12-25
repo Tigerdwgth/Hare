@@ -144,9 +144,16 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
         waitForPage("the session list", row(relay.sessionId))
     }
 
+    /** Sessions and their states arrive one after another, and each can push down the row that is about to be touched. */
     fun openSession(relay: LiveRelay, session: String = relay.sessionId) {
+        waitFor("the session list to keep still") {
+            val rows = evaluate(SESSION_ROWS)
+            Thread.sleep(500)
+            rows != "[]" && rows == evaluate(SESSION_ROWS)
+        }
         tap(row(session))
         waitForTerminal()
+        waitFor("$session, and not its neighbour, to be open") { onPage { it.session } == SessionRef(relay.machineId, session) }
     }
 
     private fun row(session: String) = "[...document.querySelectorAll('.mobile-session-row .sess-name')].find(e => e.textContent === ${JsonPrimitive(session)})"
@@ -196,7 +203,7 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
         waitFor("the keyboard") { keyboardHeight() > 0 }
         type(command)
         waitForPage("the typed command", "$COMPOSER.value === ${JsonPrimitive(command)}")
-        tap("document.querySelector('.mobile-terminal-keys [aria-label^=\"Send the text\"]')")
+        tap(SEND)
     }
 
     /** The last line of the terminal with something in it; a lone `$` is an empty prompt. */
@@ -215,8 +222,12 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
     }
 
     companion object {
+        private const val SESSION_ROWS = "[...document.querySelectorAll('.mobile-session-row')].map(e => [e.textContent, e.getBoundingClientRect().top])"
         private const val TERMINAL = "[...document.querySelectorAll('.xterm-rows')].find(e => e.checkVisibility())"
         const val COMPOSER = "[...document.querySelectorAll('[data-terminal-composer]')].find(e => e.checkVisibility())"
+
+        /** The key in the input box that sends it. */
+        const val SEND = "document.querySelector('.mobile-terminal-dock [aria-label^=\"Send the text\"]')"
 
         fun script(name: String): String = instrumentation.context.assets.open("$name.js").use { it.readBytes().decodeToString() }
 

@@ -170,8 +170,13 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     await p.tap('Paste clipboard contents into the terminal');
     await p.eventually(() => assert.equal(typed('notes'), 'npm test'));
 
-    // Back closes the drawer, and the app knows when there is nothing left to close
+    // Back closes the panel of more keys and the drawer, and the app knows when there is nothing left to close
     await p.eventually(() => assert.deepEqual(last(app, 'back.state'), { depth: 0 }));
+    await p.tap('More', '.mobile-terminal-dock');
+    await p.eventually(() => assert.deepEqual(last(app, 'back.state'), { depth: 1 }));
+    await p.emit(app.event('back'));
+    await p.eventually(() => assert.deepEqual(last(app, 'back.state'), { depth: 0 }));
+    assert.equal(await p.page.evaluate(`document.querySelectorAll(':popover-open').length`), 0);
     await p.tap('Sessions');
     await p.eventually(() => assert.deepEqual(last(app, 'back.state'), { depth: 1 }));
     assert.equal(last(app, 'session.visible'), null);

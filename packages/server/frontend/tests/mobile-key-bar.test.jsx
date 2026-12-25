@@ -2,10 +2,11 @@
 // 渲染真组件、派发真 click，断言的是「这条工具条的全部契约」——
 // 手机上没有物理键盘，Esc / Tab / 方向键 / Ctrl-C 只有这一个入口，发错了就没有别的路能补。
 
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import MobileKeyBar from '../src/mobile/MobileKeyBar.jsx';
+import MobileKeyBar, { MobileSendKeys } from '../src/mobile/MobileKeyBar.jsx';
+import { REPEAT_DELAY_MS, REPEAT_EVERY_MS } from '../src/mobile/useKeyRepeat';
 import { KEY_SEQUENCES } from '../src/mobile/key-sequences.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -18,7 +19,6 @@ function render(overrides = {}) {
   const props = {
     onSendText: (t) => calls.push(['text', t]),
     onSendToProgram: (text) => calls.push(['program', text]),
-    onSendLine: () => calls.push(['line']),
     onInsertNewline: () => calls.push(['newline']),
     onPickImage: () => calls.push(['image']),
     onCopyAll: () => calls.push(['copy']),
@@ -33,12 +33,14 @@ function render(overrides = {}) {
   act(() => { root.render(<MobileKeyBar {...props} />); });
 }
 
-/** 按可见文字找按钮 —— 用户就是这么找的。 */
+/** 按可见文字找按钮，只有图标的按名字（title）找 */
 function button(label) {
-  const found = Array.from(host.querySelectorAll('button')).find(b => b.textContent === label);
-  if (!found) throw new Error(`工具条上没有「${label}」按钮，现有：${Array.from(host.querySelectorAll('button')).map(b => b.textContent).join(' / ')}`);
+  const found = Array.from(host.querySelectorAll('button')).find(b => (b.textContent || b.title) === label);
+  if (!found) throw new Error(`工具条上没有「${label}」按钮，现有：${Array.from(host.querySelectorAll('button')).map(b => b.textContent || b.title).join(' / ')}`);
   return found;
 }
+
+const direct = () => host.querySelector('[role=switch]');
 
 function click(label) {
   act(() => { button(label).dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
@@ -65,20 +67,33 @@ describe('按键发出的字节', () => {
     expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent === '1')).toBe(false);
   });
 
-  test('六个常用键优先排列，低频操作收在更多里', () => {
+  test('常用键的顺序：Esc、^C、Tab，连成一组的 ← ↓ ↑ →，回到最新，更多；低频操作收在更多里', () => {
     render();
-    const keys = Array.from(host.querySelectorAll('button')).map(b => b.textContent);
-    expect(keys.slice(0, 6)).toEqual(['Esc', '^C', '⏎', '↑', '↓', '⤓']);
-    expect(button('直连').closest('[popover]')).toBeTruthy();
+    const bar = Array.from(host.querySelectorAll('button')).filter(b => !b.closest('[popover]'));
+    expect(bar.map(b => b.title)).toEqual(['Escape', 'Ctrl+C（中断当前命令）', 'Tab', '左方向键', '下方向键', '上方向键', '右方向键', '回到最新输出', '更多']);
+    expect(bar.map(b => b.getAttribute('aria-label'))).toEqual(bar.map(b => b.title));
+    const arrows = host.querySelector('[role=group][aria-label="方向键"]');
+    expect(Array.from(arrows.children)).toEqual(bar.slice(3, 7));
+    expect(direct().closest('[popover]')).toBeTruthy();
+  });
+
+  test('「更多」分组：控制键、助手命令、剪贴板与文件；命令行会话没有助手命令', () => {
+    const groups = () => Object.fromEntries(Array.from(host.querySelectorAll('[popover] [role=group]')).map(group =>
+      [document.getElementById(group.getAttribute('aria-labelledby')).textContent, Array.from(group.querySelectorAll('button')).map(b => b.textContent)]));
+    render();
+    expect(groups()).toEqual({ 控制键: ['Shift ←', '换行'], 助手命令: ['继续', '/clear', '/compact'], 剪贴板与文件: ['复制', '复制命令', '粘贴', '图片'] });
+    for (const key of host.querySelectorAll('[popover] button')) expect(key.querySelector('svg')).toBeTruthy();
+    render({ harness: 'shell' });
+    expect(Object.keys(groups())).toEqual(['控制键', '剪贴板与文件']);
   });
   const cases = [
     ['Esc', KEY_SEQUENCES.esc],
-    ['⇥', KEY_SEQUENCES.tab],
-    ['↑', KEY_SEQUENCES.up],
-    ['↓', KEY_SEQUENCES.down],
-    ['←', KEY_SEQUENCES.left],
-    ['⇧←', '\x1b[1;2D'],
-    ['→', KEY_SEQUENCES.right],
+    ['Tab', KEY_SEQUENCES.tab],
+    ['上方向键', KEY_SEQUENCES.up],
+    ['下方向键', KEY_SEQUENCES.down],
+    ['左方向键', KEY_SEQUENCES.left],
+    ['Shift ←', '\x1b[1;2D'],
+    ['右方向键', KEY_SEQUENCES.right],
     ['^C', KEY_SEQUENCES.ctrlC],
   ];
   for (const [label, seq] of cases) {
@@ -110,12 +125,6 @@ describe('按键发出的字节', () => {
 });
 
 describe('非字节类的动作', () => {
-  test('⏎ 走整行发送（不是直接打一个 \\r）', () => {
-    render();
-    click('⏎');
-    expect(calls).toEqual([['line']]);
-  });
-
   test('＋图片 打开相册选图', () => {
     render();
     click('图片');
@@ -134,14 +143,16 @@ describe('非字节类的动作', () => {
     expect(calls).toEqual([['copyCommand']]);
   });
 
-  test('⌨直连 切换按键直达模式，并反映当前状态', () => {
+  test('直连是个开关：切换按键直达模式，读得出、看得见现在开没开', () => {
     render({ directKeyboard: false });
-    expect(button('直连').title).toMatch(/输入框模式/);
-    click('直连');
+    expect(direct().getAttribute('aria-checked')).toBe('false');
+    expect(direct().title).toMatch(/输入框模式/);
+    act(() => direct().click());
     expect(calls).toEqual([['toggle']]);
 
     render({ directKeyboard: true });
-    expect(button('直连').title).toMatch(/按键直达终端/);
+    expect(direct().getAttribute('aria-checked')).toBe('true');
+    expect(direct().title).toMatch(/按键直达终端/);
   });
 });
 
@@ -150,24 +161,172 @@ describe('手机上的可点性', () => {
   test('pointerdown 被 preventDefault —— 否则一点按键，输入框失焦、键盘就收了', () => {
     render();
     const ev = new window.Event('pointerdown', { bubbles: true, cancelable: true });
-    act(() => { button('↑').dispatchEvent(ev); });
+    act(() => { button('Esc').dispatchEvent(ev); });
     expect(ev.defaultPrevented).toBe(true);
   });
 });
 
-test('Alt M 只在 AGY 会话里有，点了发输入框里的内容', () => {
-  const now = () => calls.push(['now']);
-  render({ harness: 'claude', onSendNow: now });
-  expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent === 'Alt M')).toBe(false);
-  render({ harness: 'agy', onSendNow: now });
-  click('Alt M');
-  expect(calls).toEqual([['now']]);
+describe('发送键（输入框右端）', () => {
+  const send = (props) => act(() => root.render(<MobileSendKeys hasText={false} harness="claude" disabled={false}
+    onSend={(...args) => calls.push(['line', ...args])} onSendNow={(...args) => calls.push(['now', ...args])} {...props} />));
+  const icon = () => host.querySelector('.mobile-send svg').dataset.icon;
+
+  test('框里没字画回车、有字画发送，名字不变，点了都走整行发送', () => {
+    const name = '发送输入框里的内容，留空时只发回车';
+    send({ hasText: false });
+    expect([icon(), button(name).classList.contains('has-text')]).toEqual(['corner-down-left', false]);
+    click(name);
+    send({ hasText: true });
+    expect([icon(), button(name).classList.contains('has-text')]).toEqual(['arrow-up', true]);
+    click(name);
+    expect(calls.map(([what]) => what)).toEqual(['line', 'line']);
+  });
+
+  test('断线时点不动', () => {
+    send({ hasText: true, harness: 'agy', disabled: true });
+    for (const key of host.querySelectorAll('button')) act(() => key.click());
+    expect(calls).toEqual([]);
+  });
+
+  test('Alt M 只在 AGY 会话里有', () => {
+    send({});
+    expect(host.textContent).toBe('');
+    send({ harness: 'agy' });
+    click('Alt M');
+    expect(calls.map(([what]) => what)).toEqual(['now']);
+  });
 });
 
-test('「⤓」调的是回到最新，不是往 PTY 发字节', () => {
+describe('按住方向键连发', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const UP = '上方向键';
+  const pointer = (type, init = {}, label = UP) => act(() => { button(label).dispatchEvent(new window.PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, ...init })); });
+  /** 手指松开以后浏览器跟着给的那个 click */
+  const fingerClick = (label = UP) => act(() => { button(label).dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 1 })); });
+  const wait = (ms) => act(() => { vi.advanceTimersByTime(ms); });
+  const sent = () => calls.length;
+
+  test('点一下正好发一个', () => {
+    render();
+    pointer('pointerdown');
+    wait(REPEAT_DELAY_MS - 1);
+    expect(sent()).toBe(0);
+    pointer('pointerup');
+    fingerClick();
+    wait(5000);
+    expect(calls).toEqual([['text', '\x1b[A']]);
+  });
+
+  test('按住 400 毫秒开始，每 60 毫秒一个，松手就停，松手带来的 click 不再多发', () => {
+    expect([REPEAT_DELAY_MS, REPEAT_EVERY_MS]).toEqual([400, 60]);
+    render();
+    pointer('pointerdown');
+    wait(400);
+    expect(sent()).toBe(1);
+    wait(60 * 5);
+    expect(sent()).toBe(6);
+    pointer('pointerup');
+    fingerClick();
+    wait(5000);
+    expect(calls).toEqual(Array(6).fill(['text', '\x1b[A']));
+    // 下一次点照常发；长按之后浏览器不一定给 click，读屏的点击（detail 为 0）也不能被吞掉
+    pointer('pointerdown'); pointer('pointerup'); fingerClick();
+    expect(sent()).toBe(7);
+    pointer('pointerdown'); wait(400); pointer('pointerup');
+    act(() => button(UP).click());
+    expect(sent()).toBe(9);
+  });
+
+  test('手指在键里挪远了，浏览器不给 click，松手照样发一个', () => {
+    render();
+    pointer('pointerdown');
+    pointer('pointerup');
+    expect(sent()).toBe(1);
+    // 手指滑出去、系统取消，都不算点
+    pointer('pointerdown'); pointer('pointermove', { clientX: 200, clientY: 5 }); pointer('pointerup');
+    pointer('pointerdown'); pointer('pointercancel'); pointer('pointerup');
+    expect(sent()).toBe(1);
+  });
+
+  test('鼠标右键不发', () => {
+    render();
+    pointer('pointerdown', { button: 2 });
+    wait(5000);
+    pointer('pointerup', { button: 2 });
+    expect(sent()).toBe(0);
+  });
+
+  test('断线时按下的不算：不亮，连上以后也不自己发起来；焦点仍留在输入框', () => {
+    render({ disabled: true });
+    const down = new window.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 7 });
+    act(() => { button(UP).dispatchEvent(down); });
+    expect([down.defaultPrevented, button(UP).hasAttribute('data-pressed')]).toEqual([true, false]);
+    render();
+    wait(5000);
+    pointer('pointerup');
+    expect(sent()).toBe(0);
+  });
+
+  const stops = {
+    '系统取消': () => pointer('pointercancel'),
+    '鼠标离开按钮': () => pointer('pointerout', { relatedTarget: document.body }),
+    '手指滑出按钮': () => pointer('pointermove', { clientX: 200, clientY: 5 }),
+    '断线': () => render({ disabled: true }),
+    '切走会话': () => render({ visible: false }),
+    '页面切到后台': () => act(() => { document.dispatchEvent(new Event('visibilitychange')); }),
+    '卸载': () => act(() => root.render(null)),
+  };
+  for (const [name, stop] of Object.entries(stops)) test(`${name}就停`, () => {
+    render();
+    pointer('pointerdown');
+    wait(400 + 60);
+    expect(sent()).toBe(2);
+    stop();
+    wait(5000);
+    expect(sent()).toBe(2);
+  });
+
+  test('别的手指动了不影响按着的这一个', () => {
+    render();
+    pointer('pointerdown');
+    pointer('pointermove', { pointerId: 8, clientX: 200, clientY: 200 });
+    wait(400);
+    expect(sent()).toBe(1);
+  });
+
+  test('只有方向键连发', () => {
+    render();
+    for (const key of ['Esc', '^C', 'Tab', '换行', '粘贴']) {
+      pointer('pointerdown', {}, key);
+      wait(2000);
+      pointer('pointerup', {}, key);
+    }
+    expect(sent()).toBe(0);
+  });
+
+  test('按着的键看得出来，长按不出系统菜单', () => {
+    render();
+    for (const key of [UP, 'Esc']) {
+      pointer('pointerdown', {}, key);
+      wait(1000);
+      expect(button(key).hasAttribute('data-pressed')).toBe(true);
+      const menu = new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+      button(key).dispatchEvent(menu);
+      expect(menu.defaultPrevented).toBe(true);
+      pointer('pointerup', {}, key);
+      expect(button(key).hasAttribute('data-pressed')).toBe(false);
+    }
+  });
+});
+
+test('「回到最新」不往 PTY 发字节；终端往上滚过时才亮', () => {
   render();
-  click('⤓');
+  click('回到最新输出');
   expect(calls).toEqual([['bottom']]);
+  expect(button('回到最新输出').classList.contains('on')).toBe(false);
+  render({ scrolledUp: true });
+  expect(button('回到最新输出').classList.contains('on')).toBe(true);
 });
 
 // 手机版工具条一度比桌面版少了三个键（/clear、/compact、粘贴）。
@@ -199,11 +358,10 @@ describe('与桌面版对齐的那几个键', () => {
     expect(calls).toEqual([['newline']]);
   });
 
-  test('工具条覆盖桌面版快捷键栏的全部按键', () => {
+  test('按键条和「更多」覆盖桌面版快捷键栏的全部按键（⏎ 在输入框里）', () => {
     render();
-    const labels = Array.from(host.querySelectorAll('button')).map(b => b.textContent);
-    // 桌面版 TerminalPanel 快捷键栏上的那一排（「⤓ 最新」在手机上省成「⤓」）
-    for (const expected of ['↑', '↓', '←', '→', '⤓', '⏎', '换行', '继续', '^C', '⇥', 'Esc', '/clear', '/compact', '复制', '复制命令', '粘贴']) {
+    const labels = Array.from(host.querySelectorAll('button')).map(b => b.textContent || b.title);
+    for (const expected of ['上方向键', '下方向键', '左方向键', '右方向键', '回到最新输出', '换行', '继续', '^C', 'Tab', 'Esc', '/clear', '/compact', '复制', '复制命令', '粘贴']) {
       expect(labels).toContain(expected);
     }
   });

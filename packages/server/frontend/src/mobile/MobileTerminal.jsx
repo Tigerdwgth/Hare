@@ -21,7 +21,7 @@ import { useTerminalSession } from '../useTerminalSession';
 import TerminalComposer from '../TerminalComposer';
 import { createDraftStore } from '../composer-drafts';
 import { useDelivery } from '../native/share';
-import MobileKeyBar from './MobileKeyBar';
+import MobileKeyBar, { MobileSendKeys } from './MobileKeyBar';
 import { blurWhenKeyboardCloses } from './keyboard-focus';
 import { CopySheet, PasteSheet } from './ClipboardSheets';
 import { createTouchSelection } from './terminal-touch-select';
@@ -96,6 +96,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   const [dragActive, setDragActive] = useState(false);
   const [directKeyboard, setDirectKeyboard] = useState(false);
   const [permissionOptions, setPermissionOptions] = useState([]);
+  const [scrolledUp, setScrolledUp] = useState(false);
 
   /** 选中的文字，屏幕折开的行拼回去（terminal-command-copy.js）。 */
   const readSelection = useCommittedCallback(() => selectionText(termRef.current, harness));
@@ -223,6 +224,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     // 断线时备用屏里的滚轮不能变成方向键进缓冲（pending-input.ts）
     term.attachCustomWheelEventHandler(() => pendingInput.allowWheel(term));
     term.onData((data) => pendingInput.input(data));
+    // 不在最底下时「回到最新」亮起来。全屏程序（备用屏）里没有可滚的历史，两个数一直相等
+    term.onRender(() => setScrolledUp(term.buffer.active.viewportY < term.buffer.active.baseY));
 
     const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
     const cellSize = () => {
@@ -541,8 +544,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       </div>
 
       <div className="mobile-terminal-dock" style={{
-        '--dock': T.termPanel, '--dock-line': T.termBorder, '--dock-text': T.termText, '--dock-font': T.fontMono,
+        '--dock': T.termPanel, '--dock-key': T.termKey, '--dock-line': T.termBorder,
+        '--dock-text': T.termText, '--dock-muted': T.termMuted, '--dock-font': T.fontSans, '--dock-shadow': T.shadow,
         '--dock-accent': T.termAccent, '--dock-accent-dim': T.termAccentDim, '--dock-accent-line': T.termBorderAccent,
+        '--dock-accent-fill': T.termAccentFill, '--dock-on-accent': T.termOnAccent,
       }}>
       <div className="mobile-terminal-composer">
         <TerminalComposer
@@ -555,22 +560,24 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
           placeholder={directKeyboard ? t('mobile.composerDirect') : t('mobile.composerPlaceholder')}
-          inputStyle={{ padding: '10px 12px', minHeight: 44, background: T.termBase, borderRadius: T.radiusLg }}
+          inputStyle={{ padding: `11px ${harness === 'agy' ? 94 : 46}px 11px 12px`, minHeight: 44, background: T.termBase, borderRadius: T.radiusLg }}
+          action={hasText => <MobileSendKeys hasText={hasText} harness={harness} disabled={!connected}
+            onSend={() => composerRef.current.sendLine()} onSendNow={() => composerRef.current.sendNow()} />}
         />
       </div>
 
       <MobileKeyBar
         disabled={!connected}
+        visible={visible}
         harness={harness}
         permissionPending={permissionPending}
         options={permissionOptions}
         onSendText={sendText}
         onSendToProgram={sendToProgram}
-        onSendLine={() => composerRef.current?.sendLine()}
-        onSendNow={() => composerRef.current?.sendNow()}
         onInsertNewline={() => composerRef.current.insertNewline()}
         onPickImage={() => fileInputRef.current?.click()}
         onScrollToBottom={scrollToBottom}
+        scrolledUp={scrolledUp}
         onPaste={paste}
         onSlashCommand={(cmd) => sendSlashCommand(sendText, cmd)}
         onCopyAll={() => {

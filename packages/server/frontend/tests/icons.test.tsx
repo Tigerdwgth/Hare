@@ -201,7 +201,7 @@ const PROSE_ARROW = '句子里的排版箭头，读作「从 A 到 B」/「设�
 const KEPT: Readonly<Record<string, KeptGlyphs>> = {
   'src/icons/legacy-emoji.ts': { chars: '*', reason: '对照表本身：按原文匹配旧表情的数据' },
   'src/TerminalToolbar.tsx': { chars: ['↑', '↓', '←', '→', '⏎', '⇥'], reason: KEY_CAPS },
-  'src/mobile/MobileKeyBar.jsx': { chars: ['⇥', '↑', '↓', '←', '→', '⤓', '⏎'], reason: KEY_CAPS },
+  'src/mobile/MobileKeyBar.jsx': { chars: ['←'], reason: '「Shift ←」是组合键的名字，写法同键盘快捷键说明' },
   'src/i18n/locales/zh-CN/terminal.ts': { chars: ['⤓', '→'], reason: `「⤓ 最新」是${KEY_CAPS}；诊断文字里的「→已取消」「旧→新」是${PROSE_ARROW}` },
   'src/i18n/locales/en/terminal.ts': { chars: ['⤓', '→'], reason: `「⤓ Latest」是${KEY_CAPS}；诊断文字里的「→cancelled」「oldest→newest」是${PROSE_ARROW}` },
   'src/i18n/locales/zh-CN/migrate.ts': { chars: ['→', '←'], reason: `迁移标记「迁移中 → 目标」「迁入中 ← 来源」：${PROSE_ARROW}；标记前面已有卡车图标` },
@@ -267,8 +267,6 @@ describe('守护：src/ 里登记过的旧表情清零', () => {
   });
 
   test('键帽按文字画（font-variant-emoji: text）', () => {
-    for (const file of ['src/TerminalToolbar.tsx', 'src/mobile/terminal-controls.css']) {
-      expect(readText(`packages/server/frontend/${file}`), file).toMatch(/fontVariantEmoji: 'text'|font-variant-emoji: text/);
-    }
+    expect(readText('packages/server/frontend/src/TerminalToolbar.tsx')).toContain("fontVariantEmoji: 'text'");
   });
 });

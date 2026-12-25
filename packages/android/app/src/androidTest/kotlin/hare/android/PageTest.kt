@@ -178,7 +178,7 @@ class PageTest {
         live.tap(MORE_KEYS)
         live.tap("document.querySelector('[aria-label^=\"Paste clipboard\"]')")
         live.waitForOutput("echo pasted-")
-        live.tap("document.querySelector('.mobile-terminal-keys [aria-label^=\"Send the text\"]')")
+        live.tap(LivePage.SEND)
         live.waitForOutput("pasted-11")
     }
 

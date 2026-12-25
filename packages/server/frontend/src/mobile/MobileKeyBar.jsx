@@ -1,23 +1,58 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { KEY_SEQUENCES } from './key-sequences';
+import { KEY_PRESS } from './key-press';
+import { useKeyRepeat } from './useKeyRepeat';
 import { SLASH_COMMANDS } from '../slash-commands';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import TerminalMoreKeys from '../TerminalMoreKeys';
 import './terminal-controls.css';
 
-/** 样子都在 terminal-controls.css：工具条上平铺，「更多」和确认选项里是一个个小块 */
-function KeyButton({ label, title = label, onClick, className = '', icon }) {
-  return <button type="button" title={title} aria-label={title} className={`mobile-key ${className}`}
-    onPointerDown={event => event.preventDefault()} onClick={onClick}>
-    {icon && <Icon name={icon} size={16} />}<span>{label}</span>
+/** 按键条上的键。按钮一格挨一格、一直到屏幕底边，好按；看得见的键帽是里面的 .mobile-key-cap */
+function BarKey({ label, icon, title, className = '', ...rest }) {
+  return <button type="button" {...KEY_PRESS} title={title} aria-label={title} className={`mobile-key ${className}`} {...rest}>
+    <span className="mobile-key-cap">{icon ? <Icon name={icon} size={20} /> : label}</span>
   </button>;
 }
 
+function ArrowKey({ icon, title, onSend, enabled }) {
+  return <BarKey icon={icon} title={title} {...useKeyRepeat(onSend, enabled)} />;
+}
+
+const SLASH_ICONS = { '/clear': 'eraser', '/compact': 'compress' };
+
+/** 「更多」里的一格：图标在上，字在下 */
+function PanelKey({ icon, label, title = label, onClick }) {
+  return <button type="button" {...KEY_PRESS} title={title} aria-label={title} className="mobile-key" onClick={onClick}>
+    <Icon name={icon} size={20} /><span>{label}</span>
+  </button>;
+}
+
+function PanelGroup({ label, children }) {
+  const id = useId();
+  return <div role="group" aria-labelledby={id}>
+    <div id={id} className="mobile-more-label">{label}</div>
+    <div className="mobile-more-grid">{children}</div>
+  </div>;
+}
+
+/** 输入框右端的发送键；AGY 的会话左边多一个 Alt M（不排队，立刻发）。框里有没有字决定它的样子，点了都是同一件事 */
+export function MobileSendKeys({ hasText, harness, disabled, onSend, onSendNow }) {
+  const t = useT();
+  return <div className="mobile-send-keys">
+    {harness === 'agy' && <button type="button" {...KEY_PRESS} title={t('terminal.sendNowTitle')} aria-label={t('terminal.sendNowTitle')}
+      disabled={disabled} className="mobile-key mobile-send-now" onClick={onSendNow}><span>Alt M</span></button>}
+    <button type="button" {...KEY_PRESS} title={t('terminal.enterTitle')} aria-label={t('terminal.enterTitle')}
+      disabled={disabled} className={'mobile-key mobile-send' + (hasText ? ' has-text' : '')} onClick={onSend}>
+      <span><Icon name={hasText ? 'arrow-up' : 'corner-down-left'} size={20} /></span>
+    </button>
+  </div>;
+}
+
 export default function MobileKeyBar({
-  onSendText, onSendToProgram, onSendLine, onSendNow, onInsertNewline, onPickImage, onCopyAll, onCopyCommand,
-  onPaste, onSlashCommand, onScrollToBottom, directKeyboard, onToggleDirectKeyboard,
-  permissionPending, options, disabled = false, harness,
+  onSendText, onSendToProgram, onInsertNewline, onPickImage, onCopyAll, onCopyCommand,
+  onPaste, onSlashCommand, onScrollToBottom, scrolledUp = false, directKeyboard, onToggleDirectKeyboard,
+  permissionPending, options, disabled = false, visible = true, harness,
 }) {
   const t = useT();
   const keys = useRef(null);
@@ -33,41 +68,49 @@ export default function MobileKeyBar({
     return () => observer.disconnect();
   }, []);
   const send = seq => () => onSendText(seq);
+  const arrow = { enabled: visible && !disabled };
   return <>
     {permissionPending && !disabled && <div role="group" aria-label={t('terminal.permissionAnswers')}
       className={'terminal-permission-answers' + (options.length ? ' numbered' : '')}>
       {(options.length ? options : ['1', '2', '3', 'y', 'n']).map(label =>
-        <KeyButton key={label} label={label} onClick={() => onSendToProgram(label[0])} />)}
+        <button type="button" {...KEY_PRESS} key={label} title={label} className="mobile-key" onClick={() => onSendToProgram(label[0])}><span>{label}</span></button>)}
     </div>}
     <fieldset disabled={disabled} className="mobile-terminal-keys">
       <div className={'mobile-key-scroll-wrap' + (canScroll ? ' can-scroll' : '')}>
-        <div ref={keys} className="mobile-key-scroll" onScroll={syncScroll} style={{ overflowX: 'auto' }}>
-          <KeyButton label="Esc" title="Escape" onClick={send(KEY_SEQUENCES.esc)} />
-          <KeyButton label="^C" title={t('mobile.ctrlCTitle')} onClick={send(KEY_SEQUENCES.ctrlC)} />
-          <KeyButton label="⏎" title={t('terminal.enterTitle')} onClick={onSendLine} className="sign send" />
-          {harness === 'agy' && <KeyButton label="Alt M" title={t('terminal.sendNowTitle')} onClick={onSendNow} className="send-now" />}
-          <KeyButton label="↑" title={t('mobile.keyUp')} onClick={send(KEY_SEQUENCES.up)} className="sign" />
-          <KeyButton label="↓" title={t('mobile.keyDown')} onClick={send(KEY_SEQUENCES.down)} className="sign" />
-          <KeyButton label="⤓" title={t('terminal.scrollLatestTitle')} onClick={onScrollToBottom} className="sign" />
-          <KeyButton label="←" title={t('mobile.keyLeft')} onClick={send(KEY_SEQUENCES.left)} className="sign" />
-          <KeyButton label="→" title={t('mobile.keyRight')} onClick={send(KEY_SEQUENCES.right)} className="sign" />
+        <div ref={keys} className="mobile-key-scroll" onScroll={syncScroll}>
+          <BarKey label="Esc" title="Escape" onClick={send(KEY_SEQUENCES.esc)} />
+          <BarKey label="^C" title={t('mobile.ctrlCTitle')} onClick={send(KEY_SEQUENCES.ctrlC)} />
+          <BarKey icon="arrow-right-to-line" title="Tab" onClick={send(KEY_SEQUENCES.tab)} />
+          <div role="group" aria-label={t('terminal.keyDirections')} className="mobile-arrow-keys">
+            <ArrowKey {...arrow} icon="arrow-left" title={t('mobile.keyLeft')} onSend={send(KEY_SEQUENCES.left)} />
+            <ArrowKey {...arrow} icon="arrow-down" title={t('mobile.keyDown')} onSend={send(KEY_SEQUENCES.down)} />
+            <ArrowKey {...arrow} icon="arrow-up" title={t('mobile.keyUp')} onSend={send(KEY_SEQUENCES.up)} />
+            <ArrowKey {...arrow} icon="arrow-right" title={t('mobile.keyRight')} onSend={send(KEY_SEQUENCES.right)} />
+          </div>
+          <BarKey icon="arrow-down-to-line" title={t('terminal.scrollLatestTitle')} onClick={onScrollToBottom} className={scrolledUp ? 'on' : ''} />
         </div>
       </div>
-      <TerminalMoreKeys mobile>
-        <KeyButton label="⇥" title="Tab" onClick={send(KEY_SEQUENCES.tab)} />
-        <KeyButton label="⇧←" title={t('mobile.keyShiftLeft')} onClick={send(KEY_SEQUENCES.shiftLeft)} />
-        <KeyButton label={t('terminal.newline')} title={t('terminal.newlineTitle')} onClick={onInsertNewline} />
-        {harness !== 'shell' && <>
-          <KeyButton label={t('terminal.continue')} title={t('mobile.resumeTitle')} onClick={() => onSendToProgram(KEY_SEQUENCES.resume)} />
-          {SLASH_COMMANDS.map(cmd => <KeyButton key={cmd} label={cmd} title={t('terminal.slashTitle', { cmd })} onClick={() => onSlashCommand(cmd)} />)}
-        </>}
-        <KeyButton icon="image" label={t('mobile.imageKey')} title={t('mobile.imageTitle')} onClick={onPickImage} />
-        <KeyButton label={t('common.copy')} title={t('mobile.copyTitle')} onClick={onCopyAll} />
-        <KeyButton label={t('terminal.copyCommand')} title={t('mobile.copyCommandTitle')} onClick={onCopyCommand} />
-        <KeyButton label={t('terminal.paste')} title={t('mobile.pasteTitle')} onClick={onPaste} />
-        <KeyButton icon="keyboard" label={t('mobile.directKey')}
-          title={directKeyboard ? t('mobile.directOnTitle') : t('mobile.directOffTitle')}
-          onClick={onToggleDirectKeyboard} className={directKeyboard ? 'on' : undefined} />
+      <TerminalMoreKeys mobile visible={visible}>
+        <PanelGroup label={t('terminal.keyControl')}>
+          <PanelKey icon="shift" label="Shift ←" title={t('mobile.keyShiftLeft')} onClick={send(KEY_SEQUENCES.shiftLeft)} />
+          <PanelKey icon="text-wrap" label={t('terminal.newline')} title={t('terminal.newlineTitle')} onClick={onInsertNewline} />
+        </PanelGroup>
+        {harness !== 'shell' && <PanelGroup label={t('terminal.keyAgent')}>
+          <PanelKey icon="play" label={t('terminal.continue')} title={t('mobile.resumeTitle')} onClick={() => onSendToProgram(KEY_SEQUENCES.resume)} />
+          {SLASH_COMMANDS.map(cmd => <PanelKey key={cmd} icon={SLASH_ICONS[cmd]} label={cmd} title={t('terminal.slashTitle', { cmd })} onClick={() => onSlashCommand(cmd)} />)}
+        </PanelGroup>}
+        <PanelGroup label={t('mobile.keyClipboardFiles')}>
+          <PanelKey icon="copy" label={t('common.copy')} title={t('mobile.copyTitle')} onClick={onCopyAll} />
+          <PanelKey icon="terminal" label={t('terminal.copyCommand')} title={t('mobile.copyCommandTitle')} onClick={onCopyCommand} />
+          <PanelKey icon="clipboard" label={t('terminal.paste')} title={t('mobile.pasteTitle')} onClick={onPaste} />
+          <PanelKey icon="image" label={t('mobile.imageKey')} title={t('mobile.imageTitle')} onClick={onPickImage} />
+        </PanelGroup>
+        <button type="button" {...KEY_PRESS} role="switch" aria-checked={directKeyboard} className="mobile-key mobile-direct"
+          title={directKeyboard ? t('mobile.directOnTitle') : t('mobile.directOffTitle')} onClick={onToggleDirectKeyboard}>
+          <Icon name="keyboard" size={20} />
+          <span className="mobile-direct-text">{t('mobile.directKey')}<small>{t('mobile.directHint')}</small></span>
+          <span className="mobile-switch" />
+        </button>
       </TerminalMoreKeys>
     </fieldset>
   </>;

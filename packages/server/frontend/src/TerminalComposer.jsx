@@ -103,7 +103,8 @@ const IME_ENTER_ECHO_MS = 300;
  * @param {(text: string) => string|null} [props.composeLine] 回车时把框里的字变成真正要发的一行；null = 这次不发
  * @param {() => void} [props.onLineSent] 一行非空内容发出去之后
  * @param {React.ReactNode} [props.tray] 画在输入框正上方的内容（附件条）
- * @param {React.Ref} ref 暴露 { sendLine, sendNow, insertNewline, insertText, focus, clear }，供外部「⏎」按钮调用
+ * @param {(hasText: boolean) => React.ReactNode} [props.action] 画在框里右端的按键（手机版的发送键），框里有没有字变了就重画；给它让出的位置由 inputStyle 的右内边距定
+ * @param {React.Ref} ref 暴露 { sendLine, sendNow, insertNewline, insertText, focus, clear }，供外部的发送、换行键调用
  */
 const TerminalComposer = forwardRef(function TerminalComposer({
   draft,
@@ -116,6 +117,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   composeLine,
   onLineSent,
   tray,
+  action,
   skillContext,
   disabled = false,
   disabledHint = undefined,
@@ -128,6 +130,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   const targetTail = useRef('');
   const menuId = useId();
   const [menuToken, setMenuToken] = useState(null);
+  const [hasText, setHasText] = useState(!!draft.text);
   const composingRef = useRef(false);
   // IME 组合中按下的回车：见文件头「Android 回车竞态」
   const enterPendingRef = useRef(false);
@@ -139,6 +142,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   /** 框里的字变了之后调用 */
   function onValueChanged() {
     draft.text = inputRef.current.value;
+    setHasText(!!draft.text);
     fitHeight();
   }
 
@@ -174,10 +178,18 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     return () => ro.disconnect();
   }, [draft]);
 
+  // 脚本改了框里的字，浏览器就地结束组合，却不给 compositionend（12-24 真 Chrome 实测）：这里替它收尾，
+  // 否则之后的回车一直被当成组合中的扣住，等下一条消息的第一个词上屏时自己发出去
+  function endComposition() {
+    composingRef.current = false;
+    enterPendingRef.current = false;
+  }
+
   function setValue(text) {
     const el = inputRef.current;
     if (!el) return;
     el.value = text;
+    endComposition();
     setMenuToken(null);
     onValueChanged();
   }
@@ -191,6 +203,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   function insertSkill(text, hareTemplate) {
     const el = inputRef.current;
     el.setRangeText(text, menuToken.start, menuToken.end, 'end');
+    endComposition();
     el.focus();
     onValueChanged();
     // After filling a session, advance to a machine slot in the same inserted template.
@@ -243,6 +256,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     const start = el.selectionStart ?? el.value.length;
     const end = el.selectionEnd ?? el.value.length;
     el.value = el.value.slice(0, start) + text + el.value.slice(end);
+    endComposition();
     el.setSelectionRange(start + text.length, start + text.length);
     onValueChanged();
     syncMenu();
@@ -388,6 +402,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
           if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) syncMenu();
         }}
       />
+      {action?.(hasText)}
     </div>
   );
 });
