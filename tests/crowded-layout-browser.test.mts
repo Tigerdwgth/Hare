@@ -470,6 +470,27 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     await page.close();
   });
 
+  test('desktop: a row that was opened leaves the list after a choice in its menu, once the pointer is in the terminal', async t => {
+    await finishedSessions(t);
+    const page = await open('/', 1440, 900, t.signal, { 'sidebar-width': '240' }), row = neededRow('newest');
+    await page.waitForEl(neededRow('coupons'));
+    await click(page, await point(page, row, 80));
+    const at = await point(page, row, 200);
+    await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelector('[data-terminal-heading] strong')?.textContent`), 'newest'), { timeout: 5000 });
+    for (const type of ['mousePressed', 'mouseReleased']) await page.s('Input.dispatchMouseEvent', { type, ...at, button: 'right', clickCount: 1 });
+    await page.waitForEl('[role=menu] [role^=menuitem]');
+    const item = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu] [role^=menuitem]')].find(e => e.textContent === 'Copy address'), r = e.getBoundingClientRect(); return { x: r.right - 12, y: r.y + r.height / 2 }; })()`) as { x: number; y: number };
+    assert.ok(item.x > 260, 'that part of the menu lies over the terminal');
+    await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', ...item });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.ok((await needsYou(page)).includes('newest'), 'the menu belongs to the list');
+    await click(page, item);
+    await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelector('[role=menu]')`), null), { timeout: 3000 });
+    await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', x: item.x + 40, y: item.y });
+    await t.waitFor(async () => assert.ok(!(await needsYou(page)).includes('newest')), { timeout: 3000 });
+    await page.close();
+  });
+
   test('phone: forms keep the margin of the list, and actions show their whole name', async t => {
     const page = await open('/m', 320, 568, t.signal);
     const newSession = button('New folder') + ' + button';

@@ -50,6 +50,27 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     assert.ok(row.height <= 48, `the row is ${row.height}px`);
   });
 
+  test('tablet: a row that was opened leaves Needs you when the terminal is tapped', async t => {
+    await machine.sessions([taskRelay.S('notes'), ...[2000, 1000].map((timestamp, i) => taskRelay.S(`done${i}`, { createdAt: 500, statusHook: { hookEvent: 'Stop', timestamp } }))]);
+    t.after(() => machine.sessions([taskRelay.S('notes')]));
+    for (const name of ['done0', 'done1']) relay.owners.setOwner('workbox', name, 'alice');
+    const page = await open('/', { width: 1180, height: 820, mobile: true }, t.signal);
+    const needed = () => page.evaluate(`[...document.querySelectorAll('.needs-you .sess-item')].map(e => e.dataset.sessionKey.split('::')[1])`);
+    await t.waitFor(async () => assert.deepEqual(await needed(), ['done0', 'done1']), { timeout: 5000 });
+    const tap = async (selector: string) => {
+      const at = await page.evaluate(`(r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`) as { x: number; y: number };
+      await page.s('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+      await page.s('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    await tap('.needs-you .sess-name');
+    await page.waitForEl('.needs-you [aria-current]');
+    await page.waitForEl('.xterm-screen');
+    assert.deepEqual(await needed(), ['done0', 'done1'], 'nothing moves under the finger');
+    await tap('.xterm-screen');
+    await t.waitFor(async () => assert.deepEqual(await needed(), ['done1']), { timeout: 3000 });
+    await page.close();
+  });
+
   test('text fields are at least 16px on touch, unchanged with a mouse', async t => {
     const search = 'input[type=search]';
     const phone = await open('/m', PHONE, t.signal);

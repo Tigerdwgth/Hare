@@ -1,7 +1,7 @@
 // 「需要你」：一个会话占一行；刚点开的那一行在指针离开列表之前留在原处；重名的会话分得清。
 // 渲染真的 SessionTabs。点开之后 relay 会把「看过了」推回来，这里由 onOpen 换一份会话列表来表示；
 // 真 relay、真鼠标双击的那一遍在 tests/crowded-layout-browser.test.mts。
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, type ComponentType } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import SessionTabsJs from '../src/SessionTabs.jsx';
@@ -43,6 +43,7 @@ function render(next: Session[] = sessions) {
 const fire = (el: Element, type: string, init: MouseEventInit = {}) => act(() => { el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...init })); });
 const pointerIn = () => fire($(host, '.session-scroller'), 'mouseover', { relatedTarget: document.body });
 const pointerOut = () => fire($(host, '.session-scroller'), 'mouseout', { relatedTarget: document.body });
+const pointer = (type: string, on: Element) => act(() => { on.dispatchEvent(new MouseEvent(type, { bubbles: true })); });
 const needed = () => $$(host, '.needs-you .sess-item');
 const names = () => needed().map(row => must(row.dataset.sessionKey, 'key').split('::')[1]);
 const row = (sessionId: string) => must(needed().find(r => r.dataset.sessionKey === `workbox::${sessionId}`), sessionId);
@@ -83,6 +84,42 @@ describe('a row that was just opened', () => {
     expect(names()).toEqual(['second', 'third']);
     render(sessions.map(s => s.sessionId === 'second' ? { ...s, hideFromNeedsYou: true } : s));
     expect(names()).toEqual(['third']);
+  });
+
+  test.each(['pointermove', 'pointerdown'])('goes with the first %s outside the list when the browser did not say that the pointer left', type => {
+    pointerIn();
+    fire(row('first'), 'click');
+    pointer(type, row('second'));
+    expect(names()).toEqual(['first', 'second', 'third']);
+    pointer(type, document.body);
+    expect(names()).toEqual(['second', 'third']);
+  });
+
+  test('stays while the pointer is in the menu of the list, and its section with it', async () => {
+    render([done('first', 30)]);
+    pointerIn();
+    fire(row('first'), 'click');
+    fire(row('first'), 'contextmenu', { clientX: 10, clientY: 10 });
+    const menu = await vi.waitFor(() => $(document.body, '[role=menu]'));
+    expect(host.contains(menu)).toBe(false);
+    pointer('pointermove', menu);
+    expect(names()).toEqual(['first']);
+    pointer('pointermove', document.body);
+    expect(needed()).toEqual([]);
+  });
+
+  test('stays while its name is being typed, and goes when that is done', async () => {
+    pointerIn();
+    fire(row('first'), 'click');
+    fire(row('first'), 'contextmenu', { clientX: 10, clientY: 10 });
+    fire(await vi.waitFor(() => must($$(document.body, '[role=menuitem]').find(item => item.textContent?.startsWith('重命名')), 'rename')), 'click');
+    const field = $(row('first'), 'input');
+    pointerOut();
+    pointer('pointermove', document.body);
+    expect(row('first').contains(field)).toBe(true);
+    act(() => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    pointer('pointermove', document.body);
+    expect(names()).toEqual(['second', 'third']);
   });
 
   test('goes at once when it was opened without the pointer', () => {
