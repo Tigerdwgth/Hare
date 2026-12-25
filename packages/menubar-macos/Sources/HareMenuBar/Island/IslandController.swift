@@ -50,19 +50,12 @@ final class IslandController {
     var events: [IslandEvent] = []
     change { events = $0.received(message, sessions: sessions, now: Date()) }
     guard !events.isEmpty else { return }
-    let waiting = events.compactMap { if case .waiting(let key) = $0 { key } else { nil } }
-    if !waiting.isEmpty, model.opensWhenWaiting { open(forWaiting: waiting) } else { bounce() }
-  }
-
-  /// 自己展开，不抢键盘。Hare 页面就在最前面时只弹一下
-  private func open(forWaiting keys: [String]) {
-    Task {
-      if await actions.isHarePageInFront() {
-        bounce()
-      } else if model.state.rows.contains(where: { $0.isWaiting && keys.contains($0.key) }) {
-        // 问页面在不在前面的这一会儿里，可能已经在别处处理掉了
-        change { $0.open(.waiting, now: Date()) }
-      }
+    let hasWaiting = events.contains { if case .waiting = $0 { true } else { false } }
+    // 自己展开时不抢键盘。Hare 页面就在最前面时只弹一下
+    if hasWaiting, model.opensWhenWaiting, !actions.isHarePageInFront() {
+      change { $0.open(.waiting, now: Date()) }
+    } else {
+      bounce()
     }
   }
 

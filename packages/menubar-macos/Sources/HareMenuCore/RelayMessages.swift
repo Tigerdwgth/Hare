@@ -99,8 +99,11 @@ public struct ProjectFolder: Decodable, Equatable, Sendable {
 
 public enum RelayMessage: Equatable, Sendable {
   case projectFolders([ProjectFolder])
-  /// publicHttpsOrigin：relay 配置的 HTTPS 入口（如 `https://relay.example.com`），没配时为 nil
-  case whoami(username: String, role: String, publicHttpsOrigin: String?)
+  /// publicHttpsOrigin：relay 配置的 HTTPS 入口（如 `https://relay.example.com`），没配时为 nil；
+  /// entries：集群各节点的地址（只有管理员收得到）
+  case whoami(username: String, role: String, publicHttpsOrigin: String?, entries: [String] = [])
+  /// 我现在连着的 Hare 页面的网址，最近连上的在前（握手时带 capability=own-pages/1 才有）
+  case openPages([String])
   /// 在线开发机（machine_list.machines[].machineId）
   case machineList([String])
   case activeSessions(machineId: String, sessions: [ActiveSession])
@@ -122,7 +125,10 @@ public enum RelayMessage: Equatable, Sendable {
     case "whoami":
       guard let username = obj["username"] as? String else { return nil }
       return .whoami(username: username, role: obj["role"] as? String ?? "user",
-                     publicHttpsOrigin: obj["publicHttpsOrigin"] as? String)
+                     publicHttpsOrigin: obj["publicHttpsOrigin"] as? String, entries: obj["entries"] as? [String] ?? [])
+    case "open_pages":
+      guard let origins = obj["origins"] as? [String] else { return nil }
+      return .openPages(origins)
     case "machine_list":
       let machines = (obj["machines"] as? [[String: Any]] ?? []).compactMap { $0["machineId"] as? String }
       return .machineList(machines)

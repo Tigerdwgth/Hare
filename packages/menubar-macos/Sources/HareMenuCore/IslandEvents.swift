@@ -24,7 +24,7 @@ struct IslandEventDetector: Equatable, Sendable {
   /// sessions 是这条消息处理完之后我的全部会话
   mutating func observe(_ message: RelayMessage, sessions: [TrackedSession]) -> [IslandEvent] {
     switch message {
-    case .whoami(let name, _, _):
+    case .whoami(let name, _, _, _):
       if name != username { seen = [] }
       username = name
       reported = []

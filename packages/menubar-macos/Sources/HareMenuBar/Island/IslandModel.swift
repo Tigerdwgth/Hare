@@ -15,7 +15,7 @@ struct IslandActions {
   var quit: () -> Void
   var showLamp: (Bool) -> Void
   /// 最前面的窗口就是 Hare 页面：人正看着，不必再展开
-  var isHarePageInFront: () async -> Bool
+  var isHarePageInFront: () -> Bool
 }
 
 /// 界面上能做的事，交给 IslandController 处理。

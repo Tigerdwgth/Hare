@@ -9,6 +9,15 @@ final class RelayMessagesTests: XCTestCase {
                    .whoami(username: "admin", role: "admin", publicHttpsOrigin: nil))
     XCTAssertEqual(RelayMessage.decode(#"{"type":"whoami","username":"admin","role":"admin","publicHttpsOrigin":"https://relay.example.com"}"#),
                    .whoami(username: "admin", role: "admin", publicHttpsOrigin: "https://relay.example.com"))
+    XCTAssertEqual(RelayMessage.decode(#"{"type":"whoami","username":"alice","role":"admin","publicHttpsOrigin":null,"serverId":"Zm9vYmFyYmF6cXV4","entries":["http://100.64.0.10:3000","http://100.64.0.11:3000"]}"#),
+                   .whoami(username: "alice", role: "admin", publicHttpsOrigin: nil, entries: ["http://100.64.0.10:3000", "http://100.64.0.11:3000"]))
+  }
+
+  func testOpenPages() {
+    XCTAssertEqual(RelayMessage.decode(#"{"type":"open_pages","origins":["https://workbox.example.ts.net:3443","http://localhost:3000"]}"#),
+                   .openPages(["https://workbox.example.ts.net:3443", "http://localhost:3000"]))
+    XCTAssertEqual(RelayMessage.decode(#"{"type":"open_pages","origins":[]}"#), .openPages([]))
+    XCTAssertNil(RelayMessage.decode(#"{"type":"open_pages"}"#))
   }
 
   func testMachineList() {
