@@ -12,7 +12,8 @@
 //   面板量好尺寸后用 open(send, { upgradeOnly: true }) 再试一次直连。试成了带订阅号重新打开，
 //   试不成什么也不发（不会多一次经 relay 的重开、整屏重放）。
 //   开发机重启后直连端口会变，标签页又常常一开好几天：不升回去的话，掉过一次的终端会一直绕 relay。
-//   面板重新可见、直连地址变了（kick）时立刻试一次。
+//   面板重新可见、直连地址变了（kick）、网络恢复、页面回到前台时立刻试一次。
+//   打开时跳过上次没连上的地址（不等超时），只有这里的重试还会去试它。
 // relay 上的输出订阅由面板自己一直挂着：直连期间 relay 不转这个会话的输出，两边不会重复。
 
 import { expectReply, LARGE_SEND_BYTES, replyArrived, type CheckOutcome, type Settle } from './awaited-replies';
@@ -102,6 +103,12 @@ export function createTerminalTransport(o: TerminalTransportOptions): TerminalTr
   function stopRetry() {
     if (retryTimer) clearTimer(retryTimer);
     retryTimer = null;
+    window.removeEventListener('online', wake);
+    document.removeEventListener('visibilitychange', wake);
+  }
+
+  function wake() {
+    if (visible && document.visibilityState !== 'hidden') kick();
   }
 
   function scheduleRetry(delay = RETRY_DELAYS_MS[Math.min(retryStep, RETRY_DELAYS_MS.length - 1)]) {
@@ -114,6 +121,8 @@ export function createTerminalTransport(o: TerminalTransportOptions): TerminalTr
       scheduleRetry();
       o.retryDirect?.();
     }, delay);
+    window.addEventListener('online', wake);
+    document.addEventListener('visibilitychange', wake);
   }
 
   function drop() {
@@ -176,7 +185,7 @@ export function createTerminalTransport(o: TerminalTransportOptions): TerminalTr
         finish(null);
         return true;
       }
-      openDirectSession({ relayWs: ws, machineId: o.machineId, sessionId: o.sessionId, urls })
+      openDirectSession({ relayWs: ws, machineId: o.machineId, sessionId: o.sessionId, urls, retrying: upgradeOnly })
         .then(finish, () => finish(null));
       return true;
     },

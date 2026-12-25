@@ -10,6 +10,7 @@ import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
 import { BUSY_TIMEOUT_MS } from '../src/awaited-replies';
 import { openDirectSession, usableDirectUrls, resetDirectLinks } from '../src/direct-terminal';
 import { directUrlsOf } from '../src/direct-urls';
+import { clearSignedInState } from '../src/machine-prefs';
 import { createTerminalTransport, RETRY_DELAYS_MS } from '../src/terminal-transport';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -75,7 +76,7 @@ function fakeDaemon({ accept = true, reachable = true, pong = false } = {}) {
   return { sockets, createSocket };
 }
 
-beforeEach(() => resetDirectLinks());
+beforeEach(() => { resetDirectLinks(); localStorage.clear(); });
 
 describe('direct-terminal.ts', () => {
   test('地址筛选：https 页面只用 wss；machine_list 里没有 direct 就是 undefined', () => {
@@ -108,18 +109,73 @@ describe('direct-terminal.ts', () => {
     expect(await openDirectSession({ ...base, relayWs: fakeRelay() as unknown as WebSocket, createSocket: rejecting.createSocket })).toBeNull();
   });
 
-  test('连不上的地址记一分钟：这期间不再要票、直接走 relay', async () => {
-    let now = 1_000;
-    const relay = fakeRelay();
-    const daemon = fakeDaemon({ reachable: false });
-    const opts = { relayWs: relay as unknown as WebSocket, machineId: 'workbox', sessionId: 'build', urls: [URL_A], pageProtocol: 'http:', createSocket: daemon.createSocket, now: () => now };
-    expect(await openDirectSession(opts)).toBeNull();
-    const asked = relay.sent.length;
-    expect(await openDirectSession(opts)).toBeNull();
-    expect(relay.sent.length).toBe(asked);
-    now += 61_000;
-    await openDirectSession(opts);
-    expect(relay.sent.length).toBe(asked + 1);
+  describe('连不上的地址', () => {
+    const base = { machineId: 'workbox', sessionId: 'build', urls: [URL_A], pageProtocol: 'http:' };
+    const tickets = (relay: FakeSocket) => relay.sent.filter(m => m.type === 'direct_ticket').length;
+    async function fail(url = URL_A) {
+      const relay = fakeRelay();
+      expect(await openDirectSession({ ...base, urls: [url], relayWs: relay as unknown as WebSocket, createSocket: fakeDaemon({ reachable: false }).createSocket })).toBeNull();
+      return relay;
+    }
+    const reopen = (open = openDirectSession, relay = fakeRelay(), options = {}) =>
+      open({ ...base, relayWs: relay as unknown as WebSocket, createSocket: fakeDaemon().createSocket, ...options }).then(session => [tickets(relay), session?.subId]);
+
+    test('之后打开终端都跳过它：不要票、不等，刷新页面之后也一样', async () => {
+      expect(tickets(await fail())).toBe(1);
+      expect(await reopen()).toEqual([0, undefined]);
+      vi.resetModules();   // 新的页面
+      expect(await reopen((await import('../src/direct-terminal')).openDirectSession)).toEqual([0, undefined]);
+    });
+
+    test('后台重试照样试它，试成之后打开终端又直接走它', async () => {
+      await fail();
+      expect(await reopen(openDirectSession, fakeRelay(), { retrying: true })).toEqual([1, 'sub-1']);
+      expect(await reopen()).toEqual([1, 'sub-1']);
+    });
+
+    test('接受连接却不回话的也跳过；票被拒的不算', async () => {
+      vi.useFakeTimers();
+      const silent = openDirectSession({ ...base, relayWs: fakeRelay() as unknown as WebSocket, createSocket: url => { const s = new FakeSocket(url); queueMicrotask(() => s.open()); return s as unknown as WebSocket; } });
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await silent).toBeNull();
+      vi.useRealTimers();
+      expect(await reopen()).toEqual([0, undefined]);
+      const other = 'ws://100.64.0.7:52000/';
+      expect(await reopen(openDirectSession, fakeRelay(), { urls: [other], createSocket: fakeDaemon({ accept: false }).createSocket })).toEqual([1, undefined]);
+      resetDirectLinks();   // 不复用刚才那条连接
+      expect(await reopen(openDirectSession, fakeRelay(), { urls: [other] })).toEqual([1, 'sub-1']);
+    });
+
+    test('还有别的地址时直接用那个', async () => {
+      await fail();
+      const daemon = fakeDaemon(), other = 'ws://100.64.0.7:52000/';
+      expect(await reopen(openDirectSession, fakeRelay(), { urls: [URL_A, other], createSocket: daemon.createSocket })).toEqual([1, 'sub-1']);
+      expect(daemon.sockets.map(s => s.url)).toEqual([other]);
+    });
+
+    test('浏览器自己断网时连不上，不怪这个地址', async () => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      await fail();
+      vi.restoreAllMocks();
+      expect(await reopen()).toEqual([1, 'sub-1']);
+    });
+
+    test('退出登录就忘掉；只留最近二十个（每次重启都换端口，不能一直攒着）', async () => {
+      await fail();
+      clearSignedInState();
+      expect(await reopen()).toEqual([1, 'sub-1']);
+      await fail('ws://100.64.0.7:1/');
+      for (let port = 2; port <= 21; port++) await fail(`ws://100.64.0.7:${port}/`);
+      expect(await reopen(openDirectSession, fakeRelay(), { urls: ['ws://100.64.0.7:1/'] })).toEqual([1, 'sub-1']);
+      expect(await reopen(openDirectSession, fakeRelay(), { urls: ['ws://100.64.0.7:21/'] })).toEqual([0, undefined]);
+    });
+
+    test('浏览器存储满了：照常经 relay 打开', async () => {
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+      await fail();
+      vi.restoreAllMocks();
+      expect(await reopen()).toEqual([1, 'sub-1']);
+    });
   });
 
   test('开发机收回订阅（direct_closed）或连接断了：onClosed 各触发一次；主动 close 不触发、发 unsubscribe', async () => {
@@ -355,6 +411,44 @@ describe('terminal-transport.ts：掉回 relay 之后自己升回直连', () => 
     t.kick();
     await vi.advanceTimersByTimeAsync(0);
     expect(sent).toEqual([{}, { direct: 'sub-1' }]);
+    vi.unstubAllGlobals();
+  });
+
+  test.each([
+    ['网络恢复', () => window.dispatchEvent(new Event('online'))],
+    ['页面回到前台', () => document.dispatchEvent(new Event('visibilitychange'))],
+  ])('%s：连不上过的地址在后台马上试一次，试成就升上去；没在看的面板不试', async (_name, happen) => {
+    vi.useFakeTimers();
+    const relay = fakeRelay();
+    let d = fakeDaemon({ reachable: false });
+    const { t, sent, send } = transportOn(relay, { ...d, createSocket: url => d.createSocket(url) }, () => [URL_A]);
+    t.open(send);
+    await vi.advanceTimersByTimeAsync(0);
+    t.reset();
+    t.open(send);
+    expect(sent).toEqual([{}]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual([{}, {}]);
+    d = fakeDaemon({ pong: true });
+    t.setVisible(false);
+    happen();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(d.sockets).toHaveLength(0);
+    t.setVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.at(-1)).toEqual({ direct: 'sub-1' });
+    d.sockets[0].close();
+    expect(sent.at(-1)).toEqual({});
+    happen();
+    expect(sent.at(-1)).toEqual({});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.at(-1)).toEqual({ direct: 'sub-1' });
+    // 走着直连，或者面板已经收了：不再试
+    happen();
+    t.reset();
+    happen();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(d.sockets).toHaveLength(2);
     vi.unstubAllGlobals();
   });
 
