@@ -135,4 +135,18 @@ final class ShareTests: XCTestCase {
     app.model.forgetEverything()
     XCTAssertEqual(inbox.unfinished(), [])
   }
+
+  /// The system starts the app with the link and then tells it that it is in front.
+  func testALinkThatStartsTheAppIsNotCoveredByAnOldShare() async throws {
+    let app = try await LiveApp.signedIn()
+    _ = try await inbox.add([NSItemProvider(object: "hello" as NSString)])
+    app.model.start(from: nil)
+    app.model.take(try XCTUnwrap(URL(string: "hare://add?url=\(app.relay.entryOrigin)")))
+    XCTAssertFalse(app.model.resume())
+    XCTAssertEqual(app.model.screen, .add)
+    XCTAssertEqual(app.model.adding.address, app.relay.entryOrigin)
+    app.model.leaveAdding()
+    try await app.waitInPage(for: "the question about the share", Self.choice)
+    app.model.forgetEverything()
+  }
 }

@@ -48,7 +48,10 @@ final class AppModel {
       screen = saved.screen
       adding.type(saved.address)
     }
-    let hasShares = shares?.unfinished().isEmpty == false && servers.book.lastServer != nil
+    let waiting = shares?.unfinished() ?? []
+    // The page opened here asks about them, so `resume` need not bring it to the front again, over a link for example.
+    shownShares.formUnion(waiting.map(\.id))
+    let hasShares = !waiting.isEmpty && servers.book.lastServer != nil
     if screen != .page, !hasShares { return }
     if let server = servers.book.lastServer {
       open(server, at: server.current, session: saved?.server == server.id ? saved?.session : nil)
