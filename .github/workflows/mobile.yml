@@ -165,7 +165,7 @@ jobs:
 
       # 单元测试没过也跑：一轮要一个多小时，两边的问题一次看全。
       # 只有测试工具自己超时才再来一次：模拟器的辅助功能服务一分钟内没起来（一个测试都还没开始），
-      # 或者没过的全是「读界面超时」，机器忙的时候会这样。别的失败不重来。
+      # 或者没过的全是「读界面超时」「被测的 app 半分钟没空应答」，机器忙的时候会这样（负载到过 395）。别的失败不重来。
       # 深色只再跑一遍服务器列表：网页有自己的主题，跟手机设置走的只有 app 自己的界面
       - name: 界面测试（模拟器）
         if: ${{ !cancelled() && steps.unit.conclusion != 'skipped' }}
@@ -174,6 +174,7 @@ jobs:
         run: |
           set -o pipefail
           export TEST_RUNNER_HARE_E2E="$(cat "$RUNNER_TEMP/e2e.json")"
+          busy='Timed out while evaluating UI query|process main thread busy for'
           ui_tests() {
             for attempt in 1 2; do
               xcodebuild test-without-building -project Hare.xcodeproj -scheme Hare -only-testing:"$2" \
@@ -181,8 +182,8 @@ jobs:
                 -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/results/$1-$attempt.xcresult" \
                 | tee "$RUNNER_TEMP/ui.log" && return
               grep -q 'Timed out waiting for AX loaded notification' "$RUNNER_TEMP/ui.log" && continue
-              grep -q 'Timed out while evaluating UI query' "$RUNNER_TEMP/ui.log" || return 1
-              ! grep 'error: -\[' "$RUNNER_TEMP/ui.log" | grep -v 'Timed out while evaluating UI query' || return 1
+              grep -qE "$busy" "$RUNNER_TEMP/ui.log" || return 1
+              ! grep 'error: -\[' "$RUNNER_TEMP/ui.log" | grep -vE "$busy" || return 1
             done
             return 1
           }
