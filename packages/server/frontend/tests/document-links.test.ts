@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { feishuDocumentUrl } from '../src/feishu-embed';
+import { feishuDocumentUrl } from '../src/feishu-link';
 
 test('panel links keep Feishu document queries and anchors and leave other sites to the browser', () => {
   const wiki = 'https://workbox.feishu.cn/wiki/ReleaseNotes?fromScene=spaceOverview#overview';

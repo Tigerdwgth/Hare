@@ -7,7 +7,8 @@ import { useTheme } from './theme';
 import { FeishuError, feishuErrorMessage } from './FeishuSync';
 import type { FeishuProject, FeishuState, Failure } from './feishu';
 import { connectFeishu, feishuRequest, failureOf } from './feishu-client';
-import { feishuDocumentUrl, loadDocComponent, componentFailure, embedUnavailableCode, projectHttpsUrl, type ComponentAuth, type DocComponent } from './feishu-embed';
+import { feishuDocumentUrl } from './feishu-link';
+import { loadDocComponent, componentFailure, embedUnavailableCode, projectHttpsUrl, type ComponentAuth, type DocComponent } from './feishu-embed';
 export default function FeishuEmbed({ project, session, hideHeader, account, url, name, token, onBack, actions, historyControls, onDocumentLink }: { project?: FeishuProject; session?: {machineId: string; sessionId: string}; hideHeader?: boolean; account?: FeishuState | null; url: string; name: string; token: string; onBack: () => void; actions?: ReactNode; historyControls?: ReactNode; onDocumentLink?: (url: string) => void }) {
   const t = useT(), T = useTheme(), mount = useRef<HTMLDivElement>(null);
   const docs = useContext(Docs);

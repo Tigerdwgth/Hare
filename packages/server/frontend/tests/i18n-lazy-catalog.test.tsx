@@ -106,7 +106,8 @@ describe('设置里换语言，词条比写账号慢', () => {
       const token = await relay.tokenOf('alice');
       await relay.request('PATCH', '/api/profile', { token, body: JSON.stringify({ language: 'zh-CN' }) });
       const initial = (await relay.request('GET', '/api/me', { token })).body as Profile;
-      const { AccountLanguageSync, LanguageSetting } = await import('../src/LanguagePicker');
+      const { LanguageSetting } = await import('../src/LanguagePicker');
+      const { AccountLanguageSync } = await import('../src/account-language-sync');
       function Settings() {
         const [profile, setProfile] = useState<Profile>(initial);
         return <><AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} /><LanguageSetting token={token} profile={profile} onProfileSaved={setProfile} /></>;
