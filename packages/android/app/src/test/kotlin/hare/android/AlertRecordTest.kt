@@ -18,6 +18,7 @@ class AlertRecordTest {
     private fun done(at: Long, session: SessionRef = notes) = PendingItem(session, PendingKind.DONE, at, "title", "body")
 
     private var changed = false
+    private var shows = false
 
     /** The next list, a minute later unless said otherwise. Returns what is shown, with a `~` in front of quiet ones and brackets around those only the summary shows. */
     private fun list(
@@ -27,6 +28,7 @@ class AlertRecordTest {
         val outcome = record.next(items.toList(), now, sameConnection, viewed, room, blocked)
         record = outcome.record
         changed = outcome.changed
+        shows = outcome.shows
         return outcome.posts.map { post ->
             val name = post.item.session.sessionId + " " + post.item.kind.wire
             (if (post.quiet) "~" else "") + if (post.own) name else "($name)"
@@ -51,6 +53,20 @@ class AlertRecordTest {
         record = Json.decodeFromString(Json.encodeToString(record))
         assertEquals(none, list(permission(5), sameConnection = false))
         assertEquals("another one of the same kind", listOf("notes permission"), list(permission(6)))
+    }
+
+    @Test
+    fun onlyWhatShowsSomethingHasToWaitForAndroid() {
+        list()
+        assertFalse("nothing waits", shows)
+        list(permission(5), ask(6, build))
+        assertTrue(shows)
+        list(permission(5), ask(6, build))
+        assertFalse("the same again", shows)
+        list(permission(5))
+        assertTrue("the summary names one less", shows)
+        list()
+        assertFalse("all are taken away", shows)
     }
 
     @Test

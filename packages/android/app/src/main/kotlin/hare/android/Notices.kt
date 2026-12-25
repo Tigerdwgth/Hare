@@ -4,19 +4,20 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.net.toUri
-import kotlinx.coroutines.sync.Mutex
 
 /** Everything Hare shows in the notification shade. Its texts name sessions and machines, never what is said in them. */
 class Notices(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
-    /** Whoever calls [show] holds it, and lets go when Android has caught up. */
-    val turn = Mutex()
+    private val shade = Shade(context)
 
     enum class Channel(val id: String, @param:StringRes val label: Int, val importance: Int) {
         PERMISSION("permission", R.string.channel_permission, NotificationManager.IMPORTANCE_HIGH),
@@ -48,40 +49,44 @@ class Notices(private val context: Context) {
     private fun audible(kind: PendingKind) =
         settings(kind)?.let { it.importance >= NotificationManager.IMPORTANCE_DEFAULT && (it.sound != null || it.shouldVibrate()) } == true
 
+    /** Runs [work], which may [show] something, when no other server is at it; returns when the shade is as it should be. */
+    suspend fun inTurn(work: suspend () -> Unit) = shade.inTurn(work)
+
+    /** Returns when [show] can change notifications without losing time. */
+    suspend fun ready() = shade.ready()
+
     /**
      * Brings the shade in line with a server's list and what [outcome] says about it. Several new items make one sound
-     * together, which then comes from the summary of their group. Returns how many notifications
-     * are new or changed.
+     * together, which then comes from the summary of their group. Only [inTurn].
      */
-    fun show(server: Server, items: List<PendingItem>, outcome: AlertRecord.Outcome): Int {
+    suspend fun show(server: Server, items: List<PendingItem>, outcome: AlertRecord.Outcome) {
         val listed = items.associateBy { it.key }.filterKeys { outcome.record.seen[it]?.shown == true }
-        val gone = shown(server.id).filter { outcome.record.seen[it]?.posted != true }
-        for (key in gone) manager.cancel(tag(server.id, key), ID_SESSION)
+        val before = shown(server.id)
+        for (key in before.filter { outcome.record.seen[it]?.posted != true }) shade.cancel(tag(server.id, key), ID_SESSION)
+        if (listed.isEmpty()) shade.cancel(server.id, ID_SUMMARY)
+        if (!outcome.shows) return
 
         val sound = Sound.of(outcome.posts, ::audible)
         val together = sound?.takeIf { it.alone == null }
-        // Before the others: from an app that has just posted many, Android drops a change of one it already shows.
-        when {
-            listed.isEmpty() -> manager.cancel(server.id, ID_SUMMARY)
-            outcome.posts.isNotEmpty() || outcome.changed ->
-                manager.notify(server.id, ID_SUMMARY, summary(server, listed.values, together?.kind ?: listed.values.minOf { it.kind }, silent = together == null))
-        }
-        val posts = outcome.posts.filter { it.own }
-        for ((item) in posts) manager.notify(tag(server.id, item.key), ID_SESSION, session(server, item, silent = item != sound?.alone))
-        return posts.size + if (outcome.posts.isNotEmpty() || outcome.changed) 1 else 0
+        // Every change of a notification that is up has to wait for the one before, new ones do not. So the one that sounds
+        // comes first if it is a change, and otherwise the summary, which mostly is one.
+        val (first, others) = outcome.posts.filter { it.own }.partition { it.item == sound?.alone && it.item.key in before }
+        for ((item) in first) shade.post(tag(server.id, item.key), ID_SESSION, session(server, item, silent = false))
+        shade.post(server.id, ID_SUMMARY, summary(server, listed.values, together?.kind ?: listed.values.minOf { it.kind }, silent = together == null))
+        for ((item) in others) shade.post(tag(server.id, item.key), ID_SESSION, session(server, item, silent = item != sound?.alone))
     }
 
     /** Takes away all notifications about sessions of this server. */
     fun clear(server: String) {
-        for (key in shown(server)) manager.cancel(tag(server, key), ID_SESSION)
-        manager.cancel(server, ID_SUMMARY)
+        for (key in shown(server)) shade.cancel(tag(server, key), ID_SESSION)
+        shade.cancel(server, ID_SUMMARY)
     }
 
     private fun tag(server: String, key: String) = "$server $key"
 
     /** The keys of the items of this server that are in the shade. */
     fun shown(server: String): Set<String> =
-        manager.activeNotifications.filter { it.id == ID_SESSION && it.tag.orEmpty().startsWith("$server ") }.mapTo(mutableSetOf()) { it.tag.removePrefix("$server ") }
+        shade.active.filter { it.id == ID_SESSION && it.tag.orEmpty().startsWith("$server ") }.mapTo(mutableSetOf()) { it.tag.removePrefix("$server ") }
 
     private fun session(server: Server, item: PendingItem, silent: Boolean): Notification = builder(Channel.of(item.kind))
         .setContentTitle(item.title)
@@ -116,27 +121,32 @@ class Notices(private val context: Context) {
     }
 
     /** It sounds like the most urgent kind, which is what the user wants to try. */
-    fun showTest(message: NotifyMessage.Test) = manager.notify(
-        ID_TEST,
-        builder(Channel.PERMISSION).setContentTitle(message.title).setContentText(message.body).setAutoCancel(true).setContentIntent(openSettings()).build(),
-    )
+    suspend fun showTest(message: NotifyMessage.Test) = shade.inTurn {
+        shade.post(
+            null,
+            ID_TEST,
+            builder(Channel.PERMISSION).setContentTitle(message.title).setContentText(message.body).setAutoCancel(true).setContentIntent(openSettings()).build(),
+        )
+    }
 
     /** The relay no longer takes the sign-in, so nothing arrives until the user signs in again. */
-    fun askToSignIn(server: Server) = manager.notify(
-        server.id,
-        ID_SIGN_IN,
-        builder(Channel.CONNECTION)
-            .setContentTitle(context.getString(R.string.notice_sign_in, server.name))
-            .setContentText(context.getString(R.string.notice_sign_in_hint))
-            .setAutoCancel(true)
-            .setContentIntent(open(OpenLink(server.id, session = null)))
-            .build(),
-    )
+    suspend fun askToSignIn(server: Server) = shade.inTurn {
+        shade.post(
+            server.id,
+            ID_SIGN_IN,
+            builder(Channel.CONNECTION)
+                .setContentTitle(context.getString(R.string.notice_sign_in, server.name))
+                .setContentText(context.getString(R.string.notice_sign_in_hint))
+                .setAutoCancel(true)
+                .setContentIntent(open(OpenLink(server.id, session = null)))
+                .build(),
+        )
+    }
 
-    fun signedInAgain(server: String) = manager.cancel(server, ID_SIGN_IN)
+    fun signedInAgain(server: String) = shade.cancel(server, ID_SIGN_IN)
 
     /** The lasting notification every foreground service needs. [states] holds the names of the servers. */
-    fun service(states: List<Pair<String, LinkState>>): Notification {
+    private fun service(states: List<Pair<String, LinkState>>): Notification {
         val lines = states.map { (name, state) -> context.getString(R.string.link_line, name, context.getString(state.label)) }
         return builder(Channel.CONNECTION)
             .setContentTitle(context.getString(R.string.notice_service))
@@ -149,9 +159,15 @@ class Notices(private val context: Context) {
             .build()
     }
 
-    fun showService(service: Notification) = manager.notify(ID_SERVICE, service)
+    /** At once: Android does not wait for it. */
+    fun startForeground(service: Service, states: List<Pair<String, LinkState>>) {
+        ServiceCompat.startForeground(service, ID_SERVICE, service(states), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        shade.posted()
+    }
 
-    fun removeService() = manager.cancel(ID_SERVICE)
+    suspend fun showService(states: List<Pair<String, LinkState>>) = shade.whenQuiet { shade.post(null, ID_SERVICE, service(states)) }
+
+    fun removeService() = shade.cancel(null, ID_SERVICE)
 
     private fun builder(channel: Channel) = NotificationCompat.Builder(context, channel.id)
         .setSmallIcon(R.drawable.ic_notification)

@@ -12,6 +12,7 @@ import android.provider.Settings
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -195,7 +196,10 @@ class NotificationServiceTest {
         device.openNotification()
         waitFor("it to go") {
             // Again when the shade was still opening.
-            device.wait(Until.findObject(By.textStartsWith("build ")), 1000)?.visibleCenter?.let { flick(device.displayWidth / 10, device.displayWidth * 9 / 10, it.y) }
+            val row = device.wait(Until.findObject(By.textStartsWith("build ")), 1000)
+            // The shade may draw the row anew between finding it and asking where it is.
+            val at = try { row?.visibleCenter } catch (_: StaleObjectException) { null }
+            at?.let { flick(device.displayWidth / 10, device.displayWidth * 9 / 10, it.y) }
             Thread.sleep(1000)
             notice(build, PendingKind.PERMISSION) == null
         }

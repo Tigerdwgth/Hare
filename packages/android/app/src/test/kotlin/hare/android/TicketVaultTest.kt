@@ -22,6 +22,7 @@ import java.io.IOException
 import java.security.InvalidKeyException
 import java.security.ProviderException
 import java.security.UnrecoverableKeyException
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
@@ -103,7 +104,7 @@ class TicketVaultTest {
 
     @Test
     fun whoWatchesSeesEveryChange() = runBlocking {
-        val seen = mutableListOf<String?>()
+        val seen = CopyOnWriteArrayList<String?>()   // the store tells of a change from its own thread
         val watching = launch(Dispatchers.Unconfined) { vault.watch("a").collect { seen += it?.token } }
         suspend fun see(vararg tokens: String?) = withTimeout(10_000) { while (seen != tokens.toList()) delay(10) }
         see(null)
