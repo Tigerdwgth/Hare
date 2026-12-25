@@ -442,6 +442,18 @@ describe('框里有字时是编辑，不是透传', () => {
     expect(sent).toEqual([]);
   });
 
+  test('Shift+Tab 空框、有字都发给程序，框里的字和光标不动；断线时、打拼音时不发', () => {
+    const { input } = render();
+    key(input, 'Tab', { shiftKey: true });
+    type(input, '写到一半', 2);
+    key(input, 'Tab', { shiftKey: true });
+    expect([sent, input.value, input.selectionStart]).toEqual([['\x1b[Z', '\x1b[Z'], '写到一半', 2]);
+    key(input, 'Tab', { shiftKey: true, isComposing: true });
+    render({ offline: true });
+    key(input, 'Tab', { shiftKey: true });
+    expect([sent.length, input.value]).toEqual([2, '写到一半']);
+  });
+
   test('Tab 在框里是插入制表符，不是补全', () => {
     const { input } = render();
     input.value = 'a';

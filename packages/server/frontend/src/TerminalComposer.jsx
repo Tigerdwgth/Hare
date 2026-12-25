@@ -34,6 +34,7 @@ import { useCommittedCallback } from './useCommittedCallback';
 // ── 空框时的后门 ──
 // 框里有字 = 在编辑，退格/方向/删除走浏览器默认，Tab 插制表符；
 // 框为空 = 这些键原样透传给终端（TUI 里要靠它们操作，否则打开 composer 就等于没法操作终端了）。
+// Shift+Tab 不管框里有没有字都透传（Claude Code 用它切换模式），框里的字不动。
 //
 // ── 删最后一个拼音字母，不能连带多删一个字 ──
 // macOS 的 Chrome 在「输入法删空了待选文字、又把这次退格交回给应用」时，同一次按键会派发两个
@@ -387,6 +388,12 @@ const TerminalComposer = forwardRef(function TerminalComposer({
       if (composingRef.current || e.nativeEvent.isComposing) return;   // 输入法自己用 Esc 取消候选
       e.preventDefault();
       onSendText('\x1b');
+      return;
+    }
+    if (e.key === 'Tab' && e.shiftKey) {
+      if (composing || offline) return;
+      e.preventDefault();
+      onSendText('\x1b[Z');
       return;
     }
     const el = inputRef.current;
