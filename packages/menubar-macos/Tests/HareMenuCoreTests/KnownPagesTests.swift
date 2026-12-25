@@ -9,7 +9,7 @@ final class KnownPagesTests: XCTestCase {
   private let tailnet = "http://100.64.0.10:3000"
   private let relay = "https://relay.example.com"
 
-  private func pages(_ saved: KnownPages.Saved? = nil, username: String = "alice") throws -> KnownPages {
+  private func pages(_ saved: KnownPages.Saved? = nil, username: String? = "alice") throws -> KnownPages {
     try KnownPages(config: .defaults, username: username, saved: saved)
   }
 
@@ -64,6 +64,8 @@ final class KnownPagesTests: XCTestCase {
 
     XCTAssertEqual(try pages(store.load()).all, [tailnet, workbox, server])
     XCTAssertEqual(try pages(store.load(), username: "bob").all, [server])
+    XCTAssertEqual(try pages(store.load(), username: nil).all, [tailnet, workbox, server], "还没登录：沿用上次的")
+    XCTAssertEqual(try pages(username: nil).all, [server])
     XCTAssertNil(KnownPagesStore(serverURL: "http://127.0.0.1:3001/", defaults: defaults).load(), "每个 serverURL 各记各的")
     // relay 说是另一个人：之前记的也丢掉
     var other = try pages(store.load())

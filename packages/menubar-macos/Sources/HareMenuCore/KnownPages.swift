@@ -25,10 +25,11 @@ public struct KnownPages: Equatable, Sendable {
   private var entries: [String] = []
   private let server: String
 
-  public init(config: MenuBarConfig, username: String, saved: Saved?) throws {
+  /// username 为 nil = 还没登录，沿用上次那个账号的
+  public init(config: MenuBarConfig, username: String?, saved: Saved?) throws {
     guard let origin = Self.origin(of: config.serverURL) else { throw ConfigError.badServerURL(config.serverURL) }
     server = origin
-    self.saved = saved.flatMap { $0.username == username ? $0 : nil } ?? Saved(username: username)
+    self.saved = saved.flatMap { username == nil || $0.username == username ? $0 : nil } ?? Saved(username: username ?? "")
   }
 
   /// 地址 → 来源，与浏览器的 `URL.origin` 写法一致；不是 http(s) 地址返回 nil

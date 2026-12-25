@@ -45,6 +45,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startConnection(auth, config: loaded)
       } else {
         promptLogin(for: loaded)
+        try pages.start(config: loaded, username: nil)   // 没登录也能打开面板
       }
     } catch {
       showProblem(error.localizedDescription, server: config.serverURL)

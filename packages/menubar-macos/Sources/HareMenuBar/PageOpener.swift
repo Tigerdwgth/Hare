@@ -30,18 +30,18 @@ final class PageOpener {
     tabs = BrowserTabs(log: log)
   }
 
-  /// 登录或换了配置：读这个账号以前见过的网址
-  func start(config: MenuBarConfig, username: String) throws {
+  /// 启动、登录或换了配置：读这个账号以前见过的网址；还没登录时 username 为 nil
+  func start(config: MenuBarConfig, username: String?) throws {
     self.config = config
     known = try KnownPages(config: config, username: username, saved: KnownPagesStore(serverURL: config.serverURL).load())
   }
 
   /// 处理一条 relay 消息。开着的页面变了，就悄悄看一眼哪个是开在这台 Mac 上的（没给过权限的浏览器不看，也不弹询问）
   func apply(_ message: RelayMessage) {
-    update { known in
-      guard known.apply(message), let open = known.openNow, let tab = tabs.find(open).first else { return }
-      known.foundHere(tab.origin)
-    }
+    var pagesChanged = false
+    update { pagesChanged = $0.apply(message) }
+    guard pagesChanged, let open = known?.openNow, let tab = tabs.find(open).first else { return }
+    update { $0.foundHere(tab.origin) }
   }
 
   private func update(_ change: (inout KnownPages) -> Void) {
