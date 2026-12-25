@@ -114,26 +114,24 @@ final class OwnershipAndConfigTests: XCTestCase {
                    "http://127.0.0.1:3000/?open=gpu.ts.net%3A%3Aa%2Bb%20%E8%AE%BA%E6%96%87")
   }
 
-  func testBrowserOpensHttpsOriginWhileConnectionKeepsServerURL() throws {
-    let cfg = MenuBarConfig.defaults
-    var tracker = SessionTracker(config: cfg)
-    XCTAssertEqual(cfg.forBrowser(publicHttpsOrigin: tracker.publicHttpsOrigin), cfg)
-    tracker.apply(try XCTUnwrap(RelayMessage.decode(
-      #"{"type":"whoami","username":"alice","role":"user","publicHttpsOrigin":"https://relay.example.com"}"#)))
-    let browser = cfg.forBrowser(publicHttpsOrigin: tracker.publicHttpsOrigin)
+  func testBrowserOpensAnotherEntryWhileConnectionKeepsServerURL() throws {
+    var cfg = MenuBarConfig.defaults
+    cfg.serverURL = "http://127.0.0.1:3000/m"
+    XCTAssertEqual(cfg.forBrowser(origin: "http://127.0.0.1:3000"), cfg, "自己的入口：路径也留着")
+    let browser = cfg.forBrowser(origin: "https://relay.example.com")
     XCTAssertEqual(try browser.openSessionURL(machineId: "workbox", sessionId: "Hare").absoluteString,
                    "https://relay.example.com/?open=workbox%3A%3AHare")
-    XCTAssertEqual(try browser.dashboardTabPrefix(), "https://relay.example.com/")
-    XCTAssertEqual(try cfg.relayWebSocketURL(token: "t").absoluteString, "ws://127.0.0.1:3000/ws?token=t&ownOnly=1")
+    XCTAssertEqual(try browser.dashboardURL().absoluteString, "https://relay.example.com/")
+    XCTAssertEqual(try cfg.machinesPanelURL().absoluteString, "http://127.0.0.1:3000/?panel=machines")
   }
 
   func testURLs() throws {
     let cfg = MenuBarConfig.defaults
     XCTAssertEqual(try cfg.relayWebSocketURL(token: "a.b-c_d").absoluteString,
-                   "ws://127.0.0.1:3000/ws?token=a.b-c_d&ownOnly=1")
+                   "ws://127.0.0.1:3000/ws?token=a.b-c_d&ownOnly=1&capability=own-pages/1")
     XCTAssertEqual(try cfg.apiURL("/api/login").absoluteString, "http://127.0.0.1:3000/api/login")
     var tls = cfg
     tls.serverURL = "https://dash.example.test/"
-    XCTAssertEqual(try tls.relayWebSocketURL(token: "t").absoluteString, "wss://dash.example.test/ws?token=t&ownOnly=1")
+    XCTAssertEqual(try tls.relayWebSocketURL(token: "t").absoluteString, "wss://dash.example.test/ws?token=t&ownOnly=1&capability=own-pages/1")
   }
 }

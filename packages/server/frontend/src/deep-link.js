@@ -51,6 +51,31 @@ export function urlWithoutOpenParam(href) {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
+/** hash 里的 open 搬到查询参数里，盖过原来的；hash 里没有就返回 null */
+export function urlWithOpenParamInSearch(href) {
+  const raw = new URLSearchParams(new URL(href).hash.replace(/^#/, '')).get(OPEN_PARAM);
+  if (raw === null) return null;
+  const url = new URL(urlWithoutOpenParam(href), href);
+  url.searchParams.set(OPEN_PARAM, raw);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+/**
+ * 登录页、注册页先替面板收下菜单栏改的 hash：搬到查询参数里，登录后面板照 `?open=…` 打开。
+ * 地址里不再挂着 `#open=…`，菜单栏就知道页面接住了，不会重新载入、冲掉正在填的用户名密码。
+ */
+export function useKeepOpenTarget() {
+  useEffect(() => {
+    const keep = () => {
+      const next = urlWithOpenParamInSearch(window.location.href);
+      if (next !== null) window.history.replaceState(window.history.state, '', next);
+    };
+    keep();
+    window.addEventListener('hashchange', keep);
+    return () => window.removeEventListener('hashchange', keep);
+  }, []);
+}
+
 /** 等不到会话时的提示语：机器不在线和会话不在是两件事，分开说 */
 export function deepLinkFailureMessage(target, onlineMachines) {
   const online = (onlineMachines || []).some(m => m.machineId === target.machineId);

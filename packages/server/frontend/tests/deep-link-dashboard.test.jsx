@@ -8,7 +8,9 @@ import MobileShell from '../src/mobile/MobileShell.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { DEEP_LINK_NOTICE_MS, DEEP_LINK_TIMEOUT_MS, useDeepLinkOpen } from '../src/deep-link.js';
 import { MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY } from '../src/machine-prefs.js';
+import { LOCALE_STORAGE_KEY, bootLocale } from '../src/i18n';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { startProfileRelay } from './support/real-profile-relay.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -165,6 +167,46 @@ describe('桌面版深链接', () => {
     await act(async () => { vi.advanceTimersByTime(DEEP_LINK_TIMEOUT_MS); });
     expect(notices()).toEqual([]);
     expect(sent('open_terminal')).toEqual([]);
+  });
+});
+
+describe('登录页收到深链接', () => {
+  test('菜单栏改 hash 时正在填表：填的字还在，地址里不挂 #open，登录后打开最后点的那个会话', async () => {
+    const relay = await startProfileRelay({ users: ['alice'], password: 'secret123' });
+    try {
+      restoreHost();
+      restoreHost = installDashboardHost({ fetchImpl: (url, init) => relay.pageFetch(url, init) });
+      localStorage.clear();
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+      bootLocale();
+      const fill = (name, value) => {
+        const input = host.querySelector(`input[name="${name}"]`);
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      window.history.replaceState(null, '', `/#open=${encodeURIComponent('mA::main')}`);
+      await act(async () => { root.render(<App />); });
+      expect(window.location.hash).toBe('');
+      await act(async () => { fill('username', 'alice'); });
+      await act(async () => {
+        window.location.hash = `open=${encodeURIComponent('mB::main')}`;
+        await sleep(50);
+      });
+      expect(window.location.hash).toBe('');
+      expect(host.querySelector('input[name="username"]').value).toBe('alice');
+
+      await act(async () => { fill('password', 'secret123'); });
+      await act(async () => { host.querySelector('form').requestSubmit(); });
+      await vi.waitFor(() => act(async () => { expect(ws()).toBeTruthy(); }), { timeout: 5000 });
+      await act(async () => { ws().open(); });
+      await feedTwoMachines();
+      await act(() => vi.dynamicImportSettled());
+      await act(async () => { await sleep(150); });
+      expect(sent('open_terminal').map(m => `${m.machineId}:${m.sessionId}`)).toEqual(['mB:main']);
+      expect(window.location.search).toBe('');
+    } finally {
+      await relay.close();
+    }
   });
 });
 
