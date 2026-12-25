@@ -58,6 +58,12 @@ test('the search finds a session by the title it shows, and still by its id', ()
   assert.deepEqual(found('claude-17'), ['new-claude-17']);
 });
 
+test('the search lists the session that did something last first', () => {
+  const sessions = [['old', 1000], ['newest', '2026-01-02T00:00:00Z'], ['quiet', undefined], ['newer', 2000]]
+    .map(([sessionId, mtime]) => ({ machineId: 'workbox', sessionId, cwd: '/w/shop', mtime }));
+  assert.deepEqual(searchSessionsAndFolders(null, sessions, 'shop').sessions.map(s => s.sessionId), ['newest', 'newer', 'old', 'quiet']);
+});
+
 test('the question before stopping names the session behind a title', () => {
   const session = { sessionId: 'new-claude-17', cwd: '/w/demo', title: 'Fix login', tool: 'claude' };
   assert.match(stopSessionPrompt('workbox', session, session.sessionId), /workbox:Fix login \(new-claude-17\)/);

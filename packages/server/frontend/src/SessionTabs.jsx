@@ -39,7 +39,6 @@ import {
   getRunningSessionTitle,
   stripSessionPrefix,
   canStopSession,
-  compareSessionActivity,
   distinctSessionTitles,
   sameNameMarks,
   sessionAddress,
@@ -857,7 +856,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
   if (query.trim()) {
     const found = searchSessionsAndFolders(projectFolders, activeSessions, query);
     const folderHits = found.folderHits;
-    const matches = found.sessions.sort(compareSessionActivity);
+    const matches = found.sessions;
     return <div ref={scrollerRef} {...attention.listEvents} className="session-scroller" style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
       {folderDraft && <DraftFolderRow parentId={folderDraft.parentId} depth={0} callbacks={callbacks} T={T} />}
       {folderHits.length > 0 && <FolderSearchResults hits={folderHits} onReveal={reveal} />}
