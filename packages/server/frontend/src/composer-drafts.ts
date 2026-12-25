@@ -45,7 +45,8 @@ function writeStored(drafts: StoredDraft[]) {
 
 /** 退出登录：没写完的话不留给下一个人 */
 export function clearStoredDrafts() {
-  for (const from of [localStorage, sessionStorage]) from.removeItem(STORED);
+  localStorage.removeItem(STORED);
+  sessionStorage.removeItem(STORED);
 }
 
 /**
@@ -70,6 +71,7 @@ export function createDraftStore() {
     return draft;
   }
   for (const stored of readStored()) add(...stored);
+  save();   // 过期的、别人的就此删掉
   return {
     of(machineId: string, sessionId: string): ComposerDraft {
       const key = sessionKey(machineId, sessionId);

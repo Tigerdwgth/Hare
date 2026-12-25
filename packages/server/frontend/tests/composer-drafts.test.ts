@@ -77,5 +77,6 @@ test('手机上的一天后作废，桌面的跟着标签页', () => {
     expect(reload()).toBe('昨天的');
     vi.setSystemTime(Date.now() + 2000);
     expect(reload()).toBe(left);
+    expect((path === '/m' ? localStorage : sessionStorage).getItem('hare:drafts')!.includes('昨天的')).toBe(left !== '');
   }
 });

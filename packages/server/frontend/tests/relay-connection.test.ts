@@ -408,3 +408,18 @@ test('after waking up the connection is in doubt until the check sent then is an
   expect(held).toEqual(['answered', 'answered']);
   expect(hold()).toBe(false);
 });
+
+test('coming back online right after a line: the answer to the line does not let a held one go', () => {
+  const s = live();
+  const { check, confirm } = outcomes(s);
+  confirm('line');
+  wake();
+  wake();
+  expect(s.probes()).toBe(2);   // one for the line, one for both wakings
+  const held: string[] = [];
+  expect(check.whenConfirmed(outcome => held.push(outcome))).toBe(true);
+  s.receive(answer);
+  expect(held).toEqual([]);
+  s.receive(answer);
+  expect(held).toEqual(['answered']);
+});

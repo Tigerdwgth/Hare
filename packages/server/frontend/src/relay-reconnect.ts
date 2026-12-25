@@ -225,7 +225,8 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
 
   function startProbe() {
     if (answer === null || socket?.readyState !== WebSocket.OPEN) return;
-    wakeCheck = probe ? checks.pending().at(-1)! : ask();
+    // 等着的若是跟在一行后面的那次查问，不算：它的回话可能在睡着、断网之前就已经在路上了
+    if (!checks.pending().includes(wakeCheck)) wakeCheck = ask();
   }
 
   function ask() {
@@ -254,7 +255,11 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
 
   function wake() {
     // 切到后台：定时器会被冻住，回来时立刻到点，把好好的连接判死
-    if (document.visibilityState === 'hidden') { stopProbe(); return; }
+    if (document.visibilityState === 'hidden') {
+      stopProbe();
+      wakeCheck = [];
+      return;
+    }
     if (!socket) delay = INITIAL_RECONNECT_DELAY;
     if (paused) {
       paused = false;

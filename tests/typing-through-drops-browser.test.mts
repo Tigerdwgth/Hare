@@ -80,16 +80,16 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
     });
   }
 
-  test('someone reading further up stays there through a drop, and when the direct connection gives way to the relay', async t => {
+  test('someone reading further up stays there through a drop, and when the terminal changes between the direct connection and the relay', async t => {
     const p = await f.open(t, 'reading', { direct: true });
-    const opened = () => p.frames.filter(frame => frame.type === 'open_terminal');
+    const opened = () => p.frames.filter(frame => frame.type === 'open_terminal' && frame.sessionId === 'reading');
     const reopened = async (count: number) => {
       await p.wait(() => assert.equal(opened().length, count));
       await sleep(800);
     };
     f.proxy.cut();   // the first replay is made for another height and leaves blank lines, which the next one does not have
     await reopened(2);
-    const lines = () => p.evaluate(`[...document.querySelectorAll('.xterm-rows > div')].map(row => row.textContent.trim()).filter(Boolean).join()`) as Promise<string>;
+    const lines = () => p.evaluate(`[...document.querySelectorAll('.xterm-rows > div')].filter(row => row.checkVisibility()).map(row => row.textContent.trim()).filter(Boolean).join()`) as Promise<string>;
     const { x, y } = await p.evaluate(`(({ x, y }) => ({ x: x + 100, y: y + 100 }))(document.querySelector('.xterm-screen').getBoundingClientRect())`) as { x: number; y: number };
     for (let i = 0; i < 8; i++) await p.page.s('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -120 });
     await sleep(500);
@@ -100,7 +100,13 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
     assert.equal(await lines(), reading);
     f.directProxy.cut({ then: 'refuse' });
     await reopened(4);
-    assert.deepEqual(opened().map(frame => 'direct' in frame), [true, true, true, false]);
+    assert.equal(await lines(), reading);
+    f.directProxy.accept();
+    await p.page.clickEl('.sess-name', 'steady-desktop');   // a terminal that is shown again tries the direct connection at once
+    await sleep(300);
+    await p.page.clickEl('.sess-name', 'reading');
+    await reopened(5);
+    assert.deepEqual(opened().map(frame => 'direct' in frame), [true, true, true, false, true]);
     assert.equal(await lines(), reading);
   });
 

@@ -69,9 +69,17 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
     const page = await browser.newPage({ width: mobile ? 390 : 1300, height: 844, mobile, scale: 1, isolated: true, signal: t.signal });
     t.after(() => page.close());
     let connections = 0;
-    const frames: { type: string }[] = [];
+    let unanswered = 0;
+    const frames: { type: string; sessionId?: string }[] = [];
     page.on('Network.webSocketCreated', ({ url }: { url: string }) => { if (url.includes(`:${proxy.port}/`)) connections += 1; });
-    page.on('Network.webSocketFrameSent', ({ response }: { response: { payloadData: string } }) => { frames.push(JSON.parse(response.payloadData)); });
+    page.on('Network.webSocketFrameSent', ({ response }: { response: { payloadData: string } }) => {
+      const frame = JSON.parse(response.payloadData);
+      frames.push(frame);
+      if (frame.type === 'list_session_questions') unanswered += 1;
+    });
+    page.on('Network.webSocketFrameReceived', ({ response }: { response: { payloadData: string } }) => {
+      if (response.payloadData.startsWith('{"type":"session_questions"')) unanswered -= 1;
+    });
     const origin = `http://127.0.0.1:${proxy.port}`;
     await page.goto(origin + '/favicon-32.png', 0);
     await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token, 'hare:locale': 'en' })}); true`);
@@ -82,6 +90,8 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
     const p = {
       page, wait, evaluate, frames,
       connections: () => connections,
+      /** Every line sent so far is known to have arrived */
+      answered: () => wait(() => assert.ok(unanswered <= 0)),
       value: () => evaluate(`document.querySelector('${BOX}').value`) as Promise<string>,
       notice: () => evaluate(`document.querySelector('[data-composer-notice]')?.textContent ?? ''`) as Promise<string>,
       banner: () => evaluate(`!!document.querySelector('.reconnect-banner')`) as Promise<boolean>,

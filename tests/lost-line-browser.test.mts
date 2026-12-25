@@ -19,6 +19,7 @@ describe('lines sent into a doubtful connection', { skip: typingSkipReason() }, 
       await p.write('healthy');
       await p.enter();
       await p.wait(() => assert.equal(p.received(), 'healthy\r'));
+      await p.answered();
 
       f.proxy.freeze();
       await p.evaluate(`window.dispatchEvent(new Event('pageshow')); true`);
