@@ -128,8 +128,7 @@ final class JourneyUITests: HareUITestCase {
     let relay = try LiveRelay.fromEnvironment()
     launch()
     assertAppears(app.textFields["server-address"])
-    app.open(try XCTUnwrap(URL(string: "hare://add?url=\(relay.redirectOrigin)/m")))
-    XCTAssertTrue(becomes(app.textFields["server-address"], "value == %@", relay.redirectOrigin))
+    try openLink(to: relay.redirectOrigin)
     XCTAssertFalse(web.exists)
     app.buttons["connect"].tap()
     assertAppears(text(startingWith: "The server sends you on to \(relay.origin)"))
@@ -168,8 +167,9 @@ final class JourneyUITests: HareUITestCase {
   /// packages/mobile-e2e/page/dialogs.html: each button asks one question and writes down the answer. The page does not
   /// know the app, like that of an old relay.
   func testAServerThatDoesNotKnowTheAppCanStillAsk() throws {
+    let relay = try LiveRelay.fromEnvironment()
     launch()
-    submit(address: try LiveRelay.fromEnvironment().otherOrigin)
+    submit(address: relay.otherOrigin)
     assertAppears(app.buttons["keep"])
     screenshot("silent")
     app.buttons["keep"].tap()
@@ -189,5 +189,13 @@ final class JourneyUITests: HareUITestCase {
       assertAppears(web.staticTexts["\(kind) answered \(answer)"])
     }
     XCTAssertTrue(app.buttons["switch-server"].exists)
+
+    // A link from another app comes while the page asks: that counts as "Cancel", and the page goes on.
+    web.buttons["Run confirm"].tap()
+    assertAppears(dialog.staticTexts["Delete the folder?"])
+    try openLink(to: relay.origin)
+    XCTAssertFalse(dialog.exists)
+    app.navigationBars.buttons["Cancel"].tap()
+    assertAppears(web.staticTexts["confirm answered false"])
   }
 }

@@ -10,11 +10,12 @@ final class LiveApp {
   let relay: LiveRelay
   let model: AppModel
   let window: UIWindow
+  let scene: SceneDelegate
 
   /// The app as after the first install.
   init() throws {
     relay = try LiveRelay.fromEnvironment()
-    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first?.delegate as? SceneDelegate)
+    scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first?.delegate as? SceneDelegate)
     model = scene.model
     window = try XCTUnwrap(scene.window)
     window.rootViewController?.dismiss(animated: false)
@@ -35,6 +36,9 @@ final class LiveApp {
   var session: SessionRef { SessionRef(machineId: relay.machineId, sessionId: relay.sessionId) }
 
   func page(line: UInt = #line) throws -> ServerPage { try XCTUnwrap(model.page, "no page is open", line: line) }
+
+  /// What covers the app's own screens and the page.
+  var presented: UIViewController? { window.rootViewController?.presentedViewController }
 
   func ticket(of server: Server) throws -> AuthSession? { try model.tickets.read(server.id) }
 
@@ -104,7 +108,7 @@ final class LiveApp {
   func signIn() async throws {
     let _: Bool = try await run(Self.script("sign-in") + "; return hareSignIn(username, password)", ["username": relay.username, "password": relay.password])
     try await waitInPage(for: "the session list", Self.sessionRow)
-    // server.info comes after the list and may merge records.
+    // server.info comes after the list.
     try await wait(for: "the relay's identity") { model.page.map { model.servers.book[$0.server.id]?.serverId != nil } == true }
   }
 

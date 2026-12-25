@@ -28,6 +28,12 @@ class HareUITestCase: XCTestCase {
     field.typeText("\n")
   }
 
+  /// Follows a `hare://add` link, as from another app.
+  func openLink(to address: String) throws {
+    app.open(try XCTUnwrap(URL(string: "hare://add?url=\(address)/m")))
+    XCTAssertTrue(becomes(app.textFields["server-address"], "value == %@", address), app.debugDescription)
+  }
+
   // A button that carries aria-pressed is a switch to the accessibility tree.
   var english: XCUIElement { web.switches["English"] }
 
@@ -42,6 +48,11 @@ class HareUITestCase: XCTestCase {
   }
 
   func signIn(to relay: LiveRelay) {
+    enterPassword(of: relay)
+    assertAppears(web.buttons[relay.sessionId].firstMatch)
+  }
+
+  func enterPassword(of relay: LiveRelay) {
     waitForSignInPage()
     english.tap()
     let username = web.textFields.firstMatch
@@ -50,7 +61,6 @@ class HareUITestCase: XCTestCase {
     XCTAssertTrue(app.frame.contains(username.frame), "\(username.frame) is outside \(app.frame)")
     type(relay.username, into: username)
     type(relay.password + "\n", into: web.secureTextFields.firstMatch)
-    assertAppears(web.buttons[relay.sessionId].firstMatch)
   }
 
   // MARK: In the page

@@ -30,7 +30,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
 
   func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
-    guard let link = contexts.first?.url else { return }
+    if let link = contexts.first?.url { open(link) }
+  }
+
+  /// The form that the link fills in is under whatever the page or the user has opened meanwhile.
+  func open(_ link: URL) {
     window?.rootViewController?.dismiss(animated: false)
     model.take(link)
   }

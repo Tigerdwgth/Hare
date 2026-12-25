@@ -138,7 +138,7 @@ final class PageTests: XCTestCase {
     try await assertOpensOutside(app, "https://docs.feishu.cn/docx/x", "a.target = '_blank'")
     try await click(app, linkTo: "file:///etc/hosts")
     try await Task.sleep(for: .seconds(2))
-    XCTAssertNil(app.window.rootViewController?.presentedViewController, "a link into the phone does nothing")
+    XCTAssertNil(app.presented, "a link into the phone does nothing")
     let isSame = try await app.isMarked()
     XCTAssertTrue(isSame)
 
@@ -161,10 +161,28 @@ final class PageTests: XCTestCase {
 
   private func assertOpensOutside(_ app: LiveApp, _ address: String, _ setUp: String = "", line: UInt = #line) async throws {
     try await click(app, linkTo: address, setUp)
-    try await app.wait(for: "\(address) to open outside") { app.window.rootViewController?.presentedViewController is SFSafariViewController }
+    try await app.wait(for: "\(address) to open outside") { app.presented is SFSafariViewController }
     await withCheckedContinuation { closed in app.window.rootViewController?.dismiss(animated: false) { closed.resume() } }
     try await Task.sleep(for: .milliseconds(500))
-    XCTAssertNil(app.window.rootViewController?.presentedViewController, "it opened twice", line: line)
+    XCTAssertNil(app.presented, "it opened twice", line: line)
+  }
+
+  /// WebKit ends the app when a question of the page never gets its answer.
+  func testALinkAnswersTheDialogItTakesAway() async throws {
+    let app = try LiveApp()
+    try await app.connect(to: app.relay.otherOrigin)
+    app.model.keep(try app.page())
+    let link = try XCTUnwrap(URL(string: "hare://add?url=\(app.relay.origin)"))
+    for (question, answer) in [("alert('Saved')", "undefined"), ("confirm('Delete the folder?')", "false"), ("prompt('New name', 'notes')", "null")] {
+      try await app.wait(for: "the page on screen") { try app.page().webView.window != nil }
+      let _: Bool = try await app.run("globalThis.hareAnswer = ''; setTimeout(() => { hareAnswer = String(\(question)) }); return true")
+      try await app.wait(for: "the dialog") { (app.presented as? UIAlertController)?.isBeingPresented == false }
+      app.scene.open(link)
+      XCTAssertEqual(app.model.screen, .add)
+      XCTAssertEqual(app.model.adding.address, app.relay.origin)
+      app.model.leaveAdding()
+      try await app.waitInPage(for: "the answer \(answer)", "hareAnswer === '\(answer)'")
+    }
   }
 
   func testCopyAndPasteUseThePhonesClipboard() async throws {
