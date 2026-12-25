@@ -888,4 +888,12 @@ describe('斜杠命令', () => {
     await act(async () => { await new Promise(r => setTimeout(r, 120)); });
     expect(inputs().map(m => decode(m.data))).toEqual(['\x03', '/clear\r']);
   });
+
+  test('给 Codex 的命令先发 Esc，命令和「继续」都按粘贴发', async () => {
+    mount({ harness: 'codex' });
+    click('/clear');
+    await act(async () => { await new Promise(r => setTimeout(r, 120)); });
+    click('继续');
+    expect(inputs().map(m => decode(m.data))).toEqual(['\x1b', '\x15\x1b[200~/clear\x1b[201~\r', '\x1b[200~继续\x1b[201~\r']);
+  });
 });

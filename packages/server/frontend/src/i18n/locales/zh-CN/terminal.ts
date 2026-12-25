@@ -19,7 +19,7 @@ export default {
   newline: '换行',
   newlineTitle: '在输入框里换行（不发送）',
   continue: '继续',
-  slashTitle: '先 Ctrl+C 打断，再发送 {cmd}',
+  slashTitle: '先打断，再发送 {cmd}',
   copyCommand: '复制命令',
   copyBlocked: '浏览器阻止了复制。请检查此网站的剪贴板权限。',
   copyBlockedHttp: '复制失败。HTTP 页面无法直接写入剪贴板。请选中文字后点「复制」，或用 HTTPS 打开面板。',

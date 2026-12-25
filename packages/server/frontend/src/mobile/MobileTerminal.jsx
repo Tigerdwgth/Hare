@@ -15,7 +15,7 @@ import { useTerminalDocuments } from '../terminal-show-links';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '../terminal-ime';
 import { copyTextToClipboard, systemClipboard } from '../clipboard';
 import { selectionAsCommand, selectionText } from '../terminal-command-copy';
-import { sendSlashCommand } from '../slash-commands';
+import { sendAgentCommand } from '../agent-line';
 import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-upload';
 import { useTerminalSession } from '../useTerminalSession';
 import TerminalComposer from '../TerminalComposer';
@@ -583,7 +583,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         onScrollToBottom={scrollToBottom}
         scrolledUp={scrolledUp}
         onPaste={paste}
-        onSlashCommand={(cmd) => sendSlashCommand(sendText, cmd)}
+        onSlashCommand={(cmd) => sendAgentCommand(sendText, cmd, harness)}
         onCopyAll={() => {
           const term = termRef.current;
           if (!term) return;

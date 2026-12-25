@@ -493,6 +493,14 @@ describe('斜杠命令', () => {
     expect(inputs().map(m => m.data)).toEqual([b64('\x03'), b64('/clear\r')]);
   });
 
+  test('给 Codex 的命令先发 Esc（Ctrl+C 会让空闲的 Codex 退出），命令和「继续」都按粘贴发', async () => {
+    mount({ harness: 'codex' });
+    act(() => { byText('/clear').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    await act(async () => { await new Promise(r => setTimeout(r, 120)); });
+    act(() => { byText('继续').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    expect(inputs().map(m => m.data)).toEqual([b64('\x1b'), b64('\x15\x1b[200~/clear\x1b[201~\r'), b64('\x1b[200~继续\x1b[201~\r')]);
+  });
+
   test('/compact 同理', async () => {
     mount();
     act(() => { byText('/compact').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });

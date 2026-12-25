@@ -3,6 +3,7 @@ import { KEY_SEQUENCES } from './key-sequences';
 import { KEY_PRESS } from './key-press';
 import { useKeyRepeat } from './useKeyRepeat';
 import { SLASH_COMMANDS } from '../slash-commands';
+import { continueLine } from '../agent-line';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import TerminalMoreKeys from '../TerminalMoreKeys';
@@ -97,7 +98,7 @@ export default function MobileKeyBar({
           <PanelKey icon="text-wrap" label={t('terminal.newline')} title={t('terminal.newlineTitle')} onClick={onInsertNewline} />
         </PanelGroup>
         {harness !== 'shell' && <PanelGroup label={t('terminal.keyAgent')} disabled={disabled}>
-          <PanelKey icon="play" label={t('terminal.continue')} title={t('mobile.resumeTitle')} onClick={() => onSendToProgram(KEY_SEQUENCES.resume)} />
+          <PanelKey icon="play" label={t('terminal.continue')} title={t('mobile.resumeTitle')} onClick={() => onSendToProgram(continueLine(harness))} />
           {SLASH_COMMANDS.map(cmd => <PanelKey key={cmd} icon={SLASH_ICONS[cmd]} label={cmd} title={t('terminal.slashTitle', { cmd })} onClick={() => onSlashCommand(cmd)} />)}
         </PanelGroup>}
         <PanelGroup label={t('mobile.keyClipboardFiles')} disabled={disabled}>

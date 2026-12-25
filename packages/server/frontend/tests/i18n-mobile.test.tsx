@@ -181,7 +181,7 @@ describe('键盘条', () => {
     }
     for (const name of ['Tab', 'Left arrow', 'Down arrow', 'Up arrow', 'Right arrow', 'Jump to the latest output', 'More']) expect($(host, `button[title="${name}"]`).getAttribute('aria-label')).toBe(name);
     expect(buttonStarting('Direct').title).toMatch(/^Using the input box/);
-    expect(button('/clear').title).toBe('Interrupt with Ctrl+C, then send /clear');
+    expect(button('/clear').title).toBe('Interrupt, then send /clear');
     expect(host.textContent).not.toMatch(HAN);
   });
 });

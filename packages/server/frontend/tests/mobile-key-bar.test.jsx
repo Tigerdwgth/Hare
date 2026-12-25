@@ -118,7 +118,7 @@ describe('按键发出的字节', () => {
   test('继续通过整行发送操作交给程序', () => {
     render();
     click('继续');
-    expect(calls).toEqual([['program', KEY_SEQUENCES.resume]]);
+    expect(calls).toEqual([['program', '继续\r']]);
   });
 
   test('序列本身就是终端认的那几条转义码', () => {
@@ -130,8 +130,6 @@ describe('按键发出的字节', () => {
     expect(KEY_SEQUENCES.right).toBe('\x1b[C');
     expect(KEY_SEQUENCES.ctrlC).toBe('\x03');
     expect(KEY_SEQUENCES.tab).toBe('\t');
-    // 「继续」必须带回车，否则只是把两个字打进输入行、Claude 不会动
-    expect(KEY_SEQUENCES.resume).toBe('继续\r');
   });
 });
 

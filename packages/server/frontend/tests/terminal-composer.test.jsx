@@ -53,6 +53,19 @@ function composition(input, type, data) {
   });
 }
 
+describe('a line for Codex', () => {
+  test('is a paste followed by Enter, however short; other programs get it as typed', () => {
+    const to = harness => ({ harness, machineId: 'workbox', sessionId: 'notes', supportsSkills: false });
+    for (const [harness, line] of [['codex', '\x1b[200~看一下测试\x1b[201~'], ['claude', '看一下测试']]) {
+      sent = [];
+      const { input } = render({ skillContext: to(harness) });
+      input.value = '看一下测试';
+      key(input, 'Enter');
+      expect(sent).toEqual([line, '\r']);
+    }
+  });
+});
+
 describe('composer skill menu', () => {
   const agent = { harness: 'claude', machineId: 'workbox', sessionId: 'notes', supportsSkills: false };
   function type(input, value, caret = value.length) {

@@ -19,7 +19,7 @@ import {
 } from './terminal-io';
 import { copyTextToClipboard as copyToClipboard } from './clipboard';
 import { selectionAsCommand, selectionText } from './terminal-command-copy';
-import { sendSlashCommand } from './slash-commands';
+import { continueLine, sendAgentCommand } from './agent-line';
 import TerminalToolbar from './TerminalToolbar';
 import { isAgySendNow } from './agy-send-now';
 import { KEY_SEQUENCES } from './mobile/key-sequences';
@@ -40,10 +40,6 @@ import { useLocale } from './i18n/react';
 import {
   newAttachment, withUploadResult, retryingAttachment, readTextPreview, composeLineWithAttachments,
 } from './composer-attachments';
-
-// 「继续」按钮发给终端里 agent 的那句话
-// i18n-allow: 发给 agent 的提示词（Claude Code 停在确认点时续跑），不随界面语言变
-const CONTINUE_PROMPT = '继续';
 
 // 开着终端的人多半会点右侧的「文档」：空闲时先把那块代码拉回来，点的时候只等清单。手机上不拉，省流量
 if (!isTouchOnlyDevice()) prefetchChunk(loadSessionDocuments);
@@ -675,8 +671,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
       <TerminalToolbar shell={harness === 'shell'} disabled={!connected}
         sendKey={sendText} sendLine={sendLine} sendNow={harness === 'agy' ? () => composerRef.current.sendNow() : undefined} insertNewline={() => composerRef.current.insertNewline()}
-        scrollToBottom={scrollToBottom} resume={() => sendToProgram(`${CONTINUE_PROMPT}\r`)}
-        slash={cmd => sendSlashCommand(sendText, cmd)}
+        scrollToBottom={scrollToBottom} resume={() => sendToProgram(continueLine(harness))}
+        slash={cmd => sendAgentCommand(sendText, cmd, harness)}
         copy={copyTerminal} copyCommand={copyAsCommand} paste={pasteClipboard} />
     </div>
   );

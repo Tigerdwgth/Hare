@@ -17,7 +17,7 @@ const en: DomainShape<typeof zh> = {
   newline: 'Newline',
   newlineTitle: 'Insert a line break in the input box (does not send)',
   continue: 'Continue',
-  slashTitle: 'Interrupt with Ctrl+C, then send {cmd}',
+  slashTitle: 'Interrupt, then send {cmd}',
   copyCommand: 'Copy cmd',
   copyCommandTitle: 'Copy the selected command as a single line',
   paste: 'Paste',

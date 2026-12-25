@@ -4,7 +4,7 @@ import { tokenAt } from './composer-menu-data';
 import { isAgySendNow } from './agy-send-now';
 import { KEY_SEQUENCES } from './mobile/key-sequences';
 import { FULL_VIEWPORT_HEIGHT, TERMINAL_INPUT_FONT_SIZE } from './mobile-layout-config';
-import { formatTextBlock } from './terminal-io';
+import { agentLine } from './agent-line';
 import { isMacPlatform } from './terminal-clipboard-keys';
 import { createBackspacePress } from './terminal-ime';
 import { filesFromDataTransfer } from './terminal-upload';
@@ -311,7 +311,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     const held = { submit, text: el.value };
     if (whenSendable?.(val, outcome => releaseHeld(held, outcome))) { heldRef.current = held; return; }
     onBeforeSendLine();
-    if (onSendText(formatTextBlock(val, isBracketedPaste())) === false) { notify('terminal.sendOffline'); return; }
+    if (onSendText(agentLine(val, isBracketedPaste(), skillContext?.harness)) === false) { notify('terminal.sendOffline'); return; }
     onSendText(submit, awaitOutcome(draft, { text: el.value, attachments: draft.attachments }));
     setNotice(null);
     setValue('');
