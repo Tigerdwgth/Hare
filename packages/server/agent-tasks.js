@@ -22,11 +22,13 @@ const {
 } = require('./task-store');
 const { rankSessions, rankMachines, note, withoutCodes, pathRelation, AGENT_KINDS, PURPOSES } = require('./placement');
 const projectFolders = require('./session-folders.mts');
+const { browserTask, folderOfTask, sessionName } = require('./task-project.mts');
 
 const TASKS_CAPABILITY = 'tasks/1';
 const MESSAGING_CAPABILITY = 'messaging/1';
 /** 浏览器握手时声明：任务变化只要摘要，打开着的详情自己用 get_task 取事件。 */
 const TASK_SUMMARY_CAPABILITY = 'task-summary/1';
+const wantsSummary = b => b.capabilities.includes(TASK_SUMMARY_CAPABILITY);
 const DEBOUNCE_MS = 2000;
 const AUTO_RELEASE_MS = 30 * 60_000;
 const CHECK_INTERVAL_MS = 60_000;
@@ -114,11 +116,13 @@ function normRef(r) {
   return { machineId: r.machineId, sessionId: r.sessionId };
 }
 
-function movedTaskRefs(task, from, to) {
+/** name = 会话的新名字（改名时给）；迁移时不给，沿用记下的名字。 */
+function movedTaskRefs(task, from, to, name) {
   const patch = {};
-  if (sameRef(task.assignee, from)) patch.assignee = { ...task.assignee, ...to };
+  if (sameRef(task.assignee, from)) Object.assign(patch, { assignee: { ...task.assignee, ...to } }, name && { assigneeTitle: name });
   if (sameRef(task.reviewer, from)) patch.reviewer = to;
-  if (sameRef(task.createdBy.ref, from)) patch.createdBy = { ...task.createdBy, ref: to };
+  if (sameRef(task.createdBy.ref, from)) Object.assign(patch, { createdBy: { ...task.createdBy, ref: to } }, name && { creatorTitle: name });
+  if (sameRef(task.handedBy?.ref, from)) patch.handedBy = { ...task.handedBy, ref: to, ...(name && { title: name }) };
   if (sameRef(task.pendingAssignment?.from, from)) patch.pendingAssignment = { ...task.pendingAssignment, from: to };
   if (sameRef(task.dispatch?.from, from)) patch.dispatch = { ...task.dispatch, from: to };
   return patch;
@@ -149,6 +153,7 @@ class AgentTasks {
     this._phases = new Map();          // workerKey → { phase, since }（relay 观察到的进入当前 phase 的时刻）
     this._missing = new Map();         // taskId → 认领会话从（在线机器的）列表里消失的时刻
     this._redispatched = new Set();    // 这条连接上已经补发过派活的机器
+    this._folders = new Map();         // taskId → 上次发给浏览器的项目文件夹（syncFolders 据此只补发变了的）
     this._failedTargets = new Map();   // taskId → Set<workerKey>：自动指派不再选投递失败过的会话
     this._autoTimer = null;
     this._lastPurge = now();
@@ -159,7 +164,9 @@ class AgentTasks {
   /** 绑定数据目录并重放 tasks.jsonl（index.js 启动链，listen 之前 await）。 */
   async init(dataDir) {
     this.store.attachFile(path.join(dataDir, 'tasks.jsonl'));
-    return this.store.load();
+    const loaded = this.store.load();
+    for (const task of this.store.all()) this._folders.set(task.id, this._folderOf(task));
+    return loaded;
   }
 
   // ── 身份与可见性 ─────────────────────────────────────────────
@@ -225,6 +232,57 @@ class AgentTasks {
     };
   }
 
+  /** 接手的会话，连同它此刻显示的名字：会话没了以后页面还说得出是谁。 */
+  _assigneePatch(r, entry) {
+    return { assignee: this._assigneeOf(r, entry), assigneeTitle: sessionName(entry) };
+  }
+
+  /** 这次交办是谁做的：人只有 user，会话还带地址和当时的名字；自动指派没有。 */
+  _handover(who) {
+    if (who.auto) return null;
+    if (who.human) return { user: who.name };
+    return { user: who.caller.principal, ref: normRef(who.caller), title: sessionName(this._sessionEntry(who.caller)) };
+  }
+
+  // ── 任务所在的项目（docs/agent-tasks.md 2.10 节，规则在 task-project.mts） ──
+
+  _folderOf(task) {
+    return folderOfTask(task, this.store.get);
+  }
+
+  /** 浏览器给的项目：只能由任务主人放进自己的文件夹，null = 不指定、跟着会话走。不存在与别人的回逐字一致的错误。 */
+  _chosenFolder(who, owner, folderId) {
+    if (who.name === owner && (folderId === null || projectFolders.ownsFolder(owner, folderId))) return folderId;
+    throw new AgentError('folder_not_found', '文件夹不存在，或不是你的');
+  }
+
+  /** 会话换了文件夹、文件夹没了：任务自己没变，把项目跟着变了的补发给任务主人（旧页面用不上，不发）。 */
+  syncFolders() {
+    for (const task of this.store.all()) {
+      const folderId = this._folderOf(task);
+      if (this._folders.get(task.id) === folderId) continue;
+      this._folders.set(task.id, folderId);
+      this.relay._broadcast({ type: 'task', task: summary(task) }, null, b => b.user.username === task.owner && wantsSummary(b));
+    }
+  }
+
+  /** 文件夹被删，里面的东西提到上一层：明确放在里面的任务也一样。 */
+  onFolderDeleted(owner, folderId, parentId) {
+    for (const task of this.store.all()) if (task.owner === owner && task.folderId === folderId) this._commit(task, { folderId: parentId });
+  }
+
+  /** 发给一个浏览器的任务消息：补上项目页要的字段，文件夹只给任务主人。所有带任务的下行都经过这里（relay 的 PROJECTIONS）。 */
+  projectMessage(browser, { _owner, ...msg }) {
+    const view = t => {
+      const stored = this.store.get(t.id);
+      return browserTask(t, stored, this._folderOf(stored), browser.user.username);
+    };
+    return {
+      ...msg, ...(msg.task && { task: view(msg.task) }), ...(msg.parent && { parent: view(msg.parent) }),
+      ...(msg.tasks && { tasks: msg.tasks.map(view) }),
+    };
+  }
+
   // ── 写入的汇合点 ─────────────────────────────────────────────
 
   /** 改一次任务：落日志、广播、唤醒等任务的 wait、按需排自动指派。 */
@@ -247,6 +305,7 @@ class AgentTasks {
         }
       }
     }
+    this.syncFolders();      // 子任务可能跟着它的项目
     return t;
   }
 
@@ -317,7 +376,7 @@ class AgentTasks {
   }
 
   _publish(task) {
-    const wantsSummary = b => b.capabilities.includes(TASK_SUMMARY_CAPABILITY);
+    this._folders.set(task.id, this._folderOf(task));
     this.relay._broadcast({ type: 'task', task: summary(task) }, null, wantsSummary);
     // 旧页面收到不带事件的新版本会清空详情里的时间线，继续发全量
     this.relay._broadcast({ type: 'task', task: full(task) }, null, b => !wantsSummary(b));
@@ -436,7 +495,7 @@ class AgentTasks {
     this._dropPendingDispatch(task);
     const prev = task.assignee;
     const pendingAssignment = { kind, note, ...this._dispatchFrom(who) };
-    const t = this._commit(task, { status: 'todo', assignee: this._assigneeOf(r, entry), dispatch: null, pendingAssignment }, [{
+    const t = this._commit(task, { status: 'todo', ...this._assigneePatch(r, entry), handedBy: this._handover(who), dispatch: null, pendingAssignment }, [{
       actor: who.name, kind: kind === 'handoff' ? 'handoff' : 'assigned',
       text: `${kind === 'handoff' && prev ? `${refText(prev)} → ` : '→ '}${refText(r)}${note ? `：${note}` : ''}`,
     }]);
@@ -581,7 +640,7 @@ class AgentTasks {
   }
 
   /**
-   * update（agent 与浏览器共用）：status / note / result / reviewer / handoffTo，人还能改 title / body / priority。
+   * update（agent 与浏览器共用）：status / note / result / reviewer / handoffTo，人还能改 title / body / priority / folderId。
    * 合在一次提交里（一行日志、version 只加 1）。
    */
   _update(task, who, f) {
@@ -605,6 +664,7 @@ class AgentTasks {
       if (f.title !== undefined) { checkTitle(f.title); patch.title = f.title; }
       if (f.body !== undefined) { checkText(f.body, 'body'); patch.body = f.body; }
       if (f.priority !== undefined) { checkPriority(f.priority); patch.priority = f.priority; }
+      if (f.folderId !== undefined) patch.folderId = this._chosenFolder(who, task.owner, f.folderId);
     }
     if (f.result !== undefined) {
       if (!who.human && !isAssignee) throw badTransition('只有当前认领者能写结论');
@@ -720,15 +780,18 @@ class AgentTasks {
       if (sameRef(reviewer, assign)) throw badTransition('认领者不能审自己');
       this._checkTarget(draft, reviewer, who);
     }
+    const projectScope = who.human ? null : this._projectScope(owner, who.caller);
     return {
       owner, title: msg.title, body: msg.body || '', priority: msg.priority,
       createdBy: { user: owner, ...(who.human ? {} : { ref: normRef(who.caller) }) },
+      creatorTitle: who.human ? null : sessionName(this._sessionEntry(who.caller)),
+      folderId: who.human ? this._chosenFolder(who, owner, msg.folderId ?? null) : projectScope?.folderId ?? null,
       reviewer: isRef(reviewer) ? normRef(reviewer) : reviewer, requirements,
       auto: assign === 'auto' || msg.auto === true,
       localOnlyMachine: !who.human && who.caller.shared ? who.caller.machineId : null,
-      projectScope: who.human ? null : this._projectScope(owner, who.caller),
+      projectScope,
       parentId: msg.parentId ?? null, blockedBy: msg.blockedBy === undefined ? [] : dependencyIds(msg.blockedBy),
-      assignee: entry ? this._assigneeOf(assign, entry) : null,
+      ...(entry && { ...this._assigneePatch(assign, entry), handedBy: this._handover(who) }),
       pendingAssignment: entry ? { kind: 'assign', ...this._dispatchFrom(who) } : null,
     };
   }
@@ -783,10 +846,9 @@ class AgentTasks {
     if (parentId != null) this._openParent(owner, parentId);
     else {
       parentId = this.store.nextId();
-      const parent = this._draft(who, { title: msg.title }, null);
+      const parent = this._draft(who, { title: msg.title, folderId: msg.folderId }, null);
       if (!who.human) {
-        parent.assignee = this._assigneeOf(who.caller, this._sessionEntry(who.caller));
-        parent.status = 'in_progress';
+        Object.assign(parent, this._assigneePatch(who.caller, this._sessionEntry(who.caller)), { status: 'in_progress' });
       }
       fields.push(parent);
     }
@@ -832,7 +894,8 @@ class AgentTasks {
     this._dropPendingDispatch(task);
     const entry = this._sessionEntry(caller);
     const t = this._commit(task, {
-      status: 'in_progress', assignee: this._assigneeOf(caller, entry), claimedAt: this.now(), dispatch: null, pendingAssignment: null,
+      status: 'in_progress', ...this._assigneePatch(caller, entry), handedBy: task.assignee ? task.handedBy : null,
+      claimedAt: this.now(), dispatch: null, pendingAssignment: null,
     }, [{ actor: who.name, kind: 'claimed' }]);
     return { task: full(t, { eventLimit: AGENT_EVENT_LIMIT }) };
   }
@@ -886,7 +949,7 @@ class AgentTasks {
 
   hasSessionRef(machineId, sessionId) {
     const ref = { machineId, sessionId };
-    return this.store.all().some(task => [task.createdBy.ref, task.assignee, task.reviewer,
+    return this.store.all().some(task => [task.createdBy.ref, task.handedBy?.ref, task.assignee, task.reviewer,
       task.pendingAssignment?.from, task.dispatch?.from].some(r => sameRef(r, ref)));
   }
 
@@ -1055,8 +1118,7 @@ class AgentTasks {
   /** PROJECTIONS.tasks / task_workers：只留这个浏览器看得见的任务与会话。 */
   projectList(browser, msg) {
     return {
-      ...msg,
-      ...(msg.tasks ? { tasks: msg.tasks.filter(t => this._browserSees(browser, t.owner)) } : {}),
+      ...this.projectMessage(browser, { ...msg, ...(msg.tasks ? { tasks: msg.tasks.filter(t => this._browserSees(browser, t.owner)) } : {}) }),
       workers: (msg.workers || []).filter(w => this.relay._canAccess(browser, w.machineId, w.sessionId)),
     };
   }
@@ -1156,6 +1218,7 @@ class AgentTasks {
     }
     const prefix = `${machineId}\0`;
     for (const k of [...this._phases.keys()]) if (k.startsWith(prefix) && !seen.has(k)) this._phases.delete(k);
+    this.syncFolders();      // 新会话刚归进文件夹
     if (!this._redispatched.has(machineId) && m.sessionsKnown) {
       this._redispatched.add(machineId);
       this._redispatch(machineId);
@@ -1227,7 +1290,7 @@ class AgentTasks {
       const moved = a.conversationId ? this._findConversation(a.conversationId, task.owner) : null;
       if (moved) {
         this._missing.delete(task.id);
-        this._commit(task, { assignee: this._assigneeOf(moved.ref, moved.entry) }, [{
+        this._commit(task, this._assigneePatch(moved.ref, moved.entry), [{
           actor: SYSTEM, kind: 'assigned', text: `对话 ${a.conversationId} 出现在 ${refText(moved.ref)}，任务跟过去（原 ${refText(a)}）`,
           code: 'task_followed_conversation', params: { conversationId: a.conversationId, target: refText(moved.ref), from: refText(a) },
         }]);
@@ -1265,7 +1328,7 @@ class AgentTasks {
     const old = { machineId, sessionId: oldId };
     const to = { machineId, sessionId: newId };
     for (const t of this.store.all()) {
-      const patch = movedTaskRefs(t, old, to);
+      const patch = movedTaskRefs(t, old, to, sessionName({ sessionId: newId }));
       if (Object.keys(patch).length) this._commit(t, patch);
     }
     if (this.store.isWorker(machineId, oldId)) {
@@ -1384,6 +1447,7 @@ class AgentTasks {
     this._lastPurge = this.now();
     for (const { id, owner } of this.store.purgeExpired()) {
       this._failedTargets.delete(id);
+      this._folders.delete(id);
       this.relay._broadcast({ type: 'task', taskId: id, deleted: true, _owner: owner });
     }
   }

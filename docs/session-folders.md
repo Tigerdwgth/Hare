@@ -123,10 +123,10 @@ relay 保存成功后向该用户所有连接推送 `project_folders`，桌面�
 
 「添加本地文档」填写 Markdown 或 HTML 文件的绝对路径。默认选账号的默认在线开发机，其它机器在「其它开发机」里选择。开发机校验文件存在且可读才保存。项目文档面板和目录预览也能把当前文档加到文件夹。点击条目可直接阅读、选区批注、回复或交给 agent。「返回列表」回到清单，「新标签页」打开带批注的整页查看器。手机文件夹菜单里的项目面板提供相同操作。
 
-存储采用同一个 `project-folders.json`，v5 的每条文件夹记录包含 `panel: { todos, documents }`。
-v1–v3 在完整校验后一次性补空清单并写入 v5；v3 置顶顺序保留。
+存储采用同一个 `project-folders.json`，每条文件夹记录包含 `panel: { todos, documents }`。
+v1–v3 没有清单，载入时补空清单；v3 置顶顺序保留。
 待办记录为 `{ id, text, createdAt, completedAt }`，`completedAt: null` 表示未完成；
-v4 的飞书链接迁移时补上 `kind: "feishu"`，保留待办、顺序和名称。飞书记录为 `{ kind, id, url, name, documentId }`，本地记录为 `{ kind: "local", id, machineId, path, name }`。飞书条目中，未解析的 wiki 的 `documentId` 为 `null`。数组顺序即显示顺序。
+v4 的飞书链接迁移时补上 `kind: "feishu"`，保留待办、顺序和名称。飞书记录为 `{ kind, id, url, name, documentId }`，本地记录为 `{ kind: "local", id, machineId, path, name }`，网页记录为 `{ kind: "web", id, url, name }`。飞书条目中，未解析的 wiki 的 `documentId` 为 `null`。数组顺序即显示顺序。
 清单嵌入文件夹记录使删除与内容清理共用一次原子写入：直属子文件夹和会话仍上提，删除节点自己的清单不继承到父级。
 
 浏览器通过已认证的 `POST /api/project-folders/:folderId/items` 提交单项操作
@@ -152,11 +152,12 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
 
 ```json
 {
-  "version": 5,
-  "folders":     [ { "id": "<uuid>", "owner": "alice", "name": "机械臂", "parentId": null, "createdAt": 0, "order": 0, "pinnedOrder": 0, "panel": { "todos": [], "documents": [] } } ],
+  "version": 6,
+  "folders":     [ { "id": "<uuid>", "owner": "alice", "name": "机械臂", "parentId": null, "createdAt": 0, "order": 0, "pinnedOrder": 0, "pinnedSession": { "machineId": "gpubox1", "sessionId": "train" }, "panel": { "todos": [], "documents": [] } } ],
   "assignments": [ { "owner": "alice", "machineId": "gpubox1", "sessionId": "train", "folderId": "<uuid>", "order": 0 } ],
   "launches":    [],
-  "organized":   [ { "owner": "alice", "machineId": "workbox", "sessionId": "api" } ],
+  "organized":   [ { "owner": "alice", "machineId": "workbox", "sessionId": "api", "generation": "<uuid>" } ],
+  "transferReceipts": [],
   "imported": {
     "folders":  [ { "machineId": "workbox", "folderId": "<开发机上的旧 id>", "to": "<uuid>" } ],
     "sessions": [ { "machineId": "workbox", "sessionId": "api" } ]
@@ -170,9 +171,12 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
 - `order`：非负安全整数。文件夹记录全局唯一，会话归属在同一个用户内唯一。读取时按此字段恢复顺序；
   文件夹视图通过数组顺序传递，会话通过 `folderOrder` 传递。改名保留顺序。
 - `launches`：等待开发机确认的 `{ owner, machineId, sessionId, folderId }`，文件夹必须属于 owner。
-- v1 数据启动时完整校验后，一次性迁移排序：文件夹名称顺序、会话机器顺序（同机保留已有归属次序）。
-  v2 数据保留原顺序与待启动归属。两种旧版本都在整份校验后迁移到 v5，写入成功后才暴露新状态，以后只写 v5。
-- `organized`：这个人亲手整理过（放进过、拿出过文件夹）的会话。旧归属的导入以它为准，见下文。
+- `pinnedOrder`、`pinnedSession`：可选，见上面「置顶文件夹」与「文件夹内置顶」。
+- `transferReceipts`：已经改好归属、迁移记录还没确认收尾的跨机迁移 id。relay 在两次写入之间退出时，重启后据此不会再搬第二次；确认后清掉，平时是空的。
+- 现在的格式是 v6。v1–v5 的文件在启动时整份校验、补齐后来才有的字段，写成 v6 成功后才生效，以后只写 v6：
+  v1 按文件夹名称、会话机器定出顺序（同机保留已有归属次序），v2 起保留原顺序与待启动归属，v6 才有 `transferReceipts` 和 `pinnedSession`。
+  不认识 v6 的旧 relay 会拒绝启动，不会改坏文件。
+- `organized`：这个人亲手整理过（放进过、拿出过文件夹）的会话。旧归属的导入以它为准，见下文。`generation` 每次整理都换，停止会话时据此只清掉停止之前的那次归类。
 - `imported`：旧数据的导入台账，见下文。
 - **载入前整份校验**：版本不认识、文件夹 id 重复、父级不存在 / 不是同一个人的 / 成环、归属指向不存在或别人的文件夹、
   归属重复、排序缺失 / 类型不对 / 重复、待启动记录无效、任何一个字段的类型不对 —— 有一处不对 relay 就拒绝启动（日志里写明是哪个文件、哪一处），
@@ -216,7 +220,8 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
 | `rename_folder` | folderId, newName | 改名 |
 | `move_folder` | folderId, parentId, position（可选） | 改父级、同级顺序（不能挪进自己的子孙里） |
 | `pin_folder` | folderId, pinned（布尔值）, position（可选） | 设置置顶状态、置顶区插入位置，不改原父级和同级顺序 |
-| `delete_folder` | folderId | 删除，内容提到上一层 |
+| `delete_folder` | folderId | 删除，内容提到上一层；明确放在里面的任务也一样（[任务所在的项目](agent-tasks.md#210-任务所在的项目与会话的名字)） |
+| `pin_in_folder` | machineId, sessionId, pinned（布尔值） | 在会话所在的文件夹里置顶它，换下原来的 |
 
 `pin_folder.position` 是移除拖动项后的置顶文件夹列表中的零基插入位置；省略则保留已有置顶位置，新置顶放最后。
 `move_folder.position` 是移除拖动项后的目标同级列表中的零基插入位置；省略则放最后。
@@ -227,7 +232,7 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
 
 relay → 浏览器：
 
-- `project_folders`：`{ folders: [{ id, name, parentId, pinnedOrder? }] }`，只含收信人自己的树（全量）。连接建立时推一次（排在 `whoami` 之后、
+- `project_folders`：`{ folders: [{ id, name, parentId, pinnedOrder?, panel: { todos, documents } }] }`，只含收信人自己的树（全量）。连接建立时推一次（排在 `whoami` 之后、
   `active_sessions` 之前），之后每次改动推给这个人的所有连接。改动被拒、落盘失败时只给发起的页面重推树，
   归类请求再加上那台机器的 `active_sessions`，页面上先改的显示因此会被纠正。
 - `active_sessions`：每个会话的 `folderId` 是**看的人自己的归类**（没归类为 `null`），`folderOrder` 是该用户完整归属序列中的位置（未归类为 `null`）。

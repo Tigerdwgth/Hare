@@ -119,6 +119,9 @@ Raft 的看板四列 Todo / In progress / In review / Done，agent 认领、交�
   dispatch: { messageId, kind, at } | null,     // 最近一次派活消息（第 2.5 节）
   result: string | null,            // 完成时的结论，≤8000 字
   version, createdAt, updatedAt, claimedAt, doneAt,
+  folderId: string | null,          // 明确放进的项目文件夹；下面这几个只发给浏览器（第 2.10 节）
+  assigneeTitle, creatorTitle: string | null,                     // 接手、建任务的会话当时显示的名字
+  handedBy: { user, ref?, title? } | null,                        // 最近一次是谁交办的
   events: [{ at, actor, kind, text? }] }        // 每任务最多 200 条，超出丢最旧的
 ```
 
@@ -316,6 +319,28 @@ agent 建的任务只在项目所在的机器上开新会话：发起会话归�
 - **只认当前这次派发**（相当于 Orca 要求 `worker_done` 带对 taskId + dispatchId）：对派活消息的回答，来自当前派活消息、或来自当前认领者才记成汇报；
   改派 / 交接之后旧会话迟到的回答只记一条 note（不算汇报、不推）。完成 / 提交 review / 释放本来就只有当前认领者能做（2.2 节）。
 
+### 2.10 任务所在的项目与会话的名字
+
+规则在 `packages/server/task-project.mts`。这几个字段只发给浏览器，agent 的返回里没有。
+
+**项目** `folderId` 是任务主人的一个[项目文件夹](session-folders.md)。按顺序取第一个有的：
+
+1. 明确放进的文件夹：人在页面上建任务或改任务时选的；agent 建的任务，是建的那一刻发起会话所在的文件夹；
+2. 接手的会话所在的文件夹；
+3. 建任务的会话所在的文件夹；
+4. 父任务的项目。
+
+都没有就是 `null`（未归类）。后三条现算，会话挪了文件夹，任务跟着换。删除文件夹时，明确放在里面的任务提到上一层。
+改项目不记事件，任务「多久没动静」按最后一条事件算，不受影响。它**只决定任务显示在哪个项目里**，不改 agent 派活的范围（2.7 节）。
+
+文件夹是每个人私有的：`folderId` 只发给任务主人，管理员能看到、能改这个任务，但收到的任务里没有这个字段，也不能替主人改。
+
+**名字**：指派、交接、认领时记下接手会话在列表里显示的名字，建任务时记下发起会话的，会话没了以后还说得出是谁。
+会话改名后记成新名字。任务退回待办后 `assigneeTitle` 留着，是最近接手过的那个会话。这个版本之前的任务没有记，为 `null`。
+
+**谁交办的** `handedBy`：会话交办的带 `ref` 和 `title`，人交办的只有 `user`。自动指派、自己认领和旧任务没有交办人，用建任务的会话或人。
+会话做自己建的任务时为 `null`。
+
 ## 3. 任务看板：工具与协议
 
 ### 3.1 agent 入口
@@ -366,7 +391,11 @@ agent 建的任务只在项目所在的机器上开新会话：发起会话归�
 |---|---|---|
 | 浏览器 → relay | `list_tasks`（filter） | `BROWSER_POLICY` 登记，`noMachine: true`；结果在 `PROJECTIONS.tasks` 里按 2.4 过滤 |
 | 浏览器 → relay | `create_task` / `update_task` / `assign_task` / `review_task` / `set_task_worker` | 新增策略字段 `task: m => m.taskId`（校验任务归属）；指派类同时校验目标会话 `session` |
-| relay → 浏览器 | `tasks`（全量）、`task`（单条变更，含删除标记） | `PROJECTIONS` / `VISIBILITY` 登记，走 `_sendTo` |
+| relay → 浏览器 | `tasks`（全量）、`task`（单条变更，含删除标记）、`task_result` / `task_error` / `task_fanout_result`（对请求的回复） | `PROJECTIONS` / `VISIBILITY` 登记，走 `_sendTo`；2.10 节的字段在投影里补上 |
+
+`create_task`、`fanout_tasks`（父任务和每个子任务）、`update_task` 可以带 `folderId`，须是任务主人自己的文件夹；`null` 表示不指定，跟着会话走。
+文件夹不存在或不是本人的，回同一个 `task_error`，code 为 `folder_not_found`。
+只有项目跟着会话变了的任务，`version` 不变，以 `task` 摘要补发给任务主人声明了 `task-summary/1` 的页面。
 
 `STRING_FIELDS`（`relay.js:60`）补 `title`、`body`、`taskId`。浏览器 → relay 的新类型都要进 `BROWSER_POLICY`，否则会被丢弃（这是好事）；
 带 `sessionId` 的新请求被拒时回 `pty_error` 会关掉终端标签（LESSONS_LEARNED「2026-11-20 会话间消息前端」），看板请求的错误改回 `task_error`。
@@ -377,7 +406,8 @@ agent 建的任务只在项目所在的机器上开新会话：发起会话归�
 |---|---|
 | 新 relay + 旧 daemon（没有 `tasks/1`） | 该机器的会话不能被指派 / 自动派（回 `unsupported_daemon`），但它上面的人仍能在看板上手动拖状态 |
 | 旧 relay + 新 daemon | `agent_task_*` 被旧 relay 当成未登记的 `agent_*` 丢弃；daemon 看 `relay_hello.capabilities` 里没有 `tasks/1`，本机 socket 立即回 `unsupported` |
-| 新前端 + 旧 relay | 没收到过 `tasks` 就不显示看板入口（同消息面板的做法） |
+| 新前端 + 旧 relay | 没收到过 `tasks` 就不显示看板入口（同消息面板的做法）。`whoami.features` 里没有 `project-page/1` 的 relay 不带 2.10 节的字段，也会忽略请求里的 `folderId` |
+| 旧前端 + 新 relay | 忽略 2.10 节的字段，其余不变 |
 | gpubox1 的旧检出 | 按旧 daemon 处理 |
 
 部署顺序同消息：relay → 各开发机 daemon → 前端。
