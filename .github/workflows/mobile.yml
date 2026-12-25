@@ -146,6 +146,7 @@ jobs:
           sudo ifconfig lo0 alias "$RELAY_HOST/32"
           packages/mobile-e2e/start.sh "$RUNNER_TEMP/e2e.json" --host "$RELAY_HOST"
 
+      # 卡住的测试五分钟后算没过，后面的接着跑
       - name: 单元测试（模拟器）
         id: unit
         timeout-minutes: 40
@@ -159,6 +160,7 @@ jobs:
             -project Hare.xcodeproj -scheme Hare -only-testing:HareTests \
             -destination "id=$SIMULATOR_UDID" \
             -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 \
             -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/results/unit.xcresult"
 
       # 单元测试没过也跑：一轮要一个多小时，两边的问题一次看全。

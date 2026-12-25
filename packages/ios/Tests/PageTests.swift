@@ -175,7 +175,8 @@ final class PageTests: XCTestCase {
     let link = try XCTUnwrap(URL(string: "hare://add?url=\(app.relay.origin)"))
     for (question, answer) in [("alert('Saved')", "undefined"), ("confirm('Delete the folder?')", "false"), ("prompt('New name', 'notes')", "null")] {
       try await app.wait(for: "the page on screen") { try app.page().webView.window != nil }
-      let _: Bool = try await app.run("globalThis.hareAnswer = ''; setTimeout(() => { hareAnswer = String(\(question)) }); return true")
+      // Not at once: while the page waits for an answer, WebKit does not deliver what the script has returned.
+      let _: Bool = try await app.run("globalThis.hareAnswer = ''; setTimeout(() => { hareAnswer = String(\(question)) }, 500); return true")
       try await app.wait(for: "the dialog") { (app.presented as? UIAlertController)?.isBeingPresented == false }
       app.scene.open(link)
       XCTAssertEqual(app.model.screen, .add)

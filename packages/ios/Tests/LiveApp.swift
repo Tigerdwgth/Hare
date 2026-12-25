@@ -173,7 +173,8 @@ final class LiveApp {
       if try await condition() { return }
       try await Task.sleep(for: .milliseconds(100))
     }
-    let text: String? = try? await run("return document.body.innerText.slice(0, 600)")
+    // Behind a dialog the page runs no script, and this would wait forever.
+    let text: String? = presented is UIAlertController ? "a dialog is open" : try? await run("return document.body.innerText.slice(0, 600)")
     XCTFail("timed out waiting for \(what); screen \(model.screen), adding \(model.adding.step), page \(model.page.map { "\($0.origin.text) \($0.phase)" } ?? "none"): \(text ?? "no text")")
     throw CancellationError()
   }
