@@ -22,10 +22,11 @@ export const NOT_UPLOADED = 'A file did not upload. Retry or remove it, then sen
 export const DEVICES = ['desktop', 'phone'] as const;
 type Device = typeof DEVICES[number];
 
-/** Shows 120 lines, then a question; keeps every byte it is given */
+/** Takes pasted text in brackets, as agents do. Shows 120 lines, then a question; keeps every byte it is given */
 const receiver = `
   const fs = require('node:fs');
   process.stdin.setRawMode(true);
+  process.stdout.write('\\x1b[?2004h');
   for (let i = 1; i <= 120; i++) process.stdout.write('line ' + i + ';\\r\\n');
   process.stdout.write('Do you want to proceed?\\r\\n> 1. Yes\\r\\n  2. No\\r\\n');
   process.stdin.on('data', bytes => { fs.appendFileSync(process.argv[1] + '.in', bytes); });
@@ -71,7 +72,7 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
     let connections = 0;
     let unanswered = 0;
     const frames: { type: string; sessionId?: string }[] = [];
-    page.on('Network.webSocketCreated', ({ url }: { url: string }) => { if (url.includes(`:${proxy.port}/`)) connections += 1; });
+    page.on('Network.webSocketCreated', ({ url }: { url: string }) => { if (url.includes(`:${proxy.port}/`)) { connections += 1; unanswered = 0; } });
     page.on('Network.webSocketFrameSent', ({ response }: { response: { payloadData: string } }) => {
       const frame = JSON.parse(response.payloadData);
       frames.push(frame);
@@ -110,9 +111,9 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
         assert.equal(mobile || await evaluate(`document.activeElement.matches('textarea')`), true);
       }),
       /** A new page in the same tab, at the session again */
-      reload: async () => {
+      reload: async ({ ready = true } = {}) => {
         await page.goto(url, 0);
-        await p.ready();
+        if (ready) await p.ready();
       },
       pickFile: async (file: string) => {
         const { root } = await page.s('DOM.getDocument');

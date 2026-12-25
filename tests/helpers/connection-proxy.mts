@@ -6,7 +6,7 @@ const TICK_MS = 50;
 
 /**
  * Forwards to a relay or a daemon. freeze() leaves the open connections standing but carries nothing more on them;
- * mute() still carries what browsers send, only not the replies; cut() ends all connections, and until accept() new ones are
+ * mute() still carries what browsers send, only not the replies; holdReplies() keeps the replies until its result is called; cut() ends all connections, and until accept() new ones are
  * carried, refused or left without a word, as `then` says. The rates slow what browsers send and receive.
  */
 export async function startProxy(targetPort: number) {
@@ -45,6 +45,10 @@ export async function startProxy(targetPort: number) {
       for (const { browser, relay } of pairs) for (const socket of [browser, relay]) silence(socket);
     },
     mute() { for (const { relay } of pairs) silence(relay); },
+    holdReplies() {
+      for (const { relay } of pairs) relay.pause();
+      return () => { for (const { relay } of pairs) relay.resume(); };
+    },
     cut({ then = 'carry' as typeof newcomers } = {}) {
       newcomers = then;
       for (const { browser, relay } of pairs) { browser.destroy(); relay.destroy(); }

@@ -7,12 +7,12 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { sleep } from './helpers/daemon-rig.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
-import { BOX, DEVICES, NOT_CONNECTED, NOT_UPLOADED, startTypingFixture, typingSkipReason } from './helpers/typing-fixture.mts';
+import { BOX, DEVICES, MAYBE_LOST, NOT_CONNECTED, NOT_UPLOADED, startTypingFixture, typingSkipReason } from './helpers/typing-fixture.mts';
 
 describe('typing while the connection drops', { skip: typingSkipReason() }, () => {
   const cleanup = new FixtureCleanup();
   let f: Awaited<ReturnType<typeof startTypingFixture>>;
-  before(async () => { f = await startTypingFixture(cleanup, ['steady-desktop', 'steady-phone', 'short-desktop', 'short-phone', 'reading', 'reload-desktop', 'reload-phone', 'opening', 'upload', 'covered']); });
+  before(async () => { f = await startTypingFixture(cleanup, ['steady-desktop', 'steady-phone', 'short-desktop', 'short-phone', 'reading', 'reload-desktop', 'reload-phone', 'opening', 'early', 'renaming', 'twice', 'keys', 'upload', 'covered']); });
   after(() => cleanup.close());
 
   for (const device of DEVICES) {
@@ -119,6 +119,7 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
       await p.write('ence');
       await p.enter();
       await p.wait(() => assert.equal(p.received(), 'half a sentence\r'));
+      await p.answered();
       await p.reload();
       assert.equal(await p.value(), '');
     }
@@ -142,6 +143,87 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
     await p.wait(() => assert.equal(p.received(), 'early bird\r'));
     await sleep(1000);
     assert.deepEqual([p.received(), await p.value()], ['early bird\r', '']);
+  });
+
+  test('several lines still there after a reload go out as one text, however early Enter comes', async t => {
+    const p = await f.open(t, 'early');
+    await p.write('first\nsecond\nthird');
+    f.directProxy.cut({ then: 'ignore' });   // the terminal waits for it in vain, and until it has opened nobody knows how to send several lines
+    await p.reload({ ready: false });
+    await p.evaluate(`new Promise(done => (function look() {
+      const box = document.querySelector('${BOX}');
+      if (!box?.value || document.querySelector('.terminal-toolbar').disabled) { requestAnimationFrame(look); return; }
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      done(true);
+    })())`);
+    assert.equal(await p.value(), 'first\nsecond\nthird');
+    const once = '\x1b[200~first\rsecond\rthird\x1b[201~\r';
+    await p.wait(() => assert.equal(p.received(), once));
+    await sleep(500);
+    assert.deepEqual([p.received(), await p.value()], [once, '']);
+  });
+
+  test('a lost line that waits for the end of a word does not replace newer text when the session is renamed meanwhile', async t => {
+    const p = await f.open(t, 'renaming');
+    f.proxy.freeze();
+    await p.write('lost line');
+    await p.enter();
+    await p.write('newer text ');
+    await p.page.s('Input.imeSetComposition', { text: 'ni', selectionStart: 2, selectionEnd: 2 });
+    await p.wait(() => assert.equal(p.connections(), 2));
+    await p.ready();
+    assert.equal(await p.value(), 'newer text ni');
+    f.rig.browser.send(JSON.stringify({ type: 'rename_session', machineId: 'workbox', sessionId: 'renaming', newName: 'renamed' }));
+    await p.wait(async () => assert.deepEqual([await p.value(), await p.notice()], ['lost line\nnewer text ni', MAYBE_LOST]));
+  });
+
+  test('phone: a second page of the same browser does not bring back what the first one sent', async t => {
+    const p = await f.open(t, 'twice', { device: 'phone' });
+    await p.write('sent once');
+    await p.evaluate(`(() => {
+      const frame = Object.assign(document.createElement('iframe'), { id: 'second', src: location.href });
+      frame.style.cssText = 'position:fixed;inset:0;width:390px;height:844px;opacity:0;pointer-events:none';
+      document.body.append(frame);
+    })()`);
+    const second = () => p.evaluate(`document.querySelector('#second').contentDocument?.querySelector('${BOX}')?.value ?? null`);
+    await p.wait(async () => assert.equal(await second(), 'sent once'));
+    await p.write('');
+    await p.enter();
+    await p.wait(() => assert.equal(p.received(), 'sent once\r'));
+    await p.answered();
+    assert.equal(await second(), '');
+    await p.evaluate(`(() => {
+      const { contentDocument: page } = document.querySelector('#second');
+      page.querySelector('${BOX}').focus();
+      page.execCommand('insertText', false, '!');
+      page.execCommand('delete');
+    })()`);
+    await p.reload();
+    assert.equal(await p.value(), '');
+  });
+
+  test('someone who types into the terminal while the history is still being replayed is not moved up again', async t => {
+    const p = await f.open(t, 'keys');
+    f.proxy.cut();
+    await p.wait(() => assert.equal(p.connections(), 2));
+    await p.ready();
+    await sleep(500);
+    const top = `[...document.querySelectorAll('.xterm-rows > div')].filter(row => row.checkVisibility()).map(row => row.textContent.trim()).find(Boolean)`;
+    const end = await p.evaluate(top);
+    const { x, y } = await p.evaluate(`(({ x, y }) => ({ x: x + 100, y: y + 100 }))(document.querySelector('.xterm-screen').getBoundingClientRect())`) as { x: number; y: number };
+    for (let i = 0; i < 8; i++) await p.page.s('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -120 });
+    await sleep(500);
+    const reading = await p.evaluate(top);
+    assert.notEqual(reading, end);
+    f.proxy.cut();
+    // From inside the page, in the frame in which the end of the output appears
+    await p.evaluate(`new Promise(done => (function look() {
+      if (${top} !== ${JSON.stringify(end)}) { requestAnimationFrame(look); return; }
+      document.querySelector('.xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', keyCode: 75, bubbles: true, cancelable: true }));
+      done(true);
+    })())`);
+    await sleep(500);
+    assert.equal(await p.evaluate(top), end);
   });
 
   test('a picture cut off while uploading keeps the words back until it is retried or removed', async t => {
