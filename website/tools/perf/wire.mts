@@ -76,7 +76,7 @@ const observeOutput = `(() => {
 })()`;
 async function waitChange(page, selector: string, emit) {
   await page.evaluate(`(() => {
-    const row = document.querySelector('.sess-name[title="demo-000"]').closest('.sess-item');
+    const row = document.querySelector('.sess-item:not(.needs-you *)[data-session-key$="::demo-000"]');
     const selector = ${JSON.stringify(selector)};
     if (row.querySelector(selector)) throw Error('stale indicator: ' + selector);
     window.wireChanged = new Promise(resolve => {
@@ -137,7 +137,7 @@ async function run() {
     await page.goto(base + '/favicon-32.png', 0);
     await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(token)}); localStorage.setItem('hare:locale','en'); localStorage.setItem('theme','dark')`);
     await page.goto(base + '/?open=workbox::demo-000', 0);
-    const readyDOM = () => page.evaluate(`document.querySelectorAll('.sess-item').length === 300 && !!document.querySelector('.xterm-rows') && document.querySelectorAll('.folder-row').length === 80`);
+    const readyDOM = () => page.evaluate(`document.querySelectorAll('.sess-item:not(.needs-you *)').length === 300 && !!document.querySelector('.xterm-rows') && document.querySelectorAll('.folder-row').length === 80`);
     await until(async () => sessionsSynced && peers[0].opened() && await readyDOM(), 'desktop with 300 sessions, 80 folders and a terminal');
     await page.evaluate('document.fonts.ready.then(() => true)');
     await page.evaluate(observeOutput);
@@ -180,7 +180,7 @@ async function run() {
     const dom = await page.s('Memory.getDOMCounters');
     const browserMetrics = await page.s('Performance.getMetrics');
     if (process.env.WIRE_SHOT) {
-      await page.evaluate(`document.querySelector('.sess-name[title="demo-000"]').scrollIntoView({ block: 'center' })`);
+      await page.evaluate(`document.querySelector('.sess-item:not(.needs-you *)[data-session-key$="::demo-000"]').scrollIntoView({ block: 'center' })`);
       await page.shot(path.resolve(process.env.WIRE_SHOT));
     }
     const oldRequest = requestId;

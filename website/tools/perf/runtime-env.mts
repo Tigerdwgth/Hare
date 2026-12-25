@@ -166,7 +166,7 @@ export async function createRuntimeEnv(dist: string) {
       await page.evaluate(`new Promise((resolve, reject) => {
         const deadline = performance.now() + 30000;
         function ready() {
-          if (document.querySelectorAll('.sess-item').length === 300 && document.querySelectorAll('.folder-row').length === 80) resolve(true);
+          if (document.querySelectorAll('.sess-item:not(.needs-you *)').length === 300 && document.querySelectorAll('.folder-row').length === 80) resolve(true);
           else if (performance.now() >= deadline) reject(new Error('Heavy dashboard did not load: ' + document.body.innerText.slice(0, 350)));
           else requestAnimationFrame(ready);
         }
