@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 
@@ -53,4 +56,17 @@ test('only cancellation during an outstanding command disconnects the shared bro
   } finally {
     await browser.close();
   }
+});
+
+test('closing does not wait for a program that Chromium started and that outlives it', {
+  skip: !existsSync(chrome) && 'Chrome unavailable',
+}, t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'hare-chromium-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const withUpdater = path.join(dir, 'chrome');   // the updater of a Mac's Chrome keeps its stderr
+  writeFileSync(withUpdater, `#!/bin/sh\nsleep 20 &\nexec "${chrome}" "$@"\n`, { mode: 0o755 });
+  const driver = path.resolve(import.meta.dirname, '../website/tools/demo-screenshots/cdp.js');
+  const { status, signal } = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(driver)}).launch().then(browser => browser.close())`],
+    { env: { ...process.env, CHROME_PATH: withUpdater }, stdio: 'ignore', timeout: 15_000 });
+  assert.deepEqual([status, signal], [0, null]);
 });

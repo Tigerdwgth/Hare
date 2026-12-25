@@ -18,11 +18,12 @@ async function launch(extraArgs = []) {
   const proc = spawn(CHROME, ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run',
     '--no-default-browser-check', '--hide-scrollbars', '--disable-extensions', '--force-color-profile=srgb', MOUSE, ...extraArgs, 'about:blank'],
     { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
-  const closed = new Promise(resolve => proc.once('close', resolve));
+  // Not 'close', which waits for the pipes: on a Mac Chrome starts Google's updater, and that keeps Chrome's stderr open long after Chrome is gone.
+  const exited = new Promise(resolve => { proc.once('exit', resolve); proc.once('error', resolve); });
   try {
     await once(proc, 'spawn');
   } catch (error) {
-    await closed;
+    await exited;
     fs.rmSync(profile, { recursive: true, force: true });
     throw error;
   }
@@ -189,7 +190,8 @@ async function launch(extraArgs = []) {
     // Teardown also owns browsers whose main process has stopped handling IO.
     let forced = false;
     const deadline = setTimeout(() => { forced = proc.kill('SIGKILL'); }, 5000);
-    try { await closed; } finally { clearTimeout(deadline); }
+    try { await exited; } finally { clearTimeout(deadline); }
+    for (const pipe of proc.stdio) pipe?.destroy();
     fs.rmSync(profile, { recursive: true, force: true });
     if (forced) throw new Error(`Chromium did not exit on pipe EOF\n${diagnostics.trim()}`);
   }
