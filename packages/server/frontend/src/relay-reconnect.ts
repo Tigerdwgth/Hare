@@ -20,7 +20,7 @@
 // 只把退避放回 1 秒：续完马上连，不用再等完断网时攒下的那 30 秒。
 
 import { flushSync } from 'react-dom';
-import { awaitsReply, BUSY_TIMEOUT_MS, createChecks, LARGE_SEND_BYTES, replyArrived, type CheckOutcome, type Settle } from './awaited-replies';
+import { createChecks, LARGE_SEND_BYTES, replyArrived, replyTimeout, type CheckOutcome, type Settle } from './awaited-replies';
 import { loadHideOthers } from './machine-prefs';
 import { nativeApp } from './native/app';
 import { parseWsMessage } from './ws-message';
@@ -236,7 +236,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   /** @param unsent 这一轮开始时还有多少字节没发出去 */
   function waitForAnswer(unsent: number) {
     stopProbe();
-    const limit = awaitsReply(socket!) ? BUSY_TIMEOUT_MS : PROBE_TIMEOUT_MS;
+    const limit = replyTimeout(socket!) || PROBE_TIMEOUT_MS;
     probe = { timer: setTimeout(judge, limit), since: Date.now(), limit, unsent };
   }
 

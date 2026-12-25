@@ -7,6 +7,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import TerminalPanel from '../src/TerminalPanel.jsx';
 import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
+import { BUSY_TIMEOUT_MS } from '../src/awaited-replies';
 import { openDirectSession, usableDirectUrls, resetDirectLinks } from '../src/direct-terminal';
 import { directUrlsOf } from '../src/direct-urls';
 import { createTerminalTransport, RETRY_DELAYS_MS } from '../src/terminal-transport';
@@ -239,18 +240,28 @@ describe('直连上的一行送到没有', () => {
     expect(revoked.seen).toEqual(['收回 lost']);
   });
 
-  test('一大段文字后面的 pong 可以来得晚，等 30 秒；之后的行照旧 7 秒', async () => {
+  test('一大段文字后面的 pong 可以来得晚：慢网络发得完；之后的行照旧 7 秒', async () => {
     vi.useFakeTimers();
     const { sock, seen, line } = await connect();
     sock.bufferedAmount = 500_000;
     line('长');
-    sock.bufferedAmount = 0;
-    await vi.advanceTimersByTimeAsync(29_000);
+    sock.bufferedAmount = 0;   // 交给系统了，还在路上
+    await vi.advanceTimersByTimeAsync(BUSY_TIMEOUT_MS + 60_000);
     expect(seen).toEqual([]);
     sock.receive({ type: 'pong' });
     line('短');
     await vi.advanceTimersByTimeAsync(12_000);
     expect(seen).toEqual(['长 answered', '短 lost']);
+    vi.useRealTimers();
+  });
+
+  test('一大段文字发进断了的连接：过了慢网络要用的时间就放回来', async () => {
+    vi.useFakeTimers();
+    const { sock, seen, line } = await connect();
+    sock.bufferedAmount = 500_000;
+    line('长');
+    await vi.advanceTimersByTimeAsync(BUSY_TIMEOUT_MS + 70_000);
+    expect(seen).toEqual(['长 lost']);
     vi.useRealTimers();
   });
 

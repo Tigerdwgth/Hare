@@ -83,7 +83,7 @@ async function connect(url: string): Promise<Client> {
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 50));
 
-async function start(options: { firstSubscribeMs?: number } = {}) {
+async function start(options: { firstSubscribeMs?: number; heartbeatMs?: number } = {}) {
   const written: [string, string][] = [];
   server = new DirectTerminalServer({ ...options, machineId: MACHINE, write: (sessionId, data) => { written.push([sessionId, Buffer.from(data, 'base64').toString()]); } });
   const urls = await server.listen({ host: '127.0.0.1' });
@@ -282,6 +282,27 @@ test('一直没有凭票订阅成功的连接到点断开（发 ping 不算）�
   await new Promise(resolve => setTimeout(resolve, 400));
   page.send({ type: 'ping' });
   await page.next('pong');
+});
+
+test('慢网络上一大段文字还在来：pong 排在它后面也不断开；什么都不来的才断', async () => {
+  const { url, ticket, written } = await start({ heartbeatMs: 150 });
+  const slow = new WebSocket(url, { autoPong: false }), silent = new WebSocket(url, { autoPong: false });
+  clients.push(slow, silent);
+  const open = (ws: WebSocket) => new Promise(resolve => ws.once('open', resolve));
+  const gone = new Promise(resolve => silent.once('close', resolve));
+  await Promise.all([open(slow), open(silent)]);
+  slow.send(JSON.stringify({ type: 'subscribe', subId: 'sub-slow', ticket: ticket('build', 'sub-slow') }));
+  await new Promise(resolve => slow.once('message', resolve));
+  const line = JSON.stringify({ type: 'terminal_input', subId: 'sub-slow', data: 'QUJD'.repeat(20) });
+  for (const part of line) {   // 一条消息拆成一百多片，前后一秒多
+    slow.send(part, { fin: false });
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  slow.send('', { fin: true });
+  await gone;
+  for (let i = 0; i < 100 && !written.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(written.length, 1);
+  assert.equal(slow.readyState, WebSocket.OPEN);
 });
 
 test('只发协议层 ping、不收 pong 的连接：待发的 pong 有上限（ws >= 8.23，GHSA-37g9-w4hg-h9qr）', async () => {

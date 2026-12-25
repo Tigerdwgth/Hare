@@ -6,23 +6,27 @@
 export const BUSY_TIMEOUT_MS = 30_000;
 /** 没发完的不到这么多，一转眼就交给系统了，不算大件 */
 export const LARGE_SEND_BYTES = 64 * 1024;
+/** 慢网络按每毫秒发出这么多算（8 KB/s）。bufferedAmount 看不出进度：几百 KB 一交给系统它就是 0，其实还在路上 */
+const SLOW_BYTES_PER_MS = 8;
 
-const awaited = new WeakMap<object, Set<unknown>>();
+/** 每个回执最多等多久 */
+const awaited = new WeakMap<object, Map<unknown, number>>();
 
-/** @param id 请求里的 requestId 或 uploadId，回话原样带回 */
-export function expectReply(socket: object, id: string): void {
-  const ids = awaited.get(socket);
-  if (ids) ids.add(id);
-  else awaited.set(socket, new Set([id]));
+/**
+ * @param id 请求里的 requestId 或 uploadId，回话原样带回
+ * @param bytes 一大段文字连同排在它前面的有多少：按慢网络发完要多久，就多等多久
+ */
+export function expectReply(socket: object, id: string, bytes = 0): void {
+  const ids = awaited.get(socket) ?? new Map<unknown, number>();
+  awaited.set(socket, ids.set(id, BUSY_TIMEOUT_MS + bytes / SLOW_BYTES_PER_MS));
 }
 
 export function replyArrived(socket: object, msg: { requestId?: unknown; uploadId?: unknown }): void {
   awaited.get(socket)?.delete(msg.requestId ?? msg.uploadId);
 }
 
-export function awaitsReply(socket: object): boolean {
-  return !!awaited.get(socket)?.size;
-}
+/** 有大件时这条连接最多安静多久；没有就是 0 */
+export const replyTimeout = (socket: object) => Math.max(0, ...awaited.get(socket)?.values() ?? []);
 
 /**
  * 查问的结局。lost：没等到回话连接就断了；left：是页面自己断开的（省电、退出登录），

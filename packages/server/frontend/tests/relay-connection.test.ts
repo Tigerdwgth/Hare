@@ -355,7 +355,7 @@ test('lines on a dead connection are lost, in order, and sending more of them do
   expect([seen, sockets.length]).toEqual([['first lost', 'second lost'], 2]);
 });
 
-test('a long paste gets as long as an upload, whatever else arrives meanwhile; the line after it does not', () => {
+test('a long paste gets the time a slow network needs for it, whatever else arrives meanwhile; the line after it does not', () => {
   const s = live();
   const seen: string[] = [];
   const terminal = createTerminalTransport({
@@ -370,7 +370,7 @@ test('a long paste gets as long as an upload, whatever else arrives meanwhile; t
   line('paste', 500_000);
   s.receive({ type: 'pty_data' });
   s.receive(answer);
-  vi.advanceTimersByTime(BUSY_TIMEOUT_MS - 1);
+  vi.advanceTimersByTime(BUSY_TIMEOUT_MS + 60_000);
   expect([seen, sockets.length]).toEqual([['before answered'], 1]);
   s.receive(answer);
   line('after');

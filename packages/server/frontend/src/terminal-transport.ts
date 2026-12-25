@@ -83,7 +83,7 @@ function confirmLine(ws: WebSocket, requestId: string, settle: Settle) {
     if (msg?.type === 'terminal_input_lost' && msg.requestId === requestId) end('lost');
   };
   ws.addEventListener('message', onMessage);
-  if (ws.bufferedAmount > LARGE_SEND_BYTES) expectReply(ws, requestId);
+  if (ws.bufferedAmount > LARGE_SEND_BYTES) expectReply(ws, requestId, ws.bufferedAmount);
   relayCheck(ws)?.confirm(end);
 }
 
