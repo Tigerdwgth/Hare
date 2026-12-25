@@ -221,9 +221,11 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     const on = await open(t);
     await on.openPage();
     await on.menu('找谁来做', '看详情');
+    await on.reads('.pp-layer', /创建/);   // the history has come: nothing else about the task is on its way
+    await cdp.sleep(300);
     await on.click('.pp-layer button', '指派…');
     await on.click('.pp-layer button', '推荐');
-    await on.reads('.pp-layer', /workbox\/(设计|文案|链接)/);
+    await on.reads('[aria-label="推荐结果"]', /workbox\/(设计|文案|链接)/);
     await on.finish();
   });
 
