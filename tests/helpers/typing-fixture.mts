@@ -93,10 +93,11 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
       enter: async () => {
         for (const type of ['keyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...type === 'keyDown' && { text: '\r' } });
       },
-      /** The terminal shows the end of the program's output, and a line sent now would be followed up */
+      /** The terminal shows the end of the program's output, has taken the focus as it does once on the desktop, and a line sent now would be followed up */
       ready: () => wait(async () => {
         assert.match(await evaluate(`document.querySelector('.xterm-rows')?.textContent ?? ''`), /2\. No/);
         assert.equal(await evaluate(`!!document.querySelector('.mobile-key-scroll-wrap:enabled, .terminal-toolbar:enabled')`), true);
+        assert.equal(mobile || await evaluate(`document.activeElement.matches('textarea')`), true);
       }),
       /** A new page in the same tab, at the session again */
       reload: async () => {
