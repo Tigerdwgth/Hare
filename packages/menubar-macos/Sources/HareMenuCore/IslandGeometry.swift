@@ -23,6 +23,9 @@ public struct IslandScreen: Equatable, Sendable {
     self.menuBarHeight = menuBarHeight
   }
 
+  /// 一台显示器都没接：合着盖子启动。接上以后换成真的那台
+  public static let disconnected = IslandScreen(id: "", name: "", frame: .zero, isBuiltin: false, isMain: false, notch: nil, menuBarHeight: 0)
+
   /// 指定的那台；没指定或没接着就用自带屏幕，自带屏幕也没有（合盖）就用主显示器
   public static func choose(from screens: [IslandScreen], wanted id: String?) -> IslandScreen? {
     screens.first { $0.id == id } ?? screens.first(where: \.isBuiltin) ?? screens.first(where: \.isMain)
@@ -154,6 +157,7 @@ public struct IslandGeometry: Equatable, Sendable {
 
   /// 鼠标算不算在岛上。收进屏幕上沿时，只有顶到上沿中间才算
   public func contains(_ point: CGPoint, shape: IslandShape) -> Bool {
+    guard screen != .disconnected else { return false }
     var area = frame(of: shape)
     if shape.isTuckedAway {
       area.origin.y = area.maxY - Self.revealHeight

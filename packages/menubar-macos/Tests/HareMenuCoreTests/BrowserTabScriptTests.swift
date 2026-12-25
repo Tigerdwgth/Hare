@@ -63,18 +63,6 @@ final class BrowserTabScriptTests: XCTestCase {
     XCTAssertEqual(HareTab.unreadable(partly), ["-1728", "-1719"])
   }
 
-  func testPrefersVisibleTabThenRecentOriginThenBrowserOrder() {
-    func tab(_ browser: SupportedBrowser, _ place: HareTab.Place, _ id: String, _ origin: String) -> HareTab {
-      HareTab(browser: browser, place: place, windowId: "1", tabId: id, origin: origin)
-    }
-    let tabs = [
-      tab(.chrome, .background, "a", workbox), tab(.chrome, .active, "b", tailnet), tab(.chrome, .active, "c", workbox),
-      tab(.safari, .background, "d", workbox), tab(.safari, .front, "e", tailnet),
-    ]
-    XCTAssertEqual(HareTab.ranked(tabs, origins: [workbox, tailnet]).map(\.tabId), ["e", "c", "b", "a", "d"])
-    XCTAssertEqual(HareTab.ranked(tabs, origins: [tailnet, workbox]).map(\.tabId), ["e", "b", "c", "a", "d"])
-  }
-
   /// 切标签页的脚本：窗口按 id 指，改地址排在最后（前面失败时标签页没动过）
   func testFocusAddressesByIdAndRetargetsLast() throws {
     let chrome = BrowserTabScript.focus(HareTab(browser: .chrome, place: .active, windowId: "71", tabId: "902", origin: workbox), fragment: "open=m%3A%3As")
@@ -89,8 +77,7 @@ final class BrowserTabScriptTests: XCTestCase {
   }
 
   /// 用系统的 AppleScript 编译器真编译一遍（要读浏览器的脚本词典，浏览器没装就跳过）。只编译不运行，不需要自动化权限。
-  @MainActor
-  func testScriptsCompileAgainstInstalledBrowsers() throws {
+  func testScriptsCompileAgainstInstalledBrowsers() async throws {
     var compiled = 0
     for browser in SupportedBrowser.allCases {
       let path = browser == .chrome ? "/Applications/Google Chrome.app" : "/Applications/Safari.app"
@@ -102,12 +89,30 @@ final class BrowserTabScriptTests: XCTestCase {
         BrowserTabScript.focus(tab, fragment: "open=m%3A%3As"),
         BrowserTabScript.reloadIfUnhandled(tab, fragment: "open=m%3A%3As"),
       ] {
-        let script = try XCTUnwrap(NSAppleScript(source: source))
-        var error: NSDictionary?
-        XCTAssertTrue(script.compileAndReturnError(&error), "\(browser): \(String(describing: error))\n\(source)")
+        if case .failure(let failure) = await AppleScriptRunner.compile(source) { XCTFail("\(browser): \(failure.code)\n\(source)") }
         compiled += 1
       }
     }
     if compiled == 0 { throw XCTSkip("本机没装 Chrome / Safari") }
+  }
+
+  /// 脚本真跑（不碰浏览器）：等它的时候主线程不停，先点的先跑完，出错报错误码
+  @MainActor
+  func testRunnerLeavesTheMainThreadFreeAndKeepsOrder() async {
+    var done: [String] = []
+    let slow = Task { if case .success(let reply?) = await AppleScriptRunner.run("delay 0.5\nreturn \"slow\"") { done.append(reply) } }
+    await Task.yield()
+    let quick = Task { if case .success(let reply?) = await AppleScriptRunner.run("return \"quick\"") { done.append(reply) } }
+    var ticks = 0
+    while done.isEmpty {
+      ticks += 1
+      try? await Task.sleep(for: .milliseconds(20))
+    }
+    XCTAssertGreaterThan(ticks, 5)
+    await slow.value
+    await quick.value
+    XCTAssertEqual(done, ["slow", "quick"])
+    let failed = await AppleScriptRunner.run("error \"x\" number -1712")
+    XCTAssertEqual(failed, .failure(AppleScriptRunner.Failure(code: -1712)))
   }
 }

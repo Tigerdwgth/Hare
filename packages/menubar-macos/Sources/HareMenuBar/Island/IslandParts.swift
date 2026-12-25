@@ -74,3 +74,15 @@ struct IslandIconButton: View {
     .accessibilityLabel(label)
   }
 }
+
+extension View {
+  /// 要滚动的界面，下面还有的行渐隐，不是齐刷刷切断
+  func fadesAtBottom() -> some View {
+    mask {
+      VStack(spacing: 0) {
+        Color.black
+        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 14)
+      }
+    }
+  }
+}

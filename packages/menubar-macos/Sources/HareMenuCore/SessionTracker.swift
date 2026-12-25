@@ -27,6 +27,8 @@ public struct TrackedSession: Equatable, Sendable {
   public var mtime: Double?
   /// 菜单里显示的名字：默认只有会话名，不带机器；与别的会话重名时才加后缀区分（见 MenuNames）
   public internal(set) var menuName = ""
+  /// 岛里显示的名字：机器写在第二行，同一台机器上重名才加后缀
+  public internal(set) var islandName = ""
 
   public var key: String { SessionTracker.key(machineId, sessionId) }
   public var isPinned: Bool { pinnedAt != nil }
@@ -43,14 +45,15 @@ enum MenuNames {
     for (title, idx) in byTitle {
       if idx.count == 1 {
         sessions[idx[0]].menuName = title
+        sessions[idx[0]].islandName = title
         continue
       }
       let byMachine = Dictionary(grouping: idx, by: { sessions[$0].machineLabel })
       for (machine, same) in byMachine {
         for i in same {
-          sessions[i].menuName = same.count == 1
-            ? "\(title) · \(machine)"
-            : "\(title) · \(machine)/\(SessionTitle.stripSessionPrefix(sessions[i].sessionId).prefix(8))"
+          let id = SessionTitle.stripSessionPrefix(sessions[i].sessionId).prefix(8)
+          sessions[i].menuName = same.count == 1 ? "\(title) · \(machine)" : "\(title) · \(machine)/\(id)"
+          sessions[i].islandName = same.count == 1 ? title : "\(title) · \(id)"
         }
       }
     }

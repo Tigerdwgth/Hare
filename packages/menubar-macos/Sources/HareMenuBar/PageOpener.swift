@@ -41,8 +41,12 @@ final class PageOpener {
   func apply(_ message: RelayMessage) {
     var pagesChanged = false
     update { pagesChanged = $0.apply(message) }
-    guard pagesChanged, let open = known?.openNow, let tab = tabs.find(open).first else { return }
-    update { $0.foundHere(tab.origin) }
+    guard pagesChanged, let now = known, let open = now.openNow, !open.isEmpty else { return }
+    Task {
+      // 看的时候又变了就不算，下一次会重新看
+      guard let tab = await now.usable(tabs.find(open)).first, known?.openNow == open else { return }
+      update { $0.foundHere(tab.origin) }
+    }
   }
 
   private func update(_ change: (inout KnownPages) -> Void) {
@@ -54,11 +58,11 @@ final class PageOpener {
     known = next
   }
 
-  /// 最前面的应用是不是浏览器、当前标签页正是 Hare。没给过权限时算不是，不弹询问
-  func isShowingHare() -> Bool {
+  /// 最前面的应用是不是浏览器、当前标签页正是连着 relay 的 Hare。没给过权限时算不是，不弹询问
+  func isShowingHare() async -> Bool {
     guard let known, let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
           let browser = SupportedBrowser(rawValue: front) else { return false }
-    return tabs.find(known.all, in: browser).contains { $0.place == .front }
+    return await tabs.find(known.openNow ?? known.all, in: browser).contains { $0.place == .front }
   }
 
   /// 打开一个页面，返回打开了没有；还没打开时又点了别的，前一次作废，返回 false
@@ -93,22 +97,26 @@ final class PageOpener {
     return true
   }
 
-  /// 一个标签页切不过去就换下一个；都不行（标签页刚好被挪走、关掉）就重新找一遍
+  /// 一个标签页切不过去就换下一个；都不行（标签页刚好被挪走、关掉）就重新找一遍。没有能用的就不找了
   private func focusOpenTab(fragment: String?) async -> HareTab? {
     for _ in 0..<2 {
       guard let known else { return nil }
-      let candidates = await tabs.findAskingPermission(known.all)
-      if Task.isCancelled || candidates.isEmpty { return nil }
-      if let tab = candidates.first(where: { tabs.focus($0, fragment: fragment) }) { return tab }
+      let candidates = await known.usable(tabs.findAskingPermission(known.all))
+      if candidates.isEmpty { return nil }
+      for tab in candidates {
+        if Task.isCancelled { return nil }
+        if await tabs.focus(tab, fragment: fragment) { return tab }
+      }
     }
     return nil
   }
 
-  /// 页面连着 relay 却没接住，才重新载入。没连着的多半停在登录页：hash 留着，登录后就会打开会话，载入会冲掉正在填的用户名密码
+  /// 页面没接住才重新载入。停在登录页的也算接住：登录页把 #open=… 换成 ?open=…，登录后就会打开会话（前端 deep-link.js）。
+  /// 部署前打开的登录页不会换，载入会冲掉正在填的用户名密码，所以没连着 relay 的网址不碰
   private func checkHandoff(_ tab: HareTab, fragment: String) {
     Task {
       try await Task.sleep(for: Self.handoffCheckDelay)
-      guard known?.isConnected(tab.origin) == true, tabs.reloadIfUnhandled(tab, fragment: fragment) else { return }
+      guard known?.isConnected(tab.origin) == true, await tabs.reloadIfUnhandled(tab, fragment: fragment) else { return }
       log("Dashboard 标签页没接住跳转（多半是部署前打开的旧页面），已带深链接重新载入")
     }
   }

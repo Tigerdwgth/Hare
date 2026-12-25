@@ -30,11 +30,11 @@ import HareMenuCore
   let words = try MenuWords("en")
   defer { words.remove() }
   let now = Date(timeIntervalSince1970: 1_790_000_000)
-  func details(_ minutesAgo: Double?, tool: String? = "codex") -> String {
+  func details(_ minutesAgo: Double?, tool: String? = "codex", phase: SessionPhase = .working) -> String {
     var tracker = SessionTracker(config: .defaults)
     tracker.apply(.whoami(username: "alice", role: "user", publicHttpsOrigin: nil))
     tracker.apply(.activeSessions(machineId: "gpubox1.example.ts.net", sessions: [
-      ActiveSession(sessionId: "api", tool: tool, statusPhase: .working,
+      ActiveSession(sessionId: "api", tool: tool, statusPhase: phase,
                     statusAt: minutesAgo.map { (now.timeIntervalSince1970 - $0 * 60) * 1000 } ?? 0),
     ]))
     return MenuText.$bundle.withValue(words.bundle) { IslandRowText.details(tracker.sessions[0], now: now) }
@@ -44,6 +44,12 @@ import HareMenuCore
   #expect(details(59.9) == "59 min · gpubox1 · Codex")
   #expect(details(125) == "2 hr · gpubox1 · Codex")
   #expect(details(60 * 50) == "2 d · gpubox1 · Codex")
+  // 做完的说是多久以前，不是做了多久
+  #expect(details(0.5, phase: .done) == "just now · gpubox1 · Codex")
+  #expect(details(26, phase: .done) == "26 min ago · gpubox1 · Codex")
+  #expect(details(125, phase: .done) == "2 hr ago · gpubox1 · Codex")
+  #expect(details(60 * 50, phase: .done) == "2 d ago · gpubox1 · Codex")
+  #expect(details(26, phase: .permission) == "26 min · gpubox1 · Codex")
   #expect(details(nil, tool: "aider") == "gpubox1 · aider")
   #expect(details(nil, tool: nil) == "gpubox1")
 }

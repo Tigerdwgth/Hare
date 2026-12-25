@@ -29,7 +29,7 @@ final class IslandWindowTests {
       tracker.apply(message)
       _ = state.received(message, sessions: tracker.sessions, now: Date())
     }
-    state.open(.waiting, now: Date())
+    state.openItself(for: ["workbox::ask"], pointer: .zero, now: Date())
     let geometry = IslandGeometry(screen: screen)
     model = IslandModel(state: state, geometry: geometry, settings: IslandSettings(defaults: .standard))
     model.shape = geometry.shape(of: state, activity: IslandActivity())
@@ -106,14 +106,32 @@ final class IslandWindowTests {
     }
   }
 
-  @Test func escapeCloses() throws {
+  /// 带 ⌘ 的由应用对象先问当前窗口（没上屏的窗口当不了，这里直接问它），再问主菜单
+  private func type(_ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = []) throws {
+    let event = try #require(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+      characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode))
+    if modifiers.contains(.command) { #expect(window.performKeyEquivalent(with: event)) } else { window.sendEvent(event) }
+  }
+
+  /// 点开岛以后键盘在岛里：Esc 收起；直接打字也收起，键盘还给原来的窗口。方向键和 Tab 不收
+  @Test func escapeAndTypingClose() throws {
     var closed = 0
-    window.onEscape = { closed += 1 }
-    let escape = try #require(NSEvent.keyEvent(
-      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
-      characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
-    window.sendEvent(escape)
+    window.onClose = { closed += 1 }
+    try type("\u{1b}", keyCode: 53)
     #expect(closed == 1)
+    for (characters, keyCode) in [("a", 0), ("\r", 36), (" ", 49), ("\u{7f}", 51)] as [(String, UInt16)] { try type(characters, keyCode: keyCode) }
+    #expect(closed == 5)
+    try type("c", keyCode: 8, modifiers: .command)
+    #expect(closed == 6)
+    for (characters, keyCode) in [("\t", 48), ("\u{F701}", 125)] as [(String, UInt16)] { try type(characters, keyCode: keyCode) }
+    #expect(closed == 6)
+  }
+
+  /// 系统默认的 noResponder 会响一声，岛不出声
+  @Test func keysNobodyTakesMakeNoSound() throws {
+    let implementation = class_getInstanceMethod(IslandWindow.self, #selector(NSResponder.noResponder(for:))).map(method_getImplementation)
+    #expect(implementation != class_getInstanceMethod(NSPanel.self, #selector(NSResponder.noResponder(for:))).map(method_getImplementation))
   }
 
   @Test func thePanelTakesTheKeyboardOnlyWhenAllowedAndNeverTheApplication() {

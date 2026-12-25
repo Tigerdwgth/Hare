@@ -39,16 +39,17 @@ struct IslandRenderTests {
             try draw(desktops(model), size: CGSize(width: 1160, height: 372), to: folder.appendingPathComponent(file))
           }
         }
-        // 要滚动才看得到的部分，按原高度画出来
+        // 要滚动才看得到的部分，按原高度画出来；最右边是菜单在岛里放不下时的样子
         let mixed = IslandModel(state: states().first { $0.0 == "opened-list" }!.1, geometry: IslandGeometry(screen: Self.laptop), settings: settings)
         mixed.screens = [Self.laptop, Self.external]
         mixed.chosenScreen = (id: "C", name: "Projector")
         let whole = HStack(alignment: .top, spacing: 24) {
           IslandListView(model: mixed).frame(width: 456, height: 620)
           IslandMenuView(model: mixed, isPickingScreen: true).frame(width: 456, height: 620)
+          IslandMenuView(model: mixed, isPickingScreen: true).frame(width: 456, height: 275)
         }
         .padding(12).background(.black).environment(\.colorScheme, .dark)
-        try draw(whole, size: CGSize(width: 960, height: 644), to: folder.appendingPathComponent("whole-\(language).png"))
+        try draw(whole, size: CGSize(width: 1440, height: 644), to: folder.appendingPathComponent("whole-\(language).png"))
       }
     }
   }
@@ -74,7 +75,7 @@ struct IslandRenderTests {
     }
     func opened(_ state: IslandState, page: IslandPanel.Page = .list) -> IslandState {
       var state = state
-      state.open(.click, now: now)
+      state.open(now: now)
       state.show(page)
       return state
     }
@@ -85,7 +86,7 @@ struct IslandRenderTests {
     }
     func hovered(_ state: IslandState) -> IslandState {
       var state = state
-      state.pointer(inside: true, now: now)
+      state.pointer(at: .zero, inside: true, now: now)
       return state
     }
 

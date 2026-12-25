@@ -188,7 +188,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   // MARK: - 岛
 
-  private func makeIsland() -> IslandController? {
+  private func makeIsland() -> IslandController {
     let settings = IslandSettings(defaults: .standard)
     if !settings.showsLamp { LampSwitch.set(false, for: statusItem) }
     return IslandController(settings: settings, actions: IslandActions(
@@ -202,7 +202,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
       reloadRules: { [weak self] in self?.reloadConfig() },
       quit: { [weak self] in self?.quit() },
       showLamp: { [weak self] in if let item = self?.statusItem { LampSwitch.set($0, for: item) } },
-      isHarePageInFront: { [weak self] in self?.pages.isShowingHare() ?? false }))
+      isHarePageInFront: { [weak self] in await self?.pages.isShowingHare() ?? false }))
   }
 
   private var islandLink: IslandLink {

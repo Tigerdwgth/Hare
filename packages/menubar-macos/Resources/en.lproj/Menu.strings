@@ -56,6 +56,9 @@
 "island.elapsed.minutes" = "%ld min";
 "island.elapsed.hours" = "%ld hr";
 "island.elapsed.days" = "%ld d";
+"island.ago.minutes" = "%ld min ago";
+"island.ago.hours" = "%ld hr ago";
+"island.ago.days" = "%ld d ago";
 "island.disconnected" = "Disconnected, reconnecting";
 "island.loggedOut.explanation" = "Sign in to see your sessions here.";
 "island.screen" = "Show on";

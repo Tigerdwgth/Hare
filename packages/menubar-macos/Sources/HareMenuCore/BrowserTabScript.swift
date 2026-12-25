@@ -7,7 +7,7 @@ import Foundation
 ///  · `focus`：把其中一个切到最前；要打开某个会话时最后再把它的 hash 改成 `#open=…`
 ///    （不刷新页面，前端 deep-link.js 在 hashchange 里接着打开）；
 ///  · `reloadIfUnhandled`：页面没接住 hash 时的补救。
-/// 选哪个由 Swift 排（`HareTab.ranked`）。第一次运行 macOS 会问一次「HareMenuBar 想要控制 Google Chrome」，点允许。
+/// 选哪个由 Swift 排（`KnownPages.usable`）。第一次运行 macOS 会问一次「HareMenuBar 想要控制 Google Chrome」，点允许。
 public enum SupportedBrowser: String, CaseIterable, Sendable {
   case chrome = "com.google.Chrome"
   case safari = "com.apple.Safari"
@@ -54,15 +54,6 @@ public struct HareTab: Equatable, Sendable {
   public static func unreadable(_ reply: String) -> [String] {
     reply.split(separator: "\n").filter { $0.hasPrefix("! ") }.map { String($0.dropFirst(2)) }
   }
-
-  /// 最合适的在前：先按位置，同一位置按网址的先后（origins 里最近用的在前），再按 tabs 原来的顺序（默认浏览器先找）
-  public static func ranked(_ tabs: [HareTab], origins: [String]) -> [HareTab] {
-    tabs.enumerated().sorted { a, b in
-      let left = [a.element.place.rawValue, origins.firstIndex(of: a.element.origin)!, a.offset]
-      let right = [b.element.place.rawValue, origins.firstIndex(of: b.element.origin)!, b.offset]
-      return left.lexicographicallyPrecedes(right)
-    }.map(\.element)
-  }
 }
 
 public enum BrowserTabScript {
@@ -89,7 +80,7 @@ public enum BrowserTabScript {
   end hareOrigin
   """
 
-  /// 浏览器卡住时每个请求最多等这么久（AppleScript 默认两分钟，期间菜单栏不响应）
+  /// 浏览器卡住时每个请求最多等这么久（AppleScript 默认两分钟）
   private static let timeout = 3
 
   /// 一次取一整个窗口的地址和 id；窗口按 id 指（按次序指的话，别的窗口一动就指到另一个窗口去了）。

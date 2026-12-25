@@ -83,18 +83,45 @@ public struct KnownPages: Equatable, Sendable {
     return list.filter { seen.insert($0).inserted }
   }
 
+  // MARK: - 用哪个标签页
+
+  /// 最合适的在前：先按位置，同一位置按网址的先后（`all`，最近用的在前），再按 tabs 原来的顺序（默认浏览器先找）
+  func ranked(_ tabs: [HareTab]) -> [HareTab] {
+    let origins = all
+    return tabs.enumerated().sorted { a, b in
+      let left = [a.element.place.rawValue, origins.firstIndex(of: a.element.origin)!, a.offset]
+      let right = [b.element.place.rawValue, origins.firstIndex(of: b.element.origin)!, b.offset]
+      return left.lexicographicallyPrecedes(right)
+    }.map(\.element)
+  }
+
+  /// 用 `all` 找到的标签页里能切过去的，最合适的在前。
+  /// 有网址现在连着 relay 的就只用它们：没连着的停在登录页，或者那个入口已经关了，正显示着也不去。
+  /// 一个都没有时，先问一下那里还是不是 Hare：可能是登录页、被浏览器休眠了，也可能那个端口后来给了别的程序
+  public func usable(_ tabs: [HareTab]) async -> [HareTab] {
+    let ranked = ranked(tabs)
+    let connected = ranked.filter { openNow?.contains($0.origin) == true }
+    guard connected.isEmpty else { return connected }
+    var hare = Set<String>()
+    for (origin, check) in Self.checks(Self.distinct(ranked.map(\.origin))) where await check.value { hare.insert(origin) }
+    return ranked.filter { hare.contains($0.origin) }
+  }
+
   // MARK: - 能不能打开
 
   static let checkTimeout: TimeInterval = 1.5
 
-  /// 没有开着的页面时新开哪个：这台 Mac 上最近用的 → relay 配的 HTTPS 入口 → serverURL 自己。前两个打得开才用。
-  /// 同时问，最多等一个超时。`open_pages` 里的不算：可能只在手机上打得开
+  /// 没有开着的页面时新开哪个：这台 Mac 上最近用的 → 现在从别处连着的 → relay 配的 HTTPS 入口 → serverURL 自己。
+  /// 前面几种要在这台 Mac 上打得开才用（可能只在手机上打得开）。同时问，最多等一个超时
   public func originToOpen() async -> String {
-    let checks = Self.distinct([saved.lastHere, publicHttpsOrigin].compactMap { $0 }).map { origin in
-      (origin, Task { await Self.answers(origin) })
-    }
-    for (origin, check) in checks where await check.value { return origin }
+    let candidates = [saved.lastHere].compactMap { $0 } + (openNow ?? []) + [publicHttpsOrigin].compactMap { $0 }
+    for (origin, check) in Self.checks(Self.distinct(candidates)) where await check.value { return origin }
     return server
+  }
+
+  /// 同时去问，按原来的次序等
+  private static func checks(_ origins: [String]) -> [(origin: String, isHare: Task<Bool, Never>)] {
+    origins.map { origin in (origin, Task { await answers(origin) }) }
   }
 
   /// 那里还是不是 Hare：`/api/build` 不用登录，应答里有 `buildId`。本机转发的端口后来可能给了别的程序

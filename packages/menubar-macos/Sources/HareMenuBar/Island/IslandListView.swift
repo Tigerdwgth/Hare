@@ -16,13 +16,7 @@ struct IslandListView: View {
         .padding(.vertical, IslandGeometry.listPadding)
         .animation(.spring(response: 0.35, dampingFraction: 1), value: model.state.rows.map(\.key))
       }
-      // 下面还有的行渐隐，不是齐刷刷切断
-      .mask {
-        VStack(spacing: 0) {
-          Color.black
-          LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 14)
-        }
-      }
+      .fadesAtBottom()
     }
   }
 }
@@ -39,7 +33,7 @@ struct IslandRow: View {
         HStack(spacing: 10) {
           indicator.frame(width: 16)
           VStack(alignment: .leading, spacing: 2) {
-            Text(session.menuName)
+            Text(session.islandName)
               .font(.system(size: 13, weight: .medium))
               .foregroundStyle(.white.opacity(isQuiet ? 0.75 : 1))
               .truncationMode(.middle)
@@ -57,7 +51,7 @@ struct IslandRow: View {
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .accessibilityLabel("\(session.menuName), \(MenuText.status(session.phase)), \(details)")
+      .accessibilityLabel("\(session.islandName), \(MenuText.status(session.phase)), \(details)")
       .accessibilityHint(MenuText.get("island.openSession"))
       if session.isUnreadFinish {
         IslandIconButton(icon: "checkmark", label: MenuText.get("island.markRead"), isBacked: true) { send(.markRead(session)) }

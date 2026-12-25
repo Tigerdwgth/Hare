@@ -19,16 +19,15 @@ final class IslandController {
   private var settling: DispatchWorkItem?
   private var screensChanging: DispatchWorkItem?
 
-  /// 没有显示器时返回 nil
-  init?(settings: IslandSettings, actions: IslandActions) {
+  init(settings: IslandSettings, actions: IslandActions) {
     let screens = IslandScreen.connected
-    guard let screen = IslandScreen.choose(from: screens, wanted: settings.screen?.id) else { return nil }
+    let screen = IslandScreen.choose(from: screens, wanted: settings.screen?.id) ?? .disconnected
     self.actions = actions
     self.settings = settings
     model = IslandModel(state: IslandState(link: .connecting), geometry: IslandGeometry(screen: screen), settings: settings)
     model.screens = screens
     window = IslandWindow(content: IslandView(model: model))
-    window.onEscape = { [weak self] in self?.change { $0.close() } }
+    window.onClose = { [weak self] in self?.change { $0.close() } }
     window.onPointer = { [weak self] in self?.mouse.moved() }
     model.send = { [weak self] in self?.perform($0) }
     mouse = IslandMouse(onMove: { [weak self] in self?.pointerMoved() }, onPress: { [weak self] in self?.pressed() })
@@ -50,13 +49,20 @@ final class IslandController {
     var events: [IslandEvent] = []
     change { events = $0.received(message, sessions: sessions, now: Date()) }
     guard !events.isEmpty else { return }
-    let hasWaiting = events.contains { if case .waiting = $0 { true } else { false } }
-    // 自己展开时不抢键盘。Hare 页面就在最前面时只弹一下
-    if hasWaiting, model.opensWhenWaiting, !actions.isHarePageInFront() {
-      change { $0.open(.waiting, now: Date()) }
-    } else {
-      bounce()
+    let waiting = events.compactMap { if case .waiting(let key) = $0 { key } else { nil } }
+    // 没接显示器时不展开，没人看得到
+    guard model.opensWhenWaiting, !model.screens.isEmpty, model.state.opensItself(for: waiting, now: Date()) else { return bounce() }
+    if model.state.panel.isOpen { return openItself(for: waiting) }
+    Task { [weak self, actions] in
+      // Hare 页面就在最前面时只弹一下
+      let isLooking = await actions.isHarePageInFront()
+      if isLooking { self?.bounce() } else { self?.openItself(for: waiting) }
     }
+  }
+
+  /// 自己展开，不抢键盘。问浏览器的时候会话已经不等了，就不展开
+  private func openItself(for sessions: [String]) {
+    change { $0.openItself(for: sessions, pointer: NSEvent.mouseLocation, now: Date()) }
   }
 
   private func bounce() {
@@ -70,7 +76,9 @@ final class IslandController {
 
   private func perform(_ command: IslandCommand) {
     switch command {
-    case .open: change { $0.open(.click, now: Date()) }
+    case .open:
+      change { $0.open(now: Date()) }
+      window.makeKey()
     case .show(let page): change { $0.show(page) }
     case .markRead(let session): actions.markRead(session)
     case .openSession(let session): closeAnd { actions.openSession(session) }
@@ -115,9 +123,7 @@ final class IslandController {
     let shape = model.geometry.shape(of: state, activity: activity)
     window.takesKeys = state.panel.isOpen
     if old.panel.isOpen, !state.panel.isOpen { returnKeyboard() }
-    // 收着、没有动静、鼠标也不在上面时窗口不在屏幕上
-    let isShown = state.panel.isOpen || state.panel.isPointerInside || !activity.isEmpty
-    if isShown && !window.isVisible {
+    if state.needsWindow(lampHidden: !model.showsLamp) && !window.isVisible {
       makeRoom(for: shape)
       window.orderFrontRegardless()
     } else if window.isVisible, shape != model.shape || state.panel.isPointerInside != old.panel.isPointerInside {
@@ -144,12 +150,12 @@ final class IslandController {
   }
 
   private func settle() {
-    // 展开着、鼠标在上面时有阴影，留着地方
-    let hasShadow = model.state.panel.isOpen || model.state.panel.isPointerInside
-    guard hasShadow || !model.activity.isEmpty else {
+    guard model.state.needsWindow(lampHidden: !model.showsLamp) else {
       window.orderOut(nil)
       return
     }
+    // 展开着、鼠标在上面时有阴影，留着地方
+    let hasShadow = model.state.panel.isOpen || model.state.panel.isPointerInside
     window.setFrame(model.geometry.windowFrame(of: model.shape, moving: hasShadow), display: true)
   }
 
@@ -163,12 +169,16 @@ final class IslandController {
   // MARK: - 鼠标与定时
 
   private func pointerMoved() {
-    let inside = model.geometry.contains(NSEvent.mouseLocation, shape: model.shape)
-    if window.ignoresMouseEvents == inside { window.ignoresMouseEvents = !inside }
-    if inside != model.state.panel.isPointerInside { change { $0.pointer(inside: inside, now: Date()) } }
+    let point = NSEvent.mouseLocation
+    var next = model.state
+    next.pointer(at: point, inside: model.geometry.contains(point, shape: model.shape), now: Date())
+    if next != model.state { change { $0 = next } }
+    let isOnIsland = model.state.panel.isPointerOnIsland
+    if window.ignoresMouseEvents == isOnIsland { window.ignoresMouseEvents = !isOnIsland }
   }
 
   private func pressed() {
+    pointerMoved()
     let point = NSEvent.mouseLocation
     let inside = model.geometry.contains(point, shape: model.shape)
     guard inside || model.state.panel.isOpen else { return }

@@ -29,8 +29,10 @@ struct IslandMenuView: View {
         divider
         IslandMenuRow(icon: "xmark.circle", title: MenuText.get("menu.quit"), isDestructive: true) { model.send(.quit) }
       }
-      .padding(.vertical, 2)
+      .padding(.top, 2)
+      .padding(.bottom, 7)
     }
+    .fadesAtBottom()
   }
 
   private var divider: some View {

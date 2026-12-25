@@ -80,22 +80,69 @@ final class KnownPagesTests: XCTestCase {
     XCTAssertEqual(known.saved.learned.first, "http://localhost:4040")
   }
 
-  /// 新开页面选哪个：真的 HTTP 应答。用过的那个打得开就用它，关了、卡住、换成别的程序都往后找，最后是 serverURL
+  private func tab(_ browser: SupportedBrowser, _ place: HareTab.Place, _ id: String, _ origin: String) -> HareTab {
+    HareTab(browser: browser, place: place, windowId: "1", tabId: id, origin: origin)
+  }
+
+  func testPrefersVisibleTabThenRecentOriginThenBrowserOrder() throws {
+    let tabs = [
+      tab(.chrome, .background, "a", workbox), tab(.chrome, .active, "b", tailnet), tab(.chrome, .active, "c", workbox),
+      tab(.safari, .background, "d", workbox), tab(.safari, .front, "e", tailnet),
+    ]
+    var known = try pages()
+    _ = known.apply(.openPages([workbox, tailnet]))
+    XCTAssertEqual(known.ranked(tabs).map(\.tabId), ["e", "c", "b", "a", "d"])
+    _ = known.apply(.openPages([tailnet, workbox]))
+    XCTAssertEqual(known.ranked(tabs).map(\.tabId), ["e", "b", "c", "a", "d"])
+  }
+
+  /// 正显示着的登录页、已经关了的入口，都不能抢在连着的页面前面，哪怕那个页面在后台
+  func testAConnectedTabInTheBackgroundBeatsAVisibleOneThatIsNot() async throws {
+    let hare = try await LocalServer(body: #"{"buildId":"1766570000000"}"#)
+    var known = try pages()
+    _ = known.apply(.openPages([hare.origin, tailnet]))   // 以前见过
+    _ = known.apply(.openPages([workbox]))
+    let tabs = [tab(.chrome, .front, "login", hare.origin), tab(.chrome, .active, "dead", tailnet), tab(.chrome, .background, "live", workbox)]
+    let usable = await known.usable(tabs)
+    XCTAssertEqual(usable.map(\.tabId), ["live"])
+  }
+
+  /// 没有连着的：真的 HTTP 应答。登录页、休眠的标签页照样切过去；端口给了别的程序、入口关了的不去
+  func testWithoutAConnectedTabOnlyAddressesStillServingHareAreUsed() async throws {
+    let hare = try await LocalServer(body: #"{"buildId":"1766570000000"}"#)
+    let other = try await LocalServer(body: #"{"name":"another app"}"#)
+    let closed = try await LocalServer(body: #"{"buildId":"1766570000000"}"#)
+    closed.stop()
+    let tabs = [tab(.chrome, .front, "other", other.origin), tab(.chrome, .active, "closed", closed.origin), tab(.chrome, .background, "hare", hare.origin)]
+    var known = try pages()
+    known.foundHere(hare.origin); known.foundHere(other.origin); known.foundHere(closed.origin)
+    var usable = await known.usable(tabs)
+    XCTAssertEqual(usable.map(\.tabId), ["hare"], "旧 relay 不报连着的页面")
+    _ = known.apply(.openPages([]))
+    usable = await known.usable(tabs)
+    XCTAssertEqual(usable.map(\.tabId), ["hare"])
+    usable = await known.usable([tabs[0]])
+    XCTAssertEqual(usable, [])
+  }
+
+  /// 新开页面选哪个：真的 HTTP 应答。用过的那个打得开就用它，再是别处连着的；关了、卡住、换成别的程序都往后找，最后是 serverURL
   func testOpensLastUsedEntryThatAnswersAsHare() async throws {
     let hare = try await LocalServer(body: #"{"buildId":"1766570000000"}"#)
     let other = try await LocalServer(body: #"{"name":"another app"}"#)
     let stuck = try await LocalServer(body: nil)
-    func choice(lastHere: String?, https: String?) async throws -> String {
+    func choice(lastHere: String?, open: [String] = [], https: String?) async throws -> String {
       var known = try pages()
       _ = known.apply(.whoami(username: "alice", role: "user", publicHttpsOrigin: https))
       if let lastHere { known.foundHere(lastHere) }
-      _ = known.apply(.openPages([workbox]))   // 可能是手机上开的：不拿来新开
+      _ = known.apply(.openPages(open))
       return await known.originToOpen()
     }
     var picked = try await choice(lastHere: hare.origin, https: other.origin)
     XCTAssertEqual(picked, hare.origin)
     picked = try await choice(lastHere: other.origin, https: hare.origin)
     XCTAssertEqual(picked, hare.origin)
+    picked = try await choice(lastHere: nil, open: [other.origin, hare.origin], https: relay)
+    XCTAssertEqual(picked, hare.origin, "没找到标签页，但知道正从哪个入口用着")
     let started = Date()
     picked = try await choice(lastHere: stuck.origin, https: hare.origin)
     XCTAssertEqual(picked, hare.origin)

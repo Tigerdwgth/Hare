@@ -17,6 +17,12 @@ final class IslandGeometryTests: XCTestCase {
     XCTAssertNil(IslandScreen.choose(from: [], wanted: nil))
   }
 
+  /// 合着盖子启动：没有屏幕，鼠标报在原点，不能当成停在岛上
+  func testWithoutAScreenThePointerIsNeverOnTheIsland() {
+    let geometry = IslandGeometry(screen: .disconnected)
+    XCTAssertFalse(geometry.contains(.zero, shape: geometry.tuckedAway()))
+  }
+
   func testWithoutActivityTheIslandIsNoWiderThanTheNotch() {
     let geometry = IslandGeometry(screen: laptop)
     XCTAssertEqual(geometry.closed(IslandActivity()).size, laptop.notch)

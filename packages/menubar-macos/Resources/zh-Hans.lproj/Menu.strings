@@ -56,6 +56,9 @@
 "island.elapsed.minutes" = "%ld 分钟";
 "island.elapsed.hours" = "%ld 小时";
 "island.elapsed.days" = "%ld 天";
+"island.ago.minutes" = "%ld 分钟前";
+"island.ago.hours" = "%ld 小时前";
+"island.ago.days" = "%ld 天前";
 "island.disconnected" = "已断开，正在重连";
 "island.loggedOut.explanation" = "登录后在这里显示你的会话。";
 "island.screen" = "显示在";
