@@ -1,6 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import ReconnectBanner from '../ReconnectBanner';
-import SessionEndedBanner from '../SessionEndedBanner';
+import { MachineOfflineBanner, SessionEndedBanner } from '../TerminalBanners';
 import { useCommittedCallback } from '../useCommittedCallback';
 import MountWhenShown from '../MountWhenShown';
 import { Terminal } from '@xterm/xterm';
@@ -501,7 +500,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none',
       flexDirection: 'column', background: T.termBase, overflow: 'hidden',
     }}>
-      {machineOffline && <ReconnectBanner machineId={machineId} />}
+      {machineOffline && <MachineOfflineBanner machineId={machineId} />}
       {ended && <SessionEndedBanner onClose={() => onClose(machineId, sessionId)} />}
       <div className="mobile-terminal-screen">
         <PendingInputNotice state={connected && pendingInput.state === 'queued' ? 'empty' : pendingInput.state} count={pendingInput.count} />
@@ -562,7 +561,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
           whenConfirmed={transport.whenConfirmed}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
-          placeholder={directKeyboard ? t('mobile.composerDirect') : t('mobile.composerPlaceholder')}
+          placeholder={directKeyboard ? t('mobile.composerDirect') : undefined}
           inputStyle={{ padding: `11px ${harness === 'agy' ? 94 : 46}px 11px 12px`, minHeight: 44, background: T.termBase, borderRadius: T.radiusLg }}
           action={hasText => <MobileSendKeys hasText={hasText} harness={harness} disabled={ended}
             onSend={() => composerRef.current.sendLine()} onSendNow={() => composerRef.current.sendNow()} />}

@@ -104,7 +104,6 @@ export default {
   pasteTextAria: '要粘贴到终端的内容',
   sendToTerminal: '发送到终端',
   composerDirect: '直连模式：按键直达终端',
-  composerPlaceholder: '输入内容，回车发送',
   copiedSelection: '已复制选中内容',
   copiedTerminal: '已复制终端内容',
   selectCommandFirst: '先长按命令的任意一行选中它，再点「复制命令」',

@@ -39,7 +39,7 @@ const en: DomainShape<typeof zh> = {
   skillsShell: 'This is a shell session. Hare tool instructions require an agent.',
   skillsLoading: 'Loading…',
   skillsNoMatches: 'No matches',
-  composerPlaceholder: 'Type here, press Enter to send',
+  composerPlaceholder: 'Type here, Enter to send',
   sendOffline: 'Not connected. Send it once you are back online',
   lineReturned: 'That line may not have arrived. It is back in the box; check before sending again',
   sessionEnded: 'This session has ended or is hidden',

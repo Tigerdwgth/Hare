@@ -104,7 +104,6 @@ const en: DomainShape<typeof zh> = {
   pasteTextAria: 'Text to paste into the terminal',
   sendToTerminal: 'Send to terminal',
   composerDirect: 'Keys go to the terminal',
-  composerPlaceholder: 'Type here, Enter to send',
   copiedSelection: 'Selection copied',
   copiedTerminal: 'Terminal contents copied',
   selectCommandFirst: 'Long-press any line of a command to select it, then tap "Copy cmd"',
