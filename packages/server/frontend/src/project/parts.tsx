@@ -36,24 +36,25 @@ export function Light({ phase }: { phase: AgentPhase | null }) {
   return <i className="pp-light" aria-hidden="true" style={phase ? sessionLightStyle(T, phase, 3) : { border: `1.5px solid ${T.textMuted}` }} />;
 }
 
-export function Act({ children, onClick, main, disabled }: { children: ReactNode; onClick: () => void; main?: boolean; disabled?: boolean }) {
-  return <button type="button" className="pp-act" data-main={main} disabled={disabled} onClick={onClick}>{children}</button>;
-}
-
 /** The second press of a double click: by then the row may be gone and the next one, with the same button, in its place. */
 const DOUBLE_PRESS_MS = 500;
-let lastRequest = -DOUBLE_PRESS_MS;
+let lastSent = -DOUBLE_PRESS_MS;
+
+/** `sends`: pressing it tells the relay something at once, so the second press of a double click does nothing. */
+export function Act({ children, onClick, main, disabled, sends }: { children: ReactNode; onClick: () => void; main?: boolean; disabled?: boolean; sends?: boolean }) {
+  function press() {
+    const now = performance.now();
+    if (now - lastSent < DOUBLE_PRESS_MS) return;
+    lastSent = now;
+    onClick();
+  }
+  return <button type="button" className="pp-act" data-main={main} disabled={disabled} onClick={sends ? press : onClick}>{children}</button>;
+}
 
 /** A button that asks the relay for something. It rests until the answer is there, so pressing it twice asks once. */
 export function RequestAct({ children, main, request }: { children: ReactNode; main?: boolean; request: (callbacks: TaskCallbacks) => unknown }) {
   const [sent, setSent] = useState(false), settled = () => setSent(false);
-  function press() {
-    const now = performance.now();
-    if (now - lastRequest < DOUBLE_PRESS_MS) return;
-    lastRequest = now;
-    if (request({ onDone: settled, onFail: settled })) setSent(true);
-  }
-  return <Act main={main} disabled={sent} onClick={press}>{children}</Act>;
+  return <Act sends main={main} disabled={sent} onClick={() => { if (request({ onDone: settled, onFail: settled })) setSent(true); }}>{children}</Act>;
 }
 
 export interface MenuItem { label: string; icon: IconName; onClick: () => void; danger?: boolean }

@@ -283,6 +283,25 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     await on.finish();
   });
 
+  test('a double click answers one question, not the one that moves up as well', async t => {
+    const on = await open(t);
+    workbox.call('统筹', 'agent_ask', { question: '旧链接都跳到首页？', options: ['是', '否'], timeoutMs: 600_000 }).catch(() => {});
+    await on.openPage();
+    await on.reads(WAITING, /现在就把旧首页删掉？[\s\S]*旧链接都跳到首页？/);
+    assert.equal(await on.page.evaluate(`(async () => {
+      const ask = question => [...document.querySelectorAll('${WAITING} .pp-ask')].find(el => el.innerText.includes(question));
+      const yes = question => [...ask(question).querySelectorAll('button')].find(el => el.innerText === '是').click();
+      const start = performance.now();
+      yes('现在就把旧首页删掉？');
+      while (ask('现在就把旧首页删掉？') && performance.now() - start < 5000) await new Promise(done => setTimeout(done, 5));
+      yes('旧链接都跳到首页？');
+      return performance.now() - start < 400;
+    })()`), true, 'both clicks came within one double click');
+    await cdp.sleep(500);
+    assert.match(await on.page.evaluate(`document.querySelector('${WAITING}').innerText`), /旧链接都跳到首页？/, 'the second question is still open');
+    await on.finish();
+  });
+
   test('an administrator sees whose session a row is', async t => {
     h.owners.setOwner('laptop-a', '远端', 'alice');
     const on = await open(t, false, { token: h.jwts.kai, storage: { hideOthers: 'false' } });

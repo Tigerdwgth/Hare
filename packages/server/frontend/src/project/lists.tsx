@@ -68,7 +68,7 @@ function TodoList({ rows, all, items, handover: { state, give, remove } }: { row
       {state[row.todo.id] && <p className="pp-note" role="status">{p(HANDOVER[state[row.todo.id]!])}</p>}
     </div>
     {state[row.todo.id] === 'given' || state[row.todo.id] === 'removing'
-      ? <Act disabled={state[row.todo.id] === 'removing'} onClick={() => remove(row.todo)}>{p('remove')}</Act>
+      ? <Act sends disabled={state[row.todo.id] === 'removing'} onClick={() => remove(row.todo)}>{p('remove')}</Act>
       : <Act disabled={state[row.todo.id] === 'giving'} onClick={() => give(row.todo)}>{p('give')}</Act>}
     <MenuButton label={p('rowMenu', { title: row.todo.text })} items={order.menu(row.todo.id, own[own.indexOf(row.todo) - 1]?.id, own[own.indexOf(row.todo) + 1]?.id)} />
   </article>)}</>;
