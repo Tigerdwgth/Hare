@@ -24,6 +24,7 @@ type Sent = Record<string, unknown> & { type: string };
 class FakeSocket extends EventTarget {
   static OPEN = 1;
   readyState = 0;
+  bufferedAmount = 0;
   sent: Sent[] = [];
   url: string;
   constructor(url = 'relay') { super(); this.url = url; }
@@ -236,6 +237,21 @@ describe('直连上的一行送到没有', () => {
     revoked.sock.receive({ type: 'direct_closed', subId: 'sub-1' });
     revoked.sock.receive({ type: 'pong' });
     expect(revoked.seen).toEqual(['收回 lost']);
+  });
+
+  test('一大段文字后面的 pong 可以来得晚，等 30 秒；之后的行照旧 7 秒', async () => {
+    vi.useFakeTimers();
+    const { sock, seen, line } = await connect();
+    sock.bufferedAmount = 500_000;
+    line('长');
+    sock.bufferedAmount = 0;
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(seen).toEqual([]);
+    sock.receive({ type: 'pong' });
+    line('短');
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(seen).toEqual(['长 answered', '短 lost']);
+    vi.useRealTimers();
   });
 
   test('面板自己退订（relay 重连）时连接还在，照旧等 pong', async () => {

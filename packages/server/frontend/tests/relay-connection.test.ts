@@ -2,10 +2,12 @@
 // The socket stands in for the browser's: closing it gives no event, as when the network is gone.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
-  openRelayConnection, relayCheck, CONNECT_TIMEOUT_MS, PROBE_TIMEOUT_MS, QUIET_PROBE_MS, BUSY_PROBE_TIMEOUT_MS, type RelayConnection,
+  openRelayConnection, relayCheck, CONNECT_TIMEOUT_MS, PROBE_TIMEOUT_MS, QUIET_PROBE_MS, type RelayConnection,
 } from '../src/relay-reconnect';
+import { BUSY_TIMEOUT_MS } from '../src/awaited-replies';
 import { HIDDEN_PAUSE_MS, PAUSE_RETRY_MS, savePower } from '../src/native/power';
 import { createDocClient } from '../src/docs/doc-client.js';
+import { createTerminalTransport } from '../src/terminal-transport';
 import { createUploadTransport } from '../src/upload-transport';
 
 class Socket extends EventTarget {
@@ -21,7 +23,11 @@ class Socket extends EventTarget {
   send(data: string) { this.sent.push(JSON.parse(data)); }
   close() { this.readyState = WebSocket.CLOSING; }
   open() { this.readyState = WebSocket.OPEN; this.onopen!(); }
-  receive(msg: object) { this.onmessage!(new MessageEvent('message', { data: JSON.stringify(msg) })); }
+  receive(msg: object) {
+    const event = new MessageEvent('message', { data: JSON.stringify(msg) });
+    this.onmessage!(event);
+    this.dispatchEvent(event);
+  }
   drop(code = 1006) { this.readyState = WebSocket.CLOSED; this.onclose!({ code, reason: '' }); }
   probes() { return this.sent.filter(m => m.type === 'list_session_questions').length; }
 }
@@ -129,7 +135,7 @@ test('waits longer while an upload has not been acknowledged', async () => {
   await vi.waitFor(() => expect(s.sent.map(m => m.type)).toEqual(['upload_file']));
   vi.useFakeTimers();
   wake();
-  vi.advanceTimersByTime(BUSY_PROBE_TIMEOUT_MS - 1);
+  vi.advanceTimersByTime(BUSY_TIMEOUT_MS - 1);
   expect(sockets).toHaveLength(1);
   vi.advanceTimersByTime(1);
   expect(sockets).toHaveLength(2);
@@ -149,7 +155,7 @@ test.each([
   await vi.advanceTimersByTimeAsync(1000);
   await refused;
   wake();
-  vi.advanceTimersByTime(BUSY_PROBE_TIMEOUT_MS - 1);
+  vi.advanceTimersByTime(BUSY_TIMEOUT_MS - 1);
   expect(sockets).toHaveLength(1);
   s.receive({ type: reply, requestId });
   vi.advanceTimersByTime(PROBE_TIMEOUT_MS - 1);
@@ -349,6 +355,43 @@ test('lines on a dead connection are lost, in order, and sending more of them do
   expect([seen, sockets.length]).toEqual([['first lost', 'second lost'], 2]);
 });
 
+test('a long paste gets as long as an upload, whatever else arrives meanwhile; the line after it does not', () => {
+  const s = live();
+  const seen: string[] = [];
+  const terminal = createTerminalTransport({
+    machineId: 'workbox', sessionId: 'notes', getRelayWs: () => s as unknown as WebSocket, getTerm: () => null, getDirectUrls: () => undefined, onDirectLost: () => {},
+  });
+  const line = (name: string, unsent = 0) => {
+    s.bufferedAmount = unsent;
+    terminal.sendInput('AAA', outcome => seen.push(`${name} ${outcome}`));
+    s.bufferedAmount = 0;   // the system has taken it, the relay has not got it yet
+  };
+  line('before');
+  line('paste', 500_000);
+  s.receive({ type: 'pty_data' });
+  s.receive(answer);
+  vi.advanceTimersByTime(BUSY_TIMEOUT_MS - 1);
+  expect([seen, sockets.length]).toEqual([['before answered'], 1]);
+  s.receive(answer);
+  line('after');
+  vi.advanceTimersByTime(PROBE_TIMEOUT_MS);
+  expect([seen, sockets.length]).toEqual([['before answered', 'paste answered', 'after lost'], 2]);
+});
+
+test('a line the relay could not pass on is lost, once, whatever the answer behind it says', () => {
+  const s = live();
+  const seen: string[] = [];
+  const terminal = createTerminalTransport({
+    machineId: 'workbox', sessionId: 'notes', getRelayWs: () => s as unknown as WebSocket, getTerm: () => null, getDirectUrls: () => undefined, onDirectLost: () => {},
+  });
+  for (const name of ['first', 'second']) terminal.sendInput('AAA', outcome => seen.push(`${name} ${outcome}`));
+  const { requestId } = s.sent.filter(m => m.type === 'terminal_input')[1] as unknown as { requestId: string };
+  s.receive(answer);
+  s.receive({ type: 'terminal_input_lost', machineId: 'workbox', sessionId: 'notes', requestId });
+  s.receive(answer);
+  expect(seen).toEqual(['first answered', 'second lost']);
+});
+
 test('a connection that ends right after a line loses it; one the app closes itself to save power, or by signing out, does not', () => {
   const first = outcomes(live());
   first.confirm('cut');
@@ -388,7 +431,7 @@ test('an old relay that never answered is not asked about lines either', () => {
   const { seen, confirm, check } = outcomes(sockets[0]);
   confirm('line');
   wake();
-  expect([sockets[0].probes(), check.whenConfirmed(() => {}), seen]).toEqual([0, false, []]);
+  expect([sockets[0].probes(), check.whenConfirmed(() => {}), seen]).toEqual([0, false, ['line left']]);
 });
 
 test('after waking up the connection is in doubt until the check sent then is answered', () => {

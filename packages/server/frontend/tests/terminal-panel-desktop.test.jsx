@@ -83,7 +83,7 @@ describe('桌面版终端的输入链路', () => {
     });
     expect(inputs()).toEqual([
       { type: 'terminal_input', machineId: 'workbox', sessionId: 's-1', data: b64('echo 你好') },
-      { type: 'terminal_input', machineId: 'workbox', sessionId: 's-1', data: b64('\r') },
+      { type: 'terminal_input', machineId: 'workbox', sessionId: 's-1', data: b64('\r'), requestId: expect.any(String) },
     ]);
   });
 

@@ -7,8 +7,8 @@
 // - 回到前台、网络恢复时发一条一定有回话的消息（list_session_questions），PROBE_TIMEOUT_MS 内没回就判死；
 //   停在前台而连接安静超过 QUIET_PROBE_MS 时也探一次（换网不一定有事件）。
 // - 探测排在没发完的上传后面：还在往外发就继续等，不能把上传掐断。
-// - 上传还在等回执、要来的文件还没到时等得更久（awaited-replies.ts）：交给系统的那几百 KB、正收到一半的消息，
-//   页面都看不见。
+// - 上传还在等回执、要来的文件还没到、刚发了一大段文字时等得更久（awaited-replies.ts）：交给系统的那几百 KB、
+//   正收到一半的消息，页面都看不见。
 // - 旧 relay 不认这条消息，静默丢掉：只有这条连接回过一次，才探它。
 // - 别的消息只说明刚才还通着（切后台前就收在缓冲里的也会这时送到），重新计时，不算回话。
 // - 判死不等 close 事件（网断着时它几分钟后才来）：按断开收拾，马上建新的，旧连接迟到的事件一律不理。
@@ -20,7 +20,7 @@
 // 只把退避放回 1 秒：续完马上连，不用再等完断网时攒下的那 30 秒。
 
 import { flushSync } from 'react-dom';
-import { awaitsReply, createChecks, replyArrived, type CheckOutcome, type Settle } from './awaited-replies';
+import { awaitsReply, BUSY_TIMEOUT_MS, createChecks, LARGE_SEND_BYTES, replyArrived, type CheckOutcome, type Settle } from './awaited-replies';
 import { loadHideOthers } from './machine-prefs';
 import { nativeApp } from './native/app';
 import { parseWsMessage } from './ws-message';
@@ -32,10 +32,7 @@ export const CONNECT_TIMEOUT_MS = 8000;
 /** 切回前台时，握手已经卡了这么久就不等了 */
 const STALE_CONNECTING_MS = 2000;
 export const PROBE_TIMEOUT_MS = 7000;
-export const BUSY_PROBE_TIMEOUT_MS = 30_000;
 export const QUIET_PROBE_MS = 15_000;
-/** 没发完的不到这么多，一转眼就交给系统了，不算「还在往外发」：不然刚发一行就断线，要等两轮才认出来 */
-const SMALL_SEND_BYTES = 64 * 1024;
 
 /** relay 判登录票失效时的关闭码 */
 const UNAUTHORIZED = 4001;
@@ -71,7 +68,7 @@ export interface RelayConnection {
 interface RelayCheck {
   /** 刚醒来、换了网或者安静太久，正在确认这条连接还在不在：返回 true，有结局时调一次 settle */
   whenConfirmed(settle: Settle): boolean;
-  /** 确认刚发出去的那些送到了没有。这条连接从没回过话（旧 relay）就不确认，settle 也不会调 */
+  /** 确认刚发出去的那些送到了没有。这条连接从没回过话（旧 relay）就问不出来，当场给 left */
   confirm(settle: Settle): void;
 }
 const relayChecks = new WeakMap<WebSocket, RelayCheck>();
@@ -116,7 +113,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
     checks = createChecks();
     relayChecks.set(mine, {
       whenConfirmed: settle => checks.pending().includes(wakeCheck) && !!wakeCheck.push(settle),
-      confirm(settle) { if (answer !== null) ask().push(settle); },
+      confirm(settle) { if (answer === null) settle('left'); else ask().push(settle); },
     });
     let opened = false;
     const end = (why: string, unauthorized: boolean) => {
@@ -239,7 +236,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   /** @param unsent 这一轮开始时还有多少字节没发出去 */
   function waitForAnswer(unsent: number) {
     stopProbe();
-    const limit = awaitsReply(socket!) ? BUSY_PROBE_TIMEOUT_MS : PROBE_TIMEOUT_MS;
+    const limit = awaitsReply(socket!) ? BUSY_TIMEOUT_MS : PROBE_TIMEOUT_MS;
     probe = { timer: setTimeout(judge, limit), since: Date.now(), limit, unsent };
   }
 
@@ -248,7 +245,8 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
     const left = socket!.bufferedAmount;
     // 电脑睡过去时定时器停着，醒来立刻到点，回话还没来得及收：重新等一轮
     const overslept = Date.now() - since > 2 * limit;
-    const sending = unsent > SMALL_SEND_BYTES && left < unsent;
+    // 剩得不多的不算「还在往外发」：不然刚发一行就断线，要等两轮才认出来
+    const sending = unsent > LARGE_SEND_BYTES && left < unsent;
     if (sending || overslept) waitForAnswer(left);
     else replace('no answer');
   }

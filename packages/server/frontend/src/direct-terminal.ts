@@ -11,11 +11,13 @@
 //
 // 换 Wi-Fi / 合上盖子再打开时，旧的 TCP 连接往往不会马上报断，按键会发进一条死连接里。
 // 所以连着的时候每 3 秒发一次应用层 ping（浏览器发不了协议层 ping），发出的 ping 7 秒没有任何回话就认定断了，
-// 立刻让订阅它的终端退回 relay，不等浏览器自己发现；浏览器报离线（offline 事件）时也一样。
+// 立刻让订阅它的终端退回 relay，不等浏览器自己发现；浏览器报离线（offline 事件）时也一样。刚发了一大段文字的等 30 秒。
 // 输入框发出去的一行后面也跟一个 ping：开发机按顺序处理，回了 pong 就是收到了这一行；先断了就可能没到。
 // 直连只用 tailnet 地址，换了网络 Tailscale 重新连上后地址不变，terminal-transport.ts 会隔一阵自己升回直连。
 
-import { createChecks, type CheckOutcome, type Settle } from './awaited-replies';
+import {
+  awaitsReply, BUSY_TIMEOUT_MS, createChecks, expectReply, LARGE_SEND_BYTES, replyArrived, type CheckOutcome, type Settle,
+} from './awaited-replies';
 import { parseWsMessage } from './ws-message';
 
 const TICKET_TIMEOUT_MS = 2000;
@@ -146,7 +148,7 @@ function acquire(url: string, createSocket: (url: string) => WebSocket): Link {
         // 只按「发出去的 ping 多久没回」判死，不按「多久没收到东西」：后台标签页的定时器会被浏览器
         // 拖到一分钟一次，两次 tick 之间本来就收不到 pong，按后者算会把好好的连接判死、终端掉回 relay
         if (created.pingSentAt !== null) {
-          if (Date.now() - created.pingSentAt > DEAD_AFTER_MS) kill(created);
+          if (Date.now() - created.pingSentAt > (awaitsReply(socket) ? BUSY_TIMEOUT_MS : DEAD_AFTER_MS)) kill(created);
         } else if (socket.readyState === OPEN) ping(created);
       }, HEARTBEAT_MS);
       resolve(true);
@@ -246,7 +248,12 @@ function attachSession(url: string, link: Link, subId: string): DirectSession {
       socket.send(JSON.stringify({ type: 'terminal_input', subId, data }));
       if (settle) {
         unconfirmed.add(settle);
-        ping(link).push(outcome => settleLine(settle, outcome));
+        const id = requestId();
+        if (socket.bufferedAmount > LARGE_SEND_BYTES) expectReply(socket, id);
+        ping(link).push(outcome => {
+          replyArrived(socket, { requestId: id });
+          settleLine(settle, outcome);
+        });
       }
       return true;
     },
