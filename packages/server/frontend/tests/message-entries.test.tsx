@@ -1,6 +1,7 @@
 import { act, type ComponentProps, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test } from 'vitest';
+import { createListPlace } from '../src/mobile/list-place';
 import SessionTabs from '../src/SessionTabs';
 import MobileSessionList from '../src/mobile/MobileSessionList';
 import { ThemeContext, DARK } from '../src/theme';
@@ -17,7 +18,7 @@ for (const mobile of [false, true]) {
     let opened = 0;
     const onViewMessages = (machine: string, id: string) => { viewed.push([machine, id]); };
     const render = (unread: number) => act(() => root.render(<ThemeContext.Provider value={DARK}>
-      {mobile ? <Mobile sessions={[session]} machines={[]} openSessionKeys={new Set()}
+      {mobile ? <Mobile place={createListPlace()} sessions={[session]} machines={[]} openSessionKeys={new Set()}
         messageBadges={new Map([['workbox::main', { unread, awaiting: false, queued: 0, queuedReasons: [] }]])}
         onViewMessages={onViewMessages} onOpen={() => { opened++; }} />
         : <Tabs activeSessions={[session]}

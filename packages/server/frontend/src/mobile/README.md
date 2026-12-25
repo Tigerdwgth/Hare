@@ -14,6 +14,7 @@
 | `MobileShell.jsx` | 布局：顶栏 + 会话抽屉 + 终端；已打开会话的增删与切换 |
 | `MobileSessionList.jsx` | 机器胶囊、置顶组、项目文件夹（跨开发机，不跟机器胶囊切换）、选中机器上没归类的会话、新建会话面板 |
 | `MobileSheet.jsx` | 底部动作面板 / 输入面板（触屏上替代右键菜单） |
+| `ListSheet.jsx` | 会话列表里 ⋯ 的菜单和它打开的面板（改名、移动、分享、转让） |
 | `MobileTerminal.jsx` | xterm + 手势 + 上传 + composer + 工具条 |
 | `terminal-touch-select.ts` | 长按选一行，按住接着拖选几行或一行里的一段 |
 | `MobileKeyBar.jsx` | 输入框里的发送键、下面的一排按键、「更多」里的内容、权限确认的回答 |

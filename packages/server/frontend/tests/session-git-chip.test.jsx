@@ -5,6 +5,7 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createListPlace } from '../src/mobile/list-place';
 import SessionTabs from '../src/SessionTabs.jsx';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
@@ -206,6 +207,7 @@ function renderMobile(sessions = SESSIONS) {
   act(() => root.render(
     <ThemeContext.Provider value={DARK}>
       <MobileSessionList
+        place={createListPlace()}
         machines={[{ machineId: 'workbox', defaultWorkDir: '/Users/kai', sessionCount: sessions.length }]}
 
         sessions={sessions} openSessionKeys={new Set()} activeSessionKey={null}

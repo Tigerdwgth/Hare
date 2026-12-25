@@ -7,6 +7,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
 import { ConfirmHost } from './support/confirm-host';
+import { createListPlace } from '../src/mobile/list-place';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
 import { sessionKey } from '../src/session-key.js';
 import { DARK } from '../src/theme.js';
@@ -40,7 +41,7 @@ function render(overrides = {}) {
     onRenameSession: (...a) => calls.push(['renameSession', ...a]),
     ...overrides,
   };
-  act(() => { root.render(<ConfirmHost><MobileSessionList {...props} /></ConfirmHost>); });
+  act(() => { root.render(<ConfirmHost><MobileSessionList place={createListPlace()} {...props} /></ConfirmHost>); });
 }
 
 const buttons = () => Array.from(host.querySelectorAll('button'));

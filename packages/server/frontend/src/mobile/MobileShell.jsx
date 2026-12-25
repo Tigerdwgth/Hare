@@ -38,6 +38,7 @@ import { LazyPage, LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
 import QuestionCards from '../QuestionCards';
 import { useQuestionDock } from './question-dock';
+import { createListPlace } from './list-place';
 import { followKeyboard } from './keyboard-focus';
 import { createLastViewed } from '../last-viewed';
 import { useDocClient } from '../docs/doc-client';
@@ -113,6 +114,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   const [menuOpen, setMenuOpen] = useState(false);              // 顶栏 ⋯
   // 从哪个项目页来到这个终端：打开会话列表或按返回键先回到那一页。列表一画出来就用掉了，之后照常是列表
   const [returnTo, setReturnTo] = useState(null);
+  const [listPlace] = useState(createListPlace);                // 会话列表收起时停在哪儿
   useEffect(() => { if (drawerOpen || !openTerminals.length) setReturnTo(null); }, [drawerOpen, openTerminals.length]);
   // 应用内确认框（与桌面版同一个组件）：{ title, message, confirmLabel, onConfirm }；里面的组件用 useConfirm() 打开它
   const [confirming, setConfirming] = useState(null);
@@ -316,7 +318,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     openSession: (ref, folderId) => { if (openSessionFromMessage(ref)) setReturnTo(folderId); },
   }, activeSessions, projectFolders.folders);
   const sessionListProps = {
-    page, waiting, returnTo,
+    page, waiting, returnTo, place: listPlace,
     onRecentShow: sessionShow.enabled ? session => { setDrawerOpen(false); docTabs.select(sessionKey(session.machineId, session.sessionId), null); setDocsSession({...session,recent:true}); } : undefined,
     isAdmin,
     rebalance,

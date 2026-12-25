@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createListPlace } from '../src/mobile/list-place';
 import SessionTabs from '../src/SessionTabs.jsx';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
@@ -44,7 +45,7 @@ test('桌面：会话行（列表与搜索结果里）都在 .session-scroller �
 
 test('手机：会话行带 content-visibility 与占位高度', () => {
   act(() => root.render(<ThemeContext.Provider value={DARK}>
-    <MobileSessionList sessions={sessions} machines={[{ machineId: 'workbox' }]} openSessionKeys={new Set()} onOpen={() => {}} onCloseTab={() => {}} onStop={() => {}} onCreate={() => {}} token="t" />
+    <MobileSessionList place={createListPlace()} sessions={sessions} machines={[{ machineId: 'workbox' }]} openSessionKeys={new Set()} onOpen={() => {}} onCloseTab={() => {}} onStop={() => {}} onCreate={() => {}} token="t" />
   </ThemeContext.Provider>));
   const rows = [...host.querySelectorAll('.mobile-session-row')];
   expect(rows).toHaveLength(3);

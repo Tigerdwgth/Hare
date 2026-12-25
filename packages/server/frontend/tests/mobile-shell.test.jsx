@@ -347,6 +347,30 @@ describe('抽屉与切换会话', () => {
   });
 });
 
+describe('会话抽屉关了再开', () => {
+  const search = () => host.querySelector('input[type="search"]');
+  const type = text => act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(search(), text);
+    search().dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+  const drawer = () => click(byLabel('会话列表'));
+
+  test('搜了没点开任何会话：字还在；从结果里点开了一个：清掉，别的会话不会看不见', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    drawer();
+    type('beta');
+    drawer();
+    drawer();
+    expect(search().value).toBe('beta');
+    click(rowByCwd('/work/beta'));
+    drawer();
+    expect(search().value).toBe('');
+    expect(host.textContent).toContain('/work/alpha');
+  });
+});
+
 describe('关闭会话', () => {
   test('关掉当前会话 → 接力给剩下的那个，不留白屏', async () => {
     mount();

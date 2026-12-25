@@ -5,6 +5,7 @@ import type { ComponentType, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test } from 'vitest';
+import { createListPlace } from '../src/mobile/list-place';
 import SessionTabsJs from '../src/SessionTabs.jsx';
 import MobileSessionListJs from '../src/mobile/MobileSessionList.jsx';
 import { sessionKey } from '../src/session-key.js';
@@ -60,7 +61,7 @@ function desktop(session: object = SESSION) {
 }
 
 function phone(session: object = SESSION) {
-  mount(<MobileSessionList {...common()} sessions={[]} folderSessions={[session]} folders={FOLDERS}
+  mount(<MobileSessionList place={createListPlace()} {...common()} sessions={[]} folderSessions={[session]} folders={FOLDERS}
     openSessionKeys={new Set([sessionKey('workbox', 'api')])} taskActions={{ ...tasks(), isWorker: () => true }} />);
   return () => {
     click($(host, '.mobile-session-row button[aria-label="会话操作"]'));
