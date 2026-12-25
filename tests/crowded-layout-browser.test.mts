@@ -54,8 +54,8 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
   });
   after(() => cleanup.close());
 
-  async function open(pathname: string, width: number, height: number, signal: AbortSignal, storage: Record<string, string> = {}): Promise<Page> {
-    const page = await browser.newPage({ width, height, mobile: pathname.startsWith('/m'), scale: 1, isolated: true, signal });
+  async function open(pathname: string, width: number, height: number, signal: AbortSignal, storage: Record<string, string> = {}, mobile = pathname.startsWith('/m')): Promise<Page> {
+    const page = await browser.newPage({ width, height, mobile, scale: 1, isolated: true, signal });
     const origin = `http://127.0.0.1:${relay.port}`;
     await page.goto(origin + '/favicon-32.png', 0);
     await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: relay.jwts.alice, 'hare:locale': 'en', ...storage })}); true`);
@@ -292,6 +292,9 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
       assert.deepEqual(rows.filter(row => row.name < 100 && row.cut), [], label);
       assert.deepEqual(rows.filter(row => row.wait !== undefined && (row.wait < 45 || language === 'zh-CN' && row.wait < row.waitText!)), [], `${label}: what it waits for`);
       assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.sess-mark')].map(e => [e.textContent, e.scrollWidth > e.clientWidth])`), [['laptop-a', false]], `${label}: the machine of the second session of that name`);
+      // Rows far down the list are not drawn yet: they take the same height, or the list moves as they are
+      assert.deepEqual(await page.evaluate(`(e => { const undrawn = e.cloneNode(true); undrawn.style.contentVisibility = 'hidden'; e.after(undrawn);
+        const heights = [e, undrawn].map(row => row.getBoundingClientRect().height); undrawn.remove(); return Math.abs(heights[0] - heights[1]) < 1 || heights; })(document.querySelector('.needs-you .sess-item'))`), true, `${label}: a row that is not drawn`);
       const views = await page.evaluate(`(() => { const all = [...document.querySelectorAll('.view-switcher .view-pill')]; return {
         height: document.querySelector('.view-switcher').offsetHeight, icons: all.filter(e => e.querySelector('svg').getClientRects().length).length, names: all.filter(e => e.querySelector('span').getClientRects().length).length }; })()`);
       if (width === '196') assert.deepEqual(views, { height: 28, icons: 5, names: 0 }, label);
@@ -430,9 +433,9 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
   }
 
   const neededRow = (name: string) => `.needs-you [data-session-key$="::${name}"]`;
-  async function openTwins(t: TestContext, width: string) {
+  async function openTwins(t: TestContext, width: string, tablet = false) {
     await twins(t);
-    const page = await open('/', 1440, 900, t.signal, { 'sidebar-width': width });
+    const page = await open('/', tablet ? 1024 : 1440, tablet ? 768 : 900, t.signal, { 'sidebar-width': width }, tablet);
     for (const name of TWINS) for (const badge of ['.sess-task-badge', '.sess-msg-badge']) await page.waitForEl(`${neededRow(name)} ${badge}`);
     return page;
   }
@@ -477,6 +480,20 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     await click(page, await point(page, `${row} .sess-msg-badge`));
     await page.waitForEl('[role=dialog][aria-label="Session messages"]');
     await page.waitForEl(`${row} button[title^="Close"]`);
+    await page.close();
+  });
+
+  for (const width of ['240', '196']) test(`tablet: a row with badges shows its name, and each button gets the tap, at ${width}px`, async t => {
+    const page = await openTwins(t, width, true);
+    if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `twins-tablet-${width}.png`));
+    const rows = await page.evaluate(`${JSON.stringify([...TWINS, 'shop-api'])}.map(id => { const row = document.querySelector('.needs-you [data-session-key$="::' + id + '"]'), [start, , mark] = row.querySelector('.sess-name').firstElementChild.children;
+      const starts = e => { const letter = document.createRange(); letter.setStart(e.firstChild, 0); letter.setEnd(e.firstChild, 1); return letter.getBoundingClientRect().width <= e.clientWidth; };
+      return { id, height: row.offsetHeight, start: starts(start), whole: start.scrollWidth <= start.clientWidth, mark: !mark || starts(mark), low: [...row.querySelectorAll('button')].filter(b => b.offsetHeight < 44 || b.offsetWidth < 28).map(b => b.className) }; })`) as
+      { id: string; height: number; start: boolean; whole: boolean; mark: boolean; low: string[] }[];
+    assert.deepEqual(rows.filter(row => row.height > 48 || row.low.length || !row.start || !row.mark), [], 'one line, and at least the first letter of the title and of the mark');
+    assert.equal(rows.find(row => row.id === 'shop-api')!.whole, true, 'a short name is whole');
+    await reachable(t, page, [...TWINS.flatMap(name => ['.sess-name', '.sess-task-badge', '.sess-msg-badge', '.sess-more'].map(part => `${neededRow(name)} ${part}`)),
+      ...['.sess-name', '.sess-msg-badge', '.sess-more'].map(part => `${neededRow('shop-api')} ${part}`)]);
     await page.close();
   });
 
