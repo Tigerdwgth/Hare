@@ -39,6 +39,17 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
   const PHONE = { width: 390, height: 844, mobile: true };
   const fontSize = (page: Page, selector: string) => page.evaluate(`parseFloat(getComputedStyle(document.querySelector(${JSON.stringify(selector)})).fontSize)`);
 
+  test('tablet: a row of Needs you is one line, high enough for a finger', async t => {
+    await machine.sessions([taskRelay.S('notes'), taskRelay.S('deploy', { phase: 'waiting' })]);
+    t.after(() => machine.sessions([taskRelay.S('notes')]));
+    relay.owners.setOwner('workbox', 'deploy', 'alice');
+    const page = await open('/', { width: 1024, height: 768, mobile: true }, t.signal);
+    await page.waitForEl('.needs-you .sess-item');
+    const row = await page.evaluate(`(e => ({ height: e.offsetHeight, buttons: [...e.querySelectorAll('button')].map(b => [b.className, b.offsetHeight]) }))(document.querySelector('.needs-you .sess-item'))`);
+    assert.deepEqual(row.buttons, [['sess-name', 44], ['sess-more', 44]]);
+    assert.ok(row.height <= 48, `the row is ${row.height}px`);
+  });
+
   test('text fields are at least 16px on touch, unchanged with a mouse', async t => {
     const search = 'input[type=search]';
     const phone = await open('/m', PHONE, t.signal);
