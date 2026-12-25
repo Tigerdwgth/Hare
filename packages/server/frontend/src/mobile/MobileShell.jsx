@@ -166,7 +166,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   const {
     ws, wsReady, disconnected, retryAt, reconnectNow, isStopping, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
-    renameSession, pinSession, setNeedsYouHidden,
+    renameSession, setTitleSource, pinSession, setNeedsYouHidden,
   } = useRelay(token, {
     onAuthFailed,
     onCloseSession: closeTab,
@@ -315,6 +315,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     onStop: handleStop,
     onCreate: createSession,
     onRenameSession: renameSession,
+    onTitleSource: setTitleSource,
     // 项目文件夹：登录用户自己的一棵树，跨开发机（relay 的 session-folders.mts）；relay 不支持时 folders 为 null
     folders: projectFolders.folders,
     folderSessions: projectTree.shown,
@@ -387,7 +388,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
           display: 'grid', gap: 8, padding: 8, borderBottom: `1px solid ${T.border}`, background: T.bgPanel,
         }}>
           <QuestionCards size="md" questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
-            sessionLabel={messaging.sessionLabel} onOpenSession={ref => { questionDock.collapse(); openSessionFromMessage(ref); }}
+            sessionLabel={messaging.questionLabel} onOpenSession={ref => { questionDock.collapse(); openSessionFromMessage(ref); }}
           />
         </section>}
         {openTerminals.length === 0 ? (

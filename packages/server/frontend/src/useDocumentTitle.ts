@@ -6,6 +6,7 @@ export interface TitleSession {
   machineId: string;
   sessionId: string;
   cwd?: string;
+  title?: string;
   statusPhase?: string;
 }
 

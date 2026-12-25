@@ -18,7 +18,7 @@ import type { AgentPhase } from './pixel-office/types';
 import type { HarnessSession } from './session-harness';
 import { isSameSession, sessionKey } from './session-key';
 import { sessionLightTitle } from './session-light';
-import { getRunningSessionTitle } from './session-list-utils';
+import { getRunningSessionTitle, sessionAddress } from './session-list-utils';
 import { sessionMenuItems, type MenuItem, type RowMenuActions } from './session-row-menu';
 import { clampDrag, dropIndex, moveTab, tabHints, type Slot } from './session-tab-order';
 import { useTheme } from './theme';
@@ -40,7 +40,7 @@ type ListedSession = Term & HarnessSession & RowSession & { statusPhase?: AgentP
 type RowSession = Parameters<typeof sessionMenuItems>[1];
 type Actions = Omit<RowMenuActions<ListedSession>, 'folderPaths' | 'onShare' | 'onTransfer'>;
 
-interface Props extends Pick<Actions, 'onPinSession' | 'onNeedsYouHidden' | 'onPinInFolder' | 'onMoveSession' | 'onViewMessages'> {
+interface Props extends Pick<Actions, 'onTitleSource' | 'onPinSession' | 'onNeedsYouHidden' | 'onPinInFolder' | 'onMoveSession' | 'onViewMessages'> {
   /** 开着的会话，按标签的顺序 */
   terminals: Term[];
   sessions: ListedSession[];
@@ -317,7 +317,7 @@ function Tab({ tab, active, current, stop, held, style, rename, onSelect, onClos
   const { setNodeRef, listeners } = useDraggable({ id: tab.key, disabled: !!rename });
   const { term, session, title, hint, phase, status, waiting } = tab;
   const icon = stateIcon(tab);
-  const tooltip = [title, term.machineId, session?.cwd || term.cwd, status].filter(Boolean).join('\n');
+  const tooltip = [title, sessionAddress(term), session?.cwd || term.cwd, status].filter(Boolean).join('\n');
   const submit = (refocus: boolean) => (value: string, prefilled: string) => rename!(value.trim() !== prefilled ? value : null, refocus);
   return <div ref={setNodeRef} className="session-tab" data-active={active} data-current={current} data-held={held}
     data-waiting={waiting && !active ? (phase === 'done' ? 'done' : 'answer') : undefined} data-gone={!phase}

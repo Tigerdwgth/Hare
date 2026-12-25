@@ -1,6 +1,6 @@
 import { shortMachineId } from './machine-name';
 import { sessionKey } from './session-key';
-import { stripSessionPrefix } from './session-list-utils';
+import { distinctIdPart } from './session-list-utils';
 
 // 终端上方那条标签的排列规则（SessionTabStrip.tsx）。纯函数，测试在 tests/session-tab-order.test.ts。
 
@@ -36,7 +36,7 @@ export function dropIndex(slots: Slot[], from: number, dx: number): number {
 }
 
 /**
- * 名字一样的标签靠什么分清：标出机器短名；同一台机器上的（比如同一个目录里开了两个 agent）再加会话名的末尾四位。
+ * 名字一样的标签靠什么分清：标出机器短名；同一台机器上的（比如同一个目录里开了两个 agent）再加会话名里能分清的一段。
  * 名字独一份的是空串。
  */
 export function tabHints(tabs: readonly (Ref & { title: string })[]): string[] {
@@ -50,6 +50,6 @@ export function tabHints(tabs: readonly (Ref & { title: string })[]): string[] {
   return tabs.map(tab => {
     if (sameTitle(tab) < 2) return '';
     const machine = shortMachineId(tab.machineId);
-    return sameMachine(tab) < 2 ? machine : `${machine} ${stripSessionPrefix(tab.sessionId).slice(-4)}`;
+    return sameMachine(tab) < 2 ? machine : `${machine} ${distinctIdPart(tab.sessionId)}`;
   });
 }

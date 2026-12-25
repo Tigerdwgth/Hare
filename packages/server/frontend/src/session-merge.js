@@ -43,9 +43,14 @@ export function mergeActiveSessions(prev, incoming, machineId) {
 /**
  * 会话改名成功（session_renamed）：列表里那一行当场换成新名，不等随后的 active_sessions。
  * 等的话，中间这一下点它会按旧名打开终端 —— 开发机上已经没有旧名了，会新建一个同名的空会话。
+ * 显示着 agent 标题的也一起去掉：人刚起的名字优先，留着的话这一下会闪回原来的标题。
  */
 export function renameListedSession(list, machineId, oldSessionId, newSessionId) {
-  return list.map(s => (s.machineId === machineId && s.sessionId === oldSessionId ? { ...s, sessionId: newSessionId } : s));
+  return list.map(s => {
+    if (s.machineId !== machineId || s.sessionId !== oldSessionId) return s;
+    const { title: _title, titleSource: _source, ...row } = s;
+    return { ...row, sessionId: newSessionId };
+  });
 }
 
 /**

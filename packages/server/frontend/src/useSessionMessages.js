@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { sessionKey } from './session-key';
+import { isSameSession, sessionKey } from './session-key';
 import { useLocale } from './i18n/react';
 import { sessionRefLabel } from './session-list-utils';
 import {
@@ -114,6 +114,12 @@ export default function useSessionMessages(send, wsReady, activeSessions) {
     [labels]
   );
 
+  /** 提问卡片上的会话名。卡片是自己弹出来的，和通知一样不带 agent 的标题（它概括的是用户的提问）。 */
+  const questionLabel = useCallback((ref) => {
+    const session = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
+    return sessionRefLabel(session && { ...session, title: undefined }, ref);
+  }, [activeSessions]);
+
   /** 用户在页面上看到了这些消息：给其中发往自己会话、还没看过的发已读。 */
   const markSeen = useCallback((list) => {
     for (const r of readReceipts(list, canSee)) {
@@ -129,7 +135,7 @@ export default function useSessionMessages(send, wsReady, activeSessions) {
   return {
     available: state.loaded,
     messages, threads, badges, unreadTotal, hasMore: state.hasMore,
-    handleMessage, markSeen, sessionLabel, canSee, refresh,
+    handleMessage, markSeen, sessionLabel, questionLabel, canSee, refresh,
     questions, answering, answerQuestion,
   };
 }

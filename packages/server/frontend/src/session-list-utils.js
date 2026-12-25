@@ -1,4 +1,5 @@
 import { shortMachineId, compareMachineId } from './machine-name';
+import { sessionKey } from './session-key';
 import { t, formatRelativeTime } from './i18n';
 import { describeServerMessage } from './i18n/server-errors';
 import { isAutoSessionId, stripSessionPrefix } from '../../../../lib/session-title.mts';
@@ -19,9 +20,14 @@ export function toolName(command) {
   return bin;
 }
 
+/**
+ * 列表、标签、菜单和对话框里显示的会话名。session.title 是会话里 agent 的标题，开发机只在该显示它时才带。
+ * 自动弹出来的东西（通知、提问卡片）不能用它：agent 生成的标题概括的是用户的提问，见 session-phase.js 的 runningSessionTitle。
+ */
 export function getRunningSessionTitle(session) {
   // 改名已发出、开发机还没回话：先显示新名（usePendingSessionActions.ts）
-  if (session?.pendingName) return session.pendingName;
+  const shown = session?.pendingName || session?.title;
+  if (shown) return shown;
   const sid = String(session?.sessionId || '');
   // 用户重命名 / 手动创建的会话：sessionId 即用户起的会话名 → 直接显示
   if (sid && (session.autoSpawned || !isAutoSessionId(sid))) return sid;
@@ -32,6 +38,34 @@ export function getRunningSessionTitle(session) {
     return parts[parts.length - 1] || '/';
   }
   return stripSessionPrefix(sid) || sid || '/';
+}
+
+/** 会话的地址，和 hare 命令里的写法一样。改标题不会变，改名会变。 */
+export const sessionAddress = ({ machineId, sessionId }) => `${machineId}/${sessionId}`;
+
+/** 同一台机器上两个会话显示同一个名字时靠什么分清：自动起的 id 取末四位（开头是时间戳，前几位都一样），人起的名字用整个。 */
+export const distinctIdPart = sessionId => (isAutoSessionId(sessionId) ? stripSessionPrefix(sessionId).slice(-4) : sessionId);
+
+/**
+ * 列表里每个会话显示的名字。显示着 agent 标题、又和别的会话重名的，后面加上机器名；同一台机器上的加 id 的一段。
+ * 没有标题的会话和原来一样，不加。改名框要预填的是 getRunningSessionTitle，不是这个。
+ * @param {object[]} sessions 看得见的全部会话
+ * @returns {Map<string, string>} sessionKey → 名字
+ */
+export function distinctSessionTitles(sessions) {
+  const seen = new Map();
+  const add = key => seen.set(key, (seen.get(key) || 0) + 1);
+  const rows = sessions.map(s => {
+    const name = getRunningSessionTitle(s), onMachine = JSON.stringify([name, s.machineId]);
+    add(name);
+    add(onMachine);
+    return { s, name, onMachine };
+  });
+  return new Map(rows.map(({ s, name, onMachine }) => [
+    sessionKey(s.machineId || 'local', s.sessionId),
+    name !== s.title || seen.get(name) < 2 ? name
+      : `${name} · ${seen.get(onMachine) < 2 ? shortMachineId(s.machineId) : distinctIdPart(s.sessionId)}`,
+  ]));
 }
 
 export function getRunningSessionDetail(session) {
@@ -80,7 +114,8 @@ export function getRunningSessionCommand(session) {
  * @param {string} sessionId
  */
 export function stopSessionPrompt(machineId, session, sessionId) {
-  const name = session ? getRunningSessionTitle(session) : sessionId;
+  const shown = session ? getRunningSessionTitle(session) : sessionId;
+  const name = session?.title === shown ? `${shown} (${sessionId})` : shown;   // 标题可能重复：写明停的是哪一个
   const tool = session?.tool ? String(session.tool) : '';
   const target = `${machineId}:${name}`;
   return tool ? t('sessions.stopPromptTool', { target, tool }) : t('sessions.stopPrompt', { target });

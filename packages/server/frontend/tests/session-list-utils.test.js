@@ -1,12 +1,15 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
+  distinctSessionTitles,
   getRunningSessionCommand,
   getRunningSessionDetail,
   getRunningSessionTitle,
   getSessionGitLabel,
+  stopSessionPrompt,
   toolName,
 } from '../src/session-list-utils.js';
+import { searchSessionsAndFolders } from '../src/session-search.ts';
 
 test('toolName keeps claude explicit instead of collapsing to cc', () => {
   assert.equal(toolName(['claude']), 'claude');
@@ -27,6 +30,35 @@ test('running session title shows user-given name for renamed/manual sessions', 
     '我的项目',
   );
   assert.equal(getRunningSessionTitle({ sessionId: 'mywork', cwd: '/home/x' }), 'mywork');
+});
+
+test('equal visible titles get the machine, or on one machine a part of the id; rows without a title stay as they are', () => {
+  const row = (machineId, sessionId, title, extra) => ({ machineId, sessionId, cwd: '/w/demo', ...(title && { title }), ...extra });
+  const names = rows => [...distinctSessionTitles(rows).values()];
+  assert.deepEqual(names([row('workbox', 'new-claude-1766490001234', 'Fix login'), row('laptop-a.example.com', 'new-claude-1766490005678', 'Fix login'), row('workbox', 'api', 'Plan')]),
+    ['Fix login · workbox', 'Fix login · laptop-a', 'Plan']);
+  // Made in the same minute: the ids differ only at the end. Names typed by a person are used whole.
+  assert.deepEqual(names([row('workbox', 'new-claude-1766490001234', 'Fix login'), row('workbox', 'new-codex-1766490005678', 'Fix login'), row('laptop-a', 'web', 'Fix login'),
+    row('workbox', 'api-server', 'Plan'), row('workbox', 'web-server', 'Plan')]),
+  ['Fix login · 1234', 'Fix login · 5678', 'Fix login · laptop-a', 'Plan · api-server', 'Plan · web-server']);
+  // A title equal to another session's own name: only the title is marked
+  assert.deepEqual(names([row('workbox', 'new-claude-1', 'demo'), row('laptop-a', 'demo'), row('workbox', 'new-claude-2'), row('laptop-a', 'new-claude-3')]),
+    ['demo · 1', 'demo', 'demo', 'demo']);
+  assert.deepEqual(names([row('workbox', 'a', 'Plan', { pendingName: 'Plan b' }), row('workbox', 'b', 'Plan')]), ['Plan b', 'Plan']);
+  assert.deepEqual([...distinctSessionTitles([row('workbox', 'a', 'Plan')]).keys()], ['workbox::a']);
+});
+
+test('the search finds a session by the title it shows, and still by its id', () => {
+  const sessions = [{ machineId: 'workbox', sessionId: 'new-claude-17', title: 'Fix login' }, { machineId: 'workbox', sessionId: 'api', agentTitle: 'Fix login too' }];
+  const found = query => searchSessionsAndFolders(null, sessions, query).sessions.map(s => s.sessionId);
+  assert.deepEqual(found('LOGIN'), ['new-claude-17']);
+  assert.deepEqual(found('claude-17'), ['new-claude-17']);
+});
+
+test('the question before stopping names the session behind a title', () => {
+  const session = { sessionId: 'new-claude-17', cwd: '/w/demo', title: 'Fix login', tool: 'claude' };
+  assert.match(stopSessionPrompt('workbox', session, session.sessionId), /workbox:Fix login \(new-claude-17\)/);
+  assert.match(stopSessionPrompt('workbox', { ...session, title: undefined }, session.sessionId), /workbox:demo」/);
 });
 
 test('running session detail shows full cwd for restore disambiguation', () => {
