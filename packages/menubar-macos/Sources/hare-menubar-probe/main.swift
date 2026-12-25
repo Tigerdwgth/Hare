@@ -65,6 +65,7 @@ final class Probe {
   }
 
   func handle(_ m: RelayMessage) {
+    if case .openPages(let origins) = m { emit(["event": "pages", "origins": origins]) }
     let flash = tracker.apply(m)
     report(flash: flash, force: !flash.isEmpty)
   }

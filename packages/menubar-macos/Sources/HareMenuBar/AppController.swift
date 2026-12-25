@@ -20,6 +20,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var lastPathSignature: String?
   private var loginInFlight = false
   private var lastSummary = ""
+  /// 找、开浏览器里的 Hare 页面
+  private(set) lazy var pages = PageOpener { [weak self] in self?.log($0) }
   /// 与 install.sh 的 STATUS_ITEM_NAME 一致
   static let statusItemAutosaveName = "HareMenuBarLight"
 
@@ -92,6 +94,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     tracker.updateConfig(config)
     tracker.reset()
     stopFlash()
+    do { try pages.start(config: config, username: auth.username) } catch { showProblem(error.localizedDescription, server: config.serverURL) }
     let conn = RelayConnection(config: config, auth: auth)
     conn.onState = { [weak self] state in self?.connectionChanged(state) }
     conn.onMessage = { [weak self] message in self?.received(message) }
@@ -119,6 +122,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   private func received(_ message: RelayMessage) {
+    pages.apply(message)
     let newlyAttention = tracker.apply(message)
     guard connection?.state == .connected else { return }
     look = .light(tracker.light)
@@ -282,59 +286,28 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(item)
   }
 
-  private var browserConfig: MenuBarConfig { config.forBrowser(publicHttpsOrigin: tracker.publicHttpsOrigin) }
-
-  /// 点会话：已经开着 Dashboard 的标签页就切过去、改 hash 让它打开那个会话（不刷新）；没开着才用深链接新开一个
   @objc private func openSession(_ sender: NSMenuItem) {
     guard let row = sender.representedObject as? TrackedSession else { return }
-    do {
-      let url = try browserConfig.openSessionURL(machineId: row.machineId, sessionId: row.sessionId)
-      let fragment = browserConfig.openSessionFragment(machineId: row.machineId, sessionId: row.sessionId)
-      guard openReusingTab(newTabURL: url, fragment: fragment), let receipt = row.receipt, let conn = connection else { return }
-      Task {
-        do { try await conn.markRead(receipt) }
-        catch { showProblem(connectionProblem(error), server: config.serverURL) }
-      }
-    } catch {
-      showProblem(error.localizedDescription, server: config.serverURL)
+    open(row)
+  }
+
+  /// 打开会话；页面打开后把菜单里显示的那次完成标成已读
+  func open(_ row: TrackedSession) {
+    openPage(.session(machineId: row.machineId, sessionId: row.sessionId)) { [weak self] in
+      guard let self, let receipt = row.receipt, let conn = connection else { return }
+      do { try await conn.markRead(receipt) }
+      catch { showProblem(connectionProblem(error), server: config.serverURL) }
     }
   }
 
-  @objc private func addMachine() {
-    do {
-      var address = URLComponents(url: try browserConfig.apiURL("/"), resolvingAgainstBaseURL: false)!
-      address.queryItems = [URLQueryItem(name: "panel", value: "machines")]
-      if !NSWorkspace.shared.open(address.url!) { showProblem(MenuText.get("error.open"), server: config.serverURL) }
-    } catch { showProblem(error.localizedDescription, server: config.serverURL) }
-  }
+  @objc private func addMachine() { openPage(.machines) }
+  @objc private func openDashboard() { openPage(.dashboard) }
 
-  @objc private func openDashboard() {
-    guard let url = URL(string: browserConfig.serverURL) else { return }
-    openReusingTab(newTabURL: url, fragment: nil)
-  }
-
-  @discardableResult
-  private func openReusingTab(newTabURL: URL, fragment: String?) -> Bool {
-    do {
-      let prefix = try browserConfig.dashboardTabPrefix()
-      if case .focused(let browser) = BrowserTabs.focusDashboard(prefix: prefix, fragment: fragment, sampleURL: newTabURL, log: log) {
-        if let fragment {
-          DispatchQueue.main.asyncAfter(deadline: .now() + BrowserTabs.handoffCheckDelay) { [weak self] in
-            guard let self else { return }
-            if BrowserTabs.reloadIfUnhandled(browser: browser, prefix: prefix, fragment: fragment, log: self.log) {
-              self.log("Dashboard 标签页没接住跳转（多半是部署前打开的旧页面），已带深链接重新载入")
-            }
-          }
-        }
-        return true
-      }
-    } catch {
-      showProblem(error.localizedDescription, server: config.serverURL)
-      return false
+  private func openPage(_ page: PageOpener.Page, then opened: @escaping () async -> Void = {}) {
+    Task {
+      do { if try await pages.open(page) { await opened() } }
+      catch { showProblem(error.localizedDescription, server: config.serverURL) }
     }
-    if NSWorkspace.shared.open(newTabURL) { return true }
-    showProblem(MenuText.get("error.open"), server: config.serverURL)
-    return false
   }
 
   @objc private func relogin() { promptLogin(for: config) }

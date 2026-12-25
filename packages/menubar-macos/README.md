@@ -24,19 +24,36 @@
 （跨机重名加机器短名 `main · gpu-node-05`，同一台机器上也重名再加会话 ID 前 8 位）。
 点一项打开那个会话的终端（会话不在或无权访问时页面上提示一句）：
 
-- 浏览器里**已经开着** Dashboard（Chrome 或 Safari，地址以页面地址的 `scheme://host:port/` 开头）：切到那个标签页、
-  窗口提到最前，只把它的 hash 改成 `#open=<machineId::sessionId>`，页面不刷新，已开的终端都在
-  （`Sources/HareMenuCore/BrowserTabScript.swift`；默认浏览器先找，没在运行的浏览器不碰）。
-  3 秒后回头看一眼：地址里还挂着这个 `#open=…`，说明页面没接住（部署前打开的旧页面不认 hash），
-  就把这个标签页带 `?open=…` 重新载入一次，日志记「没接住跳转……已带深链接重新载入」；
-- 没开着：用深链接 `<页面地址>?open=<machineId::sessionId>` 新开一个。
+- 浏览器里**已经开着** Hare（Chrome 或 Safari，从哪个入口打开的都算）：切到那个标签页、窗口提到最前，
+  只把它的 hash 改成 `#open=<machineId::sessionId>`，页面不刷新，已开的终端都在，桌面版和手机版 `/m` 都认；
+- 没开着：新开一个，带深链接 `?open=<machineId::sessionId>`。
 
-页面地址：relay 配了 `HARE_PUBLIC_HTTPS_ORIGIN` 就用这个 HTTPS 入口（飞书文档只能在安全页面里显示），没配就用 `serverURL`。
-菜单栏自己的连接和登录始终走 `serverURL`。HTTP 和 HTTPS 页面的登录各记各的，第一次打开 HTTPS 页面要登录一次。
+「打开面板」同理。「添加开发机」总是新开一个：页面只在载入时认 `?panel=machines`。
+两种都由前端 `packages/server/frontend/src/deep-link.js` 接着处理。
 
-两种都由前端 `packages/server/frontend/src/deep-link.js` 接着处理。「打开 Dashboard」同理，开着就切过去。
+### 怎么找到开着的页面
+
+一个服务器可以有好几个入口（`docs/multi-relay.md`），每个入口网址不同。菜单栏认这些网址：
+
+- 你现在连着的页面的网址，由 relay 报来（`open_pages`），页面开、关后跟着更新；只有你自己的；
+- 以前见过的：标签页被浏览器休眠后不再连着 relay，但仍找得到。每个 `serverURL` 最多记 24 个，存在偏好设置里，换账号就清掉；
+- relay 配的 `HARE_PUBLIC_HTTPS_ORIGIN`、集群各节点的地址（管理员才收得到），以及 `serverURL` 自己。
+
+`scheme://主机:端口` 要完全一样才算；在新标签里打开的项目网页（`/preview/`）不算。别的网页的地址只在脚本里比一下，不返回、不记日志。
+开着几个时，先选最前窗口的当前标签，再选其他窗口的当前标签，最后才是别的标签；同一档里，现在连着的排在前面，其中这台 Mac 上最近用过的最先。
+选中的切不过去就换下一个，都不行会重新找一遍。
+
+新开时用哪个网址：这台 Mac 上最近用过的 → `HARE_PUBLIC_HTTPS_ORIGIN` → `serverURL`。前两个先问一下，1.5 秒内没有应答或那里已经不是 Hare，就换下一个。
+每个网址的登录各记各的，第一次打开某个入口要登录一次。
+
+- **那个标签页停在登录页**：照样切过去，登录后自动打开要去的会话。
+- **部署前就开着的旧页面不认这个 hash**：3 秒后地址里还挂着 `#open=…`、而且那个网址的页面连着 relay，就带 `?open=…` 重新载入一次，
+  日志记「没接住跳转……已带深链接重新载入」。
+
 第一次点时 macOS 会问「HareMenuBar 想要控制 Google Chrome」，点允许；点了不允许就一直新开标签页，
-日志里会写怎么到 系统设置 → 隐私与安全性 → 自动化 里补开。
+日志里会写怎么到 系统设置 → 隐私与安全性 → 自动化 里补开。没在运行的浏览器不碰；只有你点了菜单才会弹这个询问。
+
+菜单栏自己的连接和登录始终走 `serverURL`。
 
 菜单栏按开发机合并服务器推送的 `active_sessions`。每行的 `statusPhase`、`statusAt`、`completionId` 和
 `completionUnread` 与网页共用。安装脚本从共享词表 `packages/server/i18n/session-status.json` 生成原生中英状态词表。
@@ -90,7 +107,7 @@
 ## 测试
 
 ```bash
-swift test                       # 纯逻辑：灯色状态机、排除规则、协议解码、配置；登录框的编辑快捷键；钥匙串读写走真钥匙串
+swift test                       # 纯逻辑：灯色状态机、排除规则、协议解码、配置、认页面网址；切标签页的脚本按本机浏览器的词典编译（不运行）；登录框的编辑快捷键；钥匙串读写走真钥匙串
 ./test-in-gui-session.sh         # 在 ssh 里跑：钥匙串只在图形会话里可用，脚本把 swift test 投到 launchd gui 域里跑
 ```
 

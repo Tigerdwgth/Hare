@@ -21,7 +21,7 @@ public struct CwdExclusion: Codable, Equatable, Sendable {
 
 /// `~/Library/Application Support/HareMenuBar/config.json`。文件里没写的键取默认值。
 public struct MenuBarConfig: Codable, Equatable, Sendable {
-  /// relay 地址（/ws 与 /api 在这个地址上）。relay 没配 HTTPS 入口时，菜单点击也打开它
+  /// relay 地址（/ws 与 /api 在这个地址上）。点菜单时打开哪个网址见 KnownPages
   public var serverURL: String
   /// 这些用户名下的会话一律不算我的（即使 relay 投影给了我）
   public var excludeOwners: [String]
@@ -60,17 +60,19 @@ public struct MenuBarConfig: Codable, Equatable, Sendable {
     comps.path = "/ws"
     // ownOnly=1：管理员只收自己的 + 无主的会话与 hook 事件（relay.js 握手处、session-owners canAccess），
     // 别人的会话在服务端就不投递，连名字都不会到这台机器上。
-    comps.queryItems = [URLQueryItem(name: "token", value: token), URLQueryItem(name: "ownOnly", value: "1")]
+    // own-pages/1：让 relay 报我开着的页面在哪些网址上（KnownPages）
+    comps.queryItems = [URLQueryItem(name: "token", value: token), URLQueryItem(name: "ownOnly", value: "1"),
+                        URLQueryItem(name: "capability", value: "own-pages/1")]
     guard let url = comps.url else { throw ConfigError.badServerURL(serverURL) }
     return url
   }
 
-  /// 在浏览器里打开页面用的配置：relay 有 HTTPS 入口就用它（飞书文档等组件只能在安全页面里加载），
-  /// 菜单栏自己的 WebSocket、登录和钥匙串仍用 serverURL
-  public func forBrowser(publicHttpsOrigin: String?) -> MenuBarConfig {
-    guard let publicHttpsOrigin else { return self }
+  /// 在浏览器里从另一个入口打开页面用的配置；就是 serverURL 自己的入口时原样返回（路径也留着）。
+  /// 菜单栏自己的 WebSocket、登录和钥匙串始终用 serverURL
+  public func forBrowser(origin: String) -> MenuBarConfig {
+    guard origin != KnownPages.origin(of: serverURL) else { return self }
     var copy = self
-    copy.serverURL = publicHttpsOrigin + "/"
+    copy.serverURL = origin + "/"
     return copy
   }
 
@@ -88,13 +90,18 @@ public struct MenuBarConfig: Codable, Equatable, Sendable {
     "open=\(Self.openValue(machineId, sessionId))"
   }
 
-  /// 认 Dashboard 标签页用的地址前缀：`scheme://host[:port]/`（桌面版、手机版 /m 都算）
-  public func dashboardTabPrefix() throws -> String {
-    guard let comps = URLComponents(string: serverURL), let scheme = comps.scheme, let host = comps.host, !host.isEmpty else {
-      throw ConfigError.badServerURL(serverURL)
-    }
-    let port = comps.port.map { ":\($0)" } ?? ""
-    return "\(scheme)://\(host)\(port)/"
+  public func dashboardURL() throws -> URL {
+    guard let url = try serverComponents().url else { throw ConfigError.badServerURL(serverURL) }
+    return url
+  }
+
+  /// 新开一个 Dashboard，直接打开开发机面板（前端 Dashboard.jsx 只在载入时读一次 `?panel=machines`）
+  public func machinesPanelURL() throws -> URL {
+    var comps = try serverComponents()
+    comps.path = "/"   // 手机版 /m 没有这个面板
+    comps.queryItems = [URLQueryItem(name: "panel", value: "machines")]
+    guard let url = comps.url else { throw ConfigError.badServerURL(serverURL) }
+    return url
   }
 
   /// 与 JS 的 encodeURIComponent 同一字符集：URLQueryItem 不编码 `+`，而 URLSearchParams 会把 `+` 解成空格
