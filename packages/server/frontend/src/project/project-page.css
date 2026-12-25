@@ -1,5 +1,7 @@
 /* 项目页（ProjectPage.tsx）。行是「灯 | 内容 | ⋯」；data-mobile 时按钮至少 44px。 */
 .project-page { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; color: var(--hare-primary); font-size: 13px; line-height: 1.45; }
+/* 正在读从这里打开的文档：页面留在原处不显示，滚动位置和展开的几块都在 */
+.project-page[data-hidden="true"] { position: absolute; inset: 0; visibility: hidden; }
 .project-page button { font: inherit; color: inherit; cursor: pointer; }
 .project-page p, .project-page h2, .project-page h3 { margin: 0; }
 .pp-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--hare-panel); border-bottom: 1px solid var(--hare-border); }

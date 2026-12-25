@@ -66,7 +66,7 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
   const backToList = () => setNavigation({ visits: [], index: 0 });
   useBackLayer(mobile && visible && !!selected, () => navigation.index > 0 ? setNavigation(n => ({ ...n, index: n.index - 1 })) : backToList());
   const panelActions = onClose && <button onClick={onClose} aria-label={t('project.close')} title={t('project.close')}><Icon name="close" /></button>;
-  return <section data-folder-project-panel style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, background: T.bgBase, color: T.textPrimary, fontFamily: T.fontSans, fontSize: 13 }}>
+  return <section data-folder-project-panel style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, background: T.bgBase, color: T.textPrimary, fontFamily: T.fontSans, fontSize: 13 }}>
     {!selected && !page && <header className="page-header" style={{ display: 'flex', alignItems: 'center', gap: 8, ...(!mobile && { padding: 12 }), background: T.bgPanel, borderBottom: `1px solid ${T.border}` }}>
       <strong className="page-title" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{folder.name}</strong>
       <button type="button" style={{ ...button, minHeight: mobile ? 44 : 32, color: T.accent }} onClick={() => onLaunch(folder.id)}>{t('sessions.newSession')}</button>
@@ -78,8 +78,9 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
       selected.kind === 'web' && !/(^|\.)(feishu\.cn|larksuite\.com)$/.test(new URL(selected.url).hostname)
         ? <><FolderDocumentHeader name={selected.name || selected.url} url={selected.url} externalLabel={t('docs.newTab')} onBack={backToList} actions={panelActions}/><ExternalPage key={selected.url} url={selected.url} title={selected.name} token={token}/></>
         : <FeishuEmbed key={selected.url} {...(opened ? { session: opened.from } : { project: { folderId: folder.id, documentId: selected.id, url: visit.url } })} account={feishu.state} url={selected.url} name={selected.name} token={token} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
-    ) : page ? <ProjectPage folder={folder} source={page} items={items} feishu={feishu} token={token} mobile={mobile} visible={visible} onClose={onClose} onLaunch={onLaunch} openDocument={openRow} />
-      : <FolderLists folderId={folder.id} panel={folder.panel} items={items} feishu={feishu} mobile={mobile} openRow={openRow} />}
+    ) : !page && <FolderLists folderId={folder.id} panel={folder.panel} items={items} feishu={feishu} mobile={mobile} openRow={openRow} />}
+    {/* Stays while a document is read: the way back leads to the same place, with the same blocks open */}
+    {page && <ProjectPage folder={folder} source={page} items={items} feishu={feishu} token={token} mobile={mobile} visible={visible && !selected} onClose={onClose} onLaunch={onLaunch} openDocument={openRow} />}
   </section>;
 }
 
