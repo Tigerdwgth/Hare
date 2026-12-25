@@ -80,10 +80,18 @@ struct Notice<Details: View, Actions: View>: View {
 struct OriginWarnings: View {
   let origin: ServerOrigin
   let isMoved: Bool
+  /// The app holds a sign-in for this server and gives it to the page at `origin`.
+  var isSignedIn = false
+
+  var texts: [String] {
+    var texts: [String] = []
+    if isMoved { texts.append(isSignedIn ? String(localized: "origin.moved.signedIn \(origin.text)") : String(localized: "origin.moved \(origin.text)")) }
+    if origin.isReadableOnTheWay { texts.append(String(localized: "origin.plain \(origin.text)")) }
+    return texts
+  }
 
   var body: some View {
     // Verbatim: Text would turn the address into a link.
-    if isMoved { Text(verbatim: String(localized: "origin.moved \(origin.text)")) }
-    if origin.isReadableOnTheWay { Text(verbatim: String(localized: "origin.plain \(origin.text)")) }
+    ForEach(texts, id: \.self) { Text(verbatim: $0) }
   }
 }

@@ -54,6 +54,7 @@ final class ServersTests: XCTestCase {
     app.model.choose(.init(server: server, origin: old))
     try await app.wait(for: "the question") { app.model.page?.phase == .moved(app.origin) }
     XCTAssertEqual(app.servers.first?.origins, [old])
+    XCTAssertEqual(try warnings(app), [String(localized: "origin.moved \(app.relay.origin)")])
     app.model.use(.init(server: server, origin: app.origin))
     try await app.waitForPage(at: app.relay.origin)
     try await app.wait(for: "the record") { app.servers.map(\.origins) == [[old, app.origin]] }
@@ -61,6 +62,27 @@ final class ServersTests: XCTestCase {
     app.model.choose(.init(server: server, origin: old))
     try await app.waitForPage(at: app.relay.origin)
     XCTAssertEqual(app.servers.count, 1)
+  }
+
+  func testTheUserIsToldWhenTheSignInGoesToTheNewAddress() async throws {
+    let app = try await LiveApp.signedIn()
+    let signedIn = try XCTUnwrap(app.servers.first)
+    let ticket = try XCTUnwrap(app.ticket(of: signedIn))
+    app.model.remove(signedIn)
+    let old = try XCTUnwrap(ServerOrigin(address: app.relay.redirectOrigin))
+    let server = Server(at: old)
+    try app.model.servers.change { $0.opened(server, at: old) }
+    try app.model.tickets.save(ticket, for: server.id)
+    app.model.start(from: nil)
+    try await app.wait(for: "the question") { app.model.page?.phase == .moved(app.origin) }
+    XCTAssertEqual(try warnings(app), [String(localized: "origin.moved.signedIn \(app.relay.origin)")])
+    app.model.use(.init(server: server, origin: app.origin))
+    try await app.waitForPage(at: app.relay.origin)
+    try await app.waitInPage(for: "the session list without signing in", "document.querySelector('.mobile-session-row')")
+  }
+
+  private func warnings(_ app: LiveApp) throws -> [String] {
+    ServerPageView(page: try app.page(), model: app.model).warnings(about: app.origin).texts
   }
 
   func testAnotherAddressThatOthersCanReadNeedsASecondWord() throws {

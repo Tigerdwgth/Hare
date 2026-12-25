@@ -80,13 +80,17 @@ struct ServerPageView: View {
 
   private func moved(to origin: ServerOrigin) -> some View {
     Notice(title: String(localized: "confirm.title \(origin.text)"), systemImage: "arrow.triangle.turn.up.right.diamond") {
-      OriginWarnings(origin: origin, isMoved: true)
+      warnings(about: origin)
     } actions: {
       Button("confirm.action") { model.use(.init(server: server, origin: origin)) }
         .buttonStyle(.borderedProminent)
         .accessibilityIdentifier("confirm")
       switchServer
     }
+  }
+
+  func warnings(about origin: ServerOrigin) -> OriginWarnings {
+    OriginWarnings(origin: origin, isMoved: true, isSignedIn: (try? model.tickets.read(page.server.id)) != nil)
   }
 
   private var crashed: some View {

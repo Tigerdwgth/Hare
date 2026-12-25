@@ -307,6 +307,23 @@
         }
       }
     },
+    "origin.moved.signedIn %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server sends you on to %@. Continue only if this address is yours: your sign-in is sent there right away."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器让你转到 %@。确定这是你的地址再继续：你的登录信息会马上发到那里。"
+          }
+        }
+      }
+    },
     "origin.plain %@": {
       "extractionState": "manual",
       "localizations": {
