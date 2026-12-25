@@ -121,7 +121,7 @@ describe('MobileShell 里打开文档页', () => {
     expect(shellEl.style.height).toBe('var(--app-height)');
     expect(docsSheet().textContent).toContain('正在读取文档清单…');
 
-    await click(buttons().find(b => b.textContent === '回到终端'));
+    await click(buttons().find(b => b.textContent === '返回'));
     expect(docsSheet()).toBeNull();
 
     const second = await openDocs('/work/beta');

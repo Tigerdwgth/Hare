@@ -4,6 +4,7 @@ import { useT, type TFunction } from './i18n/react';
 import { Icon } from './icons';
 import ProviderLogo from './ProviderLogo';
 import { useTheme } from './theme';
+import { useBackLayer } from './back-stack';
 import { useSidewaysScroll } from './useSidewaysScroll';
 import { saveHidden, useQuotaHidden, type Hidden } from './quota-hidden';
 import {
@@ -170,6 +171,7 @@ export default function FloatingQuota({ accounts, connected, refreshing, onRefre
   const T = useTheme(), t = useT();
   const panelId = useId();
   const [open, setOpen] = useState(false);
+  useBackLayer(mobile && open, () => setOpen(false));
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), MINUTE);

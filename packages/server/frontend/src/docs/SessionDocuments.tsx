@@ -4,6 +4,7 @@ import MarkdownPreview from '../MarkdownPreview';
 import { Icon, type IconName } from '../icons';
 import { useT } from '../i18n/react';
 import ErrorText from '../ErrorText';
+import { BackLayer } from '../back-stack';
 import { useEscape } from '../useDialogFocus';
 import { basename } from '../path-utils';
 import { sessionKey } from '../session-key';
@@ -93,16 +94,20 @@ export default function SessionDocuments(props: Props) {
     } else if (event.key === 'Delete' && active) docTabs.close(scope, active);
   }
 
-  // 手机上硬件键盘的 Esc 回到终端；桌面上 Esc 只退出展开
-  const leave = mobile ? onClose : expanded ? onToggleExpand : undefined;
+  // 手机上从清单点开的文档，先退回清单；agent 展示时直接打开的（清单还没露过面），退回终端
+  const toList = !!mobile && active !== null && mounted.has(null);
+  const back = toList ? () => docTabs.select(scope, null) : onClose;
+  // 手机上硬件键盘的 Esc 和返回键一样；桌面上 Esc 只退出展开
+  const leave = mobile ? back : expanded ? onToggleExpand : undefined;
   useEscape(visible ? leave : undefined);
 
   const panel = (id: string | null, content: ReactNode) => mounted.has(id) && (
     <div key={id ?? 'list'} role="tabpanel" tabIndex={-1} className="doc-tab-panel" data-active={id === active} aria-hidden={id !== active}>{content}</div>
   );
   return <section className="session-show" data-session-show data-mobile={mobile}>
+    {visible && toList && <BackLayer onBack={back} />}
     <header className="doc-tabs page-header">
-      {mobile && <button type="button" className="doc-tabs-back" onClick={onClose}><Icon name="arrow-left" size={16} />{t('docs.toTerminal')}</button>}
+      {mobile && <button type="button" className="doc-tabs-back" onClick={back}><Icon name="arrow-left" size={16} />{t('common.back')}</button>}
       <div role="tablist" aria-label={t('docs.tabs')} className="doc-tabs-list" ref={strip} onKeyDown={onKeyDown}>
         {session && <Tab id={null} active={active === null} icon="sessions" title={t('docs.list')} onSelect={() => docTabs.select(scope, null)} />}
         {tabs.map(tab => <Tab key={tab.id} id={tab.id} active={tab.id === active} {...labelOf(tab, ctx.folders, t('sessions.unfiled'))}
