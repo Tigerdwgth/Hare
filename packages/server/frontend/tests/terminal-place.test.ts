@@ -74,6 +74,19 @@ test('这时人自己滚了、点了，或者要到末尾去：不再替他滚',
   }
 });
 
+test('重放时在终端里按了键（打字、Shift+PageUp）：不再替他滚；在输入框里打字不算', async () => {
+  const [keyboard, box] = [0, 1].map(() => document.body.appendChild(document.createElement('textarea')));
+  Object.defineProperty(term, 'textarea', { value: keyboard });   // 没画出来的 xterm 没有它；真的见 tests/typing-through-drops-browser.test.mts
+  for (const [typedIn, left] of [[keyboard, 0], [box, 30]] as const) {
+    term.scrollToBottom();
+    term.scrollLines(-30);
+    await replay();
+    typedIn.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+    await sleep(250);
+    expect(above()).toBe(left);
+  }
+});
+
 test('全屏程序不管：清屏前在里面、重放之后进了里面都不滚', async () => {
   await write('\x1b[?1049h');
   await replay('\x1b[?1049h\x1b[Hfull screen');
