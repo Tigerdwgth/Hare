@@ -14,6 +14,7 @@ import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
 import { sessionLightTitle } from '../src/session-light.js';
 import { FakeWebSocket, installDashboardHost, confirmDialogButton } from './support/dashboard-harness.js';
+import { openSettings } from './support/settings';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -169,6 +170,95 @@ describe('关掉眼前的会话之后切到哪个', () => {
     await stop('two');
     expect(selected()).toBeUndefined();
     expect(host.textContent).toContain('选择或新建会话');
+  });
+});
+
+describe('刷新页面', () => {
+  beforeEach(() => { sessionStorage.clear(); });
+  afterEach(() => { sessionStorage.clear(); window.history.replaceState(null, '', '/'); });
+  const heading = () => host.querySelector('[data-terminal-heading] strong')?.textContent;
+  const terminals = () => host.querySelectorAll('textarea[aria-label="终端输入框"]').length;
+  const list = (...names) => act(async () => {
+    ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA' }] });
+    ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: names.map(sessionId => ({ sessionId, cwd: `/${sessionId}`, tool: 'bash' })) });
+  });
+  async function reload() {
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await boot();
+    await act(() => vi.dynamicImportSettled());
+  }
+  async function openBoth() {
+    await boot();
+    await list('one', 'two');
+    await click(item('/one'));
+    await click(item('/two'));
+    expect(heading()).toBe('two');
+  }
+
+  test('回到刚才的会话，别的标签不挂载', async () => {
+    await openBoth();
+    await reload();
+    await list('one', 'two');
+    expect(heading()).toBe('two');
+    expect(terminals()).toBe(1);
+  });
+
+  test('改过名的会话按新名回来', async () => {
+    await openBoth();
+    await act(async () => { ws().emit({ type: 'session_renamed', machineId: 'mA', oldSessionId: 'two', newSessionId: 'zwei' }); });
+    await reload();
+    await list('one', 'zwei');
+    expect(heading()).toBe('zwei');
+  });
+
+  test('机器还没报上来时等着；报来的清单里已经没有它，就回到空页', async () => {
+    await openBoth();
+    await reload();
+    expect(heading()).toBe('two');
+    await list('one');
+    expect(heading()).toBeUndefined();
+    // 后来再有同名的会话，也不会自己打开
+    await list('one', 'two');
+    expect(heading()).toBeUndefined();
+  });
+
+  test('回来之后才结束的会话照旧留在眼前', async () => {
+    await openBoth();
+    await reload();
+    await list('one', 'two');
+    await list('one');
+    expect(heading()).toBe('two');
+  });
+
+  test('地址里点名了另一个会话：打开那一个', async () => {
+    await openBoth();
+    window.history.replaceState(null, '', '/?open=mA%3A%3Aone');
+    await reload();
+    expect(heading()).toBeUndefined();
+    await list('one', 'two');
+    expect(heading()).toBe('one');
+  });
+
+  test('新开的窗口、关掉了标签、退出登录之后都从空页开始', async () => {
+    await openBoth();
+    const saved = { ...sessionStorage };
+    sessionStorage.clear();   // 新窗口有自己的 sessionStorage，localStorage 是同一份
+    await reload();
+    expect(heading()).toBeUndefined();
+
+    for (const [key, value] of Object.entries(saved)) sessionStorage.setItem(key, value);
+    localStorage.setItem('openTerminals', JSON.stringify([{ machineId: 'mA', sessionId: 'one' }]));   // 在另一个窗口里关掉了
+    await reload();
+    expect(heading()).toBeUndefined();
+
+    await list('one', 'two');
+    await click(item('/one'));
+    await openSettings(host);
+    await click(Array.from(document.querySelectorAll('button')).find(b => b.textContent === '退出登录'));
+    await click(confirmDialogButton('confirm'));
+    await vi.waitFor(() => expect(host.querySelector('input[type="password"]')).not.toBeNull());
+    expect(sessionStorage.getItem('activeSession')).toBeNull();
   });
 });
 

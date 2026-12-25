@@ -39,7 +39,7 @@ import { playSound } from './sound';
 import { useQuotaHidden } from './quota-hidden';
 import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
-import { loadHideOthers, loadTabsPosition, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
+import { loadActiveSession, loadHideOthers, loadTabsPosition, saveActiveSession, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
 import { compareMachineId } from './machine-name';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { mergeActiveSessions, renameListedSession, dropOfflineMachines, mergeTownSessions } from './session-merge';
@@ -69,7 +69,7 @@ import { AccountLanguageSync } from './account-language-sync';
 import { AccountAccentSync } from './account-accent-sync';
 import { isSessionActionReply, reportSessionAction, sendOrNotify, sendTitleSource } from './session-action-feedback';
 import useMigrations from './useMigrations';
-import { useDeepLinkOpen } from './deep-link';
+import { parseOpenTarget, useDeepLinkOpen } from './deep-link';
 import { chooseTabsPosition, useOpeningOrder, useSidebarFollowsTabs, useTabsPosition } from './session-tabs-position';
 import './sidebar.css';
 import ViewSwitcher from './ViewSwitcher';
@@ -124,7 +124,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
   const [activeSessions, setActiveSessions] = useState([]);
   const [reportedMachines, recordReport] = useReportedMachines();
-  const [active, setActive]                 = useState(null);
   const [relayState, setRelayState] = useState('connecting');
   const wsReady = relayState === 'open';
   const [showAddUser, setShowAddUser]       = useState(false);
@@ -141,6 +140,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 应用内确认框：{ title, message, confirmLabel, onConfirm }；里面的组件用 useConfirm() 打开它
   const [confirming, setConfirming] = useState(null);
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_TERMINALS_KEY);
+  // 刷新后回到刚才的会话；地址里点名了会话（深链接）就听它的
+  const [reopened] = useState(() => (parseOpenTarget(location.search, location.hash) ? null : loadActiveSession(openTerminals) ?? null));
+  const [active, setActive] = useState(reopened);
+  useEffect(() => { saveActiveSession(active); }, [active]);
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
   useEffect(() => {
@@ -257,6 +260,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (!activeTerminal) return null;
     return shownSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
   }, [activeTerminal, shownSessions]);
+  // 刷新期间已经结束的会话不留一片空终端：它的机器第一次报来的清单里没有它，就回到空页
+  const awaitingReport = useRef(reopened);
+  useEffect(() => {
+    if (!awaitingReport.current || !reportedMachines.has(awaitingReport.current.machineId)) return;
+    if (active === awaitingReport.current && !listedSession) setActive(null);
+    awaitingReport.current = null;
+  }, [active, listedSession, reportedMachines]);
   const currentMigration = listedSession && migrations.forSession(listedSession.machineId, listedSession.sessionId);
   const openMigration = isOpenMigration(currentMigration) ? currentMigration : null;
 

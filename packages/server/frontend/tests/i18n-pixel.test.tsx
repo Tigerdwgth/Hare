@@ -282,7 +282,7 @@ describe('会话间消息与提问卡片：英文界面', () => {
     expect(host.textContent).not.toMatch(HAN);
   });
 
-  test('提问浮层：卡片外壳是英文，问题与选项（agent 写的）原样显示；回答失败的原因按码翻译，不认识的码原样附上', () => {
+  test('提问条：卡片外壳是英文，问题与选项（agent 写的）原样显示；回答失败的原因按码翻译，不认识的码原样附上', async () => {
     const questions = [
       { id: 'q1', from: B, question: 'Which experiment first?', options: ['baseline', 'new method'], createdAt: 1 },
       { id: 'q2', from: A, question: 'Ship it?', options: [], createdAt: 2 },
@@ -295,21 +295,20 @@ describe('会话间消息与提问卡片：英文界面', () => {
         </ThemeContext.Provider>,
       );
     });
-    expect($(host, 'button[aria-expanded]').textContent).toBe('2 questions waiting for you');
-    expect(host.querySelector('button[aria-expanded] [data-icon="chevron-down"]')).toBeTruthy();
-    const cards = $$(host, '[role="group"]');
-    expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['Question from gpubox1/train', 'Question from workbox/api']);
-    expect(cards[0].textContent).toContain('gpubox1/trainasks you');
-    expect(cards[0].textContent).toContain('Which experiment first?');
-    expect($$(cards[0], 'button').map((b) => b.textContent)).toEqual(['gpubox1/train', 'baseline', 'new method', 'Send']);
-    expect($(cards[0], 'input', HTMLInputElement).placeholder).toBe('Or write a reply…');
-    expect($(cards[1], 'input', HTMLInputElement).placeholder).toBe('Write your answer…');
-    expect($(cards[0], '[role="alert"]').textContent).toBe('Someone has already answered this question');
-    expect($(cards[1], '[role="alert"]').textContent).toBe('The answer was not sent: mystery_code');
+    expect($(host, '[data-question-dock]').getAttribute('aria-label')).toBe('2 questions waiting for you');
+    const cards = $$(host, '[role="group"]');   // 新的在前
+    expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['Question from workbox/api', 'Question from gpubox1/train']);
+    expect(cards[1].textContent).toContain('Which experiment first?');
+    expect($$(cards[1], 'button').map((b) => b.textContent)).toEqual(['gpubox1/train', 'baseline', 'new method', 'Write a reply…']);
+    expect(cards[1].querySelector('input')).toBeNull();
+    expect($(cards[0], 'input', HTMLInputElement).placeholder).toBe('Write your answer…');
+    expect($(cards[1], '[role="alert"]').textContent).toBe('Someone has already answered this question');
+    expect($(cards[0], '[role="alert"]').textContent).toBe('The answer was not sent: mystery_code');
     expect(host.textContent).not.toMatch(HAN);
 
     // 收起：单数
-    act(() => $(host, 'button[aria-expanded]').click());
+    await new Promise((resolve) => setTimeout(resolve, 520));   // 卡片刚出现的半秒内点击不算
+    act(() => $(host, 'button[aria-label="Fold the questions"]').click());
     act(() => {
       root.render(
         <ThemeContext.Provider value={DARK}>

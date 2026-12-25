@@ -140,10 +140,21 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
 
   await t.test('the place and the order survive a reload; a sidebar opened again stays open', async () => {
     await page.clickEl('button[title="Expand sidebar"]');
+    const open = await selected();
+    assert.ok(open);
     await page.goto(rig.relay.httpBase + '/', 0);
     await page.waitForEl('[data-session-tabs] [role=tab]');
     assert.deepEqual(await tabs(), ['gamma', 'alpha', 'beta']);
     assert.equal(await sidebarWidth(), 240);
+    // The session that was open is open again, and only its terminal exists
+    await page.waitForEl('.xterm');
+    assert.equal(await selected(), open);
+    assert.equal(await page.evaluate("document.querySelectorAll('.xterm').length"), 1);
+    const other = await browser.newPage({ width: 1280, height: 800, signal: t.signal });
+    await other.goto(rig.relay.httpBase + '/', 0);
+    await other.waitForEl('[data-session-tabs] [role=tab]');
+    assert.equal(await other.evaluate("document.querySelectorAll('[data-session-tabs] [aria-selected=true]').length"), 0, 'a new window starts empty');
+    await other.close();
     await page.clickEl('button[title="Collapse sidebar"]');
     await eventually(async () => assert.equal(await page.evaluate("document.querySelectorAll('.sess-name').length"), 0));
     await clickTab('alpha');
