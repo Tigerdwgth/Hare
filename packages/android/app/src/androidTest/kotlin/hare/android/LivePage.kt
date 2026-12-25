@@ -144,9 +144,16 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
         waitForPage("the session list", row(relay.sessionId))
     }
 
+    /** Sessions and their states arrive one after another, and each can push down the row that is about to be touched. */
     fun openSession(relay: LiveRelay, session: String = relay.sessionId) {
+        waitFor("the session list to keep still") {
+            val rows = evaluate(SESSION_ROWS)
+            Thread.sleep(500)
+            rows != "[]" && rows == evaluate(SESSION_ROWS)
+        }
         tap(row(session))
         waitForTerminal()
+        waitFor("$session, and not its neighbour, to be open") { onPage { it.session } == SessionRef(relay.machineId, session) }
     }
 
     private fun row(session: String) = "[...document.querySelectorAll('.mobile-session-row .sess-name')].find(e => e.textContent === ${JsonPrimitive(session)})"
@@ -215,6 +222,7 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
     }
 
     companion object {
+        private const val SESSION_ROWS = "[...document.querySelectorAll('.mobile-session-row')].map(e => [e.textContent, e.getBoundingClientRect().top])"
         private const val TERMINAL = "[...document.querySelectorAll('.xterm-rows')].find(e => e.checkVisibility())"
         const val COMPOSER = "[...document.querySelectorAll('[data-terminal-composer]')].find(e => e.checkVisibility())"
 
