@@ -128,19 +128,22 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     await on.reads(WAITING, /「帮助页配图」已经关掉了，但还算在这件里，所以不能通过/);
     await on.press(WAITING, '帮助页', '从这件里去掉');
     await waitFor(() => stored('帮助页配图')[0].parentId === null, 'the part has left');
-    // Two clicks in one go ask once: the second would come back as a failure
-    await t.waitFor(async () => assert.equal(await on.page.evaluate(`(() => {
-      const row = [...document.querySelectorAll('${WAITING} article')].find(el => el.querySelector('.pp-title').innerText === '帮助页');
-      const button = [...row.querySelectorAll('button')].find(el => el.innerText === '通过');
-      if (!button) return false;
-      const box = button.getBoundingClientRect(); window.__at = [box.x + box.width / 2, box.y + box.height / 2];
-      return true;
-    })()`), true), { timeout: 10_000 });
-    const [x, y] = await on.page.evaluate('window.__at');
-    for (const type of ['mousePressed', 'mouseReleased', 'mousePressed', 'mouseReleased']) await on.page.s('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    // Two clicks in one go ask once: the second would come back as a failure, or approve the row that has moved up
+    await on.reads(WAITING, /帮助页[\s\S]*?通过[\s\S]*?搭定价页/);
+    await cdp.sleep(600);   // the press before this one was not part of the double click
+    assert.equal(await on.page.evaluate(`(async () => {
+      const row = title => [...document.querySelectorAll('${WAITING} article')].find(el => el.querySelector('.pp-title').innerText === title);
+      const approve = title => [...row(title).querySelectorAll('button')].find(el => el.innerText === '通过').click();
+      const start = performance.now();
+      approve('帮助页'); approve('帮助页');
+      while (row('帮助页') && performance.now() - start < 5000) await new Promise(done => setTimeout(done, 5));
+      approve('搭定价页');
+      return performance.now() - start < 400;
+    })()`), true, 'both clicks came within one double click');
     await waitFor(() => stored('帮助页')[0].status === 'done', 'approved');
     await cdp.sleep(300);
     assert.doesNotMatch(await on.page.evaluate('document.body.innerText'), /通过失败/);
+    assert.equal(stored('搭定价页')[0].status, 'in_review', 'the next task was not approved by the second click');
 
     // The question before closing says what follows for the whole, and that the session goes on
     const page = await h.browser('alice');

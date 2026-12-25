@@ -40,10 +40,20 @@ export function Act({ children, onClick, main, disabled }: { children: ReactNode
   return <button type="button" className="pp-act" data-main={main} disabled={disabled} onClick={onClick}>{children}</button>;
 }
 
+/** The second press of a double click: by then the row may be gone and the next one, with the same button, in its place. */
+const DOUBLE_PRESS_MS = 500;
+let lastRequest = -DOUBLE_PRESS_MS;
+
 /** A button that asks the relay for something. It rests until the answer is there, so pressing it twice asks once. */
 export function RequestAct({ children, main, request }: { children: ReactNode; main?: boolean; request: (callbacks: TaskCallbacks) => unknown }) {
   const [sent, setSent] = useState(false), settled = () => setSent(false);
-  return <Act main={main} disabled={sent} onClick={() => { if (request({ onDone: settled, onFail: settled })) setSent(true); }}>{children}</Act>;
+  function press() {
+    const now = performance.now();
+    if (now - lastRequest < DOUBLE_PRESS_MS) return;
+    lastRequest = now;
+    if (request({ onDone: settled, onFail: settled })) setSent(true);
+  }
+  return <Act main={main} disabled={sent} onClick={press}>{children}</Act>;
 }
 
 export interface MenuItem { label: string; icon: IconName; onClick: () => void; danger?: boolean }
