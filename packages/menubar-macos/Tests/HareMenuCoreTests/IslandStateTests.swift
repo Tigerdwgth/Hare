@@ -62,6 +62,19 @@ final class IslandStateTests: XCTestCase {
     XCTAssertEqual(list("workbox", [row("api", .permission, at: 5000)]), [.waiting("workbox::api")])
   }
 
+  /// 权限框和提问会暂时盖住下面的状态（packages/server/session-notifier.js 的 project），回到原来那件事不算新
+  func testComingBackToWhatWasUnderneathIsNotNew() {
+    _ = connect([("workbox", [row("api", .working)])])
+    let question = [row("api", .question, at: 2000)]
+    XCTAssertEqual(list("workbox", question), [.waiting("workbox::api")])
+    XCTAssertEqual(list("workbox", [row("api", .permission, at: 3000)]), [.waiting("workbox::api")])
+    XCTAssertEqual(list("workbox", question), [])
+    let finished = [row("api", .done, at: 4000, unread: "a")]
+    XCTAssertEqual(list("workbox", finished), [.finished("workbox::api")])
+    XCTAssertEqual(list("workbox", [row("api", .question, at: 5000, unread: "a")]), [.waiting("workbox::api")])
+    XCTAssertEqual(list("workbox", finished), [])
+  }
+
   func testAFinishAlreadyReadElsewhereIsNotNew() {
     _ = connect([("workbox", [row("api", .working)])])
     XCTAssertEqual(list("workbox", [row("api", .done, at: 2000, read: "a")]), [])

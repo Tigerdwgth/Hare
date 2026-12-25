@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // 取自 Claude Island（现名 Vibe Notch，https://github.com/farouqaldori/vibe-notch）的
-// ClaudeIsland/UI/Components/NotchShape.swift，已修改：去掉默认圆角和预览，左右两半改成同一段代码镜像着画。
+// ClaudeIsland/UI/Components/NotchShape.swift，已修改：去掉默认圆角和预览，改了写法。
 // 许可证全文在 packages/menubar-macos/LICENSES/Apache-2.0.txt。
 
 import SwiftUI
@@ -29,12 +29,13 @@ struct NotchShape: Shape {
     path.addLine(to: CGPoint(x: rect.minX + top, y: rect.maxY - bottom))
     path.addQuadCurve(to: CGPoint(x: rect.minX + top + bottom, y: rect.maxY),
                       control: CGPoint(x: rect.minX + top, y: rect.maxY))
-    path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-    path.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
+    path.addLine(to: CGPoint(x: rect.maxX - top - bottom, y: rect.maxY))
+    path.addQuadCurve(to: CGPoint(x: rect.maxX - top, y: rect.maxY - bottom),
+                      control: CGPoint(x: rect.maxX - top, y: rect.maxY))
+    path.addLine(to: CGPoint(x: rect.maxX - top, y: rect.minY + top))
+    path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY),
+                      control: CGPoint(x: rect.maxX - top, y: rect.minY))
     path.closeSubpath()
-
-    let mirrored = path.applying(CGAffineTransform(translationX: 2 * rect.midX, y: 0).scaledBy(x: -1, y: 1))
-    path.addPath(mirrored)
     return path
   }
 }

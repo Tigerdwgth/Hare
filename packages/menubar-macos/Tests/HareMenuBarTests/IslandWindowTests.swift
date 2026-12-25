@@ -15,6 +15,7 @@ final class IslandWindowTests {
                                     isBuiltin: true, isMain: true, notch: CGSize(width: 189, height: 32), menuBarHeight: 33)
 
   init() throws {
+    _ = OffscreenApplication.shared
     words = try MenuWords("en")
     var tracker = SessionTracker(config: .defaults)
     var state = IslandState(link: .connected)
@@ -46,7 +47,7 @@ final class IslandWindowTests {
 
   /// VoiceOver 看得到的全部元素：名字 → 元素
   private func elements() throws -> [String: NSObject] {
-    NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    OffscreenApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
     RunLoop.main.run(until: Date() + 0.2)
     var found: [String: NSObject] = [:]
     func visit(_ element: Any) {

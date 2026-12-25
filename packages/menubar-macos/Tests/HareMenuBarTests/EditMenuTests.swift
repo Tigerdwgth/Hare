@@ -3,7 +3,8 @@ import Testing
 @testable import HareMenuBar
 
 /// 不显示窗口、不抢焦点：窗口从不上屏，由应用对象把它报成当前窗口，快捷键就按平时的路径找到里面的输入框。
-private final class OffscreenApplication: NSApplication {
+/// 一个进程只有一个应用对象，谁先用到就由谁建，所以别的界面测试也从这里取。
+final class OffscreenApplication: NSApplication {
   nonisolated(unsafe) static var window: NSWindow?
   override var keyWindow: NSWindow? { Self.window }
   override var mainWindow: NSWindow? { Self.window }

@@ -50,16 +50,17 @@ final class IslandController {
     var events: [IslandEvent] = []
     change { events = $0.received(message, sessions: sessions, now: Date()) }
     guard !events.isEmpty else { return }
-    let isWaiting = events.contains { if case .waiting = $0 { true } else { false } }
-    if isWaiting, model.opensWhenWaiting { openForWaitingSession() } else { bounce() }
+    let waiting = events.compactMap { if case .waiting(let key) = $0 { key } else { nil } }
+    if !waiting.isEmpty, model.opensWhenWaiting { open(forWaiting: waiting) } else { bounce() }
   }
 
   /// 自己展开，不抢键盘。Hare 页面就在最前面时只弹一下
-  private func openForWaitingSession() {
+  private func open(forWaiting keys: [String]) {
     Task {
       if await actions.isHarePageInFront() {
         bounce()
-      } else if model.state.rows.contains(where: \.isWaiting) {
+      } else if model.state.rows.contains(where: { $0.isWaiting && keys.contains($0.key) }) {
+        // 问页面在不在前面的这一会儿里，可能已经在别处处理掉了
         change { $0.open(.waiting, now: Date()) }
       }
     }
@@ -213,7 +214,12 @@ final class IslandController {
 
   private func moveToChosenScreen() {
     model.screens = IslandScreen.connected
-    guard let screen = IslandScreen.choose(from: model.screens, wanted: settings.screen?.id), screen != model.geometry.screen else { return }
+    guard let screen = IslandScreen.choose(from: model.screens, wanted: settings.screen?.id) else { return }
+    guard screen != model.geometry.screen else {
+      // 屏幕断开又接上时，系统可能把窗口挪走了
+      if window.isVisible { settle() }
+      return
+    }
     window.orderOut(nil)
     model.geometry = IslandGeometry(screen: screen)
     model.shape = model.geometry.tuckedAway()

@@ -15,8 +15,9 @@ struct IslandEventDetector: Equatable, Sendable {
   private var username: String?
   /// 这次连接里已经报过列表的开发机
   private var reported: Set<String> = []
-  /// 会话 key → 它最近一次事件（阶段 + completionId / statusAt）
-  private var seen: [String: String] = [:]
+  /// 见过的事件：会话 key + 阶段 + completionId / statusAt。要全记着，不能只记最近一次：
+  /// 提问还没答又弹出权限框，批准后回到的是原来那个提问
+  private var seen: Set<String> = []
 
   mutating func connectionLost() { reported = [] }
 
@@ -24,7 +25,7 @@ struct IslandEventDetector: Equatable, Sendable {
   mutating func observe(_ message: RelayMessage, sessions: [TrackedSession]) -> [IslandEvent] {
     switch message {
     case .whoami(let name, _, _):
-      if name != username { seen = [:] }
+      if name != username { seen = [] }
       username = name
       reported = []
     case .machineList(let online):
@@ -33,12 +34,11 @@ struct IslandEventDetector: Equatable, Sendable {
       let isFirst = reported.insert(machineId).inserted
       var events: [IslandEvent] = []
       for session in sessions where session.machineId == machineId {
-        guard let identity = Self.identity(session), seen[session.key] != identity else { continue }
-        seen[session.key] = identity
+        guard let identity = Self.identity(session), seen.insert("\(session.key) \(identity)").inserted else { continue }
         if !isFirst { events.append(session.isWaiting ? .waiting(session.key) : .finished(session.key)) }
       }
       return events
-    case .projectFolders:
+    default:
       break
     }
     return []

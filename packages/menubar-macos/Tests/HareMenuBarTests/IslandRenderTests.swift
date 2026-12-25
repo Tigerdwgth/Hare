@@ -15,6 +15,7 @@ struct IslandRenderTests {
                                              isBuiltin: false, isMain: false, notch: nil, menuBarHeight: 24)
 
   @Test func renderEveryState() throws {
+    _ = OffscreenApplication.shared
     let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HARE_RENDER_DIR"]!)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let suite = "com.hare.menubar.render-\(UUID().uuidString)"
