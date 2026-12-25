@@ -12,13 +12,13 @@ final class BridgeOriginTests: XCTestCase {
   }
 
   func testOnlyTheMainFrameOfTheBoundOriginIsAnswered() async throws {
-    let relay = try LiveRelay.fromEnvironment()
-    let live = try await LivePage(relay.origin, in: self)
-    try live.addDocumentStartScript("bridge-probe")
-    let inject = try LivePage.script("bridge-probe") + LivePage.script("report-probe")
-
-    try await live.open()
-    try await assertAnswered(live, "before")
+    let app = try LiveApp()
+    let relay = app.relay
+    try await app.connect(to: relay.origin)
+    try app.addDocumentStartScript("bridge-probe")
+    let inject = try LiveApp.script("bridge-probe") + LiveApp.script("report-probe")
+    try await app.reopen()
+    try await assertAnswered(app, "before")
 
     let frames: [(String, String, [String: String])] = [
       ("other origin in an iframe", relay.otherOrigin, ["src": relay.otherOrigin]),
@@ -27,23 +27,26 @@ final class BridgeOriginTests: XCTestCase {
       ("srcdoc iframe", relay.origin, ["srcdoc": "<script>\(inject)</script>"]),
     ]
     for (name, origin, options) in frames {
-      let probe: Probe = try await live.run("return hareProbeInFrame(options)", ["options": options])
+      let probe: Probe = try await app.run("return hareProbeInFrame(options)", ["options": options])
       assertRefused(probe, origin: origin, name)
     }
-    try await assertAnswered(live, "with the refused iframes gone")
+    try await assertAnswered(app, "with the refused iframes gone")
 
+    // The app opens other addresses outside. Without its rules they come into the main frame, and the bridge alone has to refuse.
+    let page = try app.page()
+    page.webView.navigationDelegate = nil
     for (name, origin, address) in [("other origin", relay.otherOrigin, relay.otherOrigin), ("/preview", "null", relay.previewUrl)] {
-      try await live.open(address)
-      let probe: Probe = try await live.run("return hareBridgeProbe()")
+      try await app.leave { $0.webView.load(URLRequest(url: URL(string: address)!)) }
+      let probe: Probe = try await app.run("return hareBridgeProbe()")
       assertRefused(probe, origin: origin, name)
     }
-
-    try await live.open()
-    try await assertAnswered(live, "after coming back")
+    page.webView.navigationDelegate = page
+    try await app.reopen()
+    try await assertAnswered(app, "after coming back")
   }
 
-  private func assertAnswered(_ live: LivePage, _ when: String) async throws {
-    let probe: Probe = try await live.run("return hareBridgeProbe()")
+  private func assertAnswered(_ app: LiveApp, _ when: String) async throws {
+    let probe: Probe = try await app.run("return hareBridgeProbe()")
     let reply = try XCTUnwrap(probe.reply, "\(when): \(probe)")
     XCTAssertTrue(reply.contains(#""platform":"ios""#), "\(when): \(reply)")
     XCTAssertNil(probe.error, when)

@@ -83,7 +83,8 @@ data class LiveRelay(
 
         fun fromArguments(): LiveRelay {
             val argument = checkNotNull(InstrumentationRegistry.getArguments().getString("hareE2e")) { "start packages/mobile-e2e/serve.mts and pass its state file" }
-            return Json.decodeFromString(String(Base64.getDecoder().decode(argument)))
+            // Some fields are for the iOS tests alone.
+            return Json { ignoreUnknownKeys = true }.decodeFromString(String(Base64.getDecoder().decode(argument)))
         }
     }
 }

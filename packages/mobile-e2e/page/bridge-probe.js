@@ -15,7 +15,8 @@ globalThis.hareBridgeProbe = async (waitMs = 3000) => {
       return;
     }
     const finish = (reply, error) => resolve({ origin, present: true, reply, error });
-    setTimeout(() => finish(null, 'no reply'), waitMs);
+    // iOS 上每条消息都有应答（不准也是应答），等不到只说明机器慢
+    setTimeout(() => finish(null, 'no reply'), ios ? 10000 : waitMs);
     if (ios) {
       ios.postMessage(request).then((reply) => finish(reply, null), (error) => finish(null, String(error?.message ?? error)));
     } else {
