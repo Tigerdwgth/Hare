@@ -48,6 +48,7 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     const row = await page.evaluate(`(e => ({ height: e.offsetHeight, buttons: [...e.querySelectorAll('button')].map(b => [b.className, b.offsetHeight]) }))(document.querySelector('.needs-you .sess-item'))`);
     assert.deepEqual(row.buttons, [['sess-name', 44], ['sess-more', 44]]);
     assert.ok(row.height <= 48, `the row is ${row.height}px`);
+    await page.close();
   });
 
   test('tablet: a row that was opened leaves Needs you when the terminal is tapped', async t => {
