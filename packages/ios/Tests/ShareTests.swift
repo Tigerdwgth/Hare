@@ -81,14 +81,14 @@ final class ShareTests: XCTestCase {
 
   func testSharedTextWaitsInTheInputBox() async throws {
     let app = try await LiveApp.signedIn()
-    try await share([NSItemProvider(object: "echo shared-$((2+3))" as NSString)])
+    try await share([NSItemProvider(object: "echo typed-$((2+3))" as NSString)])
     try await app.click(Self.choice)
-    try await app.waitInPage(for: "the text in the box", "\(LiveApp.composer)?.value === 'echo shared-$((2+3))'")
+    try await app.waitInPage(for: "the text in the box", "\(LiveApp.composer)?.value === 'echo typed-$((2+3))'")
     try await Task.sleep(for: .seconds(2))
-    let wasSent: Bool = try await app.run("return document.body.innerText.includes('shared-5')")
-    XCTAssertFalse(wasSent)
+    let text: String = try await app.run("return document.body.innerText")
+    XCTAssertFalse(text.contains("typed-5"), text)
     try await app.click("document.querySelector('.mobile-terminal-keys [aria-label^=\"Send the text\"]')")
-    try await app.waitForOutput("shared-5")
+    try await app.waitForOutput("typed-5")
   }
 
   /// The app is not signed in when something is shared, and the page goes away before the user has picked a session.
