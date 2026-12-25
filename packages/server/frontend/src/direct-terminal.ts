@@ -15,7 +15,7 @@
 // 输入框发出去的一行后面也跟一个 ping：开发机按顺序处理，回了 pong 就是收到了这一行；先断了就可能没到。
 // 直连只用 tailnet 地址，换了网络 Tailscale 重新连上后地址不变，terminal-transport.ts 会隔一阵自己升回直连。
 
-import { createChecks, type CheckOutcome } from './awaited-replies';
+import { createChecks, type CheckOutcome, type Settle } from './awaited-replies';
 import { parseWsMessage } from './ws-message';
 
 const TICKET_TIMEOUT_MS = 2000;
@@ -33,7 +33,7 @@ export interface DirectSession {
   subId: string;
   socket: WebSocket;
   /** 发一段键盘输入（base64）；直连已经断了返回 false，调用方改走 relay。给了 settle 就确认送到没有 */
-  send(data: string, settle?: (outcome: CheckOutcome) => void): boolean;
+  send(data: string, settle?: Settle): boolean;
   /** 主动不用了（关标签、换会话、relay 重连）：退订并释放共用的连接 */
   close(): void;
   /** 订阅被断开（连接断了 / relay 收回）时调用一次；主动 close() 不触发 */
@@ -111,10 +111,10 @@ function kill(link: Link, outcome: CheckOutcome = 'lost'): void {
   link.socket.close();
 }
 
-function ping(link: Link): void {
-  link.checks.ask();
+function ping(link: Link): Settle[] {
   link.pingSentAt ??= Date.now();
   link.socket.send(JSON.stringify({ type: 'ping' }));
+  return link.checks.ask();
 }
 
 let offlineWatch = false;
@@ -217,8 +217,8 @@ function attachSession(url: string, link: Link, subId: string): DirectSession {
   let active = true;
   const callbacks: (() => void)[] = [];
   /** 发出去还没确认的行 */
-  const unconfirmed = new Set<(outcome: CheckOutcome) => void>();
-  const settleLine = (settle: (outcome: CheckOutcome) => void, outcome: CheckOutcome) => {
+  const unconfirmed = new Set<Settle>();
+  const settleLine = (settle: Settle, outcome: CheckOutcome) => {
     if (unconfirmed.delete(settle)) settle(outcome);
   };
   const end = (notify: boolean) => {
@@ -246,8 +246,7 @@ function attachSession(url: string, link: Link, subId: string): DirectSession {
       socket.send(JSON.stringify({ type: 'terminal_input', subId, data }));
       if (settle) {
         unconfirmed.add(settle);
-        ping(link);
-        link.checks.wait(outcome => settleLine(settle, outcome));
+        ping(link).push(outcome => settleLine(settle, outcome));
       }
       return true;
     },

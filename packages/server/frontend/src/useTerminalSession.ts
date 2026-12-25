@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
-import type { CheckOutcome } from './awaited-replies';
+import type { Settle } from './awaited-replies';
 import { getLaunchCommand } from './launch-config';
 import { usePendingInput } from './pending-input';
 import { encodeInput, measureTerminalSize } from './terminal-io';
@@ -108,12 +108,12 @@ export function useTerminalSession({
     return () => ws.removeEventListener('open', ready);
   }, [ws]);
 
-  function write(text: string, typed: boolean, settle?: (outcome: CheckOutcome) => void) {
+  function write(text: string, typed: boolean, settle?: Settle) {
     if (!connected || wsRef.current?.readyState !== WebSocket.OPEN) return false;
     onSend?.(text, typed);
     return transport.sendInput(encodeInput(text), settle);
   }
-  const sendText = useCommittedCallback((text: string, settle?: (outcome: CheckOutcome) => void) => write(text, false, settle));
+  const sendText = useCommittedCallback((text: string, settle?: Settle) => write(text, false, settle));
 
   // 终端里的按键：没连上时先暂存，连回来、终端重新打开后按原顺序补发（pending-input.ts）
   const pendingInput = usePendingInput(text => write(text, true), () => connected && openSentRef.current, ended);

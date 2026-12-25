@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import ReconnectBanner, { SessionEndedBanner } from '../ReconnectBanner';
+import ReconnectBanner from '../ReconnectBanner';
+import SessionEndedBanner from '../SessionEndedBanner';
 import { useCommittedCallback } from '../useCommittedCallback';
 import MountWhenShown from '../MountWhenShown';
 import { Terminal } from '@xterm/xterm';

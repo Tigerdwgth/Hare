@@ -14,7 +14,7 @@
 //   面板重新可见、直连地址变了（kick）时立刻试一次。
 // relay 上的输出订阅由面板自己一直挂着：直连期间 relay 不转这个会话的输出，两边不会重复。
 
-import type { CheckOutcome } from './awaited-replies';
+import type { Settle } from './awaited-replies';
 import { openDirectSession, type DirectSession } from './direct-terminal';
 import { relayCheck } from './relay-reconnect';
 import { subscribePtyOutput } from './terminal-io';
@@ -47,12 +47,12 @@ export interface OpenOptions {
 export interface TerminalTransport {
   /** @returns false = relay 没连上（或 upgradeOnly 时这次不试），什么也没做 */
   open(send: (extra: { direct?: string }) => void, opts?: OpenOptions): boolean;
-  sendInput(data: string, settle?: (outcome: CheckOutcome) => void): boolean;
+  sendInput(data: string, settle?: Settle): boolean;
   /**
    * relay 连接刚醒来、还没确认通不通：返回 true，有了结局调一次 settle，这之前别发。
    * 走直连时不等：那是另一条连接。
    */
-  whenConfirmed(settle: (outcome: CheckOutcome) => void): boolean;
+  whenConfirmed(settle: Settle): boolean;
   setVisible(visible: boolean): void;
   /** 当前是不是走直连（界面提示与测试用） */
   isDirect(): boolean;
@@ -167,10 +167,7 @@ export function createTerminalTransport(o: TerminalTransportOptions): TerminalTr
     },
     whenConfirmed(settle) {
       const ws = o.getRelayWs();
-      const check = !direct && ws ? relayCheck(ws) : undefined;
-      if (!check?.doubtful()) return false;
-      check.wait(settle);
-      return true;
+      return !direct && !!ws && !!relayCheck(ws)?.whenConfirmed(settle);
     },
     setVisible(next) {
       const shown = next && !visible;

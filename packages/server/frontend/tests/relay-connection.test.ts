@@ -388,21 +388,23 @@ test('an old relay that never answered is not asked about lines either', () => {
   const { seen, confirm, check } = outcomes(sockets[0]);
   confirm('line');
   wake();
-  expect([sockets[0].probes(), check.doubtful(), seen]).toEqual([0, false, []]);
+  expect([sockets[0].probes(), check.whenConfirmed(() => {}), seen]).toEqual([0, false, []]);
 });
 
 test('after waking up the connection is in doubt until the check sent then is answered', () => {
   const s = live();
   const { check, confirm } = outcomes(s);
+  const held: string[] = [];
+  const hold = () => check.whenConfirmed(outcome => held.push(outcome));
   confirm('line');
-  expect(check.doubtful()).toBe(false);   // a line on its way is no reason to hold the next one
+  expect(hold()).toBe(false);   // a line on its way is no reason to hold the next one
   show('hidden');
   show('visible');
-  expect(check.doubtful()).toBe(true);
-  const seen: string[] = [];
-  check.wait(outcome => seen.push(outcome));
+  expect(hold()).toBe(true);
   s.receive(answer);   // the answer to the line, perhaps received before the phone slept
-  expect([check.doubtful(), seen]).toEqual([true, []]);
+  expect(held).toEqual([]);
+  expect(hold()).toBe(true);
   s.receive(answer);
-  expect([check.doubtful(), seen]).toEqual([false, ['answered']]);
+  expect(held).toEqual(['answered', 'answered']);
+  expect(hold()).toBe(false);
 });

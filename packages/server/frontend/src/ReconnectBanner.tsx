@@ -17,11 +17,11 @@ function RetryCountdown({ at }: { at: number }) {
   return <span style={{ color: T.textMuted }}>{t('common.retryIn', { seconds: Math.max(0, Math.ceil((at - now) / 1000)) })}</span>;
 }
 
-const barStyle = (T: ReturnType<typeof useTheme>): CSSProperties => ({
+export const barStyle = (T: ReturnType<typeof useTheme>): CSSProperties => ({
   flexShrink: 0, background: T.bgCard, color: T.textPrimary, borderBottom: `1px solid ${T.border}`,
   display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '7px 12px', fontSize: T.fontCaption,
 });
-const actionStyle = (T: ReturnType<typeof useTheme>): CSSProperties => ({
+export const actionStyle = (T: ReturnType<typeof useTheme>): CSSProperties => ({
   marginLeft: 'auto', background: T.accentDim, color: T.accent, border: `1px solid ${T.borderAccent}`,
   borderRadius: T.radiusSm, padding: '2px 10px', font: 'inherit', fontWeight: 600, cursor: 'pointer',
 });
@@ -47,15 +47,5 @@ export default function ReconnectBanner({ machineId, retryAt = null, onRetry }: 
     <span role="status">{machineId === undefined ? t('common.reconnecting') : t('errors.machine_offline', { machineId })}</span>
     {retryAt !== null && <RetryCountdown key={retryAt} at={retryAt} />}
     {retryAt !== null && onRetry && <button type="button" onClick={onRetry} style={actionStyle(T)}>{t('common.reconnectNow')}</button>}
-  </div>;
-}
-
-/** 开发机在线、列表也到了，里面却没有这个会话：自己退出了，或者现在的筛选看不见它。手机的标签没有别处可关，给一个按钮。 */
-export function SessionEndedBanner({ onClose }: { onClose?: () => void }) {
-  const t = useT();
-  const T = useTheme();
-  return <div className="session-ended-banner" style={barStyle(T)}>
-    <span role="status">{t('terminal.sessionEnded')}</span>
-    {onClose && <button type="button" onClick={onClose} style={actionStyle(T)}>{t('mobile.closeTab')}</button>}
   </div>;
 }

@@ -20,7 +20,7 @@
 // 只把退避放回 1 秒：续完马上连，不用再等完断网时攒下的那 30 秒。
 
 import { flushSync } from 'react-dom';
-import { awaitsReply, createChecks, replyArrived, type CheckOutcome } from './awaited-replies';
+import { awaitsReply, createChecks, replyArrived, type CheckOutcome, type Settle } from './awaited-replies';
 import { loadHideOthers } from './machine-prefs';
 import { nativeApp } from './native/app';
 import { parseWsMessage } from './ws-message';
@@ -69,12 +69,10 @@ export interface RelayConnection {
 
 /** 终端只拿得到连接本身，凭它问这条连接还通不通 */
 interface RelayCheck {
-  /** 刚醒来、换了网或者安静太久，正在确认这条连接还在不在 */
-  doubtful(): boolean;
-  /** 正在做的确认有结局时调一次 */
-  wait(settle: (outcome: CheckOutcome) => void): void;
+  /** 刚醒来、换了网或者安静太久，正在确认这条连接还在不在：返回 true，有结局时调一次 settle */
+  whenConfirmed(settle: Settle): boolean;
   /** 确认刚发出去的那些送到了没有。这条连接从没回过话（旧 relay）就不确认，settle 也不会调 */
-  confirm(settle: (outcome: CheckOutcome) => void): void;
+  confirm(settle: Settle): void;
 }
 const relayChecks = new WeakMap<WebSocket, RelayCheck>();
 export const relayCheck = (socket: WebSocket) => relayChecks.get(socket);
@@ -107,7 +105,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   let probe: { timer: ReturnType<typeof setTimeout>; since: number; limit: number; unsent: number } | null = null;
   let checks = createChecks();
   /** 醒来时的那次探测；它没回话之前不能当连接还在 */
-  let wakeCheck = 0;
+  let wakeCheck: Settle[] = [];
 
   function connect() {
     const mine = createSocket(o.ticketRef.current);
@@ -116,15 +114,9 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
     startedAt = Date.now();
     answer = null;
     checks = createChecks();
-    wakeCheck = 0;
     relayChecks.set(mine, {
-      doubtful: () => socket === mine && checks.pending(wakeCheck),
-      wait: settle => checks.wait(settle),
-      confirm(settle) {
-        if (answer === null) return;
-        ask();
-        checks.wait(settle);
-      },
+      whenConfirmed: settle => checks.pending().includes(wakeCheck) && !!wakeCheck.push(settle),
+      confirm(settle) { if (answer !== null) ask().push(settle); },
     });
     let opened = false;
     const end = (why: string, unauthorized: boolean) => {
@@ -155,11 +147,10 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
       const msg = parseWsMessage(event);
       if (msg) replyArrived(mine, msg);
       if (msg?.type === 'session_questions') {
-        const repeated = checks.pending() && event.data === answer;
+        const repeated = checks.answer() && event.data === answer;
         answer = event.data;
         stopProbe();
-        checks.answer();
-        if (checks.pending() && !probe) waitForAnswer(mine.bufferedAmount);
+        if (checks.pending().length) waitForAnswer(mine.bufferedAmount);
         if (repeated) return;   // 只是答了探测，内容没变：不让整个页面跟着重渲染
       } else if (probe) waitForAnswer(probe.unsent);
       // 改名的回执当场重画：行上早就显示新名，等 React 排队重画的话，这一刻点它会按旧名开标签，
@@ -234,7 +225,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
 
   function startProbe() {
     if (answer === null || socket?.readyState !== WebSocket.OPEN) return;
-    wakeCheck = probe ? checks.last() : ask();
+    wakeCheck = probe ? checks.pending().at(-1)! : ask();
   }
 
   function ask() {
