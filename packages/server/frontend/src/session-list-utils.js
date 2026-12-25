@@ -58,18 +58,36 @@ export const distinctIdPart = ({ sessionId, autoSpawned }) => (
  * @returns {Map<string, string>} sessionKey → 名字
  */
 export function distinctSessionTitles(sessions, withMachine) {
+  return new Map(withTwins(sessions).map(({ s, name, onMachine, elsewhere }) => {
+    const machine = shortMachineId(s.machineId);
+    const mark = name === s.title && (onMachine ? distinctIdPart(s) : !withMachine && elsewhere && machine);
+    return [sessionKey(s.machineId || 'local', s.sessionId), (withMachine ? machine + '/' : '') + name + (mark ? ' · ' + mark : '')];
+  }));
+}
+
+/** 每个会话显示的名字，以及有没有别的会话显示成同一个：onMachine 在同一台机器上，elsewhere 在别的机器上 */
+function withTwins(sessions) {
   const seen = new Map();
   const add = key => seen.set(key, (seen.get(key) || 0) + 1);
   const rows = sessions.map(s => {
-    const name = getRunningSessionTitle(s), onMachine = JSON.stringify([name, s.machineId]);
+    const name = getRunningSessionTitle(s), here = JSON.stringify([name, s.machineId]);
     add(name);
-    add(onMachine);
-    return { s, name, onMachine };
+    add(here);
+    return { s, name, here };
   });
-  return new Map(rows.map(({ s, name, onMachine }) => {
-    const machine = shortMachineId(s.machineId), twin = seen.get(onMachine) > 1;
-    const mark = name === s.title && (twin ? distinctIdPart(s) : !withMachine && seen.get(name) > 1 && machine);
-    return [sessionKey(s.machineId || 'local', s.sessionId), (withMachine ? machine + '/' : '') + name + (mark ? ' · ' + mark : '')];
+  return rows.map(({ s, name, here }) => ({ s, name, onMachine: seen.get(here) > 1, elsewhere: seen.get(name) > seen.get(here) }));
+}
+
+/**
+ * 「需要你」的行只写名字，机器和目录在悬停提示里。和别的会话显示成同一个名字时（不管名字从哪来），后面跟这一小段分清：
+ * 同一台机器上的用 id 的一段，别的机器上的用机器短名。
+ * @param {object[]} sessions 看得见的全部会话
+ * @returns {Map<string, string>} sessionKey → 那一小段，只有重名的会话有
+ */
+export function sameNameMarks(sessions) {
+  return new Map(withTwins(sessions).flatMap(({ s, name, onMachine, elsewhere }) => {
+    const mark = onMachine ? distinctIdPart(s) : elsewhere && shortMachineId(s.machineId);
+    return mark && mark !== name ? [[sessionKey(s.machineId || 'local', s.sessionId), mark]] : [];
   }));
 }
 

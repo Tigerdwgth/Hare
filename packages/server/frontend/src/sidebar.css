@@ -16,6 +16,27 @@
   content-visibility: auto;
   contain-intrinsic-block-size: auto 3.5rem;
 }
+/* 需要你: one line for a session */
+.session-scroller .needs-you .sess-item { contain-intrinsic-block-size: auto 2rem; }
+/* What it waits for gives way to the name, down to 等你回答 or "Waiting…"; only then is the name shortened. */
+.needs-you .sess-status-text {
+  flex: 0 1000000 auto;
+  min-width: 4.5em;
+  text-align: end;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--hare-caption);
+}
+.sess-mark {
+  flex: none;
+  max-width: 45%;
+  margin-inline-start: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--hare-muted);
+  font-weight: 400;
+}
 .workspace-sidebar :is(.view-pill,.tab-btn,.folder-row button,.sidebar-create-actions button,.sess-item button) {
   min-inline-size: var(--hare-control-size,28px);
   min-block-size: var(--hare-control-size,28px);

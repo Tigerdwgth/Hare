@@ -139,7 +139,7 @@ test('Session titles: shown in the lists, taken and dropped in one menu entry, a
   await t.test('desktop', async sub => {
     const { page, ...on } = await view(sub, '/', { width: 1280, height: 800 }, false);
     await on.shows(start);
-    assert.equal(await on.inRow('Plan the release · workbox', "return row.querySelector('.sess-name').title"), `Plan the release · workbox\nworkbox/${PLAN}`);
+    assert.equal(await on.inRow('Plan the release · workbox', "return row.querySelector('.sess-name').title.split('\\n').slice(0, 2)"), ['Plan the release · workbox', `workbox/${PLAN}`]);
     // The name is drawn in two boxes, so a long one keeps its end: the space where it is cut must stay visible
     assert.equal(await on.inRow('Plan the release · laptop-a', `
       const space = [...row.querySelectorAll('.sess-name span span')].map(box => box.firstChild).find(text => text.data.endsWith(' '));

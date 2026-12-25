@@ -54,7 +54,7 @@ const createFolderButton = () => host.querySelector('.sidebar-create-actions [ar
 const projectContent = () => $(host, '.project-folders');
 const unfiled = () => $(host, '.unfiled-list');
 const cwds = (el: ParentNode) => $$(el, '.sess-item .sess-cwd').map(e => e.textContent);
-const rowByCwd = (cwd: string) => must($$(host, '.sess-item').find(r => $(r, '.sess-cwd').textContent === cwd), `cwd 为 ${cwd} 的会话行`);
+const rowByCwd = (cwd: string) => must($$(host, '.sess-item').find(r => r.querySelector('.sess-cwd')?.textContent === cwd), `cwd 为 ${cwd} 的会话行`);
 const folderRowOrNull = (name: string) => host.querySelector<HTMLElement>(`.folder-row[aria-label="文件夹 ${name}"]`);
 const folderRow = (name: string) => must(folderRowOrNull(name), `文件夹 ${name}`);
 const menuItemOrUndefined = (text: string) => $$(document, '.hare-pop > div').find(d => (d.textContent ?? '').includes(text));

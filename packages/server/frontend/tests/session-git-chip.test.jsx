@@ -81,7 +81,7 @@ function renderDesktop(sessions = SESSIONS) {
   ));
 }
 const rows = () => [...host.querySelectorAll('.sess-item')];
-const rowByCwd = (cwd) => rows().find(r => r.querySelector('.sess-cwd').textContent === cwd);
+const rowByCwd = (cwd) => rows().find(r => r.dataset.sessionKey === `workbox::${SESSIONS.find(s => s.cwd === cwd).sessionId}`);
 
 describe('桌面侧栏的会话行', () => {
   test('主工作区：仓库名 + 分支，没有工作树标记；悬停提示里有主仓库路径', () => {
@@ -144,12 +144,12 @@ describe('桌面侧栏的会话行', () => {
     // 第一行原有的东西都还在：状态灯（带悬停说明的圆点）、停止按钮
     expect(titleLine.querySelector(`[title="${sessionLightTitle('idle')}"]`)).not.toBeNull();
     expect(titleLine.querySelector('button.sess-stop')).not.toBeNull();
-    // 第二行依次是：机器、harness、分支胶囊、工作树标记、cwd；放不下时后面的换到下一行，而不是被挤没
-    expect([...detailLine.children].map(c => c.className)).toEqual(['sess-machine', 'session-harness', 'sess-git-branch', 'sess-git-worktree', 'sess-cwd']);
+    // 第二行依次是：机器、harness、分支胶囊、工作树标记；放不下时后面的换到下一行，而不是被挤没。
+    // 有仓库就不写目录（多半是仓库名再来一遍），完整的在悬停提示里
+    expect([...detailLine.children].map(c => c.className)).toEqual(['sess-machine', 'session-harness', 'sess-git-branch', 'sess-git-worktree']);
     expect(detailLine.style.flexWrap).toBe('wrap');
     expect(detailLine.style.minWidth).toBe('0px');
-    expect(row.querySelector('.sess-cwd').textContent).toBe(`${WT_CODEX}/src`);
-    expectEllipsis(row.querySelector('.sess-cwd'));
+    expect(row.querySelector('.sess-name').title.split('\n').at(-1)).toBe(`${WT_CODEX}/src`);
     // 每枚标记都不超过一行宽、可收缩；分支 / 工作树名超长省略，仓库名封顶 8em 后省略
     for (const sel of ['.sess-git-branch', '.sess-git-worktree']) {
       const chip = row.querySelector(sel);
@@ -189,7 +189,7 @@ describe('桌面侧栏的会话行', () => {
     const row = pinned.querySelector('.sess-item');
     expect(row.querySelector('.sess-machine').textContent).toBe('workbox');
     expect(chipOf(row)).toEqual({ repo: 'shop', ref: 'worktree-fix-cart', worktree: 'fix-cart' });
-    expect([...row.children[1].children].map(c => c.className)).toEqual(['sess-machine', 'session-harness', 'sess-git-branch', 'sess-git-worktree', 'sess-cwd']);
+    expect([...row.children[1].children].map(c => c.className)).toEqual(['sess-machine', 'session-harness', 'sess-git-branch', 'sess-git-worktree']);
   });
 
   test('列表刷新后分支变了，标记跟着变', () => {

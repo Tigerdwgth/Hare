@@ -21,8 +21,8 @@ export function SessionLight({ phase }: { phase: AgentPhase }) {
   }}>{phase === 'done' && <Icon name="check" size={11} />}</span>;
 }
 
-/** Both fragments show whole while the name fits. In a narrow row only the first one is shortened. */
-export function SessionName({ name }: { name: string }) {
+/** Both fragments show whole while the name fits. In a narrow row only the first one is shortened. `mark` tells two sessions of one name apart. */
+export function SessionName({ name, mark }: { name: string; mark?: string }) {
   const chars = Array.from(name);
   // The tail is the last third, but no more than four wide or eight narrow characters: those fit a narrow row uncut.
   // No width in percent for it: on the phone that would count from the name's own width, and cut short names
@@ -32,6 +32,7 @@ export function SessionName({ name }: { name: string }) {
   return <span style={{ display: 'flex', maxWidth: '100%', whiteSpace: 'pre' }}>
     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{chars.slice(0, end).join('')}</span>
     <span style={{ flexShrink: 0 }}>{chars.slice(end).join('')}</span>
+    {mark && <span className="sess-mark">{mark}</span>}
   </span>;
 }
 

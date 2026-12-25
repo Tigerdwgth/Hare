@@ -351,7 +351,7 @@ describe('置顶', () => {
     await click(menuItem('不上浮'));
     expect(sent('set_needs_you_hidden')).toEqual([{ type: 'set_needs_you_hidden', machineId: 'mB', sessionId: 'main', hidden: true }]);
     expect(attention()).toHaveLength(1);
-    expect(attention()[0].textContent).toContain('/a');
+    expect(attention()[0].dataset.sessionKey).toBe('mA::main');   // 只剩一行名字：机器和目录在悬停提示里
     expect(item('/b').querySelector('[role=img]')).toBeTruthy();
     await rightClick(item('/b'));
     await click(menuItem('恢复上浮'));

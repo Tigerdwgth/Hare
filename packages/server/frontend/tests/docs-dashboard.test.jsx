@@ -38,7 +38,8 @@ const click = async (el) => {
   await act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
 };
 const item = (cwd) => {
-  const el = Array.from(host.querySelectorAll('.sess-item')).find(d => d.textContent.includes(cwd));
+  // 有仓库的行上不写目录，悬停提示的最后一行总是它
+  const el = Array.from(host.querySelectorAll('.sess-item')).find(d => d.querySelector('.sess-name').title.split('\n').at(-1) === cwd);
   if (!el) throw new Error(`找不到 cwd 为「${cwd}」的会话行`);
   return el;
 };

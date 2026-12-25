@@ -226,6 +226,81 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     }
   });
 
+  /** Moves the real pointer onto the middle of an element, or a point of it counted from its left edge */
+  async function point(page: Page, selector: string, fromLeft?: number) {
+    const { left, top, right, bottom } = await rect(page, selector);
+    const at = { x: fromLeft === undefined ? (left + right) / 2 : left + fromLeft, y: (top + bottom) / 2 };
+    await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+    return at;
+  }
+  const click = async (page: Page, at: { x: number; y: number }, clickCount = 1) => {
+    for (const type of ['mousePressed', 'mouseReleased']) await page.s('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
+  };
+  const GIT = { root: '/w/shop', repoRoot: '/w/shop', repoName: 'shop', head: 'c09a5e8', linked: false, worktree: null };
+  const worktree = (name: string) => ({ ...GIT, root: `/w/.worktrees/${name}`, branch: `feature/${name}-for-the-checkout-page`, linked: true, worktree: name });
+  const finished = (name: string, timestamp: number, extra: object = {}) => taskRelay.S(name, { createdAt: 1000, mtime: Date.now() - 600_000, statusHook: { hookEvent: 'Stop', timestamp }, ...extra });
+  async function finishedSessions(t: TestContext) {
+    const laptop = await relay.machine('laptop-a', [
+      finished('newest', 5000), finished('middle', 4000), finished('oldest', 3000), finished(LONG_NAME, 2900),
+      finished('cart', 2500, { git: worktree('cart'), cwd: '/w/.worktrees/cart' }), finished('coupons', 2400, { git: worktree('coupons'), cwd: '/w/.worktrees/coupons' }),
+    ]);
+    t.after(() => laptop.terminate());
+    for (const name of ['newest', 'middle', 'oldest', LONG_NAME, 'cart', 'coupons']) relay.owners.setOwner('laptop-a', name, 'alice');
+  }
+  const needsYou = (page: Page) => page.evaluate(`[...document.querySelectorAll('.needs-you .sess-item')].map(e => e.dataset.sessionKey.split('::')[1])`) as Promise<string[]>;
+
+  test('desktop: a double click on a finished session opens that one and leaves the next one unread', async t => {
+    await finishedSessions(t);
+    const page = await open('/', 1440, 900, t.signal), row = '.needs-you [data-session-key$="::newest"]';
+    await page.waitForEl('.needs-you [data-session-key$="::cart"]');
+    await t.waitFor(async () => assert.ok((await needsYou(page)).includes('coupons')), { timeout: 5000 });
+    const before = await needsYou(page);
+    // The end of the row, where the button that closes the session appears once it is open
+    for (const [name, fromLeft] of [['newest', 40], ['middle', 180]] as const) {
+      const at = await point(page, `.needs-you [data-session-key$="::${name}"]`, fromLeft);
+      await click(page, at);
+      await new Promise(resolve => setTimeout(resolve, 180));
+      await click(page, at, 2);
+      await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelector('[data-terminal-heading] strong')?.textContent`), name), { timeout: 5000 });
+      assert.deepEqual(await needsYou(page), before, 'nothing moves while the pointer is in the list');
+    }
+    const unread = () => (relay.relay as unknown as { _notifier: { project(...of: unknown[]): { completionUnread: boolean } } })._notifier;
+    await t.waitFor(() => assert.deepEqual(['newest', 'middle', 'oldest'].map(name => unread().project('laptop-a', name, 'alice', null).completionUnread), [false, false, true]), { timeout: 5000 });
+    assert.equal(await page.evaluate(`document.querySelector('${row} .sess-name').getAttribute('aria-current')`), null);
+    assert.equal(await page.evaluate(`document.querySelector('.needs-you [aria-current]').closest('.sess-item').dataset.sessionKey`), 'laptop-a::middle');
+    await point(page, '[data-terminal-heading]');
+    await t.waitFor(async () => assert.deepEqual(await needsYou(page), before.filter(name => name !== 'newest' && name !== 'middle')), { timeout: 5000 });
+    await page.close();
+  });
+
+  test('desktop: a session that needs you takes one line, and names of repositories stay readable', async t => {
+    await finishedSessions(t);
+    t.after(() => relay.request('PATCH', '/api/profile', { token: relay.jwts.alice, body: { language: 'en' } }));
+    for (const language of ['zh-CN', 'en']) for (const width of ['240', '196']) {
+      await relay.request('PATCH', '/api/profile', { token: relay.jwts.alice, body: { language } });
+      const page = await open('/', 1440, 900, t.signal, { 'sidebar-width': width, 'hare:locale': language });
+      for (const name of ['deploy', 'shop-api', 'cart']) await page.waitForEl(`.needs-you [data-session-key$="::${name}"]`);
+      const label = `${language} at ${width}px`;
+      const rows = await page.evaluate(`[...document.querySelectorAll('.needs-you .sess-item')].map(e => {
+        const name = e.querySelector('.sess-name'), wait = e.querySelector('.sess-status-text'), right = e.getBoundingClientRect().right;
+        return { key: e.dataset.sessionKey, height: e.offsetHeight, name: name.clientWidth, cut: [...name.firstElementChild.children].slice(0, 2).some(part => part.scrollWidth > part.clientWidth), wait: wait?.clientWidth, waitText: wait?.scrollWidth,
+          out: [...e.querySelectorAll('span, button')].filter(x => !x.closest('.sess-tools') && x.getBoundingClientRect().right > right + 1).length }; })`) as
+        { key: string; height: number; name: number; cut: boolean; wait?: number; waitText?: number; out: number }[];
+      for (const name of ['deploy', 'shop-api', LONG_NAME, 'cart', 'oldest']) assert.ok(rows.some(row => row.key.endsWith(`::${name}`)), `${label}: ${name}`);
+      assert.deepEqual(rows.filter(row => row.height > 32 || row.out), [], label);
+      assert.deepEqual(rows.filter(row => row.cut).map(row => row.key.split('::')[1]), [LONG_NAME], `${label}: names that are cut`);
+      assert.deepEqual(rows.filter(row => row.name < 100 && row.cut), [], label);
+      assert.deepEqual(rows.filter(row => row.wait !== undefined && (row.wait < 45 || language === 'zh-CN' && row.wait < row.waitText!)), [], `${label}: what it waits for`);
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.sess-mark')].map(e => [e.textContent, e.scrollWidth > e.clientWidth])`), [['laptop-a', false]], `${label}: the machine of the second session of that name`);
+      if (width === '240') {
+        assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.unfiled-list .sess-git-repo')].map(e => [e.textContent, e.scrollWidth > e.clientWidth])`), [['shop', false], ['shop', false]], label);
+        assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.unfiled-list .sess-git-worktree-name')].map(e => [e.textContent, e.scrollWidth > e.clientWidth])`), [['cart', false], ['coupons', false]], label);
+      }
+      if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `needs-you-${language}-${width}.png`));
+      await page.close();
+    }
+  });
+
   test('phone: forms keep the margin of the list, and actions show their whole name', async t => {
     const page = await open('/m', 320, 568, t.signal);
     const newSession = button('New folder') + ' + button';
