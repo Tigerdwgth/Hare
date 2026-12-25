@@ -87,6 +87,9 @@ export class LocalDocs {
     }
     return false;
   }
+  renameSession(machineId: string, oldId: string, newId: string) {
+    for (const doc of this.store.renameSession(machineId, oldId, newId)) this.push(doc.machineId, doc.path);
+  }
   watching(browser: any, msg: any) {
     const subscription = this.subscriptions.get(browser)?.get(JSON.stringify([msg.machineId, msg.path]));
     return !!subscription?.file && this.canAccess(browser, msg.machineId, subscription.file, subscription.real);

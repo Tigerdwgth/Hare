@@ -285,10 +285,16 @@ class AgentMessaging {
 
   // ── agent_whoami / agent_list_sessions ──────────────────────
 
+  /** 会话里显示的标题。只给声明了 titles/1 的 daemon：旧 daemon 拿到的返回与原来逐字一致。 */
+  _titleFor(caller, session) {
+    return str(session?.title) && this.relay.machines.get(caller.machineId)?.capabilities?.includes('titles/1') ? { title: session.title } : {};
+  }
+
   _whoami(caller) {
     return {
       ref: ref(caller), machineId: caller.machineId, sessionId: caller.sessionId,
       principal: caller.principal, ownerSource: caller.ownerSource, sharedAccount: caller.shared,
+      ...this._titleFor(caller, this._sessionEntry(caller, caller)),
       ...sharedAccountNote(caller),
     };
   }
@@ -326,10 +332,11 @@ class AgentMessaging {
         const agent = s.agent || 'unknown';
         if (f.agent && f.agent !== agent) continue;
         if (f.phase && f.phase !== phase) continue;
-        if (query && !sessionId.toLowerCase().includes(query) && !String(s.cwd || '').toLowerCase().includes(query)) continue;
+        const title = this._titleFor(caller, s);
+        if (query && ![sessionId, s.cwd, title.title].some(v => String(v || '').toLowerCase().includes(query))) continue;
         const target = { machineId, sessionId };
         sessions.push({
-          ref: ref(target), machineId, sessionId, agent, phase, isRunning: !!s.isRunning,
+          ref: ref(target), machineId, sessionId, ...title, agent, phase, isRunning: !!s.isRunning,
           cwd: s.cwd || '', lastActivityAt: s.mtime || null,
           self: same(target, caller),
           pendingFromMe: this.store.to(machineId, sessionId)
