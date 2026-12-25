@@ -1,6 +1,10 @@
 import { shortMachineId, compareMachineId } from './machine-name';
 import { t, formatRelativeTime } from './i18n';
 import { describeServerMessage } from './i18n/server-errors';
+import { isAutoSessionId, stripSessionPrefix } from '../../../../lib/session-title.mts';
+
+// 自动起的会话名怎么认、怎么去前缀：开发机、relay、页面用同一份
+export { isAutoSessionId, stripSessionPrefix };
 
 /** 会话行尾那一小列：刚刚 / 5m / 3h / 2d（英文 now / 5m / 3h / 2d）。 */
 export function timeAgo(ts) {
@@ -8,45 +12,11 @@ export function timeAgo(ts) {
   return formatRelativeTime(new Date(ts).getTime(), { style: 'short' });
 }
 
-const SESSION_PREFIXES = [
-  'new-claude-',
-  'new-codex-',
-  'new-agy-',
-  'new-opencode-',
-  'new-bash-',
-  'new-zsh-',
-  'new-vim-',
-  'codex-',
-  'agy-',
-  'bash-',
-  'zsh-',
-  'cc-',
-];
-
 export function toolName(command) {
   if (!Array.isArray(command) || command.length === 0) return 'claude';
   const bin = command[0];
   if (!bin || bin === 'cc') return 'claude';
   return bin;
-}
-
-export function stripSessionPrefix(sessionId) {
-  if (!sessionId) return '';
-  for (const prefix of SESSION_PREFIXES) {
-    if (sessionId.startsWith(prefix)) return sessionId.slice(prefix.length);
-  }
-  return sessionId;
-}
-
-// 自动生成的 sessionId：dashboard 自建（cc-/new-* 前缀）或 claude 的 UUID 会话。
-// 这类名字无意义，标题用 cwd 末段更友好；其余（手动创建 / 用户重命名的会话名）
-// 本身就是有意义的名字，应直接作为标题显示。
-export function isAutoSessionId(sessionId) {
-  const sid = String(sessionId || '');
-  if (!sid) return true;
-  if (/^(cc-|new-(claude|codex|agy|opencode|bash|zsh|vim)-)/.test(sid)) return true;
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sid)) return true;
-  return false;
 }
 
 export function getRunningSessionTitle(session) {
