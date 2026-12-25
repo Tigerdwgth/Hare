@@ -8,8 +8,10 @@ import agents from '../migration/agents.js';
 
 export type Agent = 'claude' | 'codex' | 'opencode';
 
-export function agentRoot(agent: Agent, env: NodeJS.ProcessEnv): string {
+/** Where an agent keeps its conversations: a directory, for OpenCode the database file. */
+export function agentRoot(agent: Agent | 'agy', env: NodeJS.ProcessEnv): string {
   const home = env.HOME || os.homedir();
+  if (agent === 'agy') return path.join(home, '.gemini', 'antigravity-cli');
   if (agent === 'claude') return env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
   if (agent === 'codex') return env.CODEX_HOME || path.join(home, '.codex');
   return env.OPENCODE_DB || path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'opencode', 'opencode.db');

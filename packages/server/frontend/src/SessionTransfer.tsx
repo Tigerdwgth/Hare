@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
-import { getRunningSessionTitle } from './session-list-utils';
+import { getRunningSessionTitle, sessionAddress } from './session-list-utils';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 import { useDialogFocus, useOverlayClose } from './useDialogFocus';
@@ -64,7 +64,7 @@ export default function SessionTransfer({ token, session, onClose }: { token: st
       style={{ ...OVERLAY, zIndex: DIALOG_LAYER, background: T.scrim, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div className="hare-pop" style={{ width: '100%', maxWidth: 420, padding: 20, background: T.bgCard, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusLg, fontFamily: T.fontSans }}>
         <h2 id="session-transfer-title" style={{ fontSize: '1rem', margin: 0 }}>{t('sessions.transferTitle')}</h2>
-        <p style={{ overflowWrap: 'anywhere' }}>{getRunningSessionTitle(session)}</p>
+        <p style={{ overflowWrap: 'anywhere' }}>{getRunningSessionTitle(session)}<br /><small style={{ color: T.textMuted }}>{sessionAddress(session)}</small></p>
         {state && <p>{t('sessions.transferCurrentOwner', { owner: state.owner || t('sessions.unowned') })}</p>}
         <p style={{ color: T.textMuted, fontSize: '0.82rem' }}>{t('sessions.transferHint')}</p>
         {error && <p role="alert" style={{ color: T.danger }}>{error}</p>}

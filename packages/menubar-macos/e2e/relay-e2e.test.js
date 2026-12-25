@@ -247,6 +247,21 @@ test('岛只在刚发生时展开或弹一下：启动、重连、开发机掉�
   assert.deepEqual(island(m), ['finished gpu-e2e::deploy']);
 });
 
+test('会话里的标题只在菜单里：岛自己展开时用会话名', { timeout: 60_000 }, async (t) => {
+  const titled = (extra) => S('new-claude-1', '/home/sam/api', { title: 'Fix login', titleSource: 'auto', agentTitle: 'Fix login', ...extra });
+  const gpu = await machine('gpu-e2e', [titled()]);
+  const probe = new Probe();
+  t.after(() => { if (probe.exited === null) probe.proc.kill(); gpu.close(); });
+  await probe.waitLight('idle', '连上', (e) => e.sessions.length === 1);
+  const m = probe.mark();
+  gpu.push([titled({ phase: 'waiting' })]);
+  gpu.hook({ hookEvent: 'PermissionRequest', hookState: 'done', sessionId: 'new-claude-1', tmuxSession: 'new-claude-1' });
+  await probe.waitFor((e) => e.event === 'island' && e.kind === 'waiting', '岛自己展开', { from: m });
+  const { sessions: [row] } = probe.lastLight();
+  assert.equal(row.islandName, 'api');
+  assert.equal(row.name, 'Fix login');
+});
+
 test('菜单栏收到我开着的页面在哪些网址上：页面开、关后更新，菜单栏自己不算', { timeout: 60_000 }, async (t) => {
   const { body: { token } } = await request('POST', '/api/login', { body: { username: 'admin', password: ADMIN_PASS } });
   const page = async (origin) => {

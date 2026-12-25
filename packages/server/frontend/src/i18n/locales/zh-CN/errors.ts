@@ -106,6 +106,7 @@ export default {
   legacy_page_folders: '页面是旧版本，看不到新的项目文件夹：请刷新页面后再整理文件夹',
   machine_unavailable: '开发机不在线',
   reserved_session_name: '「{prefix}」开头的名字留给 Dashboard 新建的会话，换一个名字',
+  title_source_unsupported: '该开发机的 Hare 版本过旧，不支持切换会话里的名字',
   // ── 开发机 daemon 发来的报错（lib/daemon-errors.mts 的 DAEMON_ERROR_CODES）
   invalid_message_field: '字段 {field} 类型不合法',
   rename_empty_name: '名称不能为空',

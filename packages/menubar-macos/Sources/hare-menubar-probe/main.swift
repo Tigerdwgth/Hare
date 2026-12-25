@@ -80,7 +80,7 @@ final class Probe {
 
   func report(flash: [String], force: Bool) {
     let sessions = tracker.sessions.map { s -> [String: Any] in
-      ["key": s.key, "name": s.menuName, "phase": s.phase.rawValue]
+      ["key": s.key, "name": s.menuName, "islandName": s.islandName, "phase": s.phase.rawValue]
     }
     let needsYou = tracker.needsYou.map(\.key)
     let snapshot = "\(tracker.light.rawValue)|\(sessions.map { "\($0["key"]!)=\($0["phase"]!)" })|\(needsYou)"

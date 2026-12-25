@@ -1,10 +1,13 @@
 import Foundation
 
-/// 菜单里的一行：会话名 + 阶段。只有名字，没有任何消息或回答内容。
+/// 菜单和岛里的一行：名字 + 阶段，没有任何消息或回答内容。
 public struct TrackedSession: Equatable, Sendable {
   public var machineId: String
   public var sessionId: String
   public var cwd: String
+  /// 见 ActiveSession.title
+  public var title: String? = nil
+  public var autoSpawned = false
   public var tool: String?
   public var phase: SessionPhase
   public var statusAt: Double
@@ -25,38 +28,54 @@ public struct TrackedSession: Equatable, Sendable {
   public var folderId: String?
   public var folderOrder: Int?
   public var mtime: Double?
-  /// 菜单里显示的名字：默认只有会话名，不带机器；与别的会话重名时才加后缀区分（见 MenuNames）
+  /// 菜单里显示的名字：有标题用标题，没有就用会话名。不带机器，与别的会话重名时才加后缀区分（见 MenuNames）
   public internal(set) var menuName = ""
-  /// 岛里显示的名字：机器写在第二行，同一台机器上重名才加后缀
+  /// 岛里显示的名字：岛会自己展开，所以不用标题。机器写在第二行，同一台机器上重名才加后缀
   public internal(set) var islandName = ""
 
   public var key: String { SessionTracker.key(machineId, sessionId) }
   public var isPinned: Bool { pinnedAt != nil }
-  public var title: String { SessionTitle.runningSessionTitle(sessionId: sessionId, cwd: cwd) }
+  /// 会话名，不含会话里的标题：自己弹出来的地方只能用它
+  public var name: String { SessionTitle.runningSessionTitle(sessionId: sessionId, cwd: cwd, autoSpawned: autoSpawned) }
+  /// 只用在你自己打开的列表里
+  public var displayTitle: String { title ?? name }
+  /// 菜单里的提示：完整的名字和会话地址
+  public var tooltip: String { "\(displayTitle)\n\(machineId)/\(sessionId)" }
   public var machineLabel: String { SessionTitle.shortMachineId(machineId) }
 }
 
-/// 菜单名的去重：默认只显示会话名；重名时
-///  · 机器不同 → 「名字 · 机器短名」；
-///  · 同一台机器上也重名（如两个自动命名的会话 cwd 末段相同）→ 再加 sessionId 去前缀后的前 8 位。
+/// 重名的加后缀。菜单和岛显示的名字不同，各自判断重不重名：
+///  · 菜单：机器不同 → 「名字 · 机器短名」；同一台机器上也重名 → 再加 sessionId 里分得清的一段（SessionTitle.distinctIdPart）；
+///  · 岛：机器写在第二行，只有同一台机器上重名（如两个自动命名的会话 cwd 末段相同）才加那一段。
+/// 标题最长 80 个字，菜单会跟着变宽：菜单里只写开头，写出来一样的也算重名。
 enum MenuNames {
   static func assign(_ sessions: inout [TrackedSession]) {
-    let byTitle = Dictionary(grouping: sessions.indices, by: { sessions[$0].title })
-    for (title, idx) in byTitle {
-      if idx.count == 1 {
-        sessions[idx[0]].menuName = title
-        sessions[idx[0]].islandName = title
-        continue
-      }
-      let byMachine = Dictionary(grouping: idx, by: { sessions[$0].machineLabel })
-      for (machine, same) in byMachine {
-        for i in same {
-          let id = SessionTitle.stripSessionPrefix(sessions[i].sessionId).prefix(8)
-          sessions[i].menuName = same.count == 1 ? "\(title) · \(machine)" : "\(title) · \(machine)/\(id)"
-          sessions[i].islandName = same.count == 1 ? title : "\(title) · \(id)"
-        }
+    for same in Dictionary(grouping: sessions.indices, by: { menuTitle(sessions[$0]) }).values {
+      let machines = Dictionary(grouping: same, by: { sessions[$0].machineLabel })
+      for i in same {
+        let (title, machine) = (menuTitle(sessions[i]), sessions[i].machineLabel)
+        if same.count == 1 { sessions[i].menuName = title }
+        else if machines[machine]?.count == 1 { sessions[i].menuName = "\(title) · \(machine)" }
+        else { sessions[i].menuName = "\(title) · \(machine)/\(idPart(sessions[i]))" }
       }
     }
+    for same in Dictionary(grouping: sessions.indices, by: { [sessions[$0].name, sessions[$0].machineLabel] }).values {
+      for i in same {
+        let name = sessions[i].name
+        sessions[i].islandName = same.count == 1 ? name : "\(name) · \(idPart(sessions[i]))"
+      }
+    }
+  }
+
+  private static let longest = 40
+
+  private static func menuTitle(_ session: TrackedSession) -> String {
+    guard let title = session.title, title.count > longest else { return session.displayTitle }
+    return title.prefix(longest - 1).trimmingCharacters(in: .whitespaces) + "…"
+  }
+
+  private static func idPart(_ session: TrackedSession) -> String {
+    SessionTitle.distinctIdPart(sessionId: session.sessionId, autoSpawned: session.autoSpawned)
   }
 }
 
@@ -178,7 +197,7 @@ public struct SessionTracker: Sendable {
     for (mid, list) in sessionsByMachine {
       for s in list {
         out.append(TrackedSession(
-          machineId: mid, sessionId: s.sessionId, cwd: s.cwd, tool: s.tool, phase: s.statusPhase,
+          machineId: mid, sessionId: s.sessionId, cwd: s.cwd, title: s.title, autoSpawned: s.autoSpawned, tool: s.tool, phase: s.statusPhase,
           statusAt: s.statusAt, completionId: s.completionId, completionUnread: s.completionUnread,
           pinnedAt: s.pinnedAt, createdAt: s.createdAt, folderId: s.folderId, folderOrder: s.folderOrder, mtime: s.mtime))
       }
@@ -235,7 +254,7 @@ public struct SessionTracker: Sendable {
     let locale = Locale(identifier: "en")
     let machine = a.machineId.compare(b.machineId, options: .numeric, locale: locale)
     if machine != .orderedSame { return machine == .orderedAscending }
-    let title = a.title.compare(b.title, options: .numeric, locale: locale)
+    let title = a.displayTitle.compare(b.displayTitle, options: .numeric, locale: locale)
     if title != .orderedSame { return title == .orderedAscending }
     return a.sessionId.compare(b.sessionId, locale: locale) == .orderedAscending
   }
@@ -251,7 +270,7 @@ public struct SessionTracker: Sendable {
     case (nil, .some): return false
     default: break
     }
-    if a.title != b.title { return a.title.localizedStandardCompare(b.title) == .orderedAscending }
+    if a.name != b.name { return a.name.localizedStandardCompare(b.name) == .orderedAscending }
     if a.machineLabel != b.machineLabel { return a.machineLabel < b.machineLabel }
     return a.key < b.key
   }

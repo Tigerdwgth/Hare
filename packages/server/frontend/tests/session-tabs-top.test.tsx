@@ -304,7 +304,7 @@ describe('标签条', () => {
     saved(['workbox', 'main'], ['laptop-a', 'main'], ['workbox', 'one']);
     await boot([S('main'), S('one')]);
     expect(tabs().map(el => el.querySelector('.session-tab-hint')?.textContent)).toEqual(['workbox', 'laptop-a', undefined]);
-    expect(tabs()[2].title).toBe('one\nworkbox\n/work/one\n空闲');
+    expect(tabs()[2].title).toBe('one\nworkbox/one\n/work/one\n空闲');
   });
 
   test('末尾：「+」开新建对话框，列表按钮列出全部标签、挑一个切过去', async () => {

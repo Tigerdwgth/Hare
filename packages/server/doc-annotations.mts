@@ -130,6 +130,25 @@ export class AnnotationStore {
   list(machineId: string, file: string) {
     return structuredClone(this.threads.filter((t) => t.machineId === machineId && t.path === file));
   }
+  /** A renamed session stays the author of its comments. Returns the documents whose threads changed. */
+  renameSession(machineId: string, oldId: string, newId: string): { machineId: string; path: string }[] {
+    const next = structuredClone(this.threads);
+    const changed = next.filter((t) => {
+      const mine = t.comments.filter(({ author: a }) => a.kind === 'agent' && a.machineId === machineId && a.sessionId === oldId);
+      for (const { author } of mine) {
+        if (author.name === oldId) author.name = newId;
+        author.sessionId = newId;
+      }
+      return mine.length > 0;
+    });
+    if (!changed.length) return [];
+    this.save(next);
+    return [...new Map(changed.map((t) => [JSON.stringify([t.machineId, t.path]), { machineId: t.machineId, path: t.path }])).values()];
+  }
+  private save(threads: Thread[]) {
+    atomic.writeFileAtomic(this.file, JSON.stringify({ version: 2, threads }, null, 2));
+    this.threads = threads;
+  }
   change(machineId: string, file: string, author: Author, input: Record<string, any>): Thread[] {
     const next = structuredClone(this.threads);
     if (['create', 'reply', 'edit'].includes(input.action) && (!text(input.text) || !input.text.trim() || input.text.length > MAX_TEXT))
@@ -160,10 +179,10 @@ export class AnnotationStore {
         const c = comment();
         if (author.kind === 'agent' && input.operationId !== undefined) {
           if (!text(input.operationId)) throw new AnnotationError('annotation_invalid');
-          // Scope idempotency to the authenticated writer and thread. The receipt and the
-          // comment are the same disk write, including if the relay restarts before replying.
+          // Scope idempotency to the authenticated writer's machine and thread, not to its session: that can be renamed
+          // before the retry. The receipt and the comment are the same disk write, including if the relay restarts before replying.
           c.id = createHash('sha256').update(JSON.stringify([
-            author.username, author.machineId, author.sessionId, t.id, input.operationId,
+            author.username, author.machineId, t.id, input.operationId,
           ])).digest('hex');
           if (t.comments.some((item) => item.id === c.id)) return this.list(machineId, file);
         }
@@ -191,8 +210,7 @@ export class AnnotationStore {
         }
       } else throw new AnnotationError('annotation_invalid');
     }
-    atomic.writeFileAtomic(this.file, JSON.stringify({ version: 2, threads: next }, null, 2));
-    this.threads = next;
+    this.save(next);
     return this.list(machineId, file);
   }
 }

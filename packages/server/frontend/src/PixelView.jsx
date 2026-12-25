@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import PixelApp from './PixelApp';
 import { useTheme } from './theme';
 import { pixelThemeCss, PIXEL_SCOPE_CLASS } from './pixel-theme';
-import { getRunningSessionTitle } from './session-list-utils';
+import { distinctSessionTitles, sessionAddress } from './session-list-utils';
+import { sessionKey as nameKey } from './session-key';
 import { shortMachineId } from './machine-name';
 import {
   buildTownSpec, buildFloorPlan, emitFloorLayout, townSessionKey, townMachineKey,
@@ -222,9 +223,9 @@ function metaFor(id, seatId, savedSeats) {
 const post = (data) => window.dispatchEvent(new MessageEvent('message', { data }));
 
 /** 小人身上要显示的信息。会话改名、换目录、红绿灯变化都从这里下发。 */
-function infoFor(session) {
+function infoFor(session, names) {
   return {
-    label: getRunningSessionTitle(session),
+    label: names.get(nameKey(session.machineId || 'local', session.sessionId)),
     machine: shortMachineId(session.machineId),
     cwd: session.cwd || '',
     tool: session.tool || 'claude',
@@ -298,6 +299,7 @@ function pickHouse(houses, preferred) {
 
 export default function PixelView({ activeSessions, machines, foldersByMachine, onFocusSession, onCloseSession }) {
   const T = useTheme();
+  const names = useMemo(() => distinctSessionTitles(activeSessions.filter((s) => s?.sessionId)), [activeSessions]);
   const t = useT();
   // id → 上一轮下发过的状态，用来只在**变化时**发消息：activeSessions 每 2.5 秒就刷一次，
   // 无脑重发会让子系统不停地重建气泡、重放提示音。
@@ -525,7 +527,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
     // running 也要比 —— 名牌上的状态以前读的就是 info.running，而它只在改名换目录时
     // 才重发，于是会话开跑之后名牌一直写着「空闲」。
     for (const [id, session] of want) {
-      const info = infoFor(session);
+      const info = infoFor(session, names);
       const phase = effectiveSessionPhase(session);
       const prev = sentRef.current.get(id);
       if (!prev || prev.label !== info.label || prev.machine !== info.machine
@@ -553,14 +555,15 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
       sentSeats.clear();
       for (const [id, seat] of Object.entries(seatPlan)) sentSeats.set(Number(id), seat);
     }
-  }, [house, stage, activeSessions, seatTable]);
+  }, [house, stage, activeSessions, names, seatTable]);
 
   // 会话列表：所有机器的会话，要你动手的排最前
   const roster = sortRoster(activeSessions.filter((s) => s?.sessionId).map((s) => {
     const key = sessionKey(s);
     return {
       key,
-      label: getRunningSessionTitle(s),
+      label: names.get(nameKey(s.machineId || 'local', s.sessionId)),
+      address: sessionAddress(s),
       machine: shortMachineId(s.machineId),
       tool: s.tool || 'claude',
       phase: effectiveSessionPhase(s),

@@ -116,6 +116,18 @@ describe('桌面版', () => {
     expect(host.querySelector('span[title="等你回答"]')).toBeNull();
   });
 
+  test('卡片是自己弹出来的：不写 agent 的标题，和通知一样只写会话名；列表里照样显示标题', async () => {
+    const titled = [{ sessionId: 'new-claude-17', cwd: '/w/train', tool: 'claude', title: '给客户报价涨三成', titleSource: 'auto', agentTitle: '给客户报价涨三成' }];
+    await bootDesktop();
+    await act(async () => {
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: titled });
+      ws().emit({ type: 'session_questions', questions: [question({ from: { machineId: 'mA', sessionId: 'new-claude-17' } })] });
+    });
+    expect(host.querySelector('.sess-item .sess-name').textContent).toBe('给客户报价涨三成');
+    expect(cards()[0].getAttribute('aria-label')).toContain('mA/train');
+    expect(cards()[0].outerHTML).not.toContain('报价');
+  });
+
   test('写一句话回答（回车提交，输入法组字中不提交）；relay 回错误时卡片上说人话；收起后新问题进来自动展开', async () => {
     await bootDesktop();
     await act(async () => { ws().emit({ type: 'session_question', question: question({ options: [] }) }); });

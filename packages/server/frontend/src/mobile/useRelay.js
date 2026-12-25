@@ -10,7 +10,7 @@ import useSessionMessages from '../useSessionMessages';
 import useTasks from '../useTasks';
 import { createMachineLoadStore } from '../machine-load-store';
 import useNotices from '../useNotices';
-import { reportSessionAction, sendOrNotify } from '../session-action-feedback';
+import { isSessionActionReply, reportSessionAction, sendOrNotify, sendTitleSource } from '../session-action-feedback';
 import useMigrations from '../useMigrations';
 import useProjectFolders from '../useProjectFolders';
 import { openRelayConnection } from '../relay-reconnect';
@@ -135,8 +135,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
         handlersRef.current.onSessionRenamed?.(msg.machineId, msg.oldSessionId, msg.newSessionId);
       } else if (msg.type === 'hook_event') {
         playSound(msg.hookEvent);
-      } else if (msg.type === 'pty_error' || msg.type === 'rename_error' || msg.type === 'folder_error'
-        || msg.type === 'session_status_error' || msg.type === 'session_action_succeeded') {
+      } else if (isSessionActionReply(msg)) {
         reportSessionAction(msg, notify);
         if (msg.type === 'pty_error' && (msg.action === 'scope' || msg.action === 'open_terminal')) {
           handlersRef.current.onCloseSession?.(msg.machineId, msg.sessionId);
@@ -177,6 +176,8 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
     return true;
   }, [request, markRenaming]);
 
+  const setTitleSource = useCallback((machineId, sessionId, source) => sendTitleSource(request, machineId, sessionId, source), [request]);
+
   const setNeedsYouHidden = useCallback((machineId, sessionId, hidden) => {
     if (request({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) {
       setActiveSessions(prev => applyNeedsYouHidden(prev, machineId, sessionId, hidden));
@@ -193,6 +194,6 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
     ws, wsReady, disconnected: relayState === 'disconnected', retryAt, reconnectNow, machineSnapshot, machines,
     activeSessions: pendingActions.sessions, isStopping: pendingActions.isStopping, reportedMachines, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
-    renameSession, pinSession, setNeedsYouHidden,
+    renameSession, setTitleSource, pinSession, setNeedsYouHidden,
   };
 }

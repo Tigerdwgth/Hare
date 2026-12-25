@@ -42,7 +42,7 @@ function claimReply(dir: string, key: string) {
 async function send(method: string, params: Record<string, string>) {
   if (params.action !== 'reply') return client.request(method, params);
   const caller = identity.resolveCaller();
-  const key = createHash('sha256').update(JSON.stringify([caller.tmuxSession, params.machine, params.path, params.thread, params.text])).digest('hex');
+  const key = createHash('sha256').update(JSON.stringify([caller.pane, params.machine, params.path, params.thread, params.text])).digest('hex');
   const dir = path.join(paths.getBaseDir(), 'pending-annotation-replies');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const { marker, operationId } = claimReply(dir, key);

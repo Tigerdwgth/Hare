@@ -19,6 +19,6 @@ public enum IslandRowText {
   }
 
   static func toolName(_ tool: String) -> String {
-    ["claude": "Claude", "codex": "Codex", "opencode": "OpenCode", "gemini": "Gemini"][tool] ?? tool
+    ["claude": "Claude", "codex": "Codex", "opencode": "OpenCode"][tool] ?? tool
   }
 }

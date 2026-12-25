@@ -125,7 +125,7 @@ describe('像素小镇：英文界面', () => {
     const roster = $(host, '[data-testid="pixel-roster"]');
     expect(roster.textContent).toContain('Sessions');
     expect(rosterRows().map((el) => el.textContent)).toEqual(['alphaWorking · workbox', 'betaIdle · workbox']);
-    expect(rosterRows()[0].title).toBe('alpha · workbox\nClick to open the terminal');
+    expect(rosterRows()[0].title).toBe('alpha\nworkbox/alpha\nClick to open the terminal');
     expect($(roster, '[title="1 working"]')).toBeTruthy();
     expect($(roster, '[data-testid="pixel-roster-toggle"]').title).toBe('Hide the session list');
 

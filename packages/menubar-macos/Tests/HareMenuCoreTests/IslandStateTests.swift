@@ -141,8 +141,21 @@ final class IslandStateTests: XCTestCase {
     _ = connect([("workbox", [row("main", .idle), ActiveSession(sessionId: "cc-11112222aaaa", cwd: "/w/api"),
                               ActiveSession(sessionId: "cc-33334444bbbb", cwd: "/x/api")]),
                  ("laptop-a", [row("main", .idle)])])
-    XCTAssertEqual(Set(island.rows.map(\.islandName)), ["main", "api · 11112222", "api · 33334444"])
-    XCTAssertEqual(Set(island.rows.map(\.menuName)), ["main · workbox", "main · laptop-a", "api · workbox/11112222", "api · workbox/33334444"])
+    XCTAssertEqual(Set(island.rows.map(\.islandName)), ["main", "api · aaaa", "api · bbbb"])
+    XCTAssertEqual(Set(island.rows.map(\.menuName)), ["main · workbox", "main · laptop-a", "api · workbox/aaaa", "api · workbox/bbbb"])
+  }
+
+  /// 岛会自己展开，标题概括了你的提问，所以岛里从来没有标题
+  func testTheIslandThatOpensItselfShowsNoTitle() {
+    let session = ActiveSession(sessionId: "new-claude-1", cwd: "/w/api", title: "Fix login")
+    _ = connect([("workbox", [session])])
+    var waiting = session
+    waiting.statusPhase = .permission
+    waiting.statusAt = 1000
+    XCTAssertEqual(list("workbox", [waiting]), [.waiting("workbox::new-claude-1")])
+    XCTAssertTrue(island.opensItself(for: ["workbox::new-claude-1"], now: now))
+    XCTAssertEqual(island.rows.map(\.islandName), ["api"])
+    XCTAssertEqual(island.rows.map(\.menuName), ["Fix login"])
   }
 
   func testTheCheckLastsThirtySecondsOrUntilTheSessionIsRead() {

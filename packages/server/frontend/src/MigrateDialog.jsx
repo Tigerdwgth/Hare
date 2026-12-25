@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from './theme';
 import { shortMachineId } from './machine-name';
+import { sessionAddress } from './session-list-utils';
 import { shortConversationId } from './session-conversation';
 import { formatEventTime } from './tasks';
 import {
@@ -377,7 +378,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
     <div ref={dialog} role="dialog" aria-modal="true" aria-label={t('migrate.dialogLabel')} className="hare-pop" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '12px 14px', borderBottom: `1px solid ${T.border}` }}>
         <span style={{ fontSize: '0.9rem', fontWeight: 700, color: T.textPrimary, display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Icon name="truck" size={16} />{t('migrate.title')}</span>
-        <span style={{ fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span title={sessionAddress(session)} style={{ fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {shortMachineId(session.machineId)}/{session.title || session.sessionId}
         </span>
         {session.agent && <span style={{ fontSize: T.fontCaption, color: T.textMuted }}>{session.agent}{session.conversationId ? ` · ${shortConversationId(session.conversationId)}` : ''}</span>}

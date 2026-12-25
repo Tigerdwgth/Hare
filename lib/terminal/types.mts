@@ -13,6 +13,8 @@ export interface ListedSession {
   sessionIdPrefix: string;
   /** zmx 自己的会话名（socket 文件名，建好就不变，改名也不变）：窗口编号，`zmx attach` 用的就是它。 */
   zmxName: string;
+  /** 会话首进程的 pid。 */
+  pid: number;
   cwd: string;
   /** 会话启动时跑的命令（认 agent 类型用）。 */
   startCommand: string;
@@ -21,6 +23,8 @@ export interface ListedSession {
   createdMs: number;
   backend: BackendId;
   workerLaunchId?: string;
+  /** daemon 重启恢复时重建的会话：接回的对话。 */
+  recoveryId?: string;
 }
 
 /** 一个窗格。zmx 会话恰好一个窗格（id 是 `zmx:<zmx 会话名>`）。 */

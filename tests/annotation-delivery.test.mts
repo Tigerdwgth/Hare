@@ -39,7 +39,12 @@ test('annotation CLI and terminal delivery', { timeout: 90000 }, async (t) => {
     assert.equal(result.threads.find((row: any) => row.id === id).comments[1].text, 'Verified');
   });
 
-  await t.test('retrying an annotation reply after a lost result appends one comment', async () => {
+  const rename = async (from: string, to: string) => {
+    browser.send(JSON.stringify({ type: 'rename_session', machineId, sessionId: from, newName: to }));
+    await helper.waitFor(() => h.relay.machines.get(machineId)!.sessions.some((s: any) => s.sessionId === to), `session ${to}`);
+  };
+
+  await t.test('retrying an annotation reply after a lost result appends one comment, also when the session was renamed', async () => {
     const id = await thread('Retry a write');
     const command = ['reply', ...args, '--thread', id, '-m', 'Verified'];
     const first = demo.launch(command);
@@ -65,8 +70,10 @@ test('annotation CLI and terminal delivery', { timeout: 90000 }, async (t) => {
     const parts = name.split('.');
     parts[2] = String(process.pid);
     fs.renameSync(path.join(pending, name), path.join(pending, parts.join('.')));
+    await rename(sessionId, 'review-2');
     const result = await call(command);
     assert.equal(result.threads.find((row: any) => row.id === id).comments.length, 2);
+    await rename('review-2', sessionId);
     const next = await call(command);
     assert.equal(next.threads.find((row: any) => row.id === id).comments.length, 3);
     await Promise.all([call(command), call(command)]);

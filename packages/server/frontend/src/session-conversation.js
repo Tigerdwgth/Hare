@@ -13,7 +13,7 @@ export function shortConversationId(id) {
   return text.length > 16 ? `${text.slice(0, 15)}…` : text;
 }
 
-function copyItem(label, value, prompt) {
+export function copyItem(label, value, prompt) {
   return {
     label,
     icon: /** @type {const} */ ('copy'),

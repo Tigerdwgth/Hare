@@ -1,9 +1,11 @@
 import { test, expect } from 'vitest';
 import { createRequire } from 'node:module';
-import { getRunningSessionTitle, sanitizeSessionName } from '../src/session-list-utils';
+import { distinctIdPart, getRunningSessionTitle, sanitizeSessionName } from '../src/session-list-utils';
 import { shortMachineId } from '../src/machine-name';
 
 const server = createRequire(import.meta.url)('../../session-phase.js');
+// SessionTitleTests.swift 读的也是它
+const names = createRequire(import.meta.url)('../../../menubar-macos/Tests/session-names.json');
 const { sanitizeTmuxName } = createRequire(import.meta.url)('../../../../lib/messaging/protocol.js');
 
 test('改名时的会话名规整与开发机一致', () => {
@@ -15,18 +17,24 @@ test('改名时的会话名规整与开发机一致', () => {
 test('改名待确认时标题显示新名', () => {
   expect(getRunningSessionTitle({ sessionId: 'old', cwd: '/w', pendingName: 'new-name' })).toBe('new-name');
 });
-test('会话名、机器短名一致', () => {
-  const ids = ['', 'fix-bug', 'cc-1712345678', 'new-codex-17', 'codex-abc', '0f8fad5b-d9cb-469f-a165-70867728950e', 'bash-1'];
-  const cwds = ['', '/', '/home/a/proj', '  /w/x/ ', 'rel'];
-  for (const sessionId of ids) for (const cwd of cwds) {
-    expect(server.runningSessionTitle({ sessionId, cwd })).toBe(getRunningSessionTitle({ sessionId, cwd }));
+test('带着 agent 标题的会话：页面显示标题，服务端（通知用）照旧给原来的名字', () => {
+  for (const sessionId of ['fix-bug', 'new-claude-1766490001234']) {
+    const plain = { sessionId, cwd: '/home/a/proj' };
+    const titled = { ...plain, title: 'Fix the login page', titleSource: 'auto', agentTitle: 'Fix the login page' };
+    expect(getRunningSessionTitle(titled)).toBe('Fix the login page');
+    expect(server.runningSessionTitle(titled)).toBe(server.runningSessionTitle(plain));
+    expect(getRunningSessionTitle({ ...plain, agentTitle: 'Fix the login page' })).toBe(server.runningSessionTitle(plain));
+    expect(getRunningSessionTitle({ ...titled, pendingName: 'api' })).toBe('api');
   }
-  for (const sessionId of ['cc-parser', 'new-codex-check']) {
-    const worker = { sessionId, cwd: '/workspace', autoSpawned: true };
-    expect(getRunningSessionTitle(worker)).toBe(sessionId);
-    expect(server.runningSessionTitle(worker)).toBe(sessionId);
+});
+test('会话名、分清重名的那一段、机器短名：页面、通知和 macOS 应用用同一张表', () => {
+  for (const { name, idPart, ...session } of names.sessions) {
+    expect(server.runningSessionTitle(session), session.sessionId).toBe(name);
+    expect(getRunningSessionTitle(session), session.sessionId).toBe(name);
+    expect(distinctIdPart(session), session.sessionId).toBe(idPart);
   }
-  for (const mid of ['', 'local', 'laptop-a.example.ts.net', 'gpu-node-05', '.weird']) {
-    expect(server.shortMachineId(mid)).toBe(shortMachineId(mid));
+  for (const [machineId, short] of Object.entries(names.machines)) {
+    expect(server.shortMachineId(machineId)).toBe(short);
+    expect(shortMachineId(machineId)).toBe(short);
   }
 });

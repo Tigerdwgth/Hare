@@ -104,6 +104,7 @@ const en: DomainShape<typeof zh> = {
   legacy_page_folders: 'This page is out of date and cannot see the new project folders. Reload the page before organizing folders',
   machine_unavailable: 'Dev machine offline',
   reserved_session_name: 'Names starting with "{prefix}" are reserved for sessions the Dashboard creates. Pick another name',
+  title_source_unsupported: 'The Hare version on this machine is too old to switch to or from the name inside the session',
   // ── Errors sent by the dev-machine daemon (DAEMON_ERROR_CODES in lib/daemon-errors.mts)
   invalid_message_field: 'Invalid value for field {field}',
   rename_empty_name: 'The name cannot be empty',
