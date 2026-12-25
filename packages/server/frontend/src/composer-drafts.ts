@@ -1,10 +1,18 @@
 import type { ComposerAttachment } from './composer-attachments';
 import { sessionKey } from './session-key';
 
-/** 一个会话还没发出去的内容：输入框里的字、挂着的附件。终端面板直接改这个对象，改完就算存下了。 */
-export interface ComposerDraft {
+/** 输入框里的字和挂着的附件 */
+export interface DraftLine {
   text: string;
   attachments: ComposerAttachment[];
+}
+
+/** 一个会话还没发出去的内容。终端面板直接改这个对象，改完就算存下了。 */
+export interface ComposerDraft extends DraftLine {
+  /** 发出去了却可能没送到的行，等着放回输入框（TerminalComposer.jsx） */
+  returned: DraftLine[];
+  /** 输入框挂着时，有行要放回就调它 */
+  onReturned?: () => void;
 }
 
 /**
@@ -17,7 +25,7 @@ export function createDraftStore() {
     of(machineId: string, sessionId: string): ComposerDraft {
       const key = sessionKey(machineId, sessionId);
       let draft = drafts.get(key);
-      if (!draft) drafts.set(key, draft = { text: '', attachments: [] });
+      if (!draft) drafts.set(key, draft = { text: '', attachments: [], returned: [] });
       return draft;
     },
     /** 会话改名：同一个对象换个键，改名消息到面板重建之间敲的字也在里面 */

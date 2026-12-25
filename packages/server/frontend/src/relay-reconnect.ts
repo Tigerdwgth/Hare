@@ -13,11 +13,14 @@
 // - 别的消息只说明刚才还通着（切后台前就收在缓冲里的也会这时送到），重新计时，不算回话。
 // - 判死不等 close 事件（网断着时它几分钟后才来）：按断开收拾，马上建新的，旧连接迟到的事件一律不理。
 //
+// 输入框发出去的一行也用它确认送到没有（relayCheck）：行的后面跟一次探测，回了话说明 relay 收到了这一行；
+// 回话之前连接断了，那一行就可能没到。刚醒来那次探测还没回话时，输入框的行先不发。
+//
 // 切回前台时，在等退避就立刻重连，卡在握手里的换一条重连。续期还在路上时不抢着拿旧票重连，
 // 只把退避放回 1 秒：续完马上连，不用再等完断网时攒下的那 30 秒。
 
 import { flushSync } from 'react-dom';
-import { awaitsReply, replyArrived } from './awaited-replies';
+import { awaitsReply, createChecks, replyArrived, type CheckOutcome } from './awaited-replies';
 import { loadHideOthers } from './machine-prefs';
 import { nativeApp } from './native/app';
 import { parseWsMessage } from './ws-message';
@@ -31,6 +34,8 @@ const STALE_CONNECTING_MS = 2000;
 export const PROBE_TIMEOUT_MS = 7000;
 export const BUSY_PROBE_TIMEOUT_MS = 30_000;
 export const QUIET_PROBE_MS = 15_000;
+/** 没发完的不到这么多，一转眼就交给系统了，不算「还在往外发」：不然刚发一行就断线，要等两轮才认出来 */
+const SMALL_SEND_BYTES = 64 * 1024;
 
 /** relay 判登录票失效时的关闭码 */
 const UNAUTHORIZED = 4001;
@@ -62,6 +67,18 @@ export interface RelayConnection {
   dispose(): void;
 }
 
+/** 终端只拿得到连接本身，凭它问这条连接还通不通 */
+interface RelayCheck {
+  /** 刚醒来、换了网或者安静太久，正在确认这条连接还在不在 */
+  doubtful(): boolean;
+  /** 正在做的确认有结局时调一次 */
+  wait(settle: (outcome: CheckOutcome) => void): void;
+  /** 确认刚发出去的那些送到了没有。这条连接从没回过话（旧 relay）就不确认，settle 也不会调 */
+  confirm(settle: (outcome: CheckOutcome) => void): void;
+}
+const relayChecks = new WeakMap<WebSocket, RelayCheck>();
+export const relayCheck = (socket: WebSocket) => relayChecks.get(socket);
+
 function createSocket(ticket: string): WebSocket {
   const basePath = location.pathname.replace(/\/m(\/.*)?$/, '').replace(/\/+$/, '');
   const endpoint = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${basePath}/ws`;
@@ -88,6 +105,9 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   /** 最近一次回话的原文；null = 这条连接还没回过，不能探 */
   let answer: string | null = null;
   let probe: { timer: ReturnType<typeof setTimeout>; since: number; limit: number; unsent: number } | null = null;
+  let checks = createChecks();
+  /** 醒来时的那次探测；它没回话之前不能当连接还在 */
+  let wakeCheck = 0;
 
   function connect() {
     const mine = createSocket(o.ticketRef.current);
@@ -95,6 +115,17 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
     o.onSocket(mine);
     startedAt = Date.now();
     answer = null;
+    checks = createChecks();
+    wakeCheck = 0;
+    relayChecks.set(mine, {
+      doubtful: () => socket === mine && checks.pending(wakeCheck),
+      wait: settle => checks.wait(settle),
+      confirm(settle) {
+        if (answer === null) return;
+        ask();
+        checks.wait(settle);
+      },
+    });
     let opened = false;
     const end = (why: string, unauthorized: boolean) => {
       drop(why);
@@ -124,9 +155,11 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
       const msg = parseWsMessage(event);
       if (msg) replyArrived(mine, msg);
       if (msg?.type === 'session_questions') {
-        const repeated = probe !== null && event.data === answer;
+        const repeated = checks.pending() && event.data === answer;
         answer = event.data;
         stopProbe();
+        checks.answer();
+        if (checks.pending() && !probe) waitForAnswer(mine.bufferedAmount);
         if (repeated) return;   // 只是答了探测，内容没变：不让整个页面跟着重渲染
       } else if (probe) waitForAnswer(probe.unsent);
       // 改名的回执当场重画：行上早就显示新名，等 React 排队重画的话，这一刻点它会按旧名开标签，
@@ -140,12 +173,13 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   }
 
   /** 当前连接到此为止，页面按断开收拾 */
-  function drop(why: string) {
+  function drop(why: string, outcome: CheckOutcome = 'lost') {
     socket = null;
     clearTimeout(connectTimer);
     stopProbe();
     console.log('[relay] WebSocket closed:', why);
     o.onDown();
+    checks.end(outcome);
   }
 
   /** 不等它自己断开，马上换一条 */
@@ -181,7 +215,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   function pause() {
     const old = socket;
     if (old) {
-      drop('paused');
+      drop('paused', 'left');
       old.close();
     } else if (retryTimer) {
       clearTimeout(retryTimer);
@@ -199,10 +233,15 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   }
 
   function startProbe() {
-    if (probe || answer === null || socket?.readyState !== WebSocket.OPEN) return;
-    const unsent = socket.bufferedAmount;
-    socket.send(JSON.stringify({ type: 'list_session_questions' }));
-    waitForAnswer(unsent);
+    if (answer === null || socket?.readyState !== WebSocket.OPEN) return;
+    wakeCheck = probe ? checks.last() : ask();
+  }
+
+  function ask() {
+    const unsent = socket!.bufferedAmount;
+    socket!.send(JSON.stringify({ type: 'list_session_questions' }));
+    if (!probe) waitForAnswer(unsent);   // 已经在等回话：从最早没回的那次算起
+    return checks.ask();
   }
 
   /** @param unsent 这一轮开始时还有多少字节没发出去 */
@@ -217,7 +256,8 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
     const left = socket!.bufferedAmount;
     // 电脑睡过去时定时器停着，醒来立刻到点，回话还没来得及收：重新等一轮
     const overslept = Date.now() - since > 2 * limit;
-    if (left < unsent || overslept) waitForAnswer(left);
+    const sending = unsent > SMALL_SEND_BYTES && left < unsent;
+    if (sending || overslept) waitForAnswer(left);
     else replace('no answer');
   }
 
@@ -253,6 +293,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
       clearInterval(quietTimer);
       clearTimeout(connectTimer);
       stopProbe();
+      checks.end('left');
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('online', wake);
       window.removeEventListener('pageshow', wake);

@@ -43,7 +43,8 @@ export default {
   skillsLoading: '正在读取…',
   skillsNoMatches: '没有匹配项',
   composerPlaceholder: '输入内容，回车发送',
-  inputDisconnected: '连接中断，重连后可继续输入',
+  sendOffline: '没连上，连上后再发',
+  lineReturned: '刚才那句可能没送到，已放回输入框，看一眼再发',
   sessionEnded: '会话已结束或不可见',
   permissionAnswers: '权限确认',
   keyDirections: '方向键',
@@ -53,6 +54,7 @@ export default {
   // ── 输入框上方的附件条 ──
   attachmentsLabel: '待发送的附件',
   attachmentsUploadingHint: '上传中，传完再按回车',
+  attachmentsFailed: '有文件没传上去，重试或移除后再发',
   attachmentsReadyHint: '回车时路径会和输入框里的文字一起发出；点卡片可以放大检查',
   attachmentUploading: '上传中…',
   attachmentReady: '已上传',

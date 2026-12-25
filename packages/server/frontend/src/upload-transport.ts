@@ -32,7 +32,7 @@ export interface UploadSocket {
 
 /**
  * 一次上传的结局。
- * retryable：文件本身没问题，是连接的事（没连上 / 回执前断了），连上之后原样再传一次就行；
+ * retryable：文件本身没问题，是连接的事（没连上 / 开发机不在线 / 回执前断了），连上之后原样再传一次就行；
  * 读不出来、太大、开发机拒收的，再传也一样，不可重试。
  */
 export type UploadResult =
@@ -92,7 +92,8 @@ function newUploadId(): string {
 
 /** 回执 → 结局 */
 export function resultFromReceipt(msg: Pick<FileUploadedMessage, 'path' | 'error' | 'code' | 'params'>): UploadResult {
-  if (msg.error) return { ok: false, error: describeServerMessage(msg, msg.error), retryable: false };
+  // relay 说开发机不在线：文件没问题，等它回来再传一次就行
+  if (msg.error) return { ok: false, error: describeServerMessage(msg, msg.error), retryable: msg.code === 'machine_unavailable' };
   if (!msg.path) return { ok: false, error: t('terminal.uploadNoPath'), retryable: false };
   return { ok: true, path: msg.path };
 }

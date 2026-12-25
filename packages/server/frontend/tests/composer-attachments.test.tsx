@@ -98,7 +98,7 @@ async function give(type: 'paste' | 'drop', files: File[], expected = uploads().
   });
   return ev;
 }
-function uploaded(upload: SentMessage | undefined, fields: { path?: string; error?: string }) {
+function uploaded(upload: SentMessage | undefined, fields: { path?: string; error?: string; code?: string }) {
   const { uploadId } = must(upload, 'upload_file 消息');
   act(() => {
     ws.dispatchEvent(new window.MessageEvent('message', { data: JSON.stringify({
@@ -186,14 +186,30 @@ describe('输入框粘贴图片', () => {
     expect(inputs()).toEqual([b64('/up/two.png'), b64('\r')]);
   });
 
-  test('上传失败：卡片标红并写明原因，回车不带它', async () => {
+  test('上传失败：卡片标红并写明原因；回车什么都不发并说为什么，移除之后才发', async () => {
     await give('paste', [pngFile()]);
     uploaded(uploads()[0], { error: '超过大小上限' });
     expect(card(0).dataset.status).toBe('error');
     expect(card(0).textContent).toContain('失败：超过大小上限');
+    expect(card(0).querySelector('button[aria-label^="重试"]')).toBeNull();   // 再传也一样
     input().value = 'hi';
     pressEnter();
+    expect([inputs(), input().value, cards().length]).toEqual([[], 'hi', 1]);
+    expect($(host, '[data-composer-notice]').textContent).toBe('有文件没传上去，重试或移除后再发');
+    click($(host, 'button[aria-label="移除 shot.png"]'));
+    pressEnter();
     expect(inputs()).toEqual([b64('hi'), b64('\r')]);
+  });
+
+  test('开发机不在线没传上：有「重试」，再传一次就好', async () => {
+    await give('paste', [pngFile()]);
+    uploaded(uploads()[0], { error: 'Machine unavailable', code: 'machine_unavailable' });
+    expect(card(0).textContent).toContain('开发机不在线');
+    click($(card(0), 'button[aria-label="重试 shot.png"]'));
+    await waitUploads(2);
+    uploaded(uploads()[1], { path: '/up/shot.png' });
+    pressEnter();
+    expect(inputs()).toEqual([b64('/up/shot.png'), b64('\r')]);
   });
 
   test('上传途中被移除的附件：回执到了也不复活、不敲路径', async () => {
@@ -234,11 +250,14 @@ describe('回形针按钮（iPad 等触屏上没法拖、粘贴也不顺手）',
     expect(inputs()).toEqual([b64('/up/ipad.png 看这个'), b64('\r')]);
   });
 
-  test('断线时按钮不可点（和输入框一样，Dashboard 传 connected=false）', () => {
+  test('断线时按钮不可点，拖进输入框的文件也不接，但仍能打字（Dashboard 传 connected=false）', () => {
     act(() => { root.render(<TerminalPanel machineId="workbox" sessionId="s-1" ws={ws} command={['claude']} cwd={undefined} style={undefined} connected={false} />); });
     expect(button().disabled).toBe(true);
-    expect(input().readOnly).toBe(true);
-    expect(input().getAttribute('aria-disabled')).toBe('true');
+    expect(input().readOnly).toBe(false);
+    const drop = new window.Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', { value: transfer([pngFile()]) });
+    act(() => { input().dispatchEvent(drop); });
+    expect([drop.defaultPrevented, tray()]).toEqual([true, null]);   // 不拦的话浏览器会把文件当页面打开
   });
 });
 
@@ -294,7 +313,7 @@ describe('读文件期间与断线（2026-11-30 审查）', () => {
     expect(inputs()).toEqual([b64('/up/one.png /up/two.png 先别发'), b64('\r')]);
   });
 
-  test('回执前断线：卡片变成可重试的失败，回车不再被它卡住（原来永远「上传中」、永远发不出去）', async () => {
+  test('回执前断线：卡片变成可重试的失败，不再停在「上传中」；移除它就能发字', async () => {
     await give('paste', [pngFile()]);
     drop(ws);
     expect(card(0).dataset.status).toBe('error');
@@ -303,6 +322,9 @@ describe('读文件期间与断线（2026-11-30 审查）', () => {
 
     renderPanel(fakeWs());                                                            // Dashboard 重连后换上的新连接
     input().value = '没图也能发';
+    pressEnter();
+    expect(inputs()).toEqual([]);
+    click($(host, 'button[aria-label="移除 shot.png"]'));
     pressEnter();
     expect(inputs()).toEqual([b64('没图也能发'), b64('\r')]);
   });
@@ -470,6 +492,6 @@ describe('附件的纯逻辑', () => {
     expect(composeLineWithAttachments('hi', [ready, { status: 'ready', path: '/up/b c.md' }])).toBe("/up/a.png '/up/b c.md' hi");
     expect(composeLineWithAttachments('', [ready])).toBe('/up/a.png');
     expect(composeLineWithAttachments('hi', [ready, { status: 'uploading' }])).toBeNull();
-    expect(composeLineWithAttachments('hi', [failed])).toBe('hi');
+    expect(composeLineWithAttachments('hi', [ready, failed])).toBeNull();
   });
 });

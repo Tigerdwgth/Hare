@@ -12,7 +12,7 @@ import { Icon } from './icons';
 //
 // 图片出缩略图，点开看原图；文本类文档点开看开头的内容；其它文件只有名字和大小。
 // 每张卡片右上角 ✕ 移除（已经传到开发机的文件留在那边的上传目录里，只是这次不发它的路径）。
-// 因为连接的问题没传上去的（没连上 / 回执前断了）卡片上有「重试」。
+// 因为连接的问题没传上去的（没连上 / 开发机不在线 / 回执前断了）卡片上有「重试」。
 //
 // 图片的缩略图和大图都用原 File 的对象 URL：画出来时才建，卡片 / 预览卸下时释放 ——
 // 移除、发送（附件条整个卸下）、终端面板卸载都会走到卸下这一步。
@@ -77,9 +77,9 @@ export default function ComposerAttachments({ attachments, onRemove, onRetry, on
           <AttachmentCard key={a.id} a={a} onOpen={() => setOpenId(a.id)} onRemove={() => onRemove(a.id)} onRetry={() => onRetry(a.id)} />
         ))}
         <span style={{ flexBasis: '100%', fontSize: '11px', color: '#8b949e' }}>
-          {attachments.some(a => a.status === 'uploading')
-            ? t('terminal.attachmentsUploadingHint')
-            : t('terminal.attachmentsReadyHint')}
+          {t(attachments.some(a => a.status === 'uploading') ? 'terminal.attachmentsUploadingHint'
+            : attachments.some(a => a.status === 'error') ? 'terminal.attachmentsFailed'
+            : 'terminal.attachmentsReadyHint')}
         </span>
       </div>
       {open && <AttachmentPreview a={open} onClose={() => setOpenId(null)} />}

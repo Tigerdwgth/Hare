@@ -52,6 +52,7 @@ const TAP_MAX_MOVE_PX = 10;    // 位移超过这个距离算滑动，不是点�
 const LONG_PRESS_MS = 500;     // 长按多久开始选文字
 const UPLOAD_WAIT_MS = 15_000;     // 选完图回来时没连上：等重连等这么久再报没传
 const HIDDEN_DETACH_MS = 60_000;   // 切走这么久之后不再收这个终端的输出
+const OPTIONS_GONE_MS = 150;       // 屏幕上读不到权限选项这么久才收起它们
 
 const pageHidden = () => document.visibilityState === 'hidden';
 
@@ -193,7 +194,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     }
   }
 
-  // 从别的 app 分享进来的内容。断线时输入框是只读的，等连上再放
+  // 从别的 app 分享进来的内容。文件要连上了才能传，等连上再放
   useDelivery(draft, visible && connected, ({ text, files }) => {
     if (text) composerRef.current.insertText(text);
     uploadFiles(files);
@@ -478,21 +479,25 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     }
   }, [directKeyboard]);
 
+  // 断线时选项留着（按不动）：连回来时终端先清空再重放，那一下读不到选项，过一会儿还是没有才收起，终端就不会跟着变高变矮
   useEffect(() => {
-    if (!permissionPending || !visible || !connected) {
+    if (!permissionPending || !visible) {
       setPermissionOptions([]);
       return;
     }
     const term = termRef.current;
+    const show = next => setPermissionOptions(current => next.length === current.length && next.every((label, i) => current[i] === label) ? current : next);
+    let missing = 0;
     const refresh = () => {
       const next = readPermissionOptions(term);
-      setPermissionOptions(current => next.length === current.length && next.every((label, i) => current[i] === label) ? current : next);
+      if (next.length) show(next);
+      else missing ||= setTimeout(() => { missing = 0; show(readPermissionOptions(term)); }, OPTIONS_GONE_MS);
     };
     refresh();
     const parsed = term.onWriteParsed(refresh);
     const resized = term.onResize(refresh);
-    return () => { parsed.dispose(); resized.dispose(); };
-  }, [permissionPending, visible, connected]);
+    return () => { clearTimeout(missing); parsed.dispose(); resized.dispose(); };
+  }, [permissionPending, visible]);
 
   return (
     // As high as its parts need, so that a question above it gives way first (MobileShell); then the answers scroll
@@ -554,20 +559,23 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
           draft={draft}
-          disabled={!connected}
-          disabledHint={ended ? t('terminal.sessionEnded') : undefined}
+          visible={visible}
+          offline={!connected}
+          ended={ended}
           onSendText={sendText}
+          whenConfirmed={transport.whenConfirmed}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
           placeholder={directKeyboard ? t('mobile.composerDirect') : t('mobile.composerPlaceholder')}
           inputStyle={{ padding: `11px ${harness === 'agy' ? 94 : 46}px 11px 12px`, minHeight: 44, background: T.termBase, borderRadius: T.radiusLg }}
-          action={hasText => <MobileSendKeys hasText={hasText} harness={harness} disabled={!connected}
+          action={hasText => <MobileSendKeys hasText={hasText} harness={harness} disabled={ended}
             onSend={() => composerRef.current.sendLine()} onSendNow={() => composerRef.current.sendNow()} />}
         />
       </div>
 
       <MobileKeyBar
         disabled={!connected}
+        ended={ended}
         visible={visible}
         harness={harness}
         permissionPending={permissionPending}

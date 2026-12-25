@@ -67,6 +67,17 @@ describe('按键发出的字节', () => {
     expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent === '1')).toBe(false);
   });
 
+  test('断线时要回答的选项还在、只是按不动；「更多」里只有换行能用，会话结束了连它也不能', () => {
+    const usable = () => Array.from(host.querySelectorAll('button')).filter(b => !b.matches(':disabled')).map(b => b.textContent || b.title);
+    render({ permissionPending: true, options: ['1. Yes', '2. No'], disabled: true });
+    expect(button('1. Yes').matches(':disabled')).toBe(true);
+    expect(usable()).toEqual(['更多', '换行']);
+    click('换行');
+    expect(calls).toEqual([['newline']]);
+    render({ disabled: true, ended: true });
+    expect(usable()).toEqual([]);
+  });
+
   test('常用键的顺序：Esc、^C、Tab，连成一组的 ← ↓ ↑ →，回到最新，更多；低频操作收在更多里', () => {
     render();
     const bar = Array.from(host.querySelectorAll('button')).filter(b => !b.closest('[popover]'));

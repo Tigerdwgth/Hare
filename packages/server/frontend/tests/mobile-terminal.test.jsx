@@ -10,6 +10,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
 import { closeTop, depth } from '../src/back-stack';
+import { createDraftStore } from '../src/composer-drafts';
 import { installDashboardHost } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -82,15 +83,15 @@ describe('基本构件都在', () => {
     expect(byText('2. Always allow')).toBeUndefined();
   });
 
-  test('断线时输入框只读（不 disabled，焦点留着），重连后恢复原有草稿', () => {
+  test('断线时输入框照样能打字；会话结束了才只读（不 disabled，焦点留着）', () => {
     mount({ connected: true });
     const input = host.querySelector('textarea[aria-label="终端输入框"]');
     input.value = 'later';
     mount({ connected: false });
-    expect(input.disabled).toBe(false);
-    expect(input.readOnly).toBe(true);
-    expect(input.getAttribute('aria-disabled')).toBe('true');
-    expect(input.title).toMatch(/连接/);
+    expect([input.disabled, input.readOnly]).toEqual([false, false]);
+    mount({ connected: false, ended: true });
+    expect([input.disabled, input.readOnly, input.getAttribute('aria-disabled')]).toEqual([false, true, 'true']);
+    expect(input.title).toMatch(/会话已结束/);
     mount({ connected: true });
     expect(input.readOnly).toBe(false);
     expect(input.hasAttribute('aria-disabled')).toBe(false);
@@ -151,8 +152,9 @@ describe('输入链路', () => {
   });
 
   test('草稿恢复出来时发送键就是有字的样子', () => {
-    const draft = { text: '没写完' };
-    mount({ drafts: { of: () => draft } });
+    const drafts = createDraftStore();
+    drafts.of('workbox', 's-1').text = '没写完';
+    mount({ drafts });
     expect(byText(SEND).classList.contains('has-text')).toBe(true);
   });
 

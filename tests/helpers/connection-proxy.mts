@@ -1,0 +1,59 @@
+// A TCP proxy between a browser and what it talks to, for tests that need a connection to die, drop or crawl.
+import net from 'node:net';
+import { once } from 'node:events';
+
+const TICK_MS = 50;
+
+/**
+ * Forwards to a relay or a daemon. freeze() leaves the open connections standing but carries nothing more on them;
+ * mute() still carries what browsers send, only not the replies; cut() ends all connections, and until accept() new ones are
+ * carried, refused or left without a word, as `then` says. The rates slow what browsers send and receive.
+ */
+export async function startProxy(targetPort: number) {
+  const pairs = new Set<{ browser: net.Socket; relay: net.Socket }>();
+  let uploadRate = Infinity, downloadRate = Infinity;   // bytes per second and connection
+  let fromBrowsers = 0, toBrowsers = 0, newcomers: 'carry' | 'refuse' | 'ignore' = 'carry';
+  /** One direction of a pair; the source rests after each chunk for as long as the chunk takes at that rate */
+  const forward = (from: net.Socket, to: net.Socket, rate: () => number, count: (bytes: number) => void) => from.on('data', chunk => {
+    to.write(chunk);
+    count(chunk.length);
+    if (rate() === Infinity) return;
+    from.pause();
+    setTimeout(() => from.resume(), Math.max(TICK_MS, chunk.length / rate() * 1000));
+  });
+  const server = net.createServer({ highWaterMark: 16 * 1024 }, browser => {
+    if (newcomers === 'refuse') { browser.destroy(); return; }
+    const pair = { browser, relay: net.connect(targetPort, '127.0.0.1') };
+    pairs.add(pair);
+    if (newcomers === 'ignore') silence(browser);
+    else forward(pair.relay, browser, () => downloadRate, bytes => { toBrowsers += bytes; });
+    if (newcomers === 'carry') forward(browser, pair.relay, () => uploadRate, bytes => { fromBrowsers += bytes; });
+    for (const socket of [browser, pair.relay]) {
+      socket.on('error', () => {});   // the other end went away: close follows
+      socket.on('close', () => { browser.destroy(); pair.relay.destroy(); pairs.delete(pair); });
+    }
+  });
+  const silence = (socket: net.Socket) => { socket.removeAllListeners('data'); socket.pause(); };
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return {
+    port: (server.address() as net.AddressInfo).port,
+    fromBrowsers: () => fromBrowsers,
+    toBrowsers: () => toBrowsers,
+    setRates({ upload = Infinity, download = Infinity } = {}) { uploadRate = upload; downloadRate = download; },
+    freeze() {
+      for (const { browser, relay } of pairs) for (const socket of [browser, relay]) silence(socket);
+    },
+    mute() { for (const { relay } of pairs) silence(relay); },
+    cut({ then = 'carry' as typeof newcomers } = {}) {
+      newcomers = then;
+      for (const { browser, relay } of pairs) { browser.destroy(); relay.destroy(); }
+    },
+    accept() { newcomers = 'carry'; },
+    async close() {
+      for (const { browser, relay } of pairs) { browser.destroy(); relay.destroy(); }
+      server.close();
+      await once(server, 'close');
+    },
+  };
+}

@@ -4,6 +4,7 @@
 // - open(send)：开发机开了直连就先建直连订阅，然后调用 send 经 relay 发 open_terminal（带上订阅号）；
 //   直连不成就照旧经 relay 打开。打开期间换了连接 / 关了面板（reset），这次打开作废。
 // - sendInput：有直连走直连，否则走 relay。
+//   输入框的一行给了 settle：从同一条路上确认它送到没有（relay-reconnect.ts、direct-terminal.ts）。
 // - 直连中途断了：摘掉直连的输出订阅，调用 onDirectLost，面板经 relay 再开一次
 //   （relay 重新转发、开发机重新附着时整屏重放，画面不缺）。
 // - 走着 relay 而开发机报了直连地址：隔一阵（10 秒起，翻倍到 5 分钟）调用 retryDirect，
@@ -13,7 +14,9 @@
 //   面板重新可见、直连地址变了（kick）时立刻试一次。
 // relay 上的输出订阅由面板自己一直挂着：直连期间 relay 不转这个会话的输出，两边不会重复。
 
+import type { CheckOutcome } from './awaited-replies';
 import { openDirectSession, type DirectSession } from './direct-terminal';
+import { relayCheck } from './relay-reconnect';
 import { subscribePtyOutput } from './terminal-io';
 
 const OPEN = 1;
@@ -44,7 +47,12 @@ export interface OpenOptions {
 export interface TerminalTransport {
   /** @returns false = relay 没连上（或 upgradeOnly 时这次不试），什么也没做 */
   open(send: (extra: { direct?: string }) => void, opts?: OpenOptions): boolean;
-  sendInput(data: string): boolean;
+  sendInput(data: string, settle?: (outcome: CheckOutcome) => void): boolean;
+  /**
+   * relay 连接刚醒来、还没确认通不通：返回 true，有了结局调一次 settle，这之前别发。
+   * 走直连时不等：那是另一条连接。
+   */
+  whenConfirmed(settle: (outcome: CheckOutcome) => void): boolean;
   setVisible(visible: boolean): void;
   /** 当前是不是走直连（界面提示与测试用） */
   isDirect(): boolean;
@@ -149,11 +157,19 @@ export function createTerminalTransport(o: TerminalTransportOptions): TerminalTr
         .then(finish, () => finish(null));
       return true;
     },
-    sendInput(data) {
-      if (direct?.send(data)) return true;
+    sendInput(data, settle) {
+      if (direct?.send(data, settle)) return true;
       const ws = o.getRelayWs();
       if (!ws || ws.readyState !== OPEN) return false;
       ws.send(JSON.stringify({ type: 'terminal_input', machineId: o.machineId, sessionId: o.sessionId, data }));
+      if (settle) relayCheck(ws)?.confirm(settle);
+      return true;
+    },
+    whenConfirmed(settle) {
+      const ws = o.getRelayWs();
+      const check = !direct && ws ? relayCheck(ws) : undefined;
+      if (!check?.doubtful()) return false;
+      check.wait(settle);
       return true;
     },
     setVisible(next) {

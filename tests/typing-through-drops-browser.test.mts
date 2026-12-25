@@ -1,0 +1,149 @@
+// What a person types into the box below the terminal while the connection drops: nothing is lost, nothing sends itself, and a
+// short drop moves nothing. Real relay, daemon, zmx and Chrome (helpers/typing-fixture.mts).
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { sleep } from './helpers/daemon-rig.mts';
+import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
+import { BOX, DEVICES, NOT_CONNECTED, NOT_UPLOADED, startTypingFixture, typingSkipReason } from './helpers/typing-fixture.mts';
+
+describe('typing while the connection drops', { skip: typingSkipReason() }, () => {
+  const cleanup = new FixtureCleanup();
+  let f: Awaited<ReturnType<typeof startTypingFixture>>;
+  before(async () => { f = await startTypingFixture(cleanup, ['steady-desktop', 'steady-phone', 'short-desktop', 'short-phone', 'opening', 'upload', 'covered']); });
+  after(() => cleanup.close());
+
+  for (const device of DEVICES) {
+    test(`${device}: every letter typed through a three second cut is in the box, pinyin included, and Enter waits for the person`, async t => {
+      const p = await f.open(t, 'steady-' + device, { device });
+      const text = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      let cut = 0, back = false;
+      for (const [i, letter] of [...text].entries()) {
+        if (i === 10) { f.proxy.cut({ then: 'refuse' }); cut = Date.now(); }
+        if (cut && !back && Date.now() - cut > 3000) { f.proxy.accept(); back = true; }
+        await p.write(letter);
+        await sleep(60);
+      }
+      assert.equal(await p.value(), text);
+      if (!back) f.proxy.cut({ then: 'refuse' });
+
+      await p.page.s('Input.imeSetComposition', { text: 'shijie', selectionStart: 6, selectionEnd: 6 });
+      f.proxy.cut({ then: 'refuse' });
+      await p.page.s('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', code: 'KeyE', windowsVirtualKeyCode: 229 });
+      await sleep(300);
+      await p.page.s('Input.insertText', { text: '世界' });
+      assert.equal(await p.value(), text + '世界');
+      await p.enter();
+      await p.wait(async () => assert.equal(await p.notice(), NOT_CONNECTED));
+      assert.equal(await p.value(), text + '世界');
+      f.proxy.accept();
+      await p.ready();
+      await sleep(500);
+      assert.deepEqual([p.received(), await p.value()], ['', text + '世界'], 'nothing sends itself');
+      await p.enter();
+      await p.wait(() => assert.equal(p.received(), text + '世界\r'));
+      assert.equal(await p.value(), '');
+    });
+
+    test(`${device}: a drop of a second moves nothing, resizes nothing and keeps the selected text until the terminal is back`, async t => {
+      const p = await f.open(t, 'short-' + device, { device });
+      f.rig.hookFrom({ ZMX_SESSION: 'cc-short-' + device, ZMX_DIR: f.zmx.dir }, { hook_event_name: 'PermissionRequest', session_id: 'short-' + device });
+      if (device === 'phone') await p.wait(async () => assert.equal(await p.evaluate(`document.querySelectorAll('.terminal-permission-answers.numbered button').length`), 2));
+      await sleep(500);
+      const { x, y } = await p.evaluate(`(({ x, y }) => ({ x, y }))(document.querySelector('.xterm-screen').getBoundingClientRect())`) as { x: number; y: number };
+      if (device === 'desktop') {
+        const mouse = (type: string, dx: number, buttons: number) => p.page.s('Input.dispatchMouseEvent', { type, x: x + dx, y: y + 60, button: 'left', buttons, clickCount: 1 });
+        await mouse('mousePressed', 5, 1);
+        await mouse('mouseMoved', 60, 1);
+        await mouse('mouseReleased', 60, 0);
+      }
+      const selected = `!!document.querySelector('.xterm-selection div')`;
+      assert.equal(await p.evaluate(selected), device === 'desktop');
+      const height = `Math.round(document.querySelector('.xterm').getBoundingClientRect().height)`;
+      const before = await p.evaluate(height);
+      await p.evaluate(`window.heights = new Set(); (function look() { heights.add(${height}); requestAnimationFrame(look); })(); true`);
+      p.frames.length = 0;
+      f.proxy.cut();
+      await sleep(600);
+      assert.deepEqual([await p.evaluate(selected), await p.banner(), p.connections()], [device === 'desktop', false, 1]);
+      await p.wait(() => assert.equal(p.connections(), 2));
+      await p.ready();
+      await sleep(600);
+      assert.deepEqual(await p.evaluate('[...heights]'), [before]);
+      assert.deepEqual(p.frames.filter(f => f.type === 'terminal_resize'), []);
+
+      f.proxy.cut({ then: 'refuse' });
+      await p.wait(async () => assert.equal(await p.banner(), true), 5000);
+      f.proxy.accept();
+    });
+  }
+
+  test('a line sent the moment the page is usable again, before the terminal has reopened, arrives once', async t => {
+    const p = await f.open(t, 'opening');
+    await p.write('early bird');
+    f.directProxy.cut({ then: 'ignore' });   // the terminal waits for it in vain before it opens over the relay
+    f.proxy.cut();
+    // From inside the page, in the same frame in which the keys come back
+    await p.evaluate(`new Promise(done => (function look() {
+      if (!document.querySelector('.terminal-toolbar').disabled && window.gone) {
+        document.querySelector('${BOX}').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        done(true);
+        return;
+      }
+      window.gone ||= document.querySelector('.terminal-toolbar').disabled;
+      requestAnimationFrame(look);
+    })())`);
+    await p.wait(() => assert.equal(p.received(), 'early bird\r'));
+    await sleep(1000);
+    assert.deepEqual([p.received(), await p.value()], ['early bird\r', '']);
+  });
+
+  test('a picture cut off while uploading keeps the words back until it is retried or removed', async t => {
+    const p = await f.open(t, 'upload');
+    const photo = path.join(f.rig.data, 'photo.png');
+    fs.writeFileSync(photo, randomBytes(3 * 1024 * 1024));
+    f.proxy.setRates({ upload: 500 * 1024 });
+    t.after(() => f.proxy.setRates());
+    const card = (status: string) => p.wait(async () => assert.equal(await p.evaluate(`document.querySelector('[role=listitem][data-status]')?.dataset.status`), status), 20_000);
+    await p.pickFile(photo);
+    await sleep(1500);
+    f.proxy.setRates();
+    f.proxy.cut();
+    await card('error');
+    await p.ready();
+    await p.write('look at this');
+    await p.enter();
+    await p.wait(async () => assert.equal(await p.notice(), NOT_UPLOADED));
+    assert.deepEqual([p.received(), await p.value()], ['', 'look at this']);
+
+    await p.page.clickEl('[role=listitem] button', 'Retry');
+    await card('ready');
+    await p.enter();
+    await p.wait(() => assert.match(p.received(), /photo\.png look at this\r$/));
+  });
+
+  test('a document over the full width covers the input box, and an enlarged attachment covers the document beside it', async t => {
+    const p = await f.open(t, 'covered');
+    await p.page.clickEl('button', 'Docs');
+    await p.page.waitForEl('[data-doc-path="plan.md"]');
+    await p.page.clickEl('[data-doc-path="plan.md"]');
+    await p.page.waitForEl('.md-body h1');
+    fs.writeFileSync(path.join(f.rig.data, 'dot.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
+    await p.pickFile(path.join(f.rig.data, 'dot.png'));
+    await p.page.waitForEl('button[aria-label="Preview dot.png"]');
+    await p.page.clickEl('button[aria-label="Preview dot.png"]');
+    await p.page.waitForEl('[role=dialog][aria-label="Preview dot.png"]');
+    const at = (selector: string, owner: string) => p.evaluate(`(() => {
+      const { left, right, top, bottom } = document.querySelector('${selector}').getBoundingClientRect();
+      return [.1, .5, .9].map(part => !!document.elementFromPoint(left + (right - left) * part, (top + bottom) / 2)?.closest('${owner}'));
+    })()`);
+    assert.deepEqual(await at('[data-docs-shell]', '[role=dialog]'), [true, true, true]);
+    await p.page.clickEl('[role=dialog] button', 'Close');
+    await p.write('a draft\nof\nseveral\nlines');
+    await p.page.clickEl('button[title^="Expand to full width"]');
+    await p.page.waitForEl('[data-docs-shell=expanded]');
+    assert.deepEqual(await at(BOX, '[data-docs-shell]'), [true, true, true]);
+  });
+});

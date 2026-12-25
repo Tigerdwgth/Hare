@@ -6,6 +6,7 @@ import { after, before, describe, test, type TestContext } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import { contrast } from '../packages/server/frontend/src/accent/color.ts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { cutOff, letBack } from './helpers/cut-off.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 
@@ -237,10 +238,9 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
     assert.equal(await settled(), from);
 
     await hold();
-    await p.page.s('Network.setBlockedURLs', { urls: ['*/ws*'] });
-    for (const socket of relay.relay.browsers.values()) socket.ws.terminate();
-    await p.page.waitForEl('.mobile-terminal-keys:disabled');
-    assert.equal(await p.page.evaluate(`document.querySelector('${SEND}').disabled`), true);
+    await cutOff(p.page, relay.relay.browsers);
+    await p.page.waitForEl('.mobile-key-scroll-wrap:disabled');
+    assert.equal(await p.page.evaluate(`document.querySelector('${SEND}').disabled`), false, 'it says why nothing is sent');
     await p.touch('touchEnd');
     from = await settled();
     assert.equal(p.typed(), '\x1b[A'.repeat(from));
@@ -251,8 +251,8 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
     await p.press(UP);
     await new Promise(resolve => setTimeout(resolve, 500));
     assert.equal(await p.page.evaluate(`document.querySelectorAll('[data-pressed]').length`), 0);
-    await p.page.s('Network.setBlockedURLs', { urls: [] });
-    await p.page.waitForEl('.mobile-terminal-keys:enabled');
+    await letBack(p.page);
+    await p.page.waitForEl('.mobile-key-scroll-wrap:enabled');
     assert.equal(await settled(), from);
     await p.touch('touchEnd');
     await p.page.close();

@@ -131,7 +131,7 @@ describe('Escape closes only the layer on top', () => {
 
   test('interrupting an agent from the composer leaves the messages drawer open', () => {
     const sent: string[] = [], onClose = vi.fn();
-    render(<>{messages(onClose)}<TerminalComposer draft={{ text: '', attachments: [] }} onSendText={(text: string) => { sent.push(text); return true; }} onBeforeSendLine={() => {}} isBracketedPaste={() => true} /></>);
+    render(<>{messages(onClose)}<TerminalComposer draft={{ text: '', attachments: [], returned: [] }} onSendText={(text: string) => { sent.push(text); return true; }} onBeforeSendLine={() => {}} isBracketedPaste={() => true} /></>);
     press(must([...host.querySelectorAll('textarea')].at(-1), 'composer'));
     expect(sent).toEqual(['\x1b']);
     expect(onClose).not.toHaveBeenCalled();

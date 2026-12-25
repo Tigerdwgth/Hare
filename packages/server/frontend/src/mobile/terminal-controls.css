@@ -16,6 +16,7 @@
   background: var(--dock);
   border-top: 1px solid var(--dock-line);
 }
+fieldset:where(.mobile-terminal-dock *, .mobile-more-panel *) { min-width: 0; margin: 0; border: 0; padding: 0; }
 .mobile-terminal-composer {
   grid-area: composer;
   display: flex;

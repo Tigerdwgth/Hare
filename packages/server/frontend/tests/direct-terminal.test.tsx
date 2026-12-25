@@ -205,6 +205,49 @@ describe('换网络：死连接要尽快认出来', () => {
   });
 });
 
+describe('直连上的一行送到没有', () => {
+  async function connect() {
+    const daemon = fakeDaemon();
+    const session = (await openDirectSession({ relayWs: fakeRelay() as unknown as WebSocket, machineId: 'workbox', sessionId: 'build', urls: [URL_A], pageProtocol: 'http:', createSocket: daemon.createSocket }))!;
+    const seen: string[] = [];
+    return { session, sock: daemon.sockets[0], seen, line: (name: string) => session.send('AAA', outcome => seen.push(`${name} ${outcome}`)) };
+  }
+
+  test('行后面跟一个 ping；只有它的 pong 算数，程序的输出不算', async () => {
+    const { sock, seen, line } = await connect();
+    line('一');
+    line('二');
+    expect(sock.sent.slice(-4).map(m => m.type)).toEqual(['terminal_input', 'ping', 'terminal_input', 'ping']);
+    sock.receive({ type: 'pty_data', data: '' });
+    expect(seen).toEqual([]);
+    sock.receive({ type: 'pong' });
+    expect(seen).toEqual(['一 answered']);
+    sock.receive({ type: 'pong' });
+    expect(seen).toEqual(['一 answered', '二 answered']);
+  });
+
+  test('连接先断了，或者 relay 先收回了订阅：没送到，只说一次', async () => {
+    const cut = await connect();
+    cut.line('断');
+    cut.sock.close();
+    expect(cut.seen).toEqual(['断 lost']);
+    const revoked = await connect();
+    revoked.line('收回');
+    revoked.sock.receive({ type: 'direct_closed', subId: 'sub-1' });
+    revoked.sock.receive({ type: 'pong' });
+    expect(revoked.seen).toEqual(['收回 lost']);
+  });
+
+  test('面板自己退订（relay 重连）时连接还在，照旧等 pong', async () => {
+    const { session, sock, seen, line } = await connect();
+    line('一');
+    session.close();
+    expect(seen).toEqual([]);
+    sock.receive({ type: 'pong' });
+    expect(seen).toEqual(['一 answered']);
+  });
+});
+
 describe('terminal-transport.ts：掉回 relay 之后自己升回直连', () => {
   afterEach(() => { vi.useRealTimers(); });
 

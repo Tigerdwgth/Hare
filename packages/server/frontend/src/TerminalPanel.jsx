@@ -206,10 +206,10 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     uploadAttachment(a);
   };
 
-  // 回车时要发的那一行 = 附件路径 + 框里的字；还有附件在传就先不发
+  // 回车时要发的那一行 = 附件路径 + 框里的字；还有附件在传、有的没传上去，就先不发
   const composeLine = (text) => {
-    const line = composeLineWithAttachments(text, attachments);
-    if (line === null) notifyUpload(t('terminal.attachmentsStillUploading'), true);
+    const line = composeLineWithAttachments(text, draft.attachments);
+    if (line === null) composerRef.current.notify(draft.attachments.some(a => a.status === 'error') ? 'terminal.attachmentsFailed' : 'terminal.attachmentsStillUploading');
     return line;
   };
 
@@ -655,15 +655,18 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
           draft={draft}
-          disabled={!connected}
-          disabledHint={ended ? t('terminal.sessionEnded') : undefined}
+          visible={visible}
+          offline={!connected}
+          ended={ended}
           onSendText={sendText}
+          whenConfirmed={transport.whenConfirmed}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
           onFiles={attachFiles}
           composeLine={composeLine}
           onLineSent={() => setAttachments(() => [])}
-          tray={attachments.length > 0 && (
+          onAttachmentsReturned={back => setAttachments(list => [...back, ...list])}
+          tray={visible && attachments.length > 0 && (   // 放大的预览画在 body 上，面板藏起来时它不会跟着藏
             <ComposerAttachments
               attachments={attachments}
               onRemove={(id) => setAttachments(list => list.filter(a => a.id !== id))}
