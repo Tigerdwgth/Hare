@@ -76,11 +76,11 @@ export default function TerminalToolbar(props: Props) {
     fontFamily: T.fontMono, fontSize: T.fontCaption, border: `1px solid ${T.termBorder}`,
     borderRadius: T.radiusSm, background: T.termPanel, color: T.termText };
   const button = (key: typeof keys[number]) => <button key={key.rank} type="button" title={key.title}
-    style={{ ...keyStyle, cursor: 'pointer' }} onPointerDown={e => e.preventDefault()} onClick={key.run}>{key.label}</button>;
+    style={{ ...keyStyle, cursor: props.disabled ? 'default' : 'pointer' }} onPointerDown={e => e.preventDefault()} onClick={key.run}>{key.label}</button>;
   const overflow = keys.filter(key => key.rank > priority);
   return <fieldset disabled={props.disabled} ref={row} className="terminal-toolbar"
     style={{ position: 'relative', flexShrink: 0, border: 0, minWidth: 0, margin: 0, padding: '4px 8px',
-      display: 'flex', columnGap: 4, alignItems: 'stretch', background: T.termBase }}>
+      display: 'flex', columnGap: 4, alignItems: 'stretch', background: T.termBase, opacity: props.disabled ? 0.45 : 1 }}>
     <div aria-hidden="true" style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden', visibility: 'hidden' }}>
       <div ref={measure} style={{ display: 'flex', width: 'max-content' }}>{keys.map(key =>
         <span key={key.rank} data-group={key.group} data-rank={key.rank} style={keyStyle}>{key.label}</span>)}</div>

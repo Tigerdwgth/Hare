@@ -13,13 +13,13 @@ type Session = HarnessSession & Parameters<typeof effectiveSessionPhase>[0] & {
   stopping?: boolean;
 };
 
-export function TerminalStatus({ session, connected, compact = false }: {
-  session?: Session; connected: boolean; compact?: boolean;
+export function TerminalStatus({ session, connected, ended = false, compact = false }: {
+  session?: Session; connected: boolean; ended?: boolean; compact?: boolean;
 }) {
   const T = useTheme(), t = useT();
   const phase = connected && session ? effectiveSessionPhase(session) : null;
   const label = phase ? sessionLightTitle(phase)
-    : t(connected ? 'dashboard.awaitingSession' : 'pixel.phaseOffline');
+    : t(ended ? 'sessions.tabEnded' : connected ? 'dashboard.awaitingSession' : 'pixel.phaseOffline');
   return <span style={{
     display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap', color: T.textSecondary, fontSize: T.fontCaption,
   }}>
@@ -30,8 +30,8 @@ export function TerminalStatus({ session, connected, compact = false }: {
   </span>;
 }
 
-export function TerminalHeading({ terminal, session, connected, onModel, onStop, onMigrate }: {
-  terminal: Session; session?: Session; connected: boolean;
+export function TerminalHeading({ terminal, session, connected, ended, onModel, onStop, onMigrate }: {
+  terminal: Session; session?: Session; connected: boolean; ended: boolean;
   onModel: (model: string) => void; onStop: () => void; onMigrate?: () => void;
 }) {
   const T = useTheme(), t = useT();
@@ -52,7 +52,7 @@ export function TerminalHeading({ terminal, session, connected, onModel, onStop,
         <strong title={sessionAddress(shown)} style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: T.fontBody }}>
           {getRunningSessionTitle(shown)}
         </strong>
-        <TerminalStatus session={session} connected={connected} />
+        <TerminalStatus session={session} connected={connected} ended={ended} />
       </div>
     <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: T.fontCaption, opacity: connected ? 1 : 0.6 }}>
       {harness?.id === 'claude' && ['Opus', 'Fable'].map(label => <button key={label} type="button" className="model-pill"

@@ -229,6 +229,11 @@ describe('刷新页面', () => {
     await list('one', 'two');
     await list('one');
     expect(heading()).toBe('two');
+    const header = host.querySelector('[data-terminal-heading]');
+    expect(header.textContent).toContain('已结束');
+    expect(header.textContent).not.toContain('正在连接');
+    const keys = host.querySelector('.terminal-toolbar');
+    expect([keys.disabled, keys.style.opacity, keys.querySelector('button').style.cursor]).toEqual([true, '0.45', 'default']);
   });
 
   test('地址里点名了另一个会话：打开那一个', async () => {

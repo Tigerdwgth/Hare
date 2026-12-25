@@ -981,6 +981,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <div {...(tabStrip && activeTerminal && { role: 'tabpanel', 'aria-labelledby': 'session-tab-current' })}
               style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden' }}>
               {activeTerminal && <TerminalHeading terminal={activeTerminal} session={listedSession} connected={wsReady}
+                ended={composerSession(activeTerminal, activeSessions, machineSnapshot, wsReady, reportedMachines).ended}
                 onModel={switchModel} onStop={() => stopSession(activeTerminal.machineId, activeTerminal.sessionId)}
                 onMigrate={migrations.available && (openMigration || canMigrate(listedSession))
                   ? () => setMigrateTarget({ ...active, migrationId: openMigration?.id }) : undefined}
