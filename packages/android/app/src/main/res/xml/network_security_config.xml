@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Relays are often plain http inside a tailnet. The address is always one the user typed. -->
+<!-- Relays are often plain http inside a tailnet. Which plain addresses need the user's agreement is decided in the app
+     (ServerOrigin.readableOnTheWay): a tailnet is a range of addresses, and this file only knows names. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

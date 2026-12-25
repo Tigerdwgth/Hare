@@ -100,7 +100,7 @@ describe('重连横幅', () => {
 describe('断线期间的输入', () => {
   test('⌨ 直连时开发机掉线：按键先暂存并提示，键盘不收起；回来后按原顺序只发一次', async () => {
     await openSession();
-    click(button('直连'));
+    click(host.querySelector('[role=switch]'));
     const ta = host.querySelector('.xterm-helper-textarea');
     await feed([]);
     expect(ta.hasAttribute('readonly')).toBe(false);
@@ -114,7 +114,7 @@ describe('断线期间的输入', () => {
 
   test('⌨ 直连时会话结束：存下的和之后敲的字都不留，同名会话回来也不补发', async () => {
     await openSession();
-    click(button('直连'));
+    click(host.querySelector('[role=switch]'));
     const ta = host.querySelector('.xterm-helper-textarea');
     const type = text => act(() => { for (const key of text) fireKey(ta, 'keydown', { key, keyCode: key.toUpperCase().charCodeAt(0) }); });
     await feed([]);

@@ -199,7 +199,7 @@ final class PageTests: XCTestCase {
     try await app.click(LiveApp.moreKeys)
     try await app.click("document.querySelector('[aria-label^=\"Paste clipboard\"]')")
     try await app.waitForOutput("echo pasted-")
-    try await app.click("document.querySelector('.mobile-terminal-keys [aria-label^=\"Send the text\"]')")
+    try await app.click("document.querySelector('.mobile-terminal-dock [aria-label^=\"Send the text\"]')")
     try await app.waitForOutput("pasted-11")
   }
 

@@ -16,7 +16,10 @@
 | `MobileSheet.jsx` | 底部动作面板 / 输入面板（触屏上替代右键菜单） |
 | `MobileTerminal.jsx` | xterm + 手势 + 上传 + composer + 工具条 |
 | `terminal-touch-select.ts` | 长按选一行，按住接着拖选几行或一行里的一段 |
-| `MobileKeyBar.jsx` | 常用按键工具条 |
+| `MobileKeyBar.jsx` | 输入框里的发送键、下面的一排按键、「更多」里的内容、权限确认的回答 |
+| `terminal-controls.css` | 上面这些的样子和排法：竖屏、横屏、底部安全区 |
+| `key-press.ts` | 手机上每个键共用的事件：不抢焦点、长按不出系统菜单、按下的样子 |
+| `useKeyRepeat.ts` | 方向键：点一下发一次，按住连发 |
 | `MobileUsage.jsx` | 用量整页（懒加载） |
 | `MobileShareSheet.tsx` | 从别的 app 分享进来时挑会话（只在 Hare app 里，懒加载） |
 | `key-sequences.js` | 工具条每个键发给 PTY 的字节（单独成文件，供单测直接断言） |
@@ -39,6 +42,13 @@
 `useDialogFocus` 的自动登记；`MobileShell.jsx` 里的整页用 `LazyPage` 的 `onBack`，或在内容前面放一个 `<BackLayer onBack>`；整页里的二级页用
 `useBackLayer(open, close)`。新加一层时别漏了登记。它不写浏览器历史，浏览器自己的返回键照旧离开页面；`closeTop()` 由 Hare app 发来的 `back` 事件调用。
 
+## 终端下面的按键
+
+- 一排九个键在 360px 宽的屏上要一眼看全，每个至少 38px 宽、44px 高。再加一个键就放不下了：AGY 的 Alt M 因此放在输入框里，和发送键并排。
+- 按钮一格挨一格、一直铺到屏幕底边，看得见的键帽（`.mobile-key-cap`）画在里面，所以键之间没有点不中的缝。
+- 新加的键展开 `KEY_PRESS`（`key-press.ts`），图标用 `../icons`，20px。放进「更多」的用 `PanelKey`，归到一个 `PanelGroup` 里。
+- 两个 app 的真机测试按 `.mobile-terminal-dock`、`.mobile-terminal-keys` 和按钮的英文名字找键，改名要一起改。
+
 ## 在 Hare app 里
 
 `../native/` 是页面与原生 app 之间的桥（约定见 [docs/mobile-apps.md](../../../../../docs/mobile-apps.md) 第 3 节）。首屏只有 `app.ts` 里的一个空位
@@ -59,7 +69,7 @@
 ## 测试
 
 `packages/server/frontend/tests/` 下与手机版相关的：`mobile-entry.test.js`（入口与构建契约）、
-`mobile-terminal.test.jsx`、`mobile-session-list.test.jsx`、`mobile-key-bar.test.jsx`、
+`mobile-terminal.test.jsx`、`mobile-session-list.test.jsx`、`mobile-key-bar.test.jsx`（按键的尺寸、排法和真触摸在仓库根的 `tests/mobile-keys-browser.test.mts`）、
 `native-host.test.ts` / `native-app.test.tsx` / `native-share.test.tsx`（在 app 里，真浏览器那份是仓库根的 `tests/native-bridge-browser.test.mts`），
 以及两端共用模块的 `terminal-composer.test.jsx`、`terminal-io.test.js`、`session-merge.test.js`、
 `app-height.test.js`。服务端路由在仓库根的 `tests/mobile-route.test.js`。

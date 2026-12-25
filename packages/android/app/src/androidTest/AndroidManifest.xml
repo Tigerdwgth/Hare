@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- A VPN has to belong to the app that declares it, so this one runs in the process of the test package. -->
+        <service
+            android:name="hare.android.vpn.SplitVpn"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name="hare.android.vpn.SplitVpn$Switch"
+            android:exported="true" />
+    </application>
+</manifest>

@@ -1,18 +1,108 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="connect_title">连接服务器</string>
-    <string name="connect_address">服务器地址</string>
-    <string name="connect_hint">填你在浏览器里打开 Hare 用的地址，开头要带 http:// 或 https://。</string>
-    <string name="connect_invalid">这不是服务器地址。地址以 http:// 或 https:// 开头，例如 %1$s。</string>
-    <string name="connect_action">连接</string>
-    <string name="page_failed">打不开 %1$s</string>
-    <string name="page_failed_hint">请确认服务器在运行；经 Tailscale 访问时，确认它已打开。</string>
-    <string name="page_retry">重试</string>
-    <string name="page_change">换一个地址</string>
+    <string name="ok">好</string>
+    <string name="cancel">取消</string>
+    <string name="save">保存</string>
+
+    <string name="add_title">添加服务器</string>
+    <string name="add_address">服务器地址</string>
+    <string name="add_hint">填你在浏览器里打开 Hare 用的地址。不写 http:// 或 https:// 时先试 https。</string>
+    <string name="add_action">连接</string>
+    <string name="add_scan">扫二维码</string>
+    <string name="add_invalid">这不是服务器地址。地址的样子如 %1$s。</string>
+    <string name="add_no_address">这个二维码或链接里没有服务器地址。</string>
+    <string name="add_unreachable">没有应答：%1$s</string>
+    <string name="scan_prompt">对准电脑上 Hare 设置里的二维码</string>
+    <string name="camera_not_allowed">Hare 没有相机权限，请在系统设置里给这个 app 打开。</string>
+    <string name="no_camera_app">这台手机上没有相机应用。</string>
+
+    <string name="confirm_title">使用 %1$s？</string>
+    <string name="confirm_action">使用这个地址</string>
+    <string name="origin_moved">服务器让你转到 %1$s。认得这个地址再继续：接下来会在那里登录。</string>
+    <string name="origin_moved_signed_in">服务器让你转到 %1$s。确定这是你的地址再继续：你的登录信息会马上发到那里。</string>
+    <string name="origin_plain">到 %1$s 的连接没有加密，它也不是 Tailscale 地址。同一网络里或途中的人能看到你的密码和终端里的全部内容。</string>
     <string name="certificate_untrusted">这台手机不信任服务器的证书，它可能是自签的。</string>
     <string name="certificate_other_name">服务器的证书是给另一个地址用的。</string>
     <string name="certificate_date">服务器的证书已过期或还没生效。也请核对这台手机的日期。</string>
     <string name="certificate_invalid">服务器的证书无效。</string>
+    <string name="unreachable_hint">请确认服务器在运行。经 Tailscale 访问的话，Tailscale 开着吗？</string>
+
+    <string name="page_failed">打不开 %1$s</string>
+    <string name="page_retry">重试</string>
+    <string name="page_switch">切换服务器</string>
+    <string name="page_crashed">网页反复崩溃</string>
+    <string name="page_crashed_hint">可能是手机内存不够，或 Android System WebView 需要更新。</string>
+    <string name="silent_title">%1$s 不认识这个 app</string>
+    <string name="silent_hint">它可能是较旧的 Hare，也可能不是 Hare。仍然可以用它的网页，但登录信息由网页自己保存，不在手机的安全存储里，app 也不能给你发通知。</string>
+    <string name="silent_continue">仍然使用网页</string>
+
+    <string name="join_title">是同一台服务器吗？</string>
+    <string name="join_claim">这个网页的服务器说，它就是你已经添加过的那台，只是地址不同。这个网页来自：</string>
+    <string name="join_other">已经添加过的那台：</string>
+    <string name="join_hint">合并后，这些地址共用一份登录信息，每个地址都会收到它。确定全部是你的地址再合并。</string>
+    <string name="join_action">合并</string>
+    <string name="join_keep_apart">分开保留</string>
+
+    <string name="servers_title">服务器</string>
+    <string name="server_open">正在使用</string>
+    <string name="server_use_entry">改用 %1$s</string>
+    <string name="server_rename">改名</string>
+    <string name="server_remove">移除</string>
+    <string name="server_remove_title">移除 %1$s？</string>
+    <string name="server_remove_hint">这台手机会忘掉这台服务器和你的登录。会话不受影响，继续运行。</string>
+    <string name="server_remove_hint_page">这台服务器会从列表里去掉。在那里登录过的话，登录信息可能由网页自己保存着，请先在网页里退出登录。会话不受影响，继续运行。</string>
+
+    <string name="pick_title">添加图片或文件</string>
+    <string name="pick_camera">拍照</string>
+    <string name="pick_photos">选照片</string>
+    <string name="pick_files">选文件</string>
+    <string name="nothing_opens_link">手机上没有能打开这个链接的应用。</string>
+
     <string name="webview_outdated">请更新 Android System WebView</string>
     <string name="webview_outdated_hint">Hare 需要 %1$d 或更高版本，这台手机上是 %2$s。请在应用商店更新它，再重新打开 Hare。</string>
+
+    <string name="not_stored">没有存上：Hare 写不进手机的存储，可能是满了。</string>
+    <string name="link_unknown_server">这台手机上没有这个服务器。</string>
+    <string name="share_failed">Hare 读不到你分享的内容。</string>
+    <string name="share_too_large">一次分享得太多了，最多 200 MB。</string>
+
+    <string name="channel_permission">等你确认</string>
+    <string name="channel_ask">等你回答</string>
+    <string name="channel_done">已完成</string>
+    <string name="channel_connection">连接状态</string>
+    <plurals name="notice_sessions">
+        <item quantity="other">%1$d 个会话需要你</item>
+    </plurals>
+    <string name="notice_service">通知已打开</string>
+    <string name="notice_sign_in">请重新登录 %1$s</string>
+    <string name="notice_sign_in_hint">登录已失效，收不到那里的通知。</string>
+    <string name="link_connecting">正在连接</string>
+    <string name="link_connected">已连接</string>
+    <string name="link_waiting">连不上，稍后重试</string>
+    <string name="link_signed_out">没有登录</string>
+    <string name="link_too_old">这台服务器版本太旧，不能发通知</string>
+
+    <string name="notifications_title">通知</string>
+    <string name="notifications_hint">会话在等你、或者做完了，Hare 会提醒你。为此它要在后台一直连着服务器，这段时间 Android 会显示一条常驻通知。要哪几种提醒，在服务器网页的「个人信息」里选。</string>
+    <string name="notifications_unavailable">请先打开这台服务器并登录。已经登录过的话，就是它的 Hare 版本太旧，不能发通知。</string>
+    <string name="notifications_blocked">这台手机不允许 Hare 显示通知。</string>
+    <string name="notifications_open_settings">打开系统通知设置</string>
+    <string name="sounds_hint">声音、振动和锁屏显示在手机的系统设置里，每种提醒分开设。</string>
+    <string name="last_contact">上次联系：%1$s</string>
+    <string name="test_send">发一条试试</string>
+    <string name="test_sent">已发出，现在应该收到了。</string>
+    <string name="test_not_connected">服务器没有连着这台手机，请稍后再试。</string>
+    <string name="test_failed">服务器没有应答，请稍后再试。</string>
+    <string name="background_title">后台运行</string>
+    <string name="battery_unrestricted">省电功能没有限制 Hare。</string>
+    <string name="battery_restricted">为了省电，手机放着不动时 Android 可能断开 Hare 的连接，通知会晚到。</string>
+    <string name="battery_allow">不限制 Hare</string>
+    <string name="vendor_open_app_info">打开应用信息</string>
+    <string name="vendor_xiaomi">小米、红米和 POCO 手机还会自己停掉后台应用。请给 Hare 打开「自启动」，并把它的省电策略设为「无限制」。</string>
+    <string name="vendor_huawei">华为和荣耀手机还会自己停掉后台应用。请在系统设置里搜「应用启动管理」，把 Hare 改成手动管理，并打开那三个开关。</string>
+    <string name="vendor_oppo">OPPO、一加和真我手机还会自己停掉后台应用。请允许 Hare「自启动」和「后台运行」。</string>
+    <string name="vendor_vivo">vivo 和 iQOO 手机还会自己停掉后台应用。请给 Hare 打开「自启动」，并允许它「后台高耗电」。</string>
+    <string name="vendor_samsung">三星手机还会自己让应用休眠。请把 Hare 的电池用量设为「不受限制」，并加进「从不休眠的应用」。</string>
+    <string name="vendor_meizu">魅族手机还会自己停掉后台应用。请允许 Hare 在后台运行。</string>
+    <string name="no_such_settings">这台手机没有这个设置页。</string>
 </resources>

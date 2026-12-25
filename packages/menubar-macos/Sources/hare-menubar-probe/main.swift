@@ -1,6 +1,6 @@
 // hare-menubar-probe：菜单栏应用的核心（登录 → relay 连接 → 灯色状态机 → 归属过滤）原样跑在命令行里，
 // 每次状态变化往 stdout 打一行 JSON。端到端测试（e2e/relay-e2e.test.js）靠它在 laptop-a 上连真 relay。
-// 与应用的差别只有界面：应用把同样的 light / sessions 画成菜单栏图标与下拉菜单。
+// 与应用的差别只有界面：应用把同样的 light / sessions 画成菜单栏图标与下拉菜单，见到 island 这一行时岛会展开或弹一下。
 //
 // 用法：
 //   HARE_PROBE_PASSWORD=… hare-menubar-probe --server http://host:port/ --username alice [--config path.json] [--ping-interval 秒]
@@ -53,6 +53,7 @@ final class Probe {
   var tracker: SessionTracker
   let connection: RelayConnection
   var lastSnapshot = ""
+  var island = IslandState(link: .connecting)
 
   init(config: MenuBarConfig, auth: AuthSession, pingInterval: Double) {
     tracker = SessionTracker(config: config)
@@ -60,14 +61,21 @@ final class Probe {
     connection.onState = { [weak self] s in
       emit(["event": "state", "state": stateName(s)])
       if s == .unauthorized { exit(3) }
-      _ = self
+      self?.island.linkChanged(s == .connected ? .connected : .connecting)
     }
     connection.onMessage = { [weak self] m in self?.handle(m) }
   }
 
   func handle(_ m: RelayMessage) {
+    if case .openPages(let origins) = m { emit(["event": "pages", "origins": origins]) }
     let flash = tracker.apply(m)
     report(flash: flash, force: !flash.isEmpty)
+    for event in island.received(m, sessions: tracker.sessions, now: Date()) {
+      switch event {
+      case .waiting(let key): emit(["event": "island", "kind": "waiting", "key": key])
+      case .finished(let key): emit(["event": "island", "kind": "finished", "key": key])
+      }
+    }
   }
 
   func report(flash: [String], force: Bool) {

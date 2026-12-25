@@ -141,7 +141,7 @@ final class LiveApp {
       box.dispatchEvent(new Event('input', { bubbles: true }));
       return true
       """, ["command": command])
-    try await click("document.querySelector('.mobile-terminal-keys [aria-label^=\"Send the text\"]')")
+    try await click("document.querySelector('.mobile-terminal-dock [aria-label^=\"Send the text\"]')")
   }
 
   func waitForOutput(_ text: String) async throws {

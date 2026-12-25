@@ -1,26 +1,35 @@
 package hare.android
 
+import android.Manifest
+import android.app.NotificationManager
 import android.graphics.Bitmap
-import android.webkit.WebView
-import androidx.test.core.app.ActivityScenario
+import android.os.Build
+import android.os.SystemClock
+import android.service.notification.StatusBarNotification
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityEvent
+import androidx.datastore.dataStoreFile
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
-import androidx.webkit.WebViewCompat
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import org.junit.Assert.assertNotNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
+import java.time.Duration
 import java.util.Base64
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
-private val instrumentation = InstrumentationRegistry.getInstrumentation()
+val instrumentation = InstrumentationRegistry.getInstrumentation()
 
 val device: UiDevice = UiDevice.getInstance(instrumentation)
+
+/** The app under test. The tests run in its process. */
+val app: HareApp get() = instrumentation.targetContext.applicationContext as HareApp
 
 const val TIMEOUT_MS = 30_000L
 
@@ -35,8 +44,43 @@ data class LiveRelay(
     val machineId: String,
     val sessionId: String,
     val previewUrl: String,
+    val redirectOrigin: String,
+    val silentOrigin: String,
+    val entryOrigin: String,
+    val controlUrl: String,
 ) {
+    /** Something the test server can do (`controlUrl` in serve.mts). Returns its answer, JSON or nothing, when it is done. */
+    fun control(command: String): String {
+        val request = Request.Builder().url(controlUrl + command).post(ByteArray(0).toRequestBody()).build()
+        return http.newCall(request).execute().use {
+            check(it.isSuccessful) { "$command: ${it.code}" }
+            it.body.string()
+        }
+    }
+
+    /** Makes a session wait for its user (`permission`, `question`), finish (`done`) or do neither (`idle`). */
+    fun put(session: String, state: String) {
+        control("/session/$session/$state")
+    }
+
+    /** A sign-in of its own, not the app's. */
+    fun login(username: String = this.username, password: String = this.password): Ticket =
+        api("POST", "/api/login", null, """{"username":"$username","password":"$password"}""").let { (code, body) ->
+            check(code == 200) { "login: $code" }
+            lenient.decodeFromString(body)
+        }
+
+    /** The status and body of a request to the relay's API. */
+    fun api(method: String, path: String, ticket: Ticket?, body: String): Pair<Int, String> {
+        val request = Request.Builder().url(origin + path).method(method, body.toRequestBody("application/json".toMediaType()))
+        ticket?.let { request.header("Authorization", "Bearer ${it.token}") }
+        return http.newCall(request.build()).execute().use { it.code to it.body.string() }
+    }
+
     companion object {
+        private val lenient = Json { ignoreUnknownKeys = true }
+        private val http = OkHttpClient.Builder().readTimeout(Duration.ofSeconds(60)).build()
+
         fun fromArguments(): LiveRelay {
             val argument = checkNotNull(InstrumentationRegistry.getArguments().getString("hareE2e")) { "start packages/mobile-e2e/serve.mts and pass its state file" }
             // Some fields are for the iOS tests alone.
@@ -45,101 +89,95 @@ data class LiveRelay(
     }
 }
 
-/** Types the address and connects, as a person does. */
-fun submitAddress(address: String) {
-    val field = device.wait(Until.findObject(By.res("server-address")), TIMEOUT_MS)
-    assertNotNull("the address field", field)
-    field.text = address
-    device.wait(Until.findObject(By.res("connect").enabled(true)), TIMEOUT_MS).click()
-}
-
-fun assertShown(text: String) = assertNotNull(text, device.wait(Until.findObject(By.textStartsWith(text)), TIMEOUT_MS))
-
-/** Saves what is on screen next to the test report. */
+/** Saves what is on screen: next to the test report under Gradle, otherwise where device-tests.sh fetches it. */
 fun screenshot(name: String) {
-    val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+    val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: app.getExternalFilesDir("pictures")?.path
     File(directory, "$name.png").outputStream().use { instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
 
-/** The app with a relay's page open, and the shared page scripts at hand. */
-class LivePage(private val scenario: ActivityScenario<MainActivity>) {
-
-    fun connect(address: String) {
-        submitAddress(address)
-        waitFor("the page of $address") { phase() == ServerPage.Phase.Shown }
+/**
+ * Flicks sideways as a finger does, in a fifth of a second. UiDevice.swipe waits until every touch has been dealt with: on a slow
+ * emulator it creeps along for seconds and stops before it lets go, and Android puts a notification back that is let go like that.
+ */
+fun flick(from: Int, to: Int, y: Int) {
+    val start = SystemClock.uptimeMillis()
+    fun touch(action: Int, part: Int) {
+        val at = start + part * 10L
+        SystemClock.sleep(maxOf(0, at - SystemClock.uptimeMillis()))
+        val event = MotionEvent.obtain(start, at, action, from + (to - from) * part / 20f, y.toFloat(), 0)
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        check(instrumentation.uiAutomation.injectInputEvent(event, false))
+        event.recycle()
     }
+    touch(MotionEvent.ACTION_DOWN, 0)
+    for (part in 1..20) touch(MotionEvent.ACTION_MOVE, part)
+    touch(MotionEvent.ACTION_UP, 20)
+}
 
-    /** Waits until the page is given up and returns the reason. */
-    fun waitForFailure(): String {
-        waitFor("the page to fail") { phase() is ServerPage.Phase.Failed }
-        return (phase() as ServerPage.Phase.Failed).reason
-    }
-
-    fun phase(): ServerPage.Phase? = onActivity { it.page?.phase }
-
-    fun <T> onPage(action: (ServerPage) -> T): T = onActivity { action(checkNotNull(it.page)) }
-
-    private fun <T> onActivity(action: (MainActivity) -> T): T {
-        val result = CompletableFuture<T>()
-        scenario.onActivity { activity -> result.complete(action(activity)) }
-        return result.get(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-    }
-
-    fun addDocumentStartScript(name: String) = onPage { WebViewCompat.addDocumentStartJavaScript(it.webView, script(name), setOf("*")) }
-
-    /** Opens the relay's phone page again the way the app does. */
-    fun reopen() {
-        evaluate("globalThis.hareLeaving = true")
-        onPage { it.load() }
-        waitFor("the page again") { phase() == ServerPage.Phase.Shown && evaluate("!globalThis.hareLeaving && document.readyState === 'complete'") == "true" }
-    }
-
-    fun open(address: String) {
-        evaluate("globalThis.hareLeaving = true")
-        onPage { it.webView.loadUrl(address) }
-        waitFor(address) { evaluate("!globalThis.hareLeaving && document.readyState === 'complete'") == "true" }
-    }
-
-    /** Runs [body] as an async function in the page and returns what it resolves to. */
-    fun run(body: String): JsonElement {
-        evaluate(
-            "globalThis.hareRun = null; (async () => { $body })().then(" +
-                "(value) => { hareRun = JSON.stringify({ value: value ?? null }); }, (error) => { hareRun = JSON.stringify({ error: String(error) }); }); 0",
-        )
-        lateinit var text: String
-        waitFor("the script to finish") {
-            text = evaluate("globalThis.hareRun")
-            text != "null"
+fun waitFor(what: String, condition: () -> Boolean) {
+    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
+    while (!condition()) {
+        if (System.nanoTime() > deadline) {
+            screenshot("timeout-${what.replace(Regex("[^A-Za-z0-9]+"), "-").take(40)}")
+            throw AssertionError("timed out waiting for $what")
         }
-        val outcome = Json.decodeFromString<Outcome>(Json.decodeFromString<String>(text))
-        check(outcome.error == null) { "the page script failed: ${outcome.error}" }
-        return outcome.value
-    }
-
-    @Serializable
-    private data class Outcome(val value: JsonElement = JsonNull, val error: String? = null)
-
-    private fun evaluate(script: String): String {
-        val result = CompletableFuture<String>()
-        onPage { page -> page.webView.evaluate(script, result) }
-        return result.get(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-    }
-
-    private fun WebView.evaluate(script: String, result: CompletableFuture<String>) = evaluateJavascript(script) { result.complete(it) }
-
-    private fun waitFor(what: String, condition: () -> Boolean) {
-        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
-        while (!condition()) {
-            check(System.nanoTime() < deadline) { "timed out waiting for $what; phase ${phase()}" }
-            Thread.sleep(100)
-        }
-    }
-
-    companion object {
-        fun script(name: String): String = instrumentation.context.assets.open("$name.js").use { it.readBytes().decodeToString() }
-
-        fun open(address: String, test: (LivePage) -> Unit) = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            test(LivePage(scenario).apply { connect(address) })
-        }
+        Thread.sleep(100)
     }
 }
+
+/** Runs [action] and waits until the app says [text] in a toast. */
+fun assertToast(text: String, action: () -> Unit) {
+    instrumentation.uiAutomation.executeAndWaitForEvent(
+        action,
+        { event -> event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED && event.text.any { text in it } },
+        TIMEOUT_MS,
+    )
+}
+
+/** As with a full storage, the app can read [store] but not write it. */
+fun withoutRoomFor(store: String, test: () -> Unit) {
+    // DataStore writes a new file next to the old one first. A folder with something in it is in the way there.
+    val inTheWay = File(app.dataStoreFile("$store.json").path + ".tmp")
+    waitFor("a write of $store to end") { File(inTheWay, "x").mkdirs() }
+    try {
+        test()
+    } finally {
+        inTheWay.deleteRecursively()
+    }
+}
+
+/** What the app keeps lasts from one test to the next. */
+fun forgetServers() {
+    runBlocking {
+        val ids = app.servers.current().servers.map { it.id }
+        app.tickets.forget(ids)
+        ids.forEach { app.servers.remove(it) }
+        app.shares.unfinished().forEach { app.shares.finish(it.id) }
+    }
+    // Without a server to watch the notification service ends by itself.
+    waitFor("the end of the notification service") { app.links.value.isEmpty() && notices().none { it.id == Notices.ID_SERVICE } }
+    app.getSystemService(NotificationManager::class.java).cancelAll()
+}
+
+/** This app's notifications that are up, as the system knows them. */
+fun notices(): List<StatusBarNotification> = app.getSystemService(NotificationManager::class.java).activeNotifications.toList()
+
+fun notice(session: SessionRef, kind: PendingKind): StatusBarNotification? =
+    notices().find { it.id == Notices.ID_SESSION && it.tag.endsWith(" ${PendingItem.key(session, kind)}") }
+
+fun waitForNotice(session: SessionRef, kind: PendingKind): StatusBarNotification {
+    waitFor("the notification ${session.sessionId} ${kind.wire}") { notice(session, kind) != null }
+    return checkNotNull(notice(session, kind))
+}
+
+fun allowNotifications() {
+    if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+}
+
+fun waitForLink(server: Server, state: LinkState) = waitFor("the notification connection to be $state") { app.links.value[server.id]?.state == state }
+
+fun record(server: Server): AlertRecord? = runBlocking { app.alerts.read(server.id) }
+
+fun savedServers(): List<Server> = runBlocking { app.servers.current().servers }
+
+fun savedTicket(server: Server): Ticket? = runBlocking { app.tickets.read(server.id) }

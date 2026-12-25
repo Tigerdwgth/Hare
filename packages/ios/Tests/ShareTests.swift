@@ -87,7 +87,7 @@ final class ShareTests: XCTestCase {
     try await Task.sleep(for: .seconds(2))
     let text: String = try await app.run("return document.body.innerText")
     XCTAssertFalse(text.contains("typed-5"), text)
-    try await app.click("document.querySelector('.mobile-terminal-keys [aria-label^=\"Send the text\"]')")
+    try await app.click("document.querySelector('.mobile-terminal-dock [aria-label^=\"Send the text\"]')")
     try await app.waitForOutput("typed-5")
   }
 

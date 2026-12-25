@@ -48,7 +48,7 @@ test('360px mobile permission shortcuts deliver exactly one byte to zmx and clos
     await t.waitFor(async () => assert.deepEqual(await page.evaluate(labels), choices), { timeout: 15000 });
     assert.equal(await page.evaluate(`(() => {
       const strip = [...document.querySelectorAll('.mobile-key-scroll')].find(el => el.clientWidth);
-      return strip.scrollLeft === 0 && strip.children[5].getBoundingClientRect().right <= strip.getBoundingClientRect().right;
+      return strip.scrollLeft === 0 && strip.lastElementChild.getBoundingClientRect().right <= strip.getBoundingClientRect().right;
     })()`), true);
     let received = '';
     for (const label of choices) {

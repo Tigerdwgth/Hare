@@ -1,0 +1,43 @@
+package hare.android
+
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.time.Duration
+
+/** Finds out which address answers and where it leads, before a page is opened there. Sends nothing but the request. */
+class RelayProbe {
+    sealed interface Outcome {
+        /** [origin] is where the redirects ended. */
+        data class Found(val origin: ServerOrigin) : Outcome
+
+        data class Unreachable(val reason: String) : Outcome
+
+        data class BadCertificate(val problem: CertificateProblem) : Outcome
+    }
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(Duration.ofSeconds(10))
+        .callTimeout(Duration.ofSeconds(20))
+        .build()
+
+    /** Tries [candidates] in order. A server with a bad certificate ends the search: plain http must not follow by itself. */
+    suspend fun find(candidates: List<ServerOrigin>): Outcome {
+        var outcome: Outcome = Outcome.Unreachable("")
+        for (candidate in candidates) {
+            outcome = ask(candidate)
+            if (outcome !is Outcome.Unreachable) break
+        }
+        return outcome
+    }
+
+    private suspend fun ask(origin: ServerOrigin): Outcome = try {
+        // The relay sends only requests that want a page on to its https address.
+        client.newCall(Request.Builder().url(origin.page).header("Accept", "text/html").build()).answer {
+            val end = ServerOrigin.of(it.request.url)
+            if (it.isSuccessful && end != null) Outcome.Found(end) else Outcome.Unreachable("HTTP ${it.code}")
+        }
+    } catch (error: IOException) {
+        CertificateProblem.of(error)?.let(Outcome::BadCertificate) ?: Outcome.Unreachable(error.message ?: error.javaClass.simpleName)
+    }
+}

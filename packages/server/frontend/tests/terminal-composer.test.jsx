@@ -154,6 +154,16 @@ describe('composer skill menu', () => {
     expect(sent).toEqual(['/会话', '\r']);
   });
 
+  test('picking a row while the IME is composing ends the composition: the next Enter sends', () => {
+    const { input } = render({ skillContext: agent });
+    composition(input, 'compositionstart');
+    type(input, '/whoami');
+    act(() => host.querySelector('[role=option]').click());
+    expect(input.value).toContain('hare_whoami');
+    key(input, 'Enter');
+    expect([sent.at(-1), input.value]).toEqual(['\r', '']);
+  });
+
   test('agent rows preserve namespaced slash commands and distinguish a native skill with the same name', () => {
     const skills = [
       { name: 'review', description: 'Review changes' },
@@ -300,6 +310,43 @@ describe('中文输入法（Android 的回车竞态）', () => {
     composition(input, 'compositionend', '中文');
     expect(sent).toEqual([]);
     expect(input.value).toBe('中文');
+  });
+
+  // 脚本改框里的字会让浏览器直接结束组合，不给 compositionend（真 Chrome 里的样子见 tests/mobile-keys-browser.test.mts）
+  const writes = {
+    '点发送键': ref => ref.current.sendLine(),
+    '点 Alt M': ref => ref.current.sendNow(),
+    '点换行键': ref => ref.current.insertNewline(),
+    '分享来的文字': ref => ref.current.insertText('链接'),
+  };
+  for (const [name, write] of Object.entries(writes)) test(`组合中${name}：组合到此为止，下一次回车照常发`, () => {
+    const { input, ref } = render();
+    composition(input, 'compositionstart');
+    input.value = '你好';
+    key(input, 'Enter', { isComposing: true });
+    act(() => write(ref));
+    sent.length = 0;
+    key(input, 'Enter');
+    expect([sent.at(-1), input.value]).toEqual(['\r', '']);
+
+    composition(input, 'compositionstart');
+    input.value = '再';
+    composition(input, 'compositionend', '再');
+    expect(input.value).toBe('再');
+  });
+
+  test('断线时点发送：字没发出去，组合还在，扣住的回车等它上屏', () => {
+    let connected = false;
+    const { input, ref } = render({ onSendText: text => connected && sent.push(text) });
+    composition(input, 'compositionstart');
+    input.value = '你好';
+    act(() => { ref.current.sendLine(); });
+    expect(input.value).toBe('你好');
+    connected = true;
+    key(input, 'Enter', { isComposing: true });
+    expect(sent).toEqual([]);
+    composition(input, 'compositionend', '你好');
+    expect(sent).toEqual(['你好', '\r']);
   });
 });
 

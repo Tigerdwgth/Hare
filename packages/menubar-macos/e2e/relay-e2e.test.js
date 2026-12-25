@@ -209,6 +209,65 @@ test('连接无声断掉：ping 等不到回应就判断线并重连，不会一
   await probe.waitFor((e) => e.event === 'state' && e.state === 'connected', '重连成功', { from: m });
 });
 
+test('岛只在刚发生时展开或弹一下：启动、重连、开发机掉线又回来都不算', { timeout: 60_000 }, async (t) => {
+  const waiting = [S('deploy', '/home/sam/deploy', { phase: 'waiting' })];
+  let gpu = await machine('gpu-e2e', [S('deploy', '/home/sam/deploy')]);
+  const hook = (hookEvent, hookState) => gpu.hook({ hookEvent, hookState, sessionId: 'deploy', tmuxSession: 'deploy', timestamp: Date.now() });
+  const probe = new Probe();
+  t.after(() => { if (probe.exited === null) probe.proc.kill(); gpu.close(); });
+  const island = (from) => probe.events.slice(from).filter((e) => e.event === 'island').map((e) => `${e.kind} ${e.key}`);
+  await probe.waitLight('idle', '连上', (e) => e.sessions.length === 1);
+
+  let m = probe.mark();
+  hook('UserPromptSubmit', 'running');
+  await probe.waitLight('working', '开工', () => true, { from: m });
+  gpu.push(waiting);
+  hook('PermissionRequest', 'done');
+  await probe.waitFor((e) => e.event === 'island', '等你确认', { from: m });
+  await sleep(300);
+  assert.deepEqual(island(0), ['waiting gpu-e2e::deploy'], '启动时的列表不算，等你确认只算一次');
+
+  m = probe.mark();
+  probe.send('reconnect');
+  await probe.waitFor((e) => e.event === 'state' && e.state === 'connected', '重连成功', { from: m });
+  await sleep(500);
+  gpu.close();
+  await probe.waitFor((e) => e.event === 'light' && e.sessions.length === 0, '开发机掉线', { from: m });
+  gpu = await machine('gpu-e2e', waiting);
+  await probe.waitLight('permission', '开发机回来', () => true, { from: probe.mark() - 1 });
+  await sleep(500);
+  assert.deepEqual(island(m), [], '重连和开发机回来都不算');
+
+  m = probe.mark();
+  hook('UserPromptSubmit', 'running');
+  gpu.push([S('deploy', '/home/sam/deploy', { isRunning: true, phase: 'running' })]);
+  await probe.waitLight('working', '接着干', () => true, { from: m });
+  hook('Stop', 'done');
+  await probe.waitFor((e) => e.event === 'island', '做完', { from: m });
+  assert.deepEqual(island(m), ['finished gpu-e2e::deploy']);
+});
+
+test('菜单栏收到我开着的页面在哪些网址上：页面开、关后更新，菜单栏自己不算', { timeout: 60_000 }, async (t) => {
+  const { body: { token } } = await request('POST', '/api/login', { body: { username: 'admin', password: ADMIN_PASS } });
+  const page = async (origin) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${encodeURIComponent(token)}`, { origin });
+    sockets.push(ws);
+    await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+    return ws;
+  };
+  await page('https://workbox.example.ts.net:3443');
+  const probe = new Probe();
+  t.after(() => { if (probe.exited === null) probe.proc.kill(); });
+  const pages = (origins) => probe.waitFor((e) => e.event === 'pages' && e.origins.join() === origins.join(), `页面 ${origins}`, { from: probe.mark() });
+  await pages(['https://workbox.example.ts.net:3443']);
+  const opened = pages(['http://100.64.0.10:3000', 'https://workbox.example.ts.net:3443']);
+  const second = await page('http://100.64.0.10:3000');
+  await opened;
+  const closed = pages(['https://workbox.example.ts.net:3443']);
+  second.close();
+  await closed;
+});
+
 test('菜单栏核心连真 relay：灯色、排除规则、做完未看、换机、断线重连、票失效', { timeout: 120_000 }, async () => {
   const mini = await machine('workbox', [
     S('mine', '/Users/kai/Hare'),

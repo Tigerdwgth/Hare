@@ -24,6 +24,7 @@ const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 const { LocalDocs } = require('./local-docs.mts');
 const { loadConfig } = require('../../lib/config');
 const { httpsOrigin } = require('../../lib/https-entry.mts');
+const { OpenPages, pageOrigin } = require('./open-pages.mts');
 const sitePreview = require('./site-preview.mts');
 const { DirectTerminals, DIRECT_FEATURE, RELAY_FEED_CAPABILITY } = require('./direct-terminal.mts');
 const { SessionListSender, applySessionDelta, SESSION_DELTA_CAPABILITY } = require('../../lib/session-delta.mts');
@@ -363,6 +364,7 @@ class RelayServer {
     // watching = Map<"machineId:sessionId", {cols,rows}|null>：这条连接正在看哪些会话、
     //   各自声明的终端尺寸（null = 还没报过尺寸，不参与尺寸协商）
     this.browsers = new Map();
+    this.openPages = new OpenPages(() => this.browsers.values(), (browser, msg) => this._sendTo(browser, msg));
     this._browserId = 0;
     this._pingTimers = new Map();    // ws → { pingInterval, pongTimeout, pingAt, bytesRead }
     this._sessionSizes = new Map();  // "machineId:sessionId" → 已下发给开发机的权威尺寸
@@ -1360,10 +1362,10 @@ class RelayServer {
     return this.publicHttpsOrigin ? [this.publicHttpsOrigin] : [];
   }
 
-  _addBrowser(ws, user, ownOnly = false, capabilities = []) {
+  _addBrowser(ws, user, ownOnly = false, capabilities = [], origin = undefined) {
     const browserId = ++this._browserId;
     const browser = {
-      ws, user, ownOnly: !!ownOnly, capabilities, watching: new Map(), pendingOpens: new Map(),
+      ws, user, ownOnly: !!ownOnly, capabilities, pageOrigin: pageOrigin(origin), watching: new Map(), pendingOpens: new Map(),
       sessionSenders: capabilities.includes(SESSION_DELTA_CAPABILITY) ? new Map() : null,
     };
     this.browsers.set(browserId, browser);
@@ -1375,6 +1377,7 @@ class RelayServer {
     if (this.feishu) features.push('feishu-doc-sync/1');
     this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin,
       serverId: notifyStore.serverId(), entries: this._entries(user) });
+    this.openPages.connected(browser);
     if (user.role === 'admin' && this._statusWriteError) this._sendTo(browser, this._statusWriteError);
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
     // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
@@ -1411,6 +1414,7 @@ class RelayServer {
     const browser = this.browsers.get(browserId);
     if (!browser) return;
     this.browsers.delete(browserId);
+    this.openPages.disconnected(browser);
     this.shows.disconnect(browser);
     for (const machine of this.machines.values()) {
       for (const [path, [inFlight, ...queued]] of machine.fileReads) {
@@ -2240,7 +2244,7 @@ class RelayServer {
       const browserId = this._addBrowser(ws, {
         username: payload.username,
         role: payload.role || 'user',   // 存量 JWT（24h 有效期）里没有 role
-      }, url.searchParams.get('ownOnly') === '1', url.searchParams.getAll('capability'));
+      }, url.searchParams.get('ownOnly') === '1', url.searchParams.getAll('capability'), req.headers.origin);
       this._startHeartbeat(ws, `browser(#${browserId})`);
       ws.on('message', (data) => this._safely(`browser(#${browserId})`, () => this.handleBrowserMessage(browserId, data.toString(), data.length)));
       ws.on('close', () => {
