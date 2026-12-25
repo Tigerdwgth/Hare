@@ -7,9 +7,11 @@ import { Icon, type IconName } from './icons';
 // 视图切换：文档（开关：在终端旁边并排打开项目文档）+ 终端 / 像素 / 用量 / 看板 / 预览（互斥的主视图）。
 //
 // 三种摆法，同一份按钮定义：
-//   sidebar —— 侧栏顶部，换行排开（桌面默认；原来在顶栏右侧，2026-11-29 用户要求挪到左边）
+//   sidebar —— 侧栏顶部，只有名字，中文正好一行，放不下才换行；侧栏很窄时只有图标（sidebar.css）
 //   rail    —— 侧栏折叠成窄条时，竖排：图标在上、名字在下（RailButton）
 //   bar     —— 窄窗口：侧栏是收起的抽屉，切视图不该先点开抽屉，所以留在顶栏那一排里
+//
+// 框和底色只表示「正在看哪一页」。文档不是主视图：面板开着时只把字染成强调色。
 //
 // 主视图的 key 由调用方定（Dashboard 的 viewMode），这里只要求 views 里的 key、viewMode、onSelect 是同一种。
 export type ViewSwitcherLayout = 'sidebar' | 'rail' | 'bar';
@@ -48,7 +50,7 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
 
   const base: CSSProperties = {
     borderRadius: T.radiusSm,
-    padding: '4px 6px',
+    padding: bar ? '4px 6px' : '4px 5px',
     fontSize: T.fontCaption,
     fontWeight: 500, fontFamily: T.fontSans,
     whiteSpace: 'nowrap', flexShrink: 0,
@@ -62,7 +64,7 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
   if (rail) {
     return (
       <div role="group" aria-label={t('dashboard.viewSwitch')} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-        <RailButton icon="book" name={t('dashboard.docs')} active={docs.shown} disabled={!docs.enabled} title={docsTitle} aria-pressed={docs.shown} onClick={docs.onToggle} />
+        <RailButton icon="book" name={t('dashboard.docs')} accent={docs.shown} disabled={!docs.enabled} title={docsTitle} aria-pressed={docs.shown} onClick={docs.onToggle} />
         {views.map(({ key, icon, name, railName }) => (
           <RailButton key={key} icon={icon} name={railName || name} title={name} aria-label={name} active={viewMode === key} aria-pressed={viewMode === key} onClick={() => onSelect(key)} />
         ))}
@@ -77,7 +79,7 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
     <div
       className="view-switcher" role="group" aria-label={t('dashboard.viewSwitch')}
       style={{
-        display: 'flex', gap: bar ? '2px' : '4px',
+        display: 'flex', gap: '2px',
         flexDirection: 'row',
         alignItems: 'center',
         flexWrap: layout === 'sidebar' ? 'wrap' : 'nowrap',
@@ -90,8 +92,8 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
         title={docsTitle}
         style={{
           ...base,
-          background: docs.shown ? T.accentDim : 'none',
-          border: `1px solid ${docs.shown ? T.borderAccent : 'transparent'}`,
+          background: 'none',
+          border: '1px solid transparent',
           color: docs.shown ? T.accent : T.textMuted,
           cursor: docs.enabled ? 'pointer' : 'not-allowed',
           opacity: docs.enabled ? 1 : 0.45,

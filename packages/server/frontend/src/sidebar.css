@@ -41,9 +41,9 @@
   min-inline-size: var(--hare-control-size,28px);
   min-block-size: var(--hare-control-size,28px);
 }
+.workspace-sidebar:not(.sidebar-compact) .view-pill svg { display: none !important; }
 .sidebar-compact .view-switcher {
   flex-wrap: nowrap !important;
-  gap: 2px !important;
 }
 .sidebar-compact .view-pill {
   flex: 1 1 0 !important;

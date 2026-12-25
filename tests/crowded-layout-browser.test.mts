@@ -292,6 +292,10 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
       assert.deepEqual(rows.filter(row => row.name < 100 && row.cut), [], label);
       assert.deepEqual(rows.filter(row => row.wait !== undefined && (row.wait < 45 || language === 'zh-CN' && row.wait < row.waitText!)), [], `${label}: what it waits for`);
       assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.sess-mark')].map(e => [e.textContent, e.scrollWidth > e.clientWidth])`), [['laptop-a', false]], `${label}: the machine of the second session of that name`);
+      const views = await page.evaluate(`(() => { const all = [...document.querySelectorAll('.view-switcher .view-pill')]; return {
+        height: document.querySelector('.view-switcher').offsetHeight, icons: all.filter(e => e.querySelector('svg').getClientRects().length).length, names: all.filter(e => e.querySelector('span').getClientRects().length).length }; })()`);
+      if (width === '196') assert.deepEqual(views, { height: 28, icons: 5, names: 0 }, label);
+      else assert.deepEqual(views, { height: language === 'en' ? 58 : 28, icons: 0, names: 5 }, label);
       if (width === '240') {
         assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.unfiled-list .sess-git-repo')].map(e => [e.textContent, e.scrollWidth > e.clientWidth])`), [['shop', false], ['shop', false]], label);
         assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.unfiled-list .sess-git-worktree-name')].map(e => [e.textContent, e.scrollWidth > e.clientWidth])`), [['cart', false], ['coupons', false]], label);
