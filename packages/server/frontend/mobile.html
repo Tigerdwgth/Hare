@@ -79,6 +79,10 @@
       /* 别处来的问题不许占掉大半屏；开着软键盘写回答时才用足上面的高度。点「发送」或选项时焦点到了按钮上，也还算在写，不然它会从手指下面挪走 */
       [data-question-dock] { max-height: 42%; }
       [data-keyboard] [data-question-dock]:has(:focus) { max-height: none; }
+      /* 「需要你」里的一行：等什么先让给名字，名字还放不下才省略；重名时后面那几个字留着 */
+      .sess-mark { flex: none; max-width: max(45%, min(5em, 100% - 3em)); margin-left: 5px; overflow: hidden; text-overflow: ellipsis; color: var(--hare-muted); font-weight: 400; }
+      .mobile-sess-badges { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+      .mobile-sess-waits { flex: 0 1000000 auto; min-width: 4.5em; margin-left: 8px; text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .mobile-landscape-heading { display: none; }
       @media (orientation: landscape) and (max-height: 550px) {
         .mobile-header[data-terminal=true] .mobile-landscape-heading {

@@ -37,7 +37,7 @@ import { sessionLightTitle } from '../session-light';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { FolderStatus } from '../FolderStatus';
 import {
-  getRunningSessionDetail, getRunningSessionCommand, compareSessionActivity, distinctSessionTitles,
+  getRunningSessionDetail, getRunningSessionTitle, getRunningSessionCommand, compareSessionActivity, distinctSessionTitles, sameNameMarks,
 } from '../session-list-utils';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
@@ -50,9 +50,9 @@ const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
 // 手机版显示全部开发机的会话；新建时在共享表单选择机器，文件夹用菜单操作。
 
 const ROW_MIN_HEIGHT = 56;   // 手指点得准的行高
-// 会话多时只排版、绘制屏幕附近的行；滚出屏幕的行按记住的高度占位（没量过时按 64px），滚动条不跳。
+// 会话多时只排版、绘制屏幕附近的行（contentVisibility）；滚出屏幕的行按记住的高度占位，没量过时按写在那里的高度，滚动条不跳。
+// 那个高度不含内边距和边框：加上它们正好是一行的 48px，和写两行时的 70px
 // 写成行内样式：手机入口没有自己的样式表，为两条规则多一次请求不划算
-const ROW_CONTAINMENT = { contentVisibility: 'auto', containIntrinsicBlockSize: 'auto 64px' };
 const INDENT_PX = 14;        // 每层缩进。手机屏窄，比桌面版小一档，免得深层会话只剩一条缝
 
 const FolderRow = memo(function FolderRow({ node, total, permission, question, done, working, idle, waiting, depth, collapsed, onToggle, onOpen, onMenu, onLaunch, T }) {
@@ -103,80 +103,77 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
   );
 });
 
+const ROW_BUTTON = {
+  minWidth: 44, minHeight: 44, flexShrink: 0, background: 'none', border: 'none',
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+};
+
 // machineLabel：置顶组、项目文件夹里的行要标出会话在哪台开发机上（里面混着几台机器的会话）
-// migrationBadge：迁移状态（只读，手机上不发起迁移）
-const SessionRow = memo(function SessionRow({ session, name, row, machineId, machineLabel, depth, inFolder = false, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
+// needsYou：「需要你」里的行只占一行，和桌面一样：灯、名字、有才出现的标记，再是等什么或者多久以前。其余在悬停提示和 ⋯ 里
+// mark：needsYou 的行与别的会话重名时跟在名字后面的灰字（sameNameMarks）。migrationBadge：迁移状态（只读，手机上不发起迁移）
+const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou, machineId, machineLabel, depth, inFolder = false, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
   const t = useT();
   const phase = effectiveSessionPhase(session);
   const detail = getRunningSessionDetail(session);
+  const fullName = mark ? `${name} · ${mark}` : name;
+  const age = <span style={{ flexShrink: 0, marginLeft: 8, color: T.textMuted, fontSize: 12 }}><SessionAge mtime={session.mtime} /></span>;
+  const stopping = session.stopping && <span className="sess-stopping" role="status" style={{ flexShrink: 0, color: T.danger, fontSize: 12 }}>{t('sessions.stopping')}</span>;
+  const badges = <>
+    {session.sharedBy && <span style={{ color: T.accent }}>{t('sessions.sharedBadge')}</span>}
+    <ShowBadge session={session} />
+    <SessionMessageBadge badge={msgBadge} size="md" onOpen={() => onViewMessages(machineId, session.sessionId)} />
+    <MigrationBadge badge={migrationBadge} size="md" />
+    {session.autoSpawned && <span style={{ color: T.accent }}>{t('tasks.autoWorker')}</span>}
+  </>;
+  const waits = phase === 'permission' || phase === 'question';
   return (
     <div className="mobile-session-row" data-row={row}
       onClick={() => onOpen(machineId, session.sessionId, getRunningSessionCommand(session), session.cwd)}
       style={{
-        display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center',
-        minHeight: ROW_MIN_HEIGHT, padding: `3px 4px 7px ${12 + depth * INDENT_PX}px`,
+        minHeight: needsYou ? 48 : ROW_MIN_HEIGHT, padding: `${needsYou ? '1px 4px 2px' : '3px 4px 7px'} ${12 + depth * INDENT_PX}px`,
         borderBottom: `1px solid ${T.border}`,
         background: isActive ? T.accentDim : (isOpen ? T.bgCard : 'transparent'),
         borderLeft: `3px solid ${isActive ? T.accent : 'transparent'}`,
-        ...ROW_CONTAINMENT,
+        contentVisibility: 'auto', containIntrinsicBlockSize: `auto ${needsYou ? 44 : 59}px`,
       }}>
-      <button type="button" aria-label={name} title={name} style={{
-        display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, minHeight: 44, border: 0, padding: 0,
-        textAlign: 'left', background: 'none', color: T.textPrimary, font: 'inherit', fontWeight: 600,
-      }}>
-        <SessionLight phase={phase} />
-        <span className="sess-name" style={{ minWidth: 0 }}><SessionName name={name} /></span>
-        {session.folderPinned && inFolder && (
-          <span role="img" title={t('sessions.pinnedInFolder')} aria-label={t('sessions.pinnedInFolder')} data-folder-pinned
-            style={{ color: T.textMuted, flexShrink: 0, display: 'inline-flex' }}><Icon name="pin" size={12} /></span>
+      <div style={{ display: 'flex', alignItems: 'center' }}>
+        <button type="button" aria-label={fullName} aria-current={isActive || undefined} title={`${fullName}\n${detail}`} style={{
+          flex: needsYou ? '1 1 auto' : 1, display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, minHeight: 44, border: 0, padding: 0,
+          textAlign: 'left', background: 'none', color: T.textPrimary, font: 'inherit', fontWeight: 600,
+        }}>
+          <SessionLight phase={phase} />
+          <span className="sess-name" style={{ minWidth: 0 }}><SessionName name={name} mark={mark} /></span>
+          {session.folderPinned && inFolder && (
+            <span role="img" title={t('sessions.pinnedInFolder')} aria-label={t('sessions.pinnedInFolder')} data-folder-pinned
+              style={{ color: T.textMuted, flexShrink: 0, display: 'inline-flex' }}><Icon name="pin" size={12} /></span>
+          )}
+        </button>
+        {needsYou && <span className="mobile-sess-badges">{badges}</span>}
+        {needsYou && stopping || (needsYou && waits ? <span className="mobile-sess-waits" style={{ color: T.danger, fontSize: 12 }}>{sessionLightTitle(phase)}</span> : age)}
+        {isOpen && (
+          <button type="button" title={t('mobile.closeTabKeepProcess')} aria-label={t('mobile.closeTab')}
+            onClick={(e) => { e.stopPropagation(); onCloseTab(machineId, session.sessionId); }}
+            style={{ ...ROW_BUTTON, color: T.textMuted }}><Icon name="close" size={17} /></button>
         )}
-      </button>
-      <div style={{ display: 'flex' }}>
-      {isOpen && (
-        <button
-          type="button"
-          title={t('mobile.closeTabKeepProcess')}
-          aria-label={t('mobile.closeTab')}
-          onClick={(e) => { e.stopPropagation(); onCloseTab(machineId, session.sessionId); }}
-          style={{
-            minWidth: 44, minHeight: 44, flexShrink: 0,
-            background: 'none', border: 'none', color: T.textMuted,
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-          }}
-        ><Icon name="close" size={17} /></button>
-      )}
-      {/* 「停止会话」挪进了这个面板：它会杀掉里面跑的进程，不该在手指常扫过的行尾
-          放一个一碰就中的按钮。「移动到文件夹」也在这里。 */}
-      <button
-        type="button"
-        aria-label={t('mobile.sessionActionsAria')}
-        onClick={(e) => { e.stopPropagation(); onMenu(session); }}
-        style={{
-          minWidth: 44, minHeight: 44, flexShrink: 0,
-          background: 'none', border: 'none', color: T.textMuted,
-          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        }}
-      ><Icon name="more" size={20} /></button>
+        {/* 「停止会话」挪进了这个面板：它会杀掉里面跑的进程，不该在手指常扫过的行尾
+            放一个一碰就中的按钮。「移动到文件夹」也在这里。 */}
+        <button type="button" aria-label={t('mobile.sessionActionsAria')}
+          onClick={(e) => { e.stopPropagation(); onMenu(session); }}
+          style={{ ...ROW_BUTTON, color: T.textMuted }}><Icon name="more" size={20} /></button>
       </div>
-      <div className="mobile-sess-meta" style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center',
+      {!needsYou && <div className="mobile-sess-meta" style={{ display: 'flex', alignItems: 'center',
         gap: '3px 8px', flexWrap: 'wrap', minWidth: 0, fontSize: 12, color: T.textSecondary }}>
-        {session.stopping && <span className="sess-stopping" role="status" style={{ color: T.danger }}>{t('sessions.stopping')}</span>}
+        {stopping}
         {phase !== 'idle' && <span>{sessionLightTitle(phase)}</span>}
-        {isOpen && <span style={{ color: isActive ? T.accent : T.textSecondary }}>{t(isActive ? 'sessions.selected' : 'sessions.opened')}</span>}
-        {session.sharedBy && <span style={{ color: T.accent }}>{t('sessions.sharedBadge')}</span>}
-        <ShowBadge session={session} />
-        <SessionMessageBadge badge={msgBadge} size="md" onOpen={() => onViewMessages(machineId, session.sessionId)} />
-        <MigrationBadge badge={migrationBadge} size="md" />
+        {badges}
         {machineLabel && <span title={t('mobile.machineTitle', { machineId })}>{machineLabel}</span>}
         <SessionHarnessBadge session={session} />
-        {session.autoSpawned && <span style={{ color: T.accent }}>{t('tasks.autoWorker')}</span>}
-        <SessionGitChip session={session} size="md" />
-        <span title={detail} dir="rtl" style={{ flex: '1 1 8ch', minWidth: 0, textAlign: 'left', color: T.textMuted,
+        {/* 有仓库就不写路径：仓库名和分支更认得出来，路径在悬停提示和 ⋯ 里 */}
+        {session.git ? <SessionGitChip session={session} size="md" /> : <span title={detail} dir="rtl" style={{ flex: '1 1 8ch', minWidth: 0, textAlign: 'left', color: T.textMuted,
           fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           <bdi>{detail}</bdi>
-        </span>
-        <span style={{ color: T.textMuted }}><SessionAge mtime={session.mtime} /></span>
-      </div>
+        </span>}
+      </div>}
     </div>
   );
 });
@@ -236,6 +233,7 @@ export default function MobileSessionList({
   const [panel, setPanel] = useState(null);
   const allSessions = useMemo(() => [...pinnedSessions, ...folderSessions, ...sessions], [sessions, pinnedSessions, folderSessions]);
   const names = useMemo(() => distinctSessionTitles(allSessions), [allSessions]);
+  const marks = useMemo(() => sameNameMarks(allSessions), [allSessions]);
   const [query, setQuery] = useState(() => place.load().query);
   const searching = Boolean(query.trim());
   const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection(returnTo);
@@ -350,7 +348,9 @@ export default function MobileSessionList({
         key={key}
         session={s}
         row={needsYou ? `! ${key}` : key}
-        name={names.get(key)}
+        needsYou={needsYou}
+        name={needsYou ? getRunningSessionTitle(s) : names.get(key)}
+        mark={needsYou ? marks.get(key) : undefined}
         machineId={s.machineId}
         machineLabel={machineLabel}
         depth={depth}
@@ -452,7 +452,7 @@ export default function MobileSessionList({
         {matches.length === 0 && folderHits.length === 0 && <p role="status" style={{ textAlign: 'center', color: T.textSecondary }}>{t('sessions.noMatches')}</p>}
       </> : <>
         <NeedsYou count={attention.length}>
-          {attention.map(s => renderSession(s, 0, shortMachineId(s.machineId), false, true))}
+          {attention.map(s => renderSession(s, 0, undefined, false, true))}
         </NeedsYou>
         {allSessions.length === 0 && (loading ? <SessionsLoading /> : <EmptySessions token={token} isAdmin={isAdmin} hasMachines={machines.length > 0} />)}
         {(pinnedSessions.length > 0 || pinnedFolders.length > 0) && (

@@ -40,7 +40,7 @@ const sent = (type) => ws().sent.filter(m => m.type === type);
 const buttons = () => Array.from(host.querySelectorAll('button'));
 const click = (el) => act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
 const rowByCwd = (cwd) => {
-  const el = Array.from(host.querySelectorAll('div')).find(d => d.style.borderLeft && d.textContent.includes(cwd));
+  const el = Array.from(host.querySelectorAll('div')).find(d => d.style.borderLeft && d.querySelector('.sess-name').parentElement.title.endsWith(`\n${cwd}`));
   if (!el) throw new Error(`找不到 cwd 为「${cwd}」的会话行`);
   return el;
 };

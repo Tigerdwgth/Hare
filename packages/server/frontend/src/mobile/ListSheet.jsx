@@ -230,7 +230,7 @@ export default function ListSheet({
       {sheet.kind === 'session' && (
         <MobileSheet
           title={getRunningSessionTitle(sheet.session)}
-          subtitle={sheet.session.title ? sessionAddress(sheet.session) : sheet.session.cwd}
+          subtitle={[sheet.session.title && sessionAddress(sheet.session), sheet.session.cwd].filter(Boolean).join(' · ')}
           items={sessionMenuItems(sheet.session)}
           onClose={close}
         />

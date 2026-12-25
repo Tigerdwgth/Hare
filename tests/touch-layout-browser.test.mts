@@ -51,6 +51,23 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await page.close();
   });
 
+  test('phone: a row of Needs you is one line, and a long name gives way to nothing but what it waits for', async t => {
+    const long = 'Verify the edge-to-edge layout on a phone with a camera in the middle';
+    await machine.sessions([taskRelay.S('notes'), taskRelay.S('deploy', { phase: 'waiting', title: long }), taskRelay.S('docs', { phase: 'waiting' })]);
+    t.after(() => machine.sessions([taskRelay.S('notes')]));
+    for (const name of ['deploy', 'docs']) relay.owners.setOwner('workbox', name, 'alice');
+    const page = await open('/m', { ...PHONE, width: 360 }, t.signal);
+    await page.waitForEl('.needs-you .mobile-session-row');
+    const rows = await page.evaluate(`[...document.querySelectorAll('.needs-you .mobile-session-row')].map(row => {
+      const box = e => e.getBoundingClientRect(), [name, waits, more] = ['.sess-name', '.mobile-sess-waits', '[aria-label="Session actions"]'].map(s => box(row.querySelector(s)));
+      return { height: row.offsetHeight, ordered: name.right <= waits.left && waits.right <= more.left && more.right <= 360, name: name.width, buttons: [...row.querySelectorAll('button')].map(b => b.offsetHeight) };
+    })`) as { height: number; ordered: boolean; name: number; buttons: number[] }[];
+    assert.equal(rows.length, 2);
+    for (const row of rows) assert.deepEqual([row.height, row.ordered, row.buttons], [48, true, [44, 44]], JSON.stringify(row));
+    assert.ok(rows.some(row => row.name > 190), JSON.stringify(rows));
+    await page.close();
+  });
+
   test('tablet: a row that was opened leaves Needs you when the terminal is tapped', async t => {
     await machine.sessions([taskRelay.S('notes'), ...[2000, 1000].map((timestamp, i) => taskRelay.S(`done${i}`, { createdAt: 500, statusHook: { hookEvent: 'Stop', timestamp } }))]);
     t.after(() => machine.sessions([taskRelay.S('notes')]));
