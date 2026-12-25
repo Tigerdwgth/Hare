@@ -107,6 +107,13 @@ relay 新增数据文件时要加进 `packages/server/cluster-sync.mts` 的 `SYN
 - `entries`：能打开这个服务器的地址，例如 `["http://100.64.0.10:3000", "http://100.64.0.11:3000"]`。集群时管理员收到节点表里的每一台
   （含第 8 节加入的开发机），按接任的先后排；其他用户和单机时只有 `HARE_PUBLIC_HTTPS_ORIGIN`，没配就是空的。节点增减后，已经开着的页面要重连才拿到新的。
 
+**你开着的页面在哪些网址上。** 菜单栏状态灯（`packages/menubar-macos`）要找到浏览器里已经开着的页面，而页面可能从任何一个入口打开，
+`entries` 里也没有 https 地址和本机转发的端口。连接时带 `capability=own-pages/1` 的客户端收到
+`{ "type": "open_pages", "origins": ["https://workbox.example.ts.net:3443", "http://100.64.0.10:7383"] }`：同一个用户现在连着的页面的网址，
+去重，最近连上的在前，最多 16 个。连上时发一份，之后变了才再发（攒半秒，页面成批重连只发最后的结果）。
+网址取自浏览器建 WebSocket 时带的 `Origin`，跟随者和第 7 节的开发机入口都原样转给主；别人的网址不会发给你，管理员也一样。
+代码在 `packages/server/open-pages.mts`，测试在 `packages/server/tests/open-pages.test.mts` 和 `open-pages-entries.test.mts`（真的跟随者进程和开发机入口）。
+
 **强制 https。** 每个入口在自己的 `~/.hare/config.json` 里配 `"server": { "httpsEntry": "https://workbox.example.ts.net:3443" }`（或环境变量
 `HARE_HTTPS_ENTRY`），浏览器用 http 打开页面就会跳到这个地址，路径和查询串照带（`lib/https-entry.mts`）。https 用 Tailscale 自带的
 `tailscale serve` 提供，证书自动续期：

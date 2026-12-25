@@ -1,7 +1,7 @@
 // 深链接参数的纯逻辑（src/deep-link.js）：解析、清参数、失败提示语。
 import { describe, test, expect } from 'vitest';
 import {
-  parseOpenParam, parseOpenTarget, urlWithoutOpenParam, deepLinkFailureMessage,
+  parseOpenParam, parseOpenTarget, urlWithoutOpenParam, urlWithOpenParamInSearch, deepLinkFailureMessage,
 } from '../src/deep-link.js';
 
 describe('parseOpenParam', () => {
@@ -33,6 +33,16 @@ describe('urlWithoutOpenParam', () => {
   test('hash 里的 open（菜单栏改已开页面）也清掉，hash 里别的键留着', () => {
     expect(urlWithoutOpenParam('http://h/#open=a%3A%3Ab')).toBe('/');
     expect(urlWithoutOpenParam('http://h/m?x=1#open=a%3A%3Ab&k=v')).toBe('/m?x=1#k=v');
+  });
+});
+
+describe('urlWithOpenParamInSearch', () => {
+  test('hash 里的 open 搬进查询参数，盖过原来的，别的都留着；没有就不动', () => {
+    expect(urlWithOpenParamInSearch('http://h/#open=mB%3A%3Amain')).toBe('/?open=mB%3A%3Amain');
+    const moved = urlWithOpenParamInSearch('http://h/m?x=1&open=mA%3A%3Aold#open=mB%3A%3Aa%2Bb%20%E8%AE%BA&k=v');
+    expect(moved).toMatch(/^\/m\?x=1&open=[^#]+#k=v$/);
+    expect(parseOpenTarget(new URL(moved, 'http://h').search, '')).toEqual({ machineId: 'mB', sessionId: 'a+b 论' });
+    expect(urlWithOpenParamInSearch('http://h/?open=a%3A%3Ab#k=v')).toBeNull();
   });
 });
 

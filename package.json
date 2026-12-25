@@ -54,6 +54,7 @@
     "packages/server/notify-store.js",
     "packages/server/notify-delivery.js",
     "packages/server/notify-stream.mts",
+    "packages/server/open-pages.mts",
     "packages/server/i18n/",
     "packages/server/session-folders.mts",
     "packages/server/direct-terminal.mts",
