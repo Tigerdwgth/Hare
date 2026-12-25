@@ -82,4 +82,5 @@ export default {
   foldQuestions: '收起问题',
   send: '发送',
   pendingQuestions: { other: '{count} 个问题等你回答' },
+  newQuestions: { other: '{count} 个问题等你回答，有新的' },
 } as const satisfies Domain;

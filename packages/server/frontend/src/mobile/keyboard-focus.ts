@@ -17,6 +17,7 @@ export function followKeyboard(viewport: VisualViewport | null = window.visualVi
     if (viewport.width !== width) ({ width, height: full } = viewport);   // 转了屏
     full = Math.max(full, viewport.height);
     const now = full - viewport.height > KEYBOARD_MIN_PX;
+    document.documentElement.toggleAttribute('data-keyboard', now);   // 样式用：mobile.html
     const focused = document.activeElement;
     if (now && focused?.closest('[data-question-dock]')) focused.scrollIntoView({ block: 'nearest' });
     if (!now && open && (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement)) focused.blur();

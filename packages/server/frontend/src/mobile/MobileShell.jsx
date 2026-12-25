@@ -36,8 +36,9 @@ import { AccountAccentSync } from '../account-accent-sync';
 import { lazyPanel, loadSessionDocuments, prefetchChunk } from '../lazy-chunk';
 import { LazyPage, LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
+import QuestionCards from '../QuestionCards';
+import { useQuestionDock } from './question-dock';
 import { followKeyboard } from './keyboard-focus';
-import QuestionCards, { useQuestionCollapse } from '../QuestionCards';
 import { createLastViewed } from '../last-viewed';
 import { useDocClient } from '../docs/doc-client';
 import { useSessionShow } from '../docs/useSessionShow';
@@ -182,7 +183,6 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     onSessionRenamed: handleSessionRenamed,
   });
   const relayHas = feature => Array.isArray(relayFeatures) && relayFeatures.includes(feature);
-  const questionDock = useQuestionCollapse(messaging.questions);
   useEffect(() => followKeyboard(), []);
 
   useEffect(() => {
@@ -232,6 +232,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   ), [openTerminals, active]);
   const visibleKey = activeTerminal ? sessionKey(activeTerminal.machineId, activeTerminal.sessionId) : null;
   useEffect(() => { if (visibleKey) lastViewed.see(visibleKey); }, [visibleKey, lastViewed]);
+  const questionDock = useQuestionDock(messaging.questions, activeTerminal);
   function selectTerminal(machineId, sessionId, command, cwd, folderId) {
     const launchCommand = getLaunchCommand(command);
     if (folderId) launchFolders.current.set(sessionKey(machineId, sessionId), folderId);
@@ -254,9 +255,12 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     return found;
   }
 
-  // 消息里点会话名 = 打开那个会话的终端
-  function openSessionFromMessage(ref) {
-    if (selectSession(ref)) closeOverlays();
+  /** 消息、问题、任务、迁移里点会话名 = 打开那个会话的终端。会话不在列表里就说一声，留在原处。 */
+  function openSessionFromMessage(ref, missing = 'dashboard.sessionGone') {
+    const found = selectSession(ref);
+    if (found) closeOverlays();
+    else notify(t(missing), 'error');
+    return found;
   }
 
   async function createSession(machineId, cwd, command, folderId) {
@@ -309,7 +313,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   const rebalance = migrations.available && <RebalanceSuggestions loads={machineLoad} onPick={setMigrateTarget} />;
   const { page, waiting } = useProjectPage(relayFeatures, {
     username, tasks, messaging, reported: reportedMachines,
-    openSession: (ref, folderId) => { if (selectSession(ref)) { closeOverlays(); setReturnTo(folderId); } },
+    openSession: (ref, folderId) => { if (openSessionFromMessage(ref)) setReturnTo(folderId); },
   }, activeSessions, projectFolders.folders);
   const sessionListProps = {
     page, waiting, returnTo,
@@ -384,7 +388,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     }}>
       <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} connected={wsReady}
         profile={profile || { username }} isDark={isDark} questions={messaging.questions.length}
-        collapsed={questionDock.collapsed} onQuestions={questionDock.toggle}
+        collapsed={!questionDock.shown.length} unseen={questionDock.unseen} onQuestions={questionDock.toggle}
         menuOpen={menuOpen} onMenu={setMenuOpen}
         onDrawer={() => { setUsageOpen(false); setDrawerOpen(v => !v); }}
         onProfile={() => setProfileOpen(true)} onTheme={onToggleTheme}
@@ -399,12 +403,12 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
       <NoticeStack notices={notices} onDismiss={dismiss} mobile />
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
-        {!questionDock.collapsed && <section data-question-dock aria-label={t('messages.pendingQuestions', { count: messaging.questions.length })} style={{
-          flex: '0 999 auto', minHeight: 0, maxHeight: '42%', overflowY: 'auto',
+        {questionDock.shown.length > 0 && <section data-question-dock aria-label={t('messages.pendingQuestions', { count: questionDock.shown.length })} style={{
+          flex: '0 999 auto', minHeight: 0, overflowY: 'auto',
           display: 'grid', gap: 8, padding: 8, borderBottom: `1px solid ${T.border}`, background: T.bgPanel,
         }}>
-          <QuestionCards size="md" questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
-            sessionLabel={messaging.questionLabel} onOpenSession={ref => { questionDock.collapse(); openSessionFromMessage(ref); }}
+          <QuestionCards questions={questionDock.shown} answering={messaging.answering} onAnswer={messaging.answerQuestion}
+            sessionLabel={messaging.questionLabel} onOpenSession={ref => { if (openSessionFromMessage(ref)) questionDock.fold(); }}
           />
         </section>}
         {openTerminals.length === 0 ? (
@@ -497,7 +501,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
       {migrateTarget && <LazyPage onBack={() => setMigrateTarget(null)} style={{ zIndex: 90, padding: SIDE_INSETS, background: T.bgPanel }}>
         <MigrateDialog session={tasks.findSession(migrateTarget) ?? migrateTarget}
           migrations={migrations} initialTarget={migrateTarget.to} onClose={() => setMigrateTarget(null)}
-          onOpenSession={openSessionFromMessage} />
+          onOpenSession={ref => openSessionFromMessage(ref, 'dashboard.migratedNotListed')} />
       </LazyPage>}
       {docsSession && (
         <LazyPage onBack={() => setDocsSession(null)} style={{ background: T.bgBase }}>

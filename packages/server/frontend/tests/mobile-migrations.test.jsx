@@ -114,6 +114,20 @@ describe('新 relay', () => {
     expect(migrateDialog().closest('[style*="position: fixed"]').style.padding).toBe('0 var(--safe-right) 0 var(--safe-left)');
   });
 
+  test('迁完点「打开新会话」，列表里还没有它：说一声稍等，迁移页留着', async () => {
+    await boot({ withMigrations: false });
+    await emit({ type: 'migrations', migrations: [] });
+    await openSuggested();
+    await emit({ type: 'migration_candidates', requestId: sent('migrate_candidates')[0].requestId, machineId: 'workbox', sessionId: 'alpha', agent: 'claude', conversationId: CONV_A,
+      machines: [{ machineId: 'GpuRig', cwd: '/home/sam/alpha', blockers: [], warnings: [] }] });
+    await click([...migrateDialog().querySelectorAll('button')].find(b => b.textContent.includes('GpuRig') && !b.disabled && b.textContent.startsWith('查看')));
+    await emit({ type: 'migration', requestId: sent('migrate_plan')[0].requestId,
+      migration: migration({ state: 'done', target: { machineId: 'GpuRig', sessionId: 'alpha' }, progress: null }) });
+    await click([...migrateDialog().querySelectorAll('button')].find(b => b.textContent === '打开新会话'));
+    expect(host.textContent).toContain('新会话还没出现在列表里，稍等几秒再试');
+    expect(migrateDialog()).not.toBeNull();
+  });
+
   test('进行中显示「迁移中 → 目标机」，刚迁走显示「已迁到 目标机」；单条推送更新', async () => {
     await boot();
     expect(badges()).toEqual({ alpha: '迁移中 → GpuRig', beta: '已迁到 GpuRig' });

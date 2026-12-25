@@ -12,12 +12,12 @@ type Props = {
   title: string; machineId?: string; session?: ComponentProps<typeof TerminalStatus>['session'];
   connected: boolean; profile: ComponentProps<typeof Avatar>['profile']; isDark: boolean;
   menuOpen: boolean; onMenu: (open: boolean) => void;
-  questions: number; collapsed: boolean; onQuestions: () => void;
+  questions: number; collapsed: boolean; unseen: boolean; onQuestions: () => void;
   onDrawer: () => void; onProfile: () => void; onUsage: () => void; onBoard?: () => void; onTheme: () => void;
 };
 
 export default function MobileHeader({ title, machineId, session, connected, profile, isDark, menuOpen, onMenu, questions,
-  collapsed, onQuestions, onDrawer, onProfile, onUsage, onBoard, onTheme }: Props) {
+  collapsed, unseen, onQuestions, onDrawer, onProfile, onUsage, onBoard, onTheme }: Props) {
   const T = useTheme(), t = useT();
   const [expanded, setExpanded] = useState(false);
   const harness = session && sessionHarness(session);
@@ -57,9 +57,10 @@ export default function MobileHeader({ title, machineId, session, connected, pro
         {!machineId && onBoard && <button type="button" onClick={onBoard} title={t('mobile.taskBoard')} aria-label={t('mobile.boardShort')} style={button}><Icon name="board" size={20}/></button>}
       </div>
       {questions > 0 && <button className="mobile-question-count" type="button"
-        onClick={onQuestions} aria-expanded={!collapsed} aria-label={t('messages.pendingQuestions', { count: questions })}
-        style={{ ...button, color: T.accent, fontSize: T.fontCaption }}>
-        <span style={{ border: `1px solid ${T.borderAccent}`, borderRadius: T.radiusPill, padding: '2px 8px', background: T.accentDim }}>{questions}</span>
+        onClick={onQuestions} aria-expanded={!collapsed} aria-label={t(unseen ? 'messages.newQuestions' : 'messages.pendingQuestions', { count: questions })}
+        style={{ ...button, fontSize: T.fontCaption }}>
+        <span style={{ borderRadius: T.radiusPill, padding: '2px 8px', ...(unseen ? { background: T.danger, border: `1px solid ${T.danger}`, color: T.bgPanel, fontWeight: 700 }
+          : { background: T.accentDim, border: `1px solid ${T.borderAccent}`, color: T.accent }) }}>{questions}</span>
       </button>}
       <button className="mobile-header-more" type="button" onClick={() => onMenu(true)} aria-label={t('common.more')} style={button}><Icon name="more" size={20}/></button>
     </header>
