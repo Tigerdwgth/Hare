@@ -145,6 +145,19 @@ final class IslandStateTests: XCTestCase {
     XCTAssertEqual(Set(island.rows.map(\.menuName)), ["main · workbox", "main · laptop-a", "api · workbox/11112222", "api · workbox/33334444"])
   }
 
+  /// 岛会自己展开，标题概括了你的提问，所以岛里从来没有标题
+  func testTheIslandThatOpensItselfShowsNoTitle() {
+    let session = ActiveSession(sessionId: "new-claude-1", cwd: "/w/api", title: "Fix login")
+    _ = connect([("workbox", [session])])
+    var waiting = session
+    waiting.statusPhase = .permission
+    waiting.statusAt = 1000
+    XCTAssertEqual(list("workbox", [waiting]), [.waiting("workbox::new-claude-1")])
+    XCTAssertTrue(island.opensItself(for: ["workbox::new-claude-1"], now: now))
+    XCTAssertEqual(island.rows.map(\.islandName), ["api"])
+    XCTAssertEqual(island.rows.map(\.menuName), ["Fix login"])
+  }
+
   func testTheCheckLastsThirtySecondsOrUntilTheSessionIsRead() {
     _ = connect([("workbox", [row("api", .working), row("web", .working)])])
     list("workbox", [row("api", .done, at: 2000, unread: "a"), row("web", .done, at: 2000, unread: "b")])

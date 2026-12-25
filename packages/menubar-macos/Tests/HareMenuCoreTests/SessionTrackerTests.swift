@@ -154,6 +154,26 @@ final class SessionTrackerTests: XCTestCase {
     XCTAssertEqual(tracker.light, .permission)
   }
 
+  /// 菜单与岛各按自己显示的名字判断重名：标题相同、会话名不同，或反过来
+  func testMenuShowsTitlesAndTheIslandNever() {
+    list("workbox", [ActiveSession(sessionId: "new-claude-11112222aaaa", cwd: "/w/api", title: "Fix login"),
+                     ActiveSession(sessionId: "new-claude-33334444bbbb", cwd: "/w/api", title: "Add tests"),
+                     ActiveSession(sessionId: "web", cwd: "/w/web", title: "Fix login"),
+                     ActiveSession(sessionId: "docs", cwd: "/w/docs")])
+    let rows = Dictionary(uniqueKeysWithValues: tracker.sessions.map { ($0.sessionId, $0) })
+    XCTAssertEqual(rows.mapValues(\.menuName), [
+      "new-claude-11112222aaaa": "Fix login · workbox/11112222", "new-claude-33334444bbbb": "Add tests",
+      "web": "Fix login · workbox/web", "docs": "docs"])
+    XCTAssertEqual(rows.mapValues(\.islandName), [
+      "new-claude-11112222aaaa": "api · 11112222", "new-claude-33334444bbbb": "api · 33334444",
+      "web": "web", "docs": "docs"])
+  }
+
+  func testUnfiledMenuSortsByTheTitleItShows() {
+    list("workbox", [ActiveSession(sessionId: "a", title: "zebra", mtime: 5), ActiveSession(sessionId: "m", mtime: 5)])
+    XCTAssertEqual(tracker.menuEntries.compactMap { if case .session(let s) = $0 { s.menuName } else { nil } }, ["m", "zebra"])
+  }
+
   func testNewAccountGetsCleanRosterAndRole() {
     XCTAssertTrue(tracker.isAdmin)
     list("workbox", [row("one", .question)])
