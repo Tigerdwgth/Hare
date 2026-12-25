@@ -220,6 +220,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
 
   /** 草稿里的字放进框里 */
   const showDraft = useCommittedCallback(() => {
+    heldRef.current = null;
     inputRef.current.value = draft.text;
     setHasText(!!draft.text);
     fitHeight();

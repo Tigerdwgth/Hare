@@ -741,6 +741,19 @@ describe('这一行现在还不能发', () => {
     expect([sent, input.value]).toEqual([[], '改之前，再想想']);
   });
 
+  test('等的时候手机上另一页把这些字发走了：框空了，不补发一个空回车', () => {
+    const elsewhere = newDraft();
+    elsewhere.text = '那边写的';
+    const draft = draftOf(createDraftStore(), 'workbox', 'notes');
+    const { input } = render({ ...checking, draft });
+    key(input, 'Enter');
+    elsewhere.text = '';
+    act(() => { window.dispatchEvent(new Event('storage')); });
+    render({ draft });
+    settled('answered');
+    expect([input.value, sent]).toEqual(['', []]);
+  });
+
   test('连接已经断了：字留着并说没连上；页面自己断开的不说', () => {
     const { input } = render(checking);
     type(input, '留着');

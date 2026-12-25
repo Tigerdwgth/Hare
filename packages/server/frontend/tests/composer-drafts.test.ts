@@ -66,7 +66,8 @@ describe.each([['桌面', '/', () => sessionStorage, () => localStorage], ['手�
     expect(reload()).toBe('第一句\n还没发');
     draft.returned.length = 0;
     draft.text = '';
-    expect([reload(), stored(own()), draftOf(createDraftStore(), 'workbox', 'build').doubtful]).toEqual(['', [], false]);
+    expect([reload(), draftOf(createDraftStore(), 'workbox', 'build').doubtful]).toEqual(['', false]);
+    expect(JSON.stringify(own())).not.toContain('第一句');
   });
 
   test('关了标签、退出登录、换了人之后才等到结局：不把字又存回去', () => {
@@ -95,6 +96,16 @@ describe.each([['桌面', '/', () => sessionStorage, () => localStorage], ['手�
     draft.text = '再长一点'.repeat(20);
     expect([draft.text.length, reload()]).toEqual([80, '']);
   });
+
+  test('存满了时会话改了个更长的名字：草稿照样跟着走，不报错', () => {
+    const store = createDraftStore();
+    draftOf(store, 'workbox', 'build').text = '短的';
+    for (let n = 0, size = 4 * 1024 * 1024; size >= 1; n++) {
+      try { own().setItem('filler' + n, 'x'.repeat(size)); } catch { size = Math.floor(size / 2); }
+    }
+    store.rename('workbox', 'build', 'a much longer name for the same session');
+    expect(draftOf(store, 'workbox', 'a much longer name for the same session').text).toBe('短的');
+  });
 });
 
 test('手机上的一天后作废，桌面的跟着标签页', () => {
@@ -106,7 +117,7 @@ test('手机上的一天后作废，桌面的跟着标签页', () => {
     expect(reload()).toBe('昨天的');
     vi.setSystemTime(Date.now() + 2000);
     expect(reload()).toBe(left);
-    expect(!!(path === '/m' ? localStorage : sessionStorage).getItem('hare:drafts')).toBe(left !== '');
+    expect((path === '/m' ? localStorage : sessionStorage).getItem('hare:drafts')!.includes('昨天的')).toBe(left !== '');
   }
 });
 

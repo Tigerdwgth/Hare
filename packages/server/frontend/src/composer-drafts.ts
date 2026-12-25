@@ -21,9 +21,15 @@ export function readStored(): StoredDraft[] {
   return login === readLoginId() ? drafts.filter(([, , at]: StoredDraft) => !onPhone() || Date.now() - at < PHONE_KEEPS_MS) : [];
 }
 
+/** @returns false = 存满了，一份也没留：照样能打字、改名，只是别留着过时的 */
 export function writeStored(drafts: StoredDraft[]) {
-  if (drafts.length) storage().setItem(STORED, JSON.stringify([readLoginId(), ...drafts]));
-  else storage().removeItem(STORED);
+  try {
+    storage().setItem(STORED, JSON.stringify([readLoginId(), ...drafts]));
+    return true;
+  } catch {
+    storage().removeItem(STORED);
+    return false;
+  }
 }
 
 /** 退出登录：没写完的话不留给下一个人 */

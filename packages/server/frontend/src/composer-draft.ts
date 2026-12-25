@@ -39,11 +39,8 @@ function save({ login, open }: DraftStore, draft: ComposerDraft) {
   const others = readStored().filter(([key]) => key !== draft.key);
   const sent = [...draft.returned, ...draft.unconfirmed].map(line => line.text).filter(Boolean);
   const { length } = [...sent, draft.text].join('');
-  try {
-    writeStored(length && length <= MAX_LENGTH ? [...others, [draft.key, draft.text, Date.now(), sent]] : others);
-  } catch {   // 存满了：照样能打字，只是刷新后没有了，也别留着一份过时的
-    writeStored(others);
-  }
+  const kept = length && length <= MAX_LENGTH && writeStored([...others, [draft.key, draft.text, Date.now(), sent]]);
+  if (!kept) writeStored(others);
 }
 
 export function draftOf(store: DraftStore, machineId: string, sessionId: string): ComposerDraft {
