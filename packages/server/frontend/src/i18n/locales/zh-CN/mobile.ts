@@ -93,12 +93,7 @@ export default {
   directOffTitle: '输入框模式，点此将每个按键直接发给终端',
 
   // ── 终端（MobileTerminal）：提示条、手动复制 / 粘贴面板、输入框 ──
-  clipboardEmpty: '剪贴板是空的',
-  pastedToTerminal: '已粘贴到终端',
-  uploading: '上传中 {name}…',
   uploadWaiting: '连上之后就传 {name}…',
-  uploadFailed: '{name}：{error}',
-  inserted: '已插入 {name}',
   emptySelection: '选中的地方是空的',
   dropToUpload: '松手上传到这台开发机',
   copyBlockedTitle: '浏览器挡住了自动复制',

@@ -162,7 +162,7 @@ describe('输入框粘贴图片', () => {
     pressEnter();
     expect(inputs()).toEqual([]);
     expect(input().value).toBe('先别发');
-    expect(host.textContent).toContain('附件还在上传');
+    expect(host.textContent).toContain('上传中，传完再按回车');
     uploaded(uploads()[0], { path: '/up/shot.png' });
     pressEnter();
     expect(inputs()).toEqual([b64('/up/shot.png 先别发'), b64('\r')]);
@@ -381,7 +381,7 @@ describe('读文件期间与断线（2026-11-30 审查）', () => {
     pasteNow([big]);
     await flush();
     expect(card(0).dataset.status).toBe('error');
-    expect(card(0).textContent).toContain('超过 20MB');
+    expect(card(0).textContent).toContain('太大，上限 20MB');
     expect(card(0).querySelector('button[aria-label="重试 huge.bin"]')).toBeNull();
     expect(uploads()).toEqual([]);
   });

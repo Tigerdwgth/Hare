@@ -152,7 +152,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     clipboard.readText()
       .then((text) => {
         if (!termRef.current) return;
-        if (!text) { notify(tNow('mobile.clipboardEmpty')); return; }
+        if (!text) { notify(tNow('terminal.clipboardEmpty')); return; }
         sendPasted(text);
       })
       .catch(() => { if (termRef.current) pasteByHand(); });
@@ -165,7 +165,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     if (!term) return;
     if (sendToProgram(formatTextBlock(text, term.modes.bracketedPasteMode))) {
       setPasteFallback(null);
-      notify(tNow('mobile.pastedToTerminal'));
+      notify(tNow('terminal.pasted'));
     } else {
       setPasteFallback(text);
       notify(tNow('mobile.notConnectedRetry'), true);
@@ -179,17 +179,17 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   function uploadFiles(files) {
     for (const file of files) {
       const name = inferFileName(file);
-      notify(tNow('mobile.uploading', { name }));
+      notify(tNow('terminal.uploading', { name }));
       uploadRef.current.upload({
         file, name, machineId, sessionId,
         onWait: () => notify(tNow('mobile.uploadWaiting', { name })),
         onResult: (result) => {
           // result.error 可能是开发机回执里的原文（file_uploaded.error），也可能是上传通道自己的说明
-          if (!result.ok) { notify(tNow('mobile.uploadFailed', { name, error: describeServerMessage(result) }), true); return; }
+          if (!result.ok) { notify(tNow('terminal.uploadFailed', { name, error: describeServerMessage(result) }), true); return; }
           // 等连接时切走了：这条连接上还没打开过它，开发机那边没有 PTY 可写。先存着，打开后再敲进去
           scrollToBottom();
           pendingInput.input(`${quotePath(result.path)} `);
-          notify(tNow('mobile.inserted', { name }));
+          notify(tNow('terminal.inserted', { name }));
         },
       });
     }
@@ -543,7 +543,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
             background: notice.error ? T.termDanger : T.termAccentFill,
             color: notice.error ? T.termBase : T.termOnAccent, borderRadius: T.radiusSm, padding: '5px 12px',
             fontSize: '0.75rem', fontFamily: 'monospace',
-            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden', overflowWrap: 'anywhere',
             pointerEvents: 'none',
           }}>{notice.text}</div>
         )}

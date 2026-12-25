@@ -159,7 +159,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       uploadRef.current.upload({
         file, name, machineId, sessionId,
         onResult: (result) => {
-          if (!result.ok) notifyUpload(t('terminal.fileError', { name, error: result.error }), true);
+          if (!result.ok) notifyUpload(t('terminal.uploadFailed', { name, error: result.error }), true);
           else if (silent) notifyUpload(t('terminal.strayDeleteSaved'));
           else {
             sendToProgram(`${quotePath(result.path)} `);
@@ -210,7 +210,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // 回车时要发的那一行 = 附件路径 + 框里的字；还有附件在传、有的没传上去，就先不发
   const composeLine = (text) => {
     const line = composeLineWithAttachments(text, draft.attachments);
-    if (line === null) composerRef.current.notify(draft.attachments.some(a => a.status === 'error') ? 'terminal.attachmentsFailed' : 'terminal.attachmentsStillUploading');
+    if (line === null) composerRef.current.notify(draft.attachments.some(a => a.status === 'error') ? 'terminal.attachmentsFailed' : 'terminal.attachmentsUploadingHint');
     return line;
   };
 

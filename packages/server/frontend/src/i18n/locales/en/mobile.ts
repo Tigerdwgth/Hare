@@ -93,12 +93,7 @@ const en: DomainShape<typeof zh> = {
   directOffTitle: 'Using the input box. Tap to send each key straight to the terminal.',
 
   // ── terminal ──
-  clipboardEmpty: 'Clipboard is empty',
-  pastedToTerminal: 'Pasted into the terminal',
-  uploading: 'Uploading {name}…',
   uploadWaiting: 'Will upload {name} once connected…',
-  uploadFailed: '{name}: {error}',
-  inserted: 'Inserted {name}',
   emptySelection: 'Nothing to copy here',
   dropToUpload: 'Drop to upload to this dev machine',
   copyBlockedTitle: 'Automatic copying is blocked',

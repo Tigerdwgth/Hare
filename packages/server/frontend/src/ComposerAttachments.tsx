@@ -108,7 +108,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
   return (
     <div
       role="listitem" data-status={a.status}
-      title={a.status === 'error' ? t('terminal.fileError', { name: a.name, error: a.error ?? '' }) : (a.path || a.name)}
+      title={a.status === 'error' ? t('terminal.uploadFailed', { name: a.name, error: a.error ?? '' }) : (a.path || a.name)}
       style={{
         position: 'relative', display: 'flex', alignItems: 'center', gap: '8px',
         padding: '4px calc(var(--hare-control-size,28px) + 4px) 4px 4px', borderRadius: T.radiusSm, maxWidth: '260px',

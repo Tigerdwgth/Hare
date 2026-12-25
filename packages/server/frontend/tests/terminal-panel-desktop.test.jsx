@@ -585,6 +585,6 @@ describe('往终端里粘贴文件', () => {
       ws.readyState = 3;
       ws.dispatchEvent(new window.Event('close'));
     });
-    expect(host.textContent).toContain('shot.png：连接中断，无法确认上传结果');
+    expect(host.textContent).toContain('没传上去：连接中断，无法确认上传结果（shot.png）');
   });
 });

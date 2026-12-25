@@ -347,7 +347,7 @@ describe('相册选图 → 上传 → 路径敲进终端', () => {
 
     await act(async () => { await new Promise(r => setTimeout(r, 50)); });
     expect(ws.sent.filter(m => m.type === 'upload_file')).toEqual([]);
-    expect(host.textContent).toContain('c.png：未连接到服务器');
+    expect(host.textContent).toContain('没传上去：未连接到服务器（c.png）');
   });
 
   describe('刚拍完照回来，连接正在重连', () => {
@@ -387,7 +387,7 @@ describe('相册选图 → 上传 → 路径敲进终端', () => {
       await advance(14_900);
       expect(host.textContent).not.toContain('未连接到服务器');
       await advance(200);
-      expect(host.textContent).toContain('c.png：未连接到服务器');
+      expect(host.textContent).toContain('没传上去：未连接到服务器（c.png）');
       ws = fakeWs();
       mount({ connected: true });
       await advance(1000);
@@ -411,7 +411,7 @@ describe('相册选图 → 上传 → 路径敲进终端', () => {
       oldWs.readyState = 3;
       oldWs.dispatchEvent(new window.Event('close'));
     });
-    expect(host.textContent).toContain('d.png：连接中断，无法确认上传结果');
+    expect(host.textContent).toContain('没传上去：连接中断，无法确认上传结果（d.png）');
     ws = fakeWs();
     mount();
     act(() => {

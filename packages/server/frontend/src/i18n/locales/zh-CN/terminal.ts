@@ -7,10 +7,9 @@ export default {
   // ── 终端面板 ──
   selectCommandFirst: '先用鼠标选中命令，再点「复制命令」',
   uploading: '上传中 {name}…',
-  fileError: '{name}：{error}',
+  uploadFailed: '没传上去：{error}（{name}）',
   strayDeleteSaved: '已拦下一次多余的退格，并自动保存了输入诊断',
   inserted: '已插入 {name}',
-  attachmentsStillUploading: '附件还在上传，传完再按回车',
   dropHint: '松手上传到这台开发机，并把路径敲进终端',
   // ── 工具条（窄按钮，英文用短词） ──
   scrollLatest: '⤓ 最新',
@@ -69,7 +68,7 @@ export default {
   uploadDisconnected: '连接中断，无法确认上传结果',
   uploadOffline: '未连接到服务器',
   uploadReadFailed: '读取失败',
-  uploadTooLarge: '超过 {mb}MB，未上传',
+  uploadTooLarge: '太大，上限 {mb}MB',
   readFileFailed: '读取文件失败',
   // ── 输入诊断留痕（ime-trace.js：自动存到开发机的诊断文件） ──
   traceSourceTerminal: '终端',
