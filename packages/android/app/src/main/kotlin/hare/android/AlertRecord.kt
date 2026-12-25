@@ -72,7 +72,10 @@ data class AlertRecord(
     }
 
     /** @param changed not the same items are [Seen.shown] as before */
-    data class Outcome(val record: AlertRecord, val posts: List<AlertPost>, val changed: Boolean)
+    data class Outcome(val record: AlertRecord, val posts: List<AlertPost>, val changed: Boolean) {
+        /** Something is to be shown, or the summary says something else than before. To take things away is not among it. */
+        val shows: Boolean get() = (posts.isNotEmpty() || changed) && record.seen.values.any { it.shown }
+    }
 
     /** @param showable wanted, and the phone lets it through */
     private class Candidate(val item: PendingItem, val news: Boolean, val wanted: Boolean, val showable: Boolean, val inShade: Boolean)

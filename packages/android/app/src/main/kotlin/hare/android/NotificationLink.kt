@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -188,31 +187,33 @@ class NotificationLink(private val app: HareApp, private val id: String, private
 
     private val ServerBook.room: Int get() = noticeRoom(servers.count { it.watched })
 
-    /** Remembers the relay's list and brings the shade in line with it. The servers do so in turn, no faster than Android goes along. */
-    suspend fun take(list: NotifyMessage.Snapshot, user: String, sameConnection: Boolean) = app.notices.turn.withLock {
-        val pause = (PAUSE_EACH * compare(list, user, sameConnection)).coerceAtMost(LONGEST_PAUSE)
-        awake.hold(pause + HANDLE_LIMIT)
-        delay(pause)
-    }
-
-    /** Returns how many notifications are new or changed. */
-    private suspend fun compare(list: NotifyMessage.Snapshot, user: String, sameConnection: Boolean): Int {
-        val now = System.currentTimeMillis()
-        val book = app.servers.current()
-        val server = book[id] ?: return 0
+    /** Remembers the relay's list and brings the shade in line with it. The servers do so in turn. */
+    suspend fun take(list: NotifyMessage.Snapshot, user: String, sameConnection: Boolean) = app.notices.inTurn {
         app.alerts.read(id)?.let { if (it.username != user) app.notices.clear(id) }
-        val viewed = app.viewing?.takeIf { it.server == id }?.session
-        // Since the last connection the system may have taken notifications away, which it does not tell the app. Not asked
-        // more often: the system lists a new notification only a moment after it was posted.
-        val shown = if (sameConnection) null else app.notices.shown(id)
-        val blocked = app.blocked.value
+        // Android may not take a change yet. Nothing is remembered before it does: if the app ends in the meantime, the news
+        // is still news for the next process.
+        if (comparison(list, user, sameConnection)(app.alerts.read(id)).shows) app.notices.ready()
+        awake.hold(HANDLE_LIMIT)
+        val server = app.servers.current()[id] ?: return@inTurn
+        val compare = comparison(list, user, sameConnection)
         lateinit var outcome: AlertRecord.Outcome
         // Written down before it is shown: when the app ends in between, what is missing in the shade comes back without sound.
-        app.alerts.update(id) { last ->
+        app.alerts.update(id) { last -> compare(last).also { outcome = it }.record }
+        app.notices.show(server, list.items, outcome)
+    }
+
+    /** Compares [list] with a record of this server, as things are at this moment. */
+    private suspend fun comparison(list: NotifyMessage.Snapshot, user: String, sameConnection: Boolean): (AlertRecord?) -> AlertRecord.Outcome {
+        val now = System.currentTimeMillis()
+        val room = app.servers.current().room
+        val viewed = app.viewing?.takeIf { it.server == id }?.session
+        // Since the last connection the system may have taken notifications away, which it does not tell the app.
+        val shown = if (sameConnection) null else app.notices.shown(id)
+        val blocked = app.blocked.value
+        return { last ->
             val record = last?.takeIf { it.username == user } ?: AlertRecord(user, heardAt = now)
-            (shown?.let(record::withShade) ?: record).next(list.items, now, sameConnection, viewed, book.room, blocked).also { outcome = it }.record
+            (shown?.let(record::withShade) ?: record).next(list.items, now, sameConnection, viewed, room, blocked)
         }
-        return app.notices.show(server, list.items, outcome)
     }
 
     /** Relays from before this connection answer 401 too, so only the relay's word on the ticket itself counts. */
@@ -240,15 +241,6 @@ class NotificationLink(private val app: HareApp, private val id: String, private
         /** From the first try to the first list, in milliseconds. */
         const val CONNECT_LIMIT = 30_000L
         const val HANDLE_LIMIT = 2_000L
-
-        /**
-         * After each notification, in milliseconds. From an app with more than five in a second Android drops the changes of
-         * those it shows, a summary that is to sound for example. It also takes them away a moment later than it is told.
-         */
-        const val PAUSE_EACH = 250L
-
-        /** Enough after any number of them, and shorter than [HANDLE_LIMIT]: the phone must not fall asleep meanwhile. */
-        const val LONGEST_PAUSE = 1_500L
 
         /** After the user dealt with a notification, in milliseconds. */
         const val SETTLE = 500L

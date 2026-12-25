@@ -6,7 +6,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.net.Uri
 import androidx.core.app.ServiceCompat
@@ -16,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -32,6 +32,9 @@ class NotificationService : LifecycleService() {
         override fun onReceive(context: Context, intent: Intent) = app.noticeBlocked()
     }
     private val jobs = mutableMapOf<String, Job>()
+
+    /** The phone's languages, or those the user picked for this app. */
+    private val languages by lazy { MutableStateFlow(resources.configuration.locales) }
 
     /** The names of the servers and how their connections are. */
     private var states = emptyList<Pair<String, LinkState>>()
@@ -50,11 +53,12 @@ class NotificationService : LifecycleService() {
             app.servers.book.map { book -> book.servers.filter { it.watched }.mapTo(mutableSetOf()) { it.id } }.distinctUntilChanged().collect(::follow)
         }
         lifecycleScope.launch {
-            combine(app.servers.book, app.links) { book, links -> book.servers.mapNotNull { server -> links[server.id]?.let { server.name to it.state } } }
-                .distinctUntilChanged().collect {
-                    states = it
-                    app.notices.showService(app.notices.service(it))
-                }
+            combine(app.servers.book, app.links, languages) { book, links, language ->
+                language to book.servers.mapNotNull { server -> links[server.id]?.let { server.name to it.state } }
+            }.distinctUntilChanged().collectLatest { (_, now) ->
+                states = now
+                app.notices.showService(now)
+            }
         }
     }
 
@@ -65,11 +69,10 @@ class NotificationService : LifecycleService() {
         return START_STICKY
     }
 
-    /** The phone's language, for one. */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         app.notices.createChannels()
-        app.notices.showService(app.notices.service(states))
+        languages.value = newConfig.locales
     }
 
     override fun onDestroy() {
@@ -82,8 +85,7 @@ class NotificationService : LifecycleService() {
         app.notices.removeService()
     }
 
-    private fun goForeground() =
-        ServiceCompat.startForeground(this, Notices.ID_SERVICE, app.notices.service(states), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    private fun goForeground() = app.notices.startForeground(this, states)
 
     private suspend fun follow(wanted: Set<String>) {
         for (id in jobs.keys - wanted) {
