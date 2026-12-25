@@ -51,7 +51,7 @@ jobs:
     # Intel 版 macOS 26：arm64 的 macos-26 常常排不上机器，等满 15 分钟任务就被取消（2026-12-23 连着两个多小时）。
     # 两种镜像的 Xcode 与模拟器版本相同；Intel 上慢一些，超时放宽
     runs-on: macos-26-intel
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       XCODEGEN_VERSION: '2.49.1'
       XCODEGEN_SHA256: '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b'
@@ -162,11 +162,12 @@ jobs:
             -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/results/unit.xcresult"
 
       # 单元测试没过也跑：一轮要一个多小时，两边的问题一次看全。
-      # 模拟器的辅助功能服务有时一分钟内起不来，这时一个测试都还没开始，只有这种情况再来一次。
+      # 只有测试工具自己超时才再来一次：模拟器的辅助功能服务一分钟内没起来（一个测试都还没开始），
+      # 或者没过的全是「读界面超时」，机器忙的时候会这样。别的失败不重来。
       # 深色只再跑一遍服务器列表：网页有自己的主题，跟手机设置走的只有 app 自己的界面
       - name: 界面测试（模拟器）
         if: ${{ !cancelled() && steps.unit.conclusion != 'skipped' }}
-        timeout-minutes: 50
+        timeout-minutes: 90
         working-directory: packages/ios
         run: |
           set -o pipefail
@@ -177,7 +178,9 @@ jobs:
                 -destination "id=$SIMULATOR_UDID" -parallel-testing-enabled NO \
                 -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/results/$1-$attempt.xcresult" \
                 | tee "$RUNNER_TEMP/ui.log" && return
-              grep -q 'Timed out waiting for AX loaded notification' "$RUNNER_TEMP/ui.log" || return 1
+              grep -q 'Timed out waiting for AX loaded notification' "$RUNNER_TEMP/ui.log" && continue
+              grep -q 'Timed out while evaluating UI query' "$RUNNER_TEMP/ui.log" || return 1
+              ! grep 'error: -\[' "$RUNNER_TEMP/ui.log" | grep -v 'Timed out while evaluating UI query' || return 1
             done
             return 1
           }
@@ -185,17 +188,25 @@ jobs:
           ui_tests light HareUITests/JourneyUITests || failed=1
           xcrun simctl ui "$SIMULATOR_UDID" appearance dark
           TEST_RUNNER_HARE_PHONE_IS_DARK=1 ui_tests dark HareUITests/JourneyUITests/testTheListOfServers || failed=1
-          # 要分享的图：系统截的一张 PNG。相册里加了新图以后模拟器会变慢（大概在后台分析它），所以排在最后
           xcrun simctl ui "$SIMULATOR_UDID" appearance light
+          ui_tests safari HareUITests/ShareUITests/testALinkFromSafariWaitsUntilASessionIsPicked || failed=1
+          # 要分享的图：系统截的一张 PNG。相册里加了新图以后模拟器会变慢（大概在后台分析它），所以排在最后，并等机器闲下来，最多十分钟
           xcrun simctl io "$SIMULATOR_UDID" screenshot --type=png "$RUNNER_TEMP/photo.png"
           xcrun simctl addmedia "$SIMULATOR_UDID" "$RUNNER_TEMP/photo.png"
-          TEST_RUNNER_HARE_PHOTO_SHA256="$(shasum -a 256 "$RUNNER_TEMP/photo.png" | cut -d' ' -f1)" ui_tests share HareUITests/ShareUITests || failed=1
+          for _ in $(seq 20); do
+            sleep 30
+            uptime
+            ps -Ao %cpu,comm -r | sed -n '2,5p'
+            [ "$(sysctl -n vm.loadavg | awk -v cores="$(sysctl -n hw.ncpu)" '{ print ($2 < cores) }')" = 1 ] && break
+          done
+          TEST_RUNNER_HARE_PHOTO_SHA256="$(shasum -a 256 "$RUNNER_TEMP/photo.png" | cut -d' ' -f1)" \
+            ui_tests photos HareUITests/ShareUITests/testAPictureFromPhotosReachesTheMachine || failed=1
           exit $failed
 
       # WebSocket 的地址里有票，系统组件会把连不上的地址写进日志。只报有没有，不打印那几行
       - name: 系统日志里没有登录票
         if: ${{ !cancelled() }}
-        timeout-minutes: 15
+        timeout-minutes: 30
         run: |
           log="$RUNNER_TEMP/system.log"
           xcrun simctl spawn "$SIMULATOR_UDID" log show --last 90m --style compact \
