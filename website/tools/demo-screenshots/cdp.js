@@ -7,6 +7,8 @@ const { once } = require('node:events');
 
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A machine without a mouse, as a CI runner is, would give desktop pages the layout for touch: (hover: none). Pages with `mobile` set stay touch pages.
+const MOUSE = '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4';
 
 /** @param {string[]} extraArgs */
 async function launch(extraArgs = []) {
@@ -14,7 +16,7 @@ async function launch(extraArgs = []) {
   // Chrome reads commands on fd 3 and writes NUL-delimited replies/events on fd 4.
   // The pipes exist at spawn, including while Chrome is still starting up.
   const proc = spawn(CHROME, ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run',
-    '--no-default-browser-check', '--hide-scrollbars', '--disable-extensions', '--force-color-profile=srgb', ...extraArgs, 'about:blank'],
+    '--no-default-browser-check', '--hide-scrollbars', '--disable-extensions', '--force-color-profile=srgb', MOUSE, ...extraArgs, 'about:blank'],
     { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   const closed = new Promise(resolve => proc.once('close', resolve));
   try {
