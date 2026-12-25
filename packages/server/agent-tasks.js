@@ -22,7 +22,7 @@ const {
 } = require('./task-store');
 const { rankSessions, rankMachines, note, withoutCodes, pathRelation, AGENT_KINDS, PURPOSES } = require('./placement');
 const projectFolders = require('./session-folders.mts');
-const { browserTask, folderOfTask, sessionName } = require('./task-project.mts');
+const { browserTask, folderOfTask, folderToKeep, freshNames, sessionName, NO_PROJECT } = require('./task-project.mts');
 
 const TASKS_CAPABILITY = 'tasks/1';
 const MESSAGING_CAPABILITY = 'messaging/1';
@@ -250,10 +250,20 @@ class AgentTasks {
     return folderOfTask(task, this.store.get);
   }
 
-  /** 浏览器给的项目：只能由任务主人放进自己的文件夹，null = 不指定、跟着会话走。不存在与别人的回逐字一致的错误。 */
+  /** 浏览器给的项目：只能由任务主人放进自己的文件夹，null = 不放进哪个项目。不存在与别人的回逐字一致的错误。 */
   _chosenFolder(who, owner, folderId) {
     if (who.name === owner && (folderId === null || projectFolders.ownsFolder(owner, folderId))) return folderId;
     throw new AgentError('folder_not_found', '文件夹不存在，或不是你的');
+  }
+
+  /** 会话后来有了（或换了）标题：没结束的任务里记的名字跟着换，会话没了以后说的才是最后那个名字。 */
+  _keepNames(machineId, sessions) {
+    const titles = new Map(sessions.filter(s => s.title).map(s => [sessionIdOf(s), s.title]));
+    for (const task of this.store.all()) {
+      if (TERMINAL.has(task.status)) continue;
+      const names = freshNames(task, machineId, titles);
+      if (Object.keys(names).length) this._commit(task, names);
+    }
   }
 
   /** 会话换了文件夹、文件夹没了：任务自己没变，把项目跟着变了的补发给任务主人（旧页面用不上，不发）。 */
@@ -292,7 +302,9 @@ class AgentTasks {
     const watcher = this._watcherOf(task);
     const waiting = () => !!watcher && this.relay._agents.isWaitingOnTask(watcher, task.id);
     const waitedBefore = waiting();
-    const t = this.store.update(task, patch, events);
+    // 接手的会话拿走了（重开、退回待办、派活没送到……）：任务留在原来的项目里
+    const kept = patch.assignee === null ? folderToKeep(task, patch, this.store.get) : {};
+    const t = this.store.update(task, { ...patch, ...kept }, events);
     this._publish(t);
     // 它挂着的 wait 在 _publish 里已经拿到这次变化的，就不再粘一遍
     if (watcher && !(waitedBefore && !waiting())) this._notifyWatcher(t, watcher, events);
@@ -612,8 +624,10 @@ class AgentTasks {
       this._requireChildrenDone(task);
       return { patch: { status: 'done' }, events: [{ actor: who.name, kind: 'approved', ...(note ? { text: note } : {}) }], after: null, drop: true };
     }
-    const back = task.assignee && this._sessionEntry(task.assignee) && this._capable(task.assignee.machineId)
-      ? { kind: 'changes', to: normRef(task.assignee), note } : null;
+    const to = task.assignee;
+    // 机器只是暂时不在：意见先排着，它连上再发
+    const reachable = to && ((this._sessionEntry(to) && this._capable(to.machineId)) || this.relay._agents.awaitsMachine(to));
+    const back = reachable ? { kind: 'changes', to: normRef(to), note } : null;
     if (back) this._requireUnleased(back.to);
     return {
       patch: { status: 'in_progress' }, events: [{ actor: who.name, kind: 'changes_requested', ...(note ? { text: note } : {}) }],
@@ -664,7 +678,7 @@ class AgentTasks {
       if (f.title !== undefined) { checkTitle(f.title); patch.title = f.title; }
       if (f.body !== undefined) { checkText(f.body, 'body'); patch.body = f.body; }
       if (f.priority !== undefined) { checkPriority(f.priority); patch.priority = f.priority; }
-      if (f.folderId !== undefined) patch.folderId = this._chosenFolder(who, task.owner, f.folderId);
+      if (f.folderId !== undefined) patch.folderId = this._chosenFolder(who, task.owner, f.folderId) ?? NO_PROJECT;
     }
     if (f.result !== undefined) {
       if (!who.human && !isAssignee) throw badTransition('只有当前认领者能写结论');
@@ -1219,6 +1233,7 @@ class AgentTasks {
     const prefix = `${machineId}\0`;
     for (const k of [...this._phases.keys()]) if (k.startsWith(prefix) && !seen.has(k)) this._phases.delete(k);
     this.syncFolders();      // 新会话刚归进文件夹
+    this._keepNames(machineId, m.sessions || []);
     if (!this._redispatched.has(machineId) && m.sessionsKnown) {
       this._redispatched.add(machineId);
       this._redispatch(machineId);
@@ -1329,8 +1344,9 @@ class AgentTasks {
     const to = { machineId, sessionId: newId };
     for (const t of this.store.all()) {
       const patch = movedTaskRefs(t, old, to, sessionName({ sessionId: newId }));
-      if (Object.keys(patch).length) this._commit(t, patch);
+      if (Object.keys(patch).length) this._publish(this.store.update(t, patch));
     }
+    this.syncFolders();      // 全部换完再看谁的项目变了，半路上算会少一个会话
     if (this.store.isWorker(machineId, oldId)) {
       this.store.setWorker(machineId, oldId, false);
       this.store.setWorker(machineId, newId, true);
@@ -1377,6 +1393,12 @@ class AgentTasks {
   /** 只释放已经退出的那一代会话原有的任务和接活标记。 */
   onSessionGone(machineId, sessionId, actor, work = this.sessionWork(machineId, sessionId)) {
     const r = { machineId, sessionId };
+    // 它的归类马上要清掉：跟着它走的任务先记下现在的项目
+    for (const t of this.store.all()) {
+      const without = { ...(sameRef(t.assignee, r) && { assignee: null }), ...(sameRef(t.createdBy.ref, r) && { createdBy: { user: t.createdBy.user } }) };
+      const kept = folderToKeep(t, without, this.store.get);
+      if (kept.folderId) this._commit(t, kept);
+    }
     for (const prior of work.tasks) {
       const t = this.store.get(prior.id);
       if (!t || !sameRef(t.assignee, r) || t.claimedAt !== prior.claimedAt || (t.dispatch?.messageId ?? null) !== prior.dispatchId) continue;

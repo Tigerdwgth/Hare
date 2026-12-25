@@ -1613,12 +1613,12 @@ class RelayServer {
       this._workerSpawns.move({ machineId, sessionId: msg.oldSessionId }, { machineId, sessionId: msg.newSessionId });
       pins.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
       this._notifier.rename(machineId, msg.oldSessionId, msg.newSessionId);
-      this._safely('项目文件夹 renameSession', () => {
-        for (const username of projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId)) this._pushSessions(username);
-      });
+      let refiled = [];
+      this._safely('项目文件夹 renameSession', () => { refiled = projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId); });
       this._agents.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       this._safely('文档批注 renameSession', () => this.localDocs.renameSession(machineId, msg.oldSessionId, msg.newSessionId));
       this._tasks.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
+      for (const username of refiled) this._pushSessions(username);   // 任务先换成新名字，不然会算成不在项目里，多发一次
       this._finishRename(machineId, msg.oldSessionId, { type: 'session_action_succeeded', action: 'rename_session' });
       // 也要下发给浏览器：sessionId 就是 zmx 名，改完之后开着的那个标签还指着旧名，
       // 下次重连时 open_terminal 会照旧名**新建**一个空会话（手机切后台就重连，尤其明显）。

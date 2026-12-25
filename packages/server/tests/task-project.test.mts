@@ -224,3 +224,93 @@ test('a task stored by an older relay loads: project from its sessions, no names
   assert.deepEqual([seen.folderId, seen.assigneeTitle, seen.creatorTitle, seen.handedBy],
     [web, null, null, { user: 'alice', ref: to('workbox', 'boss'), title: null }]);
 });
+
+/** A task as the old board makes it, given to a session of the folder: its project is only known from that session. */
+async function onBoard(page: Page, machine: Awaited<ReturnType<Relay['machine']>>, body: object = {}) {
+  const { id } = await create(page, { assign: to('workbox', 'cut'), ...body });
+  machine.receipt('msg_delivered', (await machine.deliver(m => m.taskId === id)).messageId);
+  await waitFor(() => latest(page, id).status === 'in_progress', 'taken');
+  assert.equal(latest(page, id).folderId, film);
+  return id;
+}
+
+test('a task that loses its session stays in the project', async () => {
+  folders.assignSession('alice', 'workbox', 'cut', film);
+  const machine = await h.machine('workbox', rows(), CAPS), page = await h.browser('alice', SUMMARY);
+  const change = async (id: string, status: string) => (await page.req('update_task', { taskId: id, ifVersion: latest(page, id).version, status })).task;
+  const closed = await onBoard(page, machine), released = await onBoard(page, machine), review = await onBoard(page, machine), finished = await onBoard(page, machine);
+  await change(closed, 'canceled');
+  assert.deepEqual([(await change(closed, 'todo')).folderId, (await change(released, 'todo')).folderId], [film, film], 'brought back, put back');
+  await change(review, 'in_review');
+  await change(finished, 'done');
+
+  // Stopping a session also forgets its folder
+  send(page, { type: 'stop_terminal', machineId: 'workbox', sessionId: 'cut' });
+  await waitFor(() => got(machine, 'pty_kill').length, 'the stop');
+  await machine.sessions(rows().filter(s => s.sessionId !== 'cut'));
+  await waitFor(() => folders.folderOf('alice', 'workbox', 'cut') === null, 'the filing is gone');
+  assert.deepEqual([review, finished].map(id => latest(page, id).folderId), [film, film]);
+  await h.restart();
+  const again = got(await h.browser('alice'), 'tasks')[0].tasks;
+  assert.deepEqual([closed, released, review, finished].map(id => again.find((t: any) => t.id === id).folderId), [film, film, film, film]);
+});
+
+test('no project is a choice of its own: the sessions of the task do not bring it back', async () => {
+  folders.assignSession('alice', 'workbox', 'cut', film);
+  const machine = await h.machine('workbox', rows(), CAPS), page = await h.browser('alice', SUMMARY);
+  const id = await onBoard(page, machine);
+  const loose = (await page.req('update_task', { taskId: id, ifVersion: latest(page, id).version, folderId: null })).task;
+  assert.equal(loose.folderId, null);
+  file(page, 'cut', web);
+  await waitFor(() => folders.folderOf('alice', 'workbox', 'cut') === web, 'filed');
+  await h.restart();
+  const later = await h.browser('alice');
+  assert.equal(latest(later, id).folderId, null);
+  assert.equal((await later.req('update_task', { taskId: id, ifVersion: latest(later, id).version, folderId: web })).task.folderId, web);
+});
+
+for (const restarts of [false, true]) test(`what to change reaches a session whose machine was away${restarts ? ', also when the relay restarts meanwhile' : ''}`, async () => {
+  const machine = await h.machine('workbox', rows(), CAPS), page = await h.browser('alice', SUMMARY);
+  const { id } = await create(page, { assign: to('workbox', 'cut') });
+  machine.receipt('msg_delivered', (await machine.deliver(m => m.taskId === id)).messageId);
+  await waitFor(() => latest(page, id).status === 'in_progress', 'taken');
+  await page.req('update_task', { taskId: id, ifVersion: latest(page, id).version, status: 'in_review' });
+  machine.terminate();
+  await waitFor(() => !h.relay.machines.get('workbox')?.sessionsKnown, 'away');
+
+  const sent = await page.req('review_task', { taskId: id, verdict: 'changes', note: 'The ending is too fast' });
+  assert.deepEqual([sent.task.status, sent.task.dispatch.kind, sent.task.dispatch.delivered], ['in_progress', 'changes', false]);
+  if (restarts) await h.restart();
+  const back = await h.machine('workbox', rows(), CAPS);
+  const got = await back.deliver(m => m.taskId === id);
+  assert.match(got.text, /The ending is too fast/);
+  assert.equal(got.sessionId, 'cut');
+  back.receipt('msg_delivered', got.messageId);
+  await waitFor(() => h.relay._tasks.store.get(id).dispatch.delivered, 'delivered');
+  assert.equal(back.msgs.filter(m => m.type === 'msg_deliver' && m.taskId === id).length, 1);
+});
+
+test('renaming a session sends each of its tasks once, with the right project', async () => {
+  folders.assignSession('alice', 'workbox', 'cut', film);
+  const machine = await h.machine('workbox', rows(), CAPS), page = await h.browser('alice', SUMMARY);
+  const ids = [await onBoard(page, machine), await onBoard(page, machine)];
+  const before = ids.map(id => copies(page, id).length);
+  send(machine, { type: 'session_renamed', oldSessionId: 'cut', newSessionId: 'edit' });
+  await waitFor(() => got(page, 'session_renamed').length, 'renamed');
+  const news = ids.map((id, i) => copies(page, id).slice(before[i]).map(t => [t.assignee.sessionId, t.folderId]));
+  assert.deepEqual(news, [[['edit', film]], [['edit', film]]]);
+});
+
+test('a session that gets its title later is remembered by it', async () => {
+  const machine = await h.machine('workbox', rows(), CAPS), page = await h.browser('alice', SUMMARY);
+  const { task } = (await machine.call('cut', 'agent_task_create', { title: 'Score', assignTo: to('workbox', 'boss') })).result;
+  const names = () => { const { assigneeTitle, creatorTitle, handedBy } = latest(page, task.id); return [assigneeTitle, creatorTitle, handedBy.title]; };
+  await waitFor(() => latest(page, task.id)?.assigneeTitle, 'the names');
+  assert.deepEqual(names(), ['Plan the film', 'cut', 'cut']);
+  await machine.sessions([S('boss', { title: 'Write the script' }), S('cut', { title: 'Trim the ending' })]);
+  await waitFor(() => names()[0] !== 'Plan the film', 'the new title');
+  assert.deepEqual(names(), ['Write the script', 'Trim the ending', 'Trim the ending']);
+  const { version } = latest(page, task.id);
+  await machine.sessions([]);
+  assert.deepEqual([names(), latest(page, task.id).version], [['Write the script', 'Trim the ending', 'Trim the ending'], version]);
+});

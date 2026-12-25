@@ -7,6 +7,8 @@ import sessionPhase from './session-phase.js';
 
 /** In the features of whoami: tasks carry the fields of ProjectFields, and create_task / fanout_tasks / update_task take a folderId. */
 export const PROJECT_PAGE_FEATURE = 'project-page/1';
+/** Stored as folderId when the owner said that the task is in no project; null only means that nobody has said anything. */
+export const NO_PROJECT = 'none';
 
 type Ref = { machineId: string, sessionId: string };
 /** Who handed a task over: a session (ref and title) or a person (user only). */
@@ -32,6 +34,7 @@ export function sessionName(entry: { sessionId?: string, cwd?: string, title?: u
 /** The folder chosen for the task, else that of the session which has it, of the one which made it, of the parent task. */
 export function folderOfTask(task: TaskRecord, get: (id: string) => TaskRecord | null): string | null {
   const { owner, folderId, assignee, createdBy } = task;
+  if (folderId === NO_PROJECT) return null;
   if (folderId && ownsFolder(owner, folderId)) return folderId;
   for (const ref of [assignee, createdBy.ref]) {
     const filed = ref && folderOf(owner, ref.machineId, ref.sessionId);
@@ -39,6 +42,24 @@ export function folderOfTask(task: TaskRecord, get: (id: string) => TaskRecord |
   }
   const parent = task.parentId === null ? null : get(task.parentId);
   return parent && folderOfTask(parent, get);
+}
+
+/** The folder to store with a change that takes away the session the project came from, so that the task stays where it is. */
+export function folderToKeep(task: TaskRecord, change: Partial<TaskRecord>, get: (id: string) => TaskRecord | null): { folderId?: string } {
+  const folderId = folderOfTask(task, get);
+  return folderId && !change.folderId && folderOfTask({ ...task, ...change }, get) !== folderId ? { folderId } : {};
+}
+
+/** New names of the sessions a task mentions: `titles` has the ones of a machine that show a title now. */
+export function freshNames({ assignee, assigneeTitle, createdBy, creatorTitle, handedBy }: TaskRecord, machineId: string, titles: Map<string, string>): Partial<TaskRecord> {
+  const titleOf = (ref: Ref | null | undefined, kept: string | null | undefined) => {
+    const title = ref?.machineId === machineId ? titles.get(ref.sessionId) : undefined;
+    return title === kept ? undefined : title;
+  };
+  const worker = titleOf(assignee, assigneeTitle), creator = titleOf(createdBy.ref, creatorTitle), giver = titleOf(handedBy?.ref, handedBy?.title);
+  return {
+    ...(worker && { assigneeTitle: worker }), ...(creator && { creatorTitle: creator }), ...(giver && { handedBy: { ...handedBy!, title: giver } }),
+  };
 }
 
 /** The last hand-over, else the creator. Null when a session works on a task it made itself. */
