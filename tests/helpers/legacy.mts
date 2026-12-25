@@ -4,7 +4,7 @@
 import { createRequire } from 'node:module';
 import type { ListedSession, Pane } from '../../lib/terminal/types.mts';
 import type { EnvPatch } from './isolated-zmx.mts';
-import type { TitleBindings, TitleState } from '../../lib/agent-titles.mts';
+import type { KeptTitleState, TitleBindings } from '../../lib/agent-titles.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -147,7 +147,7 @@ export interface BindingEntry {
   zmxGoneAt?: number;
   zmxGoneBoot?: string;
   configDir?: string;
-  titles?: TitleState;
+  titles?: KeptTitleState;
 }
 
 export interface HookEventRecord {

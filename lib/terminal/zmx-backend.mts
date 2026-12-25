@@ -220,6 +220,7 @@ export function listSessions(sessions = list()): ListedSession[] {
     tmuxName: e.name,
     sessionIdPrefix: protocol.tmuxNameToSessionId(e.name),
     zmxName: e.real,
+    pid: e.pid,
     cwd: e.cwd,
     // 新建时记的 hare.tool 优先：list 的 cmd 最多 256 字节，外层包着 bash -l -c，真正的程序名可能被截掉
     startCommand: e.tool || e.cmd,
@@ -227,6 +228,7 @@ export function listSessions(sessions = list()): ListedSession[] {
     createdMs: e.createdMs,
     backend: id,
     ...(e.workerLaunchId && { workerLaunchId: e.workerLaunchId }),
+    ...(e.recoveryId && { recoveryId: e.recoveryId }),
   }));
 }
 

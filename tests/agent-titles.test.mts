@@ -3,6 +3,9 @@
 // measured with Claude Code 2.1.358, Codex 0.179.0, OpenCode 1.19.6 and agy 1.6.4, and the real ledger on disk.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,13 +18,28 @@ after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const { agentBindings } = await import('./helpers/legacy.mts');
 const { SessionTitles, cleanTitle } = await import('../lib/agent-titles.mts');
+const { parentTable } = await import('../lib/terminal/proc.mts');
 
 const AUTO = 'new-claude-1798000000000';
 const LONG_AGO = 60_000;
+
+// Real terminals as the daemon sees them: a first process, and the processes agents could be in below it.
+const running: ChildProcess[] = [];
+after(() => { for (const child of running) process.kill(-child.pid!); });
+async function terminalProcesses(): Promise<number[]> {
+  const shell = spawn('/bin/sh', ['-c', 'for i in 1 2 3; do sleep 600 & printf "$! "; done; wait'], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  running.push(shell);
+  let pids = '';
+  while (pids.split(' ').length < 4) pids += String((await once(shell.stdout, 'data'))[0]);
+  return [shell.pid!, ...pids.trim().split(' ').map(Number)];
+}
+const POOL = await Promise.all([terminalProcesses(), terminalProcesses(), terminalProcesses()]);
+
 let homes = 0;
 let clock = 1000;
 
-type Registry = { name?: string; source?: string; conversation: string; pid?: number; age?: number; since?: number };
+/** session: the terminal it runs in, by default the first one used; nth: which process there. */
+type Registry = { name?: string; source?: string; conversation: string; session?: string; nth?: number; age?: number; since?: number };
 
 /** One machine: its HOME, its ledger file and the daemon's reader, which restart() rebuilds from disk. */
 function machine() {
@@ -31,9 +49,23 @@ function machine() {
   const file = path.join(home, 'agent-bindings.json');
   const open = () => {
     const ledger = agentBindings().createBindingLedger({ file });
-    return { ledger, titles: new SessionTitles(ledger, { HOME: home }) };
+    const titles = new SessionTitles(ledger, { HOME: home });
+    titles.setTerminals([...terminals.values()]);
+    return { ledger, titles };
   };
+  const terminals = new Map<string, { zmxName: string; pid: number; createdMs: number; recoveryId?: string }>();
+  /** A rename in Hare changes the name, not the socket. */
+  const sockets = new Map<string, string>();
   let daemon = open();
+  /** The terminal with this socket name. The daemon finds it before any hook in it. */
+  const terminal = (zmxName: string) => {
+    if (!terminals.has(zmxName)) {
+      terminals.set(zmxName, { zmxName, pid: POOL[terminals.size]![0]!, createdMs: 1000 });
+      daemon.titles.setTerminals([...terminals.values()]);
+    }
+    return terminals.get(zmxName)!;
+  };
+  const pidOf = ({ session = [...terminals.keys()][0]!, nth = 1 }: Partial<Registry>) => POOL.find(([first]) => first === terminal(session).pid)![nth]!;
   const write = (to: string, text: string) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, text); };
 
   return {
@@ -41,19 +73,29 @@ function machine() {
     get ledger() { return daemon.ledger; },
     get titles() { return daemon.titles; },
     restart() { daemon = open(); },
+    pidOf,
+    /** The terminal is gone and another one has its name. recoveryId: the daemon recreated it for this conversation. */
+    replaceTerminal(zmxName: string, recoveryId?: string) {
+      const { pid, createdMs } = terminal(zmxName);
+      terminals.set(zmxName, { zmxName, pid, createdMs: createdMs + 1000, recoveryId });
+      daemon.titles.setTerminals([...terminals.values()]);
+    },
     hook(name: string, sessionId: string, extra: object = {}) {
+      const socket = sockets.get(name) ?? name;
+      terminal(socket);
       daemon.ledger.recordHookEvent({
-        hookEvent: 'SessionStart', tmuxSession: name, tmuxPane: `zmx:${name}`, agent: 'claude', sessionId, cwd: '/proj', timestamp: ++clock, ...extra,
+        hookEvent: 'SessionStart', tmuxSession: name, tmuxPane: `zmx:${socket}`, agent: 'claude', sessionId, cwd: '/proj', timestamp: ++clock, ...extra,
       });
     },
     /** What a running Claude writes about itself. age: how long ago it started, in ms. */
-    claude({ name, source, conversation, pid = 101, age = LONG_AGO, since }: Registry, dir = sessions) {
+    claude({ name, source, conversation, session, nth, age = LONG_AGO, since }: Registry, dir = sessions) {
+      const pid = pidOf({ session, nth });
       write(path.join(dir, `${pid}.json`), JSON.stringify({
         pid, sessionId: conversation, cwd: '/proj', startedAt: Date.now() - age, ...(since !== undefined && { sessionSince: Date.now() - since }),
         name, nameSource: source, nameSince: Date.now(), status: 'idle',
       }));
     },
-    exit(pid = 101) { fs.rmSync(path.join(sessions, `${pid}.json`)); },
+    exit(of: Partial<Registry> = {}) { fs.rmSync(path.join(sessions, `${pidOf(of)}.json`)); },
     row(sessionId: string, workerLaunchId?: string) {
       daemon.titles.refresh();
       return daemon.titles.fields({ sessionId, workerLaunchId });
@@ -67,9 +109,16 @@ function machine() {
     },
     renameInHare(from: string, to: string) {
       daemon.ledger.rename(from, to);
+      sockets.set(to, sockets.get(from) ?? from);
       daemon.titles.renamedInHare(to);
     },
   };
+}
+
+/** What the ledger keeps for a session, without the terminal it was noted in. */
+function noted(m: ReturnType<typeof machine>, name: string): object {
+  const { terminal: _, ...state } = m.ledger.get(name)!.titles!;
+  return state;
 }
 
 /** A hand-named session "work" in which "foo" was typed after Hare had seen the session without a typed name. */
@@ -147,15 +196,15 @@ test('a rename in Hare survives restarts of the agent and of the daemon', () => 
   m.shows('api', 'api');
   m.restart();
   m.hook('api', 'c1');
-  m.claude({ conversation: 'c1', name: 'proj-58', source: 'derived', pid: 102, age: 0 });
+  m.claude({ conversation: 'c1', name: 'proj-58', source: 'derived', nth: 2, age: 0 });
   m.shows('api', 'api');
-  m.claude({ conversation: 'c1', name: 'foo', source: 'user', pid: 102, age: 0 });
+  m.claude({ conversation: 'c1', name: 'foo', source: 'user', nth: 2, age: 0 });
   m.shows('api', 'api', 'foo');
-  m.claude({ conversation: 'c1', name: 'foo', source: 'user', pid: 102 });
+  m.claude({ conversation: 'c1', name: 'foo', source: 'user', nth: 2 });
   m.shows('api', 'api', 'foo');
   m.restart();
   m.shows('api', 'api', 'foo');
-  m.claude({ conversation: 'c1', name: 'bar', source: 'user', pid: 102 });
+  m.claude({ conversation: 'c1', name: 'bar', source: 'user', nth: 2 });
   m.shows('api', 'bar');
   m.restart();
   m.shows('api', 'bar');
@@ -227,14 +276,14 @@ test('a name Claude changed because it was taken is not a typed one, also after 
   m.shows('work', 'work');
   m.claude({ conversation: 'c1', name: 'foo-harmonic-twilight', source: 'collision' });
   m.shows('work', 'work', 'foo-harmonic-twilight');
-  m.claude({ conversation: 'c1', name: 'foo-harmonic-twilight', source: 'user', pid: 102 });
+  m.claude({ conversation: 'c1', name: 'foo-harmonic-twilight', source: 'user', nth: 2 });
   m.exit();
   m.shows('work', 'work', 'foo-harmonic-twilight');
-  m.claude({ conversation: 'c1', name: 'foo', source: 'user', pid: 102 });
+  m.claude({ conversation: 'c1', name: 'foo', source: 'user', nth: 2 });
   m.shows('work', 'foo');
 
   m.hook(AUTO, 'c2');
-  m.claude({ conversation: 'c2', name: 'bar-quiet-river', source: 'collision', pid: 103 });
+  m.claude({ conversation: 'c2', name: 'bar-quiet-river', source: 'collision', session: AUTO });
   assert.equal(m.row(AUTO).title, 'bar-quiet-river');
   assert.equal(m.row(AUTO).titleSource, 'auto');
 });
@@ -270,18 +319,22 @@ test('"use the name from the session" follows it until the next rename in Hare',
   m.shows('api', 'api', 'Third plan');
 });
 
-test('a choice made before anything was noted keeps the current typed name as the baseline', () => {
+test('a choice made before anything was noted holds, and the name seen next is the baseline', () => {
   const m = machine();
   m.hook('work', 'c1');
   m.claude({ conversation: 'c1', name: 'foo', source: 'user', age: 0 });
   m.titles.choose({ sessionId: 'work' }, 'agent');
   m.shows('work', 'foo');
-  assert.deepEqual(m.ledger.get('work')?.titles, { conversationId: 'c1', knownName: 'foo', choice: 'agent' });
+  assert.deepEqual(noted(m, 'work'), { conversationId: null, knownName: null, choice: 'agent' });
+  m.claude({ conversation: 'c1', name: 'foo', source: 'user' });
+  m.shows('work', 'foo');
+  assert.deepEqual(noted(m, 'work'), { conversationId: 'c1', knownName: 'foo', choice: 'agent' });
   m.titles.choose({ sessionId: 'nobody' }, 'agent');
 });
 
 test('a worker counts as named by its creator, a dashboard session by its public id', () => {
   const m = machine();
+  m.pidOf({ session: 'w' });
   m.ledger.recordHookEvent({
     tmuxSession: `cc-${AUTO}`, tmuxPane: 'zmx:w', agent: 'claude', sessionId: 'c1', cwd: '/proj', timestamp: ++clock,
   }, () => 'launch-1');
@@ -289,26 +342,118 @@ test('a worker counts as named by its creator, a dashboard session by its public
   assert.deepEqual(m.row(AUTO, 'launch-1'), { agentTitle: 'Generated' });
 
   m.hook('cc-beta', 'c2');
-  m.claude({ conversation: 'c2', name: 'beta', source: 'user', pid: 102 });
+  m.claude({ conversation: 'c2', name: 'beta', source: 'user', session: 'cc-beta' });
   assert.deepEqual(m.row('beta'), {});
-  m.claude({ conversation: 'c2', name: 'foo', source: 'user', pid: 102 });
+  m.claude({ conversation: 'c2', name: 'foo', source: 'user', session: 'cc-beta' });
   m.shows('beta', 'foo');
   m.titles.renamedInHare('cc-beta');
   m.shows('beta', 'beta', 'foo');
 });
 
-test('one conversation in two processes: the newest counts; key files are never opened', () => {
+test('one conversation in two processes of a terminal: the newest counts; key files are never opened', () => {
   const m = machine();
   m.hook(AUTO, 'c1');
-  m.claude({ conversation: 'c1', name: 'left behind', source: 'user', pid: 10, age: 2 * LONG_AGO });
-  m.claude({ conversation: 'c1', name: 'running', source: 'user', pid: 20 });
+  m.claude({ conversation: 'c1', name: 'older', source: 'user', nth: 1, age: 2 * LONG_AGO });
+  m.claude({ conversation: 'c1', name: 'running', source: 'user', nth: 2 });
   // A directory in place of the key: opening it would be reported as an error
-  const key = path.join(m.sessions, '20.0a1b2c.key');
+  const key = path.join(m.sessions, `${m.pidOf({ nth: 2 })}.0a1b2c.key`);
   fs.mkdirSync(key);
-  m.write(path.join(m.sessions, '99999.old.json'), JSON.stringify({ sessionId: 'c1', name: 'wrong', nameSource: 'user', startedAt: Date.now() }));
+  m.write(path.join(m.sessions, `${m.pidOf({ nth: 3 })}.old.json`), JSON.stringify({ sessionId: 'c1', name: 'wrong', nameSource: 'user', startedAt: Date.now() }));
   const { result, lines } = logged(() => m.row(AUTO));
   assert.equal(result.title, 'running');
   assert.deepEqual(lines, []);
+});
+
+test('one conversation in two terminals: the process of the other one says nothing here', () => {
+  const m = machine();
+  m.hook('work', 'c1');
+  m.claude({ conversation: 'c1', name: 'foo', source: 'user', session: 'work', age: 2 * LONG_AGO });
+  m.shows('work', 'work', 'foo');
+  m.hook('other', 'c1');
+  m.claude({ conversation: 'c1', name: 'bar', source: 'user', session: 'other' });
+  m.shows('other', 'other', 'bar');
+  assert.deepEqual(m.row('work'), {}, 'a conversation counts in one terminal at a time');
+  m.renameInHare('other', 'api');
+  m.exit({ session: 'other' });
+  m.shows('api', 'api');
+  assert.deepEqual(m.ledger.get('api')?.titles?.knownName, 'bar');
+});
+
+test('the file a killed Claude left behind says nothing', async () => {
+  const m = machine();
+  for (const name of ['one', 'two', 'work']) m.hook(name, `c-${name}`);
+  const killed = { conversation: 'c-work', session: 'work', nth: 3 };   // no other test uses this process
+  m.claude({ ...killed, name: 'left behind', source: 'user', age: 2 * LONG_AGO });
+  m.claude({ conversation: 'c-work', name: 'foo', source: 'user', session: 'work' });
+  m.shows('work', 'work', 'foo');
+  process.kill(m.pidOf(killed), 'SIGKILL');
+  while (parentTable().has(m.pidOf(killed))) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  m.exit({ session: 'work' });
+  for (const start of [() => {}, () => m.restart()]) {
+    start();
+    m.shows('work', 'work');
+  }
+  assert.equal(m.ledger.get('work')?.titles?.typedWins, undefined);
+});
+
+test('a visit of the conversation to another terminal costs neither the typed name nor the menu choice', () => {
+  const m = showingFoo();
+  m.hook('other', 'c1');
+  assert.deepEqual(m.row('work'), {});
+  m.hook('work', 'c1');
+  m.shows('work', 'foo');
+  m.titles.choose({ sessionId: 'work' }, 'hare');
+  m.hook('other', 'c1');
+  m.hook('work', 'c2');
+  m.claude({ conversation: 'c2', name: 'bar', source: 'user' });
+  m.shows('work', 'work', 'bar');
+  m.claude({ conversation: 'c2', name: 'baz', source: 'user' });
+  m.shows('work', 'work', 'baz');
+});
+
+test('a new terminal with an old name starts without memory; one the daemon recreated keeps it', () => {
+  const m = showingFoo();
+  m.replaceTerminal('work', 'c1');
+  m.restart();
+  m.shows('work', 'foo');
+  m.hook('work', 'c2');   // still the recreated terminal
+  m.claude({ conversation: 'c2', name: 'foo', source: 'user' });
+  m.shows('work', 'foo');
+  m.titles.choose({ sessionId: 'work' }, 'agent');
+  m.replaceTerminal('work');
+  m.hook('work', 'c3');
+  m.claude({ conversation: 'c3', name: 'Generated', source: 'auto' });
+  m.shows('work', 'work', 'Generated');
+});
+
+test('a name typed in Hare is not covered by a generated title, even when it looks automatic', () => {
+  const m = machine();
+  m.hook(AUTO, 'c1');
+  m.claude({ conversation: 'c1', name: 'Generated', source: 'auto' });
+  m.shows(AUTO, 'Generated');
+  m.titles.renamedInHare(AUTO);
+  m.shows(AUTO, AUTO, 'Generated');
+  m.renameInHare(AUTO, 'new-claude-mine');
+  m.restart();
+  m.hook('new-claude-mine', 'c2');
+  m.claude({ conversation: 'c2', name: 'Another one', source: 'auto' });
+  m.shows('new-claude-mine', 'new-claude-mine', 'Another one');
+  m.claude({ conversation: 'c2', name: 'foo', source: 'user' });
+  m.shows('new-claude-mine', 'foo');
+});
+
+test('a rename or a choice while the file still shows the last conversation notes nothing: the real name is the baseline', () => {
+  for (const act of ['rename', 'choose'] as const) {
+    const m = act === 'rename' ? showingFoo() : machine();
+    m.hook('work', 'c2');
+    m.claude({ conversation: 'c2', name: 'foo', source: 'user', since: 0 });
+    if (act === 'rename') m.renameInHare('work', 'api');
+    else m.titles.choose({ sessionId: 'work' }, 'hare');
+    const name = act === 'rename' ? 'api' : 'work';
+    m.claude({ conversation: 'c2', name: 'old plan', source: 'user' });
+    m.shows(name, name, 'old plan');
+    assert.equal(m.ledger.get(name)?.titles?.typedWins, undefined);
+  }
 });
 
 test('a custom configuration directory is learned from the hook and kept in the ledger', () => {
@@ -338,23 +483,24 @@ test('a half-written file keeps the last name, is read again, and its text never
   m.hook(AUTO, 'c1');
   m.hook('other', 'c2');
   m.claude({ conversation: 'c1', name: 'foo', source: 'user' });
-  m.claude({ conversation: 'c2', name: 'first', source: 'auto', pid: 102 });
+  m.claude({ conversation: 'c2', name: 'first', source: 'auto', session: 'other' });
   m.shows(AUTO, 'foo');
+  const file = path.join(m.sessions, `${m.pidOf({})}.json`);
   const half = '{"sessionId":"c1","name":"private words';
-  fs.writeFileSync(path.join(m.sessions, '101.json'), half);
-  m.claude({ conversation: 'c2', name: 'second', source: 'auto', pid: 102 });
+  fs.writeFileSync(file, half);
+  m.claude({ conversation: 'c2', name: 'second', source: 'auto', session: 'other' });
   const { lines } = logged(() => {
     for (let i = 0; i < 3; ++i) m.shows(AUTO, 'foo');
     m.shows('other', 'other', 'second');
   });
-  assert.deepEqual(lines, [`[agent-titles] ${path.join(m.sessions, '101.json')}: SyntaxError`]);
+  assert.deepEqual(lines, [`[agent-titles] ${file}: SyntaxError`]);
   m.claude({ conversation: 'c1', name: 'bar', source: 'user' });
   m.shows(AUTO, 'bar');
 });
 
 test('an unchanged file is not read again', () => {
   const m = machine();
-  const file = path.join(m.sessions, '101.json');
+  const file = path.join(m.sessions, `${m.pidOf({ session: AUTO })}.json`);
   const stamp = new Date(Date.now() - LONG_AGO);
   const put = (name: string) => {
     fs.writeFileSync(file, JSON.stringify({ sessionId: 'c1', name, nameSource: 'user', startedAt: 1 }));
@@ -464,7 +610,7 @@ test('another agent in the same terminal: the old title goes, the choice stays',
   m.write(path.join(m.home, '.codex', 'session_index.jsonl'), '{"id":"t1","thread_name":"Codex plan"}\n');
   m.hook('work', 't1', { agent: 'codex' });
   m.shows('work', 'work', 'Codex plan');
-  assert.deepEqual(m.ledger.get('work')?.titles, { conversationId: 't1', knownName: null, choice: 'hare' });
+  assert.deepEqual(noted(m, 'work'), { conversationId: 't1', knownName: null, choice: 'hare' });
 });
 
 test('a moved session (migratedTo) no longer reports a title', () => {
@@ -480,7 +626,12 @@ test('cleanTitle gives one visible line of at most 80 characters', () => {
   assert.equal(cleanTitle('\u202egpj.\u200bexe\ufeff \u001b[31mred'), 'gpj.exe [31mred');
   assert.equal(cleanTitle('x\ud800y'), 'xy');
   assert.equal(cleanTitle('\u{1f469}\u200d\u{1f4bb} می\u200cخواهم'), '\u{1f469}\u200d\u{1f4bb} می\u200cخواهم');
-  assert.equal(cleanTitle('\u200b\u0000 \u200d'), '');
+  for (const blank of ['\u200b\u0000 \u200d', '\u3164', '\u115f\u1160', '\u2800 \u2800', '\ufe0f', '\u034f', '\u0301', '\uffa0\u180b']) {
+    assert.equal(cleanTitle(blank), '', JSON.stringify(blank));
+  }
+  assert.equal(cleanTitle('a' + '\u0301'.repeat(200) + 'b'), 'a' + '\u0301'.repeat(4) + 'b');
+  assert.equal(cleanTitle(('\u3164'.repeat(4) + ' ').repeat(40) + 'hidden'), '');
+  for (const kept of ['\u2764\ufe0f\u200d\u{1f525}', 'Việt ệ', 'สวัสดีที่นี่', 'क्षत्रिय', '1\ufe0f\u20e3']) assert.equal(cleanTitle(kept), kept);
   assert.equal(cleanTitle('字'.repeat(50_000)), '字'.repeat(80));
   assert.equal([...cleanTitle('😀'.repeat(200))].length, 80);
   const m = machine();

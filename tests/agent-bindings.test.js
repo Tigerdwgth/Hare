@@ -123,6 +123,9 @@ test('标题的判断依据跟着会话走：换对话、换 agent、退出后�
   assert.deepEqual(loadBindings(file).sessions.api.titles, titles);
   ledger.recordHookEvent(evt({ tmuxSession: 'other', tmuxPane: 'zmx:other', sessionId: 'c-3', agent: 'codex', timestamp: 5000 }));
   assert.equal(loadBindings(file).sessions.other.titles, undefined, '对话搬到别的会话，那边重新认名字');
+  assert.deepEqual(loadBindings(file).sessions.api.titles, titles, '原来的会话还在，它记的不丢');
+  ledger.recordHookEvent(evt({ tmuxSession: 'api', tmuxPane: 'zmx:work', sessionId: 'c-3', agent: 'codex', timestamp: 6000 }));
+  assert.deepEqual(loadBindings(file).sessions.api.titles, titles);
 });
 
 test('reconciliation keeps skipped zmx bindings until this daemon observes their sockets', () => {
@@ -195,12 +198,15 @@ test('SessionEnd：只标记当前绑定的那个对话为结束；之后同一�
   assert.equal(entry.endedAt, undefined);
 });
 
-test('同一个对话被别的会话接过去：旧会话的条目删掉，恢复时不会两处都接回', () => {
+test('同一个对话被别的会话接过去：旧会话的条目标成结束，恢复时不会两处都接回', () => {
   const file = tmpFile();
   const ledger = createBindingLedger({ file });
   ledger.recordHookEvent(evt());
   ledger.recordHookEvent(evt({ tmuxSession: 'other', timestamp: 2000 }));
-  assert.deepEqual(Object.keys(loadBindings(file).sessions), ['other']);
+  const { work, other } = loadBindings(file).sessions;
+  assert.equal(work.endedAt, work.seenAt);
+  assert.equal(other.endedAt, undefined);
+  assert.equal(ledger.forActiveSession('work'), null);
 });
 
 test('改名迁移、停止会话只删对应的条目', () => {
