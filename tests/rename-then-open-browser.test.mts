@@ -29,6 +29,7 @@ type Page = Awaited<ReturnType<Awaited<ReturnType<typeof cdp.launch>>['newPage']
 
 async function renameOnDesktop(page: Page, name: string) {
   await page.evaluate("document.querySelector('.sess-item').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))");
+  await page.waitForEl('[role=menuitem]');
   await page.clickEl('[role=menuitem]', 'Rename');
   await page.s('Input.insertText', { text: name });
   await page.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });

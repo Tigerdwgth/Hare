@@ -25,23 +25,24 @@ afterEach(async () => {
 
 const tab = JSON.stringify([{ machineId: 'workbox', sessionId: 'main', cwd: '/w', command: ['bash'] }]);
 
+// resting：除了终端，还有几块也等空闲（桌面的右键菜单、手机的底部面板和开发机负载）
 describe.each([
-  ['desktop', '../src/Dashboard.jsx', 'openTerminals'],
-  ['mobile', '../src/mobile/MobileShell.jsx', 'mobileOpenTerminals'],
-])('%s', (name, entry, key) => {
+  ['desktop', '../src/Dashboard.jsx', 'openTerminals', 1],
+  ['mobile', '../src/mobile/MobileShell.jsx', 'mobileOpenTerminals', 2],
+])('%s', (name, entry, key, resting) => {
   test('上次有开着的终端：模块一加载就拉终端分块，不等渲染', async () => {
     localStorage.setItem(key, tab);
     await import(/* @vite-ignore */ entry);
     await vi.waitFor(() => expect(loaded).toEqual([name]));
-    expect(idle).toEqual([]);
+    expect(idle.length).toBe(resting);
   });
 
   test('没有开着的终端：等浏览器空闲再拉', async () => {
     await import(/* @vite-ignore */ entry);
     await vi.dynamicImportSettled();
     expect(loaded).toEqual([]);
-    expect(idle).toHaveLength(1);
-    idle[0]();
+    expect(idle.length).toBe(resting + 1);
+    idle.forEach(run => run());
     await vi.waitFor(() => expect(loaded).toEqual([name]));
   });
 });

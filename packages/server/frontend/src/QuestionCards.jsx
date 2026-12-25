@@ -15,6 +15,9 @@ const ERROR_KEYS = {
   offline: 'messages.answerOffline',
 };
 
+/** 回答没送成时给人看的那句话。 */
+export const answerErrorText = (t, error) => (ERROR_KEYS[error] ? t(ERROR_KEYS[error]) : t('messages.answerFailed', { error }));
+
 export function useQuestionCollapse(questions) {
   const [hiddenIds, setHiddenIds] = useState(() => new Set());
   const collapsed = questions.every(q => hiddenIds.has(q.id));
@@ -103,7 +106,7 @@ function QuestionCard({ q, state, onAnswer, sessionLabel, onOpenSession, size })
         <button type="button" disabled={pending || !text.trim()} onClick={submitText} style={{ ...btn, flexShrink: 0 }}>{t('messages.send')}</button>
       </div>
       {state?.error && (
-        <div role="alert" style={{ fontSize: T.fontCaption, color: T.danger }}>{ERROR_KEYS[state.error] ? t(ERROR_KEYS[state.error]) : t('messages.answerFailed', { error: state.error })}</div>
+        <div role="alert" style={{ fontSize: T.fontCaption, color: T.danger }}>{answerErrorText(t, state.error)}</div>
       )}
     </div>
   );

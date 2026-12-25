@@ -1,0 +1,12 @@
+import type { ComponentProps } from 'react';
+import { lazyPanel, loadMobileSheet, prefetchChunk } from '../lazy-chunk';
+import { LazyPanel } from '../LazyPanel';
+
+// 列表和顶栏的底部面板（⋯ 菜单、选文件夹、改名）：不占首屏，浏览器空闲时先拉好，点开时当场就有。
+const Sheet = lazyPanel(loadMobileSheet);
+prefetchChunk(loadMobileSheet);
+
+/** 给了 items 是动作列表，否则是输入面板（MobileSheet.jsx）。 */
+export default function LazySheet(props: ComponentProps<typeof import('./MobileSheet')['default']>) {
+  return <LazyPanel><Sheet {...props} /></LazyPanel>;
+}

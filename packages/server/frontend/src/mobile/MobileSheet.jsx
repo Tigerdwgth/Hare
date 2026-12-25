@@ -135,6 +135,8 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
 /**
  * 输入面板（新建 / 重命名文件夹）。
  * 不用 window.prompt：iOS 上它是系统弹窗，会打断页面、样式也不受控。
+ * @param {{ title: string, subtitle?: string, initial?: string, placeholder?: string, confirmLabel?: string,
+ *   onConfirm: (value: string) => void, onClose: () => void }} props
  */
 export function MobilePromptSheet({ title, subtitle, initial = '', placeholder, confirmLabel, onConfirm, onClose }) {
   const T = useTheme();
@@ -202,6 +204,14 @@ export function MobilePromptSheet({ title, subtitle, initial = '', placeholder, 
       </div>
     </Shell>
   );
+}
+
+/**
+ * LazySheet 按需加载的那一个：给了 items 是动作列表，否则是输入面板。
+ * @param {Parameters<typeof MobileActionSheet>[0] | Parameters<typeof MobilePromptSheet>[0]} props
+ */
+export default function MobileSheet(props) {
+  return 'items' in props ? <MobileActionSheet {...props} /> : <MobilePromptSheet {...props} />;
 }
 
 // 内容自定的底部面板（消息线程这类不是「一列按钮」的内容用，见 MobileMessages.jsx）

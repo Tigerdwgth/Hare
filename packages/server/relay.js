@@ -13,6 +13,7 @@ const path = require('node:path');
 const { AccountQuotaStore, parseQuotaSnapshot } = require('./account-quota.mts');
 const identity = require('./agent-identity');
 const { AgentTasks, BROWSER_TYPES: TASK_BROWSER_TYPES } = require('./agent-tasks');
+const { PROJECT_PAGE_FEATURE } = require('./task-project.mts');
 const { WorkerSpawns } = require('./worker-spawns.mts');
 const { sanitizeStats, recordPressure, AGENT_KINDS } = require('./placement');
 const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./migrations');
@@ -219,10 +220,14 @@ const PROJECTIONS = {
   session_messages: (relay, b, msg) => relay._agents.projectList(b, msg),
   session_message:  (relay, b, msg) => ({ ...msg, message: projectOne(msg.message, b.user.username) }),
   session_questions: (relay, b, msg) => relay._agents.questions.projectList(b, msg),
-  // 任务看板：全量与接活标记按这个人看得见的任务 / 会话过滤；单条删除通知去掉内部的 _owner
+  // 任务看板：全量与接活标记按这个人看得见的任务 / 会话过滤；单条删除通知去掉内部的 _owner。
+  // 凡是带任务的消息都在这里登记：项目文件夹只给任务主人（agent-tasks.js 的 projectMessage）
   tasks:        (relay, b, msg) => relay._tasks.projectList(b, msg),
   task_workers: (relay, b, msg) => relay._tasks.projectList(b, msg),
-  task:         (relay, b, msg) => { const { _owner, ...rest } = msg; return rest; },
+  task:         (relay, b, msg) => relay._tasks.projectMessage(b, msg),
+  task_result:  (relay, b, msg) => relay._tasks.projectMessage(b, msg),
+  task_error:   (relay, b, msg) => relay._tasks.projectMessage(b, msg),
+  task_fanout_result: (relay, b, msg) => relay._tasks.projectMessage(b, msg),
   // 负载：忙闲会话数只数这个人看得见的会话（daemon 报整机数会把别人的会话数漏出去）
   machine_stats: (relay, b, msg) => ({ ...msg, load: relay._visibleLoad(msg.machineId, relay._browserCanSee(b)),
     rebalanceSuggestions: relay._migrations.rebalanceSuggestions(b) }),
@@ -914,6 +919,7 @@ class RelayServer {
   /**
    * 把会话列表重推给某个人的所有连接。置顶只推指定机器；归属次序变化不传 machineId，刷新所有机器。
    * 列表用的是 relay 手里现成的那份，不必等开发机下一轮扫描；别人的列表没变，不推。
+   * 归类变了，跟着会话走的任务也换了项目，一起补发。
    */
   _pushSessions(username, machineId) {
     for (const [mid, m] of this.machines) {
@@ -922,6 +928,7 @@ class RelayServer {
         if (b.user.username === username) this._sendTo(b, { type: 'active_sessions', machineId: mid, sessions: m.sessions });
       }
     }
+    this._tasks.syncFolders();
   }
 
   /** 归类（move_session）：记在用户名下，这台机器的列表重推给这个人的所有连接，别的页面立刻跟上。 */
@@ -963,7 +970,9 @@ class RelayServer {
     } else if (msg.type === 'move_folder') {
       projectFolders.moveFolder(username, msg.folderId, msg.parentId || null, msg.position);
     } else {
+      const { parentId } = projectFolders.listFolders(username).find(f => f.id === msg.folderId);
       machines = projectFolders.deleteFolder(username, msg.folderId);
+      this._safely('任务移到上一层文件夹', () => this._tasks.onFolderDeleted(username, msg.folderId, parentId));
     }
     if (machines.length) this._pushSessions(username);
     this._pushProjectFolders(username);
@@ -1375,7 +1384,7 @@ class RelayServer {
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
-    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE, NOTIFY_STREAM_FEATURE];
+    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE, NOTIFY_STREAM_FEATURE, PROJECT_PAGE_FEATURE];
     if (this.feishu) features.push('feishu-doc-sync/1');
     this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin,
       serverId: notifyStore.serverId(), entries: this._entries(user) });
@@ -1604,12 +1613,12 @@ class RelayServer {
       this._workerSpawns.move({ machineId, sessionId: msg.oldSessionId }, { machineId, sessionId: msg.newSessionId });
       pins.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
       this._notifier.rename(machineId, msg.oldSessionId, msg.newSessionId);
-      this._safely('项目文件夹 renameSession', () => {
-        for (const username of projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId)) this._pushSessions(username);
-      });
+      let refiled = [];
+      this._safely('项目文件夹 renameSession', () => { refiled = projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId); });
       this._agents.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       this._safely('文档批注 renameSession', () => this.localDocs.renameSession(machineId, msg.oldSessionId, msg.newSessionId));
       this._tasks.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
+      for (const username of refiled) this._pushSessions(username);   // 任务先换成新名字，不然会算成不在项目里，多发一次
       this._finishRename(machineId, msg.oldSessionId, { type: 'session_action_succeeded', action: 'rename_session' });
       // 也要下发给浏览器：sessionId 就是 zmx 名，改完之后开着的那个标签还指着旧名，
       // 下次重连时 open_terminal 会照旧名**新建**一个空会话（手机切后台就重连，尤其明显）。

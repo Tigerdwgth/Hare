@@ -84,8 +84,9 @@ async function main() {
           await click(mobile ? 'button' : '.hare-pop > div', entry === 'panel' ? '项目面板' : '在这里新建会话…');
           if (entry === 'panel') {
             if (!mobile) await click('button[title="折叠侧边栏"]');
+            await until(() => page.evaluate(`!!document.querySelector('.project-page')`), 'project page visible');
             await page.shot(path.join(output, label + '-panel.png'));
-            await click('[data-folder-project-panel] button', '新建会话');
+            await click('[data-folder-project-panel] button', '新会话');
           }
         }
         await until(() => page.evaluate(`!!document.querySelector('[role="dialog"] input')`), 'launch form visible');

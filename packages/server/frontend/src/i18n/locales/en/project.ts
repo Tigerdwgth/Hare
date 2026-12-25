@@ -1,4 +1,5 @@
 export default {
+  waiting: { one: '{count} thing needs you', other: '{count} things need you' },
   forward: "Forward",
   "documents": "Documents",
   "addLocal": "Add local document",

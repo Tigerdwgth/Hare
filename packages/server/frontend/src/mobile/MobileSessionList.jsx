@@ -1,7 +1,8 @@
 import { useFeishuProjectSelection } from '../feishu';
 import SessionHarnessBadge from '../SessionHarnessBadge';
-import { TodoBadge } from '../TodoBadge';
-import { lazyPanel } from '../lazy-chunk';
+import { FolderNumbers, UnfiledHeading, waitingIn } from '../FolderNumbers';
+import { UNFILED, UNFILED_FOLDER } from '../project/waiting';
+import { lazyPanel, loadMachineLoad, prefetchChunk } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
 import SessionSearch from '../SessionSearch';
 import { searchSessionsAndFolders } from '../session-search';
@@ -25,12 +26,11 @@ import { isPinned } from '../session-pins';
 import { shortMachineId } from '../machine-name';
 import { sessionActions } from '../session-menu';
 import { sessionKey } from '../session-key';
-import { MobileActionSheet, MobilePromptSheet } from './MobileSheet';
+import LazySheet from './LazySheet';
 import SessionMessageBadge from '../SessionMessageBadge';
 import { ShowBadge } from '../docs/ShowIndicators';
 import MigrationBadge from '../MigrationBadge';
 import SessionGitChip from '../SessionGitChip';
-import { MachineLoadRow } from '../MachineLoad';
 import { useMachineLoad } from '../machine-load-store';
 import { SessionLight, SessionName, NeedsYou, EmptySessions, SessionsLoading } from '../SessionListParts';
 import { sessionLightTitle } from '../session-light';
@@ -59,7 +59,7 @@ const ROW_CONTAINMENT = { contentVisibility: 'auto', containIntrinsicBlockSize: 
 const INDENT_PX = 14;        // 每层缩进。手机屏窄，比桌面版小一档，免得深层会话只剩一条缝
 const ROOT_FOLDER_KEY = '__root__';
 
-const FolderRow = memo(function FolderRow({ node, total, permission, question, done, working, idle, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
+const FolderRow = memo(function FolderRow({ node, total, permission, question, done, working, idle, waiting, depth, collapsed, onToggle, onOpen, onMenu, onLaunch, T }) {
   const t = useT();
   // 搜索里点了这个文件夹：定位过来后亮一下
   const revealed = useContext(RevealContext) === node.id;
@@ -76,22 +76,22 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
         background: revealed ? T.accentDim : T.bgCard, transition: 'background 0.4s',
       }}
     >
-      {/* 折叠箭头。整行都能点，箭头只是指示 —— 手机上别做只有 20px 宽的点击目标 */}
-      <Icon name="chevron-right" size={14} style={{
-        color: T.textMuted, transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s',
-      }} />
-      <Icon name={collapsed ? 'folder' : 'folder-open'} size={18} style={{ color: T.textSecondary }} />
-      <button type="button" aria-expanded={!collapsed} aria-label={t('sessions.folderAria', { name: node.name })} style={{
+      {/* 有项目页时点名字打开它，箭头（44px）折叠 / 展开；旧 relay 整行都是折叠 / 展开。行上其余地方一直是折叠 / 展开 */}
+      <button type="button" aria-expanded={!collapsed} aria-label={t(collapsed ? 'sessions.expandFolder' : 'sessions.collapseFolder')}
+        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, width: 44, height: 44, margin: '0 0 0 -8px', padding: 0, border: 0, background: 'none', color: T.textSecondary }}>
+        <Icon name="chevron-right" size={14} style={{ color: T.textMuted, transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s' }} />
+        <Icon name={collapsed ? 'folder' : 'folder-open'} size={18} />
+      </button>
+      <button type="button" aria-label={t('sessions.folderAria', { name: node.name })}
+        onClick={onOpen && (e => { e.stopPropagation(); onOpen(node.id); })} style={{
         flex: 1, minWidth: 0, height: 44, padding: 0, border: 0, background: 'none', textAlign: 'left',
         color: T.textPrimary, fontSize: T.fontBody, fontWeight: 600, fontFamily: T.fontSans,
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
       }}>{node.name}</button>
-      <TodoBadge panel={node.panel} />
+      <FolderNumbers panel={node.panel} counts={{ permission, question, done, working, idle }} total={total} waiting={waiting} />
       <button type="button" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
         onClick={e => { e.stopPropagation(); onLaunch(node.id); }}
         style={{ minWidth: 44, minHeight: 44, flexShrink: 0, background: 'none', border: 'none', color: T.accent, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="plus" size={20} /></button>
-      <FolderStatus counts={{ permission, question, done, working, idle }} />
-      <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: 12, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 3 }}><Icon name="terminal" size={13} />{total}</span>
       <button
         type="button"
         aria-label={t('mobile.folderActionsAria', { name: node.name })}
@@ -262,13 +262,17 @@ function LoadButton({ loads, onClick, style }) {
   return <button aria-label={t('settings.tabLoad')} onClick={onClick} style={style}><Icon name="monitor" size={15} /></button>;
 }
 
+const MachineLoadRow = lazyPanel(loadMachineLoad);
+prefetchChunk(loadMachineLoad);
 function MachineLoadRows({ loads, machines }) {
   const { byMachine } = useMachineLoad(loads);
-  return machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={byMachine[m.machineId]} />);
+  return <LazyPanel>{machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={byMachine[m.machineId]} />)}</LazyPanel>;
 }
 
 export default function MobileSessionList({
   token, isAdmin, selfUsername,
+  // 项目页（src/project/page-source.ts）：relay 不支持时都没有，点文件夹名照旧折叠。returnTo：列表一出来就打开的那一页
+  page, waiting, returnTo,
   machines, machineLoad,
   // 还没收到第一份开发机列表（首屏握手中）：显示「连接中」而不是空态
   loading = false,
@@ -299,8 +303,9 @@ export default function MobileSessionList({
   const [query, setQuery] = useState('');
   const searching = Boolean(query.trim());
   const [showLoad, setShowLoad] = useState(false);
-  const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection();
-  const project = folders && folders.find(f => f.id === projectId && f.panel);
+  const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection(returnTo);
+  const project = projectId === UNFILED ? page && UNFILED_FOLDER : folders && folders.find(f => f.id === projectId && f.panel);
+  const projectPage = useMemo(() => page && { ...page, openFolder: setProjectId }, [page, setProjectId]);
   const [launchFolder, setLaunchFolder] = useState(null);
   // 一个底部面板一次只开一个：{ kind, ... }
   const [sheet, setSheet] = useState(null);
@@ -485,7 +490,9 @@ export default function MobileSessionList({
       <FolderRow
         key={`f:${node.id}`}
         node={node.folder} total={node.total} {...node.counts} depth={depth} collapsed={collapsed}
+        waiting={waitingIn(node, waiting, collapsed)}
         onToggle={toggle}
+        onOpen={page && setProjectId}
         onLaunch={setLaunchFolder}
         onMenu={openFolderMenu}
         T={T}
@@ -653,10 +660,10 @@ export default function MobileSessionList({
               </button>
             </div>}
             {/* 未归类会话也显示所有开发机，每行标出机器短名 */}
-            {sessions.length > 0 && <div className="machine-section" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5,
-              padding: '6px 12px', borderBottom: `1px solid ${T.border}`,
+            {(sessions.length > 0 || waiting?.has(null)) && <div className="machine-section" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5,
+              minHeight: page && 44, padding: '6px 12px', borderBottom: `1px solid ${T.border}`,
               color: T.textMuted, fontSize: 12, fontFamily: T.fontSans,
-            }}>{t('sessions.unfiled')}<FolderStatus counts={countSessionPhases(sessions)} /></div>}
+            }}><UnfiledHeading counts={countSessionPhases(sessions)} waiting={waiting && (waiting.get(null) ?? 0)} onOpen={() => setProjectId(UNFILED)} /></div>}
           </>
         )}
         {ownerSections ? ownerSections.flatMap(sec => [
@@ -684,16 +691,16 @@ export default function MobileSessionList({
       {sheet?.kind === 'share' && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionSharing token={token} session={sheet.session} onClose={close} /></LazyPanel>, document.body)}
       {sheet?.kind === 'transfer' && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionTransfer token={token} session={sheet.session} onClose={close} /></LazyPanel>, document.body)}
       {sheet?.kind === 'session' && (
-        <MobileActionSheet
+        <LazySheet
           title={getRunningSessionTitle(sheet.session)}
           subtitle={sheet.session.title ? sessionAddress(sheet.session) : sheet.session.cwd}
           items={sessionMenuItems(sheet.session)}
           onClose={close}
         />
       )}
-      {sheet?.kind === 'position' && <MobileActionSheet title={t('sessions.choosePosition')} items={positionItems(sheet)} onClose={close} />}
+      {sheet?.kind === 'position' && <LazySheet title={t('sessions.choosePosition')} items={positionItems(sheet)} onClose={close} />}
       {sheet?.kind === 'move-session' && (
-        <MobileActionSheet
+        <LazySheet
           title={t('sessions.menuMoveToFolder')}
           subtitle={getRunningSessionTitle(sheet.session)}
           items={targetItems({ currentId: sheet.session.folderId, rootLabel: t('mobile.leaveFolder') })}
@@ -707,12 +714,12 @@ export default function MobileSessionList({
       }}>
         <BackLayer onBack={() => setProjectId(null)} />
         <LazyPanel>
-          <FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
+          <FolderProjectPanel key={project.id} page={projectPage} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
         </LazyPanel>
       </div>, document.body)}
       {launchFolder && createPortal(<FolderLaunch folderId={launchFolder} machines={machines} sessions={[...folderSessions, ...pinnedSessions]} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />, document.body)}
       {sheet?.kind === 'folder' && (
-        <MobileActionSheet
+        <LazySheet
           title={sheet.node.name}
           subtitle={t('mobile.folderSessionCount', { count: sheet.total })}
           items={folderMenuItems(sheet.node)}
@@ -720,7 +727,7 @@ export default function MobileSessionList({
         />
       )}
       {sheet?.kind === 'move-folder' && (
-        <MobileActionSheet
+        <LazySheet
           title={t('mobile.moveFolderTo')}
           subtitle={sheet.node.name}
           items={targetItems({ currentId: sheet.node.parentId, excludeId: sheet.node.id, rootLabel: t('mobile.topLevel') })}
@@ -728,7 +735,7 @@ export default function MobileSessionList({
         />
       )}
       {sheet?.kind === 'create-folder' && (
-        <MobilePromptSheet
+        <LazySheet
           title={t('sessions.newFolder')}
           subtitle={sheet.parentName ? t('mobile.createInside', { name: sheet.parentName }) : t('mobile.createAtTop')}
           placeholder={t('mobile.folderName')}
@@ -738,7 +745,7 @@ export default function MobileSessionList({
         />
       )}
       {sheet?.kind === 'rename-session' && (
-        <MobilePromptSheet
+        <LazySheet
           title={t('mobile.renameSession')}
           // 说清楚改的是什么：这不是给列表加个别名，是真去改开发机上的会话名，
           // 名字里的 . : 空格会被换成 -，撞名会被开发机拒掉（错误走上面那条行内提示）。
@@ -751,7 +758,7 @@ export default function MobileSessionList({
         />
       )}
       {sheet?.kind === 'rename-folder' && (
-        <MobilePromptSheet
+        <LazySheet
           title={t('mobile.renameFolder')}
           initial={sheet.node.name}
           placeholder={t('mobile.folderName')}

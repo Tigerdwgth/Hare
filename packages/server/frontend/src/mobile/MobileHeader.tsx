@@ -5,8 +5,9 @@ import { useT } from '../i18n/react';
 import { sessionHarness } from '../session-harness';
 import { TerminalStatus } from '../TerminalHeading';
 import { useTheme } from '../theme';
-import { MobileActionSheet } from './MobileSheet';
+import LazySheet from './LazySheet';
 
+type ActionItem = ComponentProps<typeof import('./MobileSheet')['MobileActionSheet']>['items'][number];
 type Props = {
   title: string; machineId?: string; session?: ComponentProps<typeof TerminalStatus>['session'];
   connected: boolean; profile: ComponentProps<typeof Avatar>['profile']; isDark: boolean;
@@ -25,7 +26,7 @@ export default function MobileHeader({ title, machineId, session, connected, pro
     background: 'none', border: 0, color: T.textSecondary, font: 'inherit',
   };
   const ellipsis: CSSProperties = { overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' };
-  const items: ComponentProps<typeof MobileActionSheet>['items'] = [
+  const items: ActionItem[] = [
     { key: 'usage', label: t('dashboard.viewUsage'), icon: 'chart', onSelect: onUsage },
     { key: 'theme', label: t('mobile.toggleTheme'), icon: isDark ? 'sun' : 'moon', onSelect: onTheme },
   ];
@@ -62,7 +63,7 @@ export default function MobileHeader({ title, machineId, session, connected, pro
       </button>}
       <button className="mobile-header-more" type="button" onClick={() => onMenu(true)} aria-label={t('common.more')} style={button}><Icon name="more" size={20}/></button>
     </header>
-    {menuOpen && <MobileActionSheet title={t('common.more')} items={items.map(item => ({
+    {menuOpen && <LazySheet title={t('common.more')} items={items.map(item => ({
       ...item, onSelect: () => { onMenu(false); item.onSelect(); },
     }))} onClose={() => onMenu(false)}/>}
   </>;

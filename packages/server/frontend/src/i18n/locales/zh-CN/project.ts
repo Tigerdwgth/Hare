@@ -1,4 +1,5 @@
 export default {
+  waiting: { other: '{count} 件事要你处理' },
   forward: "前进",
   "documents": "文档",
   "addLocal": "添加本地文档",

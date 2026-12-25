@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test, type TestContext } from 'node:test';
+import { assignSession, createFolder, deleteFolder } from '../packages/server/session-folders.mts';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import { StandInApp } from '../packages/mobile-contract/stand-in-app.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
@@ -105,6 +106,31 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     .map(m => Buffer.from(m.data, 'base64').toString()).join('');
   const composer = (p: OpenPage) => p.page.evaluate(`[...document.querySelectorAll('[data-terminal-composer]')].find(e => e.checkVisibility())?.value`);
   const last = (app: StandInApp, type: Parameters<StandInApp['payloads']>[0]) => app.payloads(type).at(-1);
+
+  test('Android: back from a terminal leads to the project page it was opened from', async t => {
+    const website = createFolder('alice', 'Website')!.id;
+    t.after(() => { deleteFolder('alice', website); });
+    assignSession('alice', 'workbox', 'site', website);
+    const app = new StandInApp('android'), p = await openApp(t, app);
+    const shows = (selector: string) => p.page.evaluate(`!!document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`);
+    const depth = (n: number) => p.eventually(() => assert.deepEqual(last(app, 'back.state'), { depth: n }));
+    await p.load();
+    await p.signIn('alice');
+    await p.tap('Folder Website');
+    await p.eventually(async () => assert.equal(await shows('.project-page'), true));
+    await p.tap('Unused sessions 1', '.project-page');
+    await p.tap('site', '.project-page');
+    await p.eventually(() => assert.deepEqual(last(app, 'session.visible'), { machineId: 'workbox', sessionId: 'site' }));
+    await depth(1);
+    await p.emit(app.event('back'));
+    await p.eventually(async () => assert.equal(await shows('.project-page'), true));
+    await p.emit(app.event('back'));
+    await p.eventually(async () => assert.deepEqual([await shows('.project-page'), await shows('.mobile-session-list')], [false, true]));
+    await p.emit(app.event('back'));
+    await p.eventually(() => assert.deepEqual(last(app, 'session.visible'), { machineId: 'workbox', sessionId: 'site' }));
+    await depth(0);
+    await p.page.close();
+  });
 
   test('Android: sign in, reload, use the clipboard, go back, take a share, sign out', async t => {
     const app = new StandInApp('android');

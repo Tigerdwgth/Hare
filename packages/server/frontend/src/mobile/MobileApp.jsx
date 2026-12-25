@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import Login from '../Login';
 import fontStylesheet from '../assets/fonts/fonts.css?url';
-import Register from '../Register';
+import Register from '../LazyRegister';
 import { ThemeContext, getTheme } from '../theme';
 import { AccentStyle, useAccentState } from '../accent/react';
 import { useSignedInSession } from '../signed-in-session';

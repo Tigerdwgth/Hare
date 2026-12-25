@@ -25,7 +25,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 **下一代 ADE（Agentic Development Environment，面向 agent 的开发环境）。** 你的 Claude Code、Codex、OpenCode 会话分散在多台开发机的终端会话里，Hare 把它们汇到一处：
 
 - **飞书文档同步**：项目 Markdown 绑定个人飞书 / Lark docx，按修订号同步并处理冲突。[配置与当前格式限制](docs/feishu-doc-sync.md)。
-- **文件夹项目面板**：每个项目文件夹独立保存可排序待办与飞书文档关联，跨设备同步；连接飞书后可直接新建云文档。[详情](docs/session-folders.md)。
+- **每个项目一页**：点文件夹就能看到什么在等你、谁在做什么、会话之间还没清掉的最近一条消息，还有这个项目的待办和文档。在页面上直接回答、通过、退回，或把待办交给会话，桌面和手机都行。[详情](docs/project-page.md)。
 - 项目文件夹可直接打开本地 Markdown 和 HTML，选中文字即可批注。人和 agent 都能回复，桌面和手机实时同步。
 - **Web Dashboard**：有桌面版和手机版 `/m`。在这里看所有会话的状态、打开完整终端。
 - **提醒**：macOS 菜单栏状态灯、手机系统通知、飞书群机器人，不开网页也能知道哪个会话在等你。
@@ -54,7 +54,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 | 功能 | 说明 |
 |---|---|
-| 多机会话列表 | 所有在线开发机的会话都汇在一个列表里，包括手动建的会话。会话可以归进**跨开发机的项目文件夹**：一个文件夹里可以放任意几台机器上的会话，文件夹可以多级嵌套；文件夹树存在 relay 上，每个用户各有一棵，桌面版和手机版看到的是同一份。没归进文件夹的会话在桌面和手机均按最近活动时间平铺，逐行标出开发机；管理员仍可按人分组。重命名会真的改会话名（zmx 会话的 socket 名不变，新名字记在标签里）（[docs/session-folders.md](docs/session-folders.md)、[docs/terminal-backends.md](docs/terminal-backends.md)）。新建会话时在表单里选择开发机并记住上次选择；目录页单独选择并记忆开发机。文件夹直接显示在置顶区之后、未归类列表之前，各自可折叠并显示计数，每个文件夹还能把一个会话置顶在文件夹最前面；顶部「新建」旁的文件夹图标用于新建文件夹。 |
+| 多机会话列表 | 所有在线开发机的会话都汇在一个列表里，包括手动建的会话。会话可以归进**跨开发机的项目文件夹**：一个文件夹里可以放任意几台机器上的会话，文件夹可以多级嵌套；文件夹树存在 relay 上，每个用户各有一棵，桌面版和手机版看到的是同一份。没归进文件夹的会话在桌面和手机均按最近活动时间平铺，逐行标出开发机；管理员仍可按人分组。重命名会真的改会话名（zmx 会话的 socket 名不变，新名字记在标签里）（[docs/session-folders.md](docs/session-folders.md)、[docs/terminal-backends.md](docs/terminal-backends.md)）。新建会话时在表单里选择开发机并记住上次选择；目录页单独选择并记忆开发机。文件夹直接显示在置顶区之后、未归类列表之前，各自可折叠并显示等你处理的件数，每个文件夹还能把一个会话置顶在文件夹最前面；顶部「新建」旁的文件夹图标用于新建文件夹。 |
 | 完整终端 | 浏览器里直接 attach 到 zmx 里的会话。往终端里粘贴截图或拖入文件时，文件会传到这个会话所在的开发机，并把路径敲进终端。桌面版往终端底部的输入框里粘贴 / 拖入图片或文档，会先挂成附件卡片（图片有缩略图，图片和文本类文档可以点开预览），回车时路径才和文字一起发出（有卡片还没传完时回车不发；因为连接断开没传上的卡片可以点「重试」）。「⤓ 最新」回到最新输出（zmx 会话的回滚历史回放在浏览器终端里，直接在那里滚回底部）。支持中文输入法。终端里的网址点一下就打开，被折成几行的也是完整地址；复制多行代码时，被屏幕宽度折开的行会拼回去，粘贴即可执行；Codex 回复里的图片直接显示在终端里（[docs/terminal-backends.md](docs/terminal-backends.md)） |
 | 终端直连 | 浏览器和开发机在同一个 Tailscale 网络里时，终端输出和按键直接在两者之间走，不再绕 relay；登录、权限和会话列表仍经 relay，由它给每个终端签一张短时有效的票。连不上或连接断了（换 Wi-Fi 约 10 秒内会发现），终端自动改经 relay 重新打开，之后再自己切回直连：开发机报了新地址（daemon 重启后端口会变）或面板重新显示时马上试，否则 10 秒后试，间隔翻倍到 5 分钟一次。没有人经 relay 看某个会话时，开发机不再把它的输出发给 relay。https 页面要 `wss://` 地址（[docs/direct-terminal.md](docs/direct-terminal.md)） |
 | 多入口 relay | 几台机器各跑一个 relay 组成集群（各自的数据目录里放一份 `cluster.json`）：打开任意一台都能用，账号、开发机、会话、文件夹、任务都是同一套。一台当主、数据只在它这里写，其余几台把请求原样转给它、每秒同步它的数据文件，页面资源（`/assets/*`）本机构建里有的就自己出；主挂了，名单里排在最前、有数据的那台约 10–15 秒内接任，开发机和浏览器自己重连。daemon 从 relay 那里记下各台地址，连不上就换下一台，不用改配置。tailnet 里的每台开发机也都是入口：daemon 在 `http://<这台开发机>:7383` 提供 Dashboard，转给它连着的 relay，自己不存数据。管理员可以在「开发机」面板把自己的开发机标成「可接任」：它会跑一个 relay 节点、存一份完整数据，固定的 relay 全挂了时由它当主，不用手改 `cluster.json`（[docs/multi-relay.md](docs/multi-relay.md)）入口配了 `server.httpsEntry` 时，用 http 打开的页面会跳到这个 https 地址（docs/multi-relay.md 第 5 节）。 |
@@ -392,6 +392,7 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 | 文档 | 内容 |
 |---|---|
 | [docs/session-folders.md](docs/session-folders.md) | 会话重命名、会话标题、跨开发机的项目文件夹、置顶 |
+| [docs/project-page.md](docs/project-page.md) | 项目页：什么在等你、谁在做什么、待办和文档 |
 | [docs/git-worktree-display.md](docs/git-worktree-display.md) | 会话行上的 git 仓库 / 分支 / 工作树标记 |
 | [docs/project-docs.md](docs/project-docs.md) | 项目文档面板 |
 | [docs/notifications.md](docs/notifications.md) | 手机系统通知（Web Push）与飞书群机器人 |

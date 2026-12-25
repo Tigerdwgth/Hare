@@ -68,7 +68,10 @@ test('folders nest from the sidebar row, stay indented at every width and move b
     if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `folders-${width}-all.png`));
   }
 
-  const menu = (name: string) => page.evaluate(`document.querySelector(${JSON.stringify(row(name))}).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 200 }))`);
+  const menu = async (name: string) => {
+    await page.evaluate(`document.querySelector(${JSON.stringify(row(name))}).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 200 }))`);
+    await page.waitForEl('.hare-pop > [role=menuitem]');   // the first menu loads its code once the list is up
+  };
   await menu('night');
   await page.clickEl('.hare-pop > [role=menuitem]', 'Move to folder');
   if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, 'folders-menu.png'));

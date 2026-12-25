@@ -34,6 +34,9 @@ async function until(pred, what, ms = 30000) {
 
 fs.rmSync(DEMO, { recursive: true, force: true });
 fs.mkdirSync(DEMO, { recursive: true, mode: 0o700 });
+// The relay runs in this process. Without its own home it would read the configuration of the person taking the pictures
+// and send the demo pages to the https entry written there. Set before any code of the repository is loaded.
+process.env.HARE_HOME = path.join(DEMO, 'relay-home');
 
 function makeMachine(id) {
   const base = path.join(DEMO, id);

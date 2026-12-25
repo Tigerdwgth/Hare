@@ -1,0 +1,105 @@
+/* 项目页（ProjectPage.tsx）。行是「灯 | 内容 | ⋯」；data-mobile 时按钮至少 44px。 */
+.project-page { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; color: var(--hare-primary); font-size: 13px; line-height: 1.45; }
+.project-page button { font: inherit; color: inherit; cursor: pointer; }
+.project-page p, .project-page h2, .project-page h3 { margin: 0; }
+.pp-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--hare-panel); border-bottom: 1px solid var(--hare-border); }
+.pp-head h2 { display: flex; flex: 1; align-items: baseline; gap: 6px; min-width: 0; font-size: 15px; font-weight: 650; }
+.pp-head h2 span { min-width: 0; overflow-wrap: anywhere; }
+.pp-head h2 button { flex: 0 1 auto; min-width: 0; overflow: hidden; padding: 0; border: 0; background: none; color: var(--hare-muted); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.pp-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px 24px; overscroll-behavior: contain; }
+
+.pp-block { margin-top: 18px; }
+.pp-scroll > .pp-block:first-child { margin-top: 0; }
+.project-page .pp-block > h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; color: var(--hare-muted); font-size: 12px; font-weight: 600; }
+.pp-count { min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--hare-hover); text-align: center; }
+.pp-count[data-urgent="true"] { background: var(--hare-fill); color: var(--hare-on-fill); }
+.pp-fold { margin-top: 0; border-top: 1px solid var(--hare-border); }
+.pp-fold:first-of-type { margin-top: 18px; }
+.pp-block + .pp-fold { margin-top: 14px; }
+.pp-fold + .pp-fold { margin-top: 0; }
+.pp-fold > button { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 34px; padding: 0; border: 0; background: none; color: var(--hare-muted); text-align: left; }
+
+.pp-row, .pp-item { display: flex; align-items: flex-start; gap: 9px; padding: 9px 0; border-top: 1px solid var(--hare-border); }
+:is(h3, .pp-input) + :is(.pp-row, .pp-item, .pp-child), :is(.pp-card, .pp-layer > .pp-scroll) > :first-child { border-top: 0; }
+.pp-card { padding: 2px 8px 2px 12px; border: 1px solid var(--hare-border); border-radius: var(--hare-radius); background: var(--hare-panel); }
+.pp-light { flex: none; box-sizing: border-box; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; }
+.pp-row > .pp-row-main { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 7px 12px; }
+.pp-row-main { flex: 1; min-width: 0; }
+.pp-row-top { flex: 1 1 200px; min-width: 0; }
+/* Titles and last words are one line of text but a full-size target: invisible borders reach over what stands above and below. */
+.project-page .pp-title { position: relative; display: -webkit-box; min-height: 0; overflow: hidden; max-width: 100%; margin: -5px 0; padding: 0; border: solid transparent; border-width: 5px 0; background: none; font-weight: 600 !important; text-align: left; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pp-title:hover { text-decoration: underline; }
+.project-page a.pp-doc { min-height: 0; line-height: inherit; }
+.project-page a.pp-doc:not(:hover) { text-decoration: none; }
+.pp-doc { color: var(--hare-accent) !important; font-weight: 400 !important; }
+.pp-who { display: flex; flex-wrap: wrap; color: var(--hare-muted); font-size: 12px; overflow-wrap: anywhere; }
+.pp-who > span:not(:last-child)::after { content: '·'; margin: 0 6px; }
+.pp-who[data-state] > span:first-child, .pp-who strong { color: var(--hare-primary); font-weight: 500; }
+.pp-who[data-state="gone"] > span:first-child { color: var(--hare-danger); }
+.pp-who[data-state="idle"] > span:first-child, .pp-who[data-state="stopped"] > span:first-child { color: var(--hare-muted); }
+.pp-said { display: block; overflow: hidden; width: 100%; margin: -3px 0 -5px; padding: 0; border: solid transparent; border-width: 5px 0; background: none; color: var(--hare-muted) !important; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.pp-said:hover { color: var(--hare-primary) !important; }
+.pp-ask { padding: 3px 0 5px; }
+.pp-ask .pp-acts { margin-top: 5px; }
+.pp-question { max-height: 9em; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pp-old { color: var(--hare-muted); }
+.project-page[data-mobile="false"] .pp-old .pp-light { margin-top: 10px; }
+.pp-write { display: flex; flex: 1 1 100%; gap: 7px; }
+.pp-write .pp-input { margin: 0; padding: 4px 10px; }
+
+.pp-acts { display: flex; flex-wrap: wrap; gap: 7px; }
+.pp-act { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-height: 28px; padding: 2px 11px; border: 1px solid var(--hare-border); border-radius: var(--hare-radius-sm); background: transparent; white-space: nowrap; }
+.pp-act:hover { background: var(--hare-hover); }
+.pp-act[data-main="true"] { border-color: transparent; background: var(--hare-fill); color: var(--hare-on-fill); }
+.pp-act:disabled { opacity: .5; cursor: default; }
+.pp-more { display: grid; flex: none; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--hare-radius-sm); background: none; color: var(--hare-muted) !important; }
+.pp-more:hover { background: var(--hare-hover); }
+.pp-note { margin-top: 4px !important; color: var(--hare-muted); font-size: 12px; }
+.pp-empty { padding: 32px 12px; font-size: 13px; text-align: center; }
+.pp-all { width: 100%; min-height: 32px; border: 0; border-top: 1px solid var(--hare-border); background: none; color: var(--hare-accent) !important; }
+
+.pp-item { align-items: center; }
+.pp-item > svg, .pp-item > .project-todo-check { flex: none; color: var(--hare-muted); }
+.pp-item > .project-todo-check { width: 28px; margin: 0 -6px; }
+.pp-item > .project-todo-check input { width: 14px; margin: 0; }
+.pp-item .project-todo-edit { display: block; width: 100%; margin-left: -9px; }
+.pp-child { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 6px 0; border: 0; border-top: 1px solid var(--hare-border); background: none; text-align: left; }
+.pp-child > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-child > strong { color: var(--hare-accent); font-weight: 500; }
+.pp-child > small { color: var(--hare-muted); font-size: 12px; }
+.pp-child > .pp-light { margin: 0 3px; }
+.pp-child:hover { background: var(--hare-hover); }
+
+.pp-add > div { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 6px 0 10px; border: 1px solid var(--hare-border); border-radius: var(--hare-radius-sm); background: var(--hare-input); color: var(--hare-muted); }
+.pp-add > div:focus-within { border-color: var(--hare-accent); }
+.pp-add textarea { flex: 1; min-width: 0; max-height: 8em; padding: 9px 0; border: 0; outline: 0; background: none; color: var(--hare-primary); font: inherit; resize: none; field-sizing: content; }
+.project-page .pp-add textarea:focus-visible { outline: 0 !important; }   /* the frame around it shows the focus */
+.pp-add select { margin-left: 8px; }
+.pp-input { box-sizing: border-box; width: 100%; margin: 4px 0; padding: 7px 10px; border: 1px solid var(--hare-border); border-radius: var(--hare-radius-sm); background: var(--hare-input); color: inherit; font: inherit; resize: vertical; }
+
+.project-page:focus-visible, .pp-layer:focus-visible { outline: 0 !important; }   /* they only hold the focus between two controls */
+.pp-layer { position: absolute; z-index: 5; inset: 0; display: flex; flex-direction: column; background: var(--hare-bg); }
+.pp-layer > header { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--hare-border); background: var(--hare-panel); }
+.pp-layer > header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-layer > footer { margin: 0; padding: 10px 14px; border-top: 1px solid var(--hare-border); }
+.pp-bubble { max-width: 92%; margin-top: 12px; padding: 8px 11px; border: 1px solid var(--hare-border); border-radius: 10px; background: var(--hare-panel); }
+.pp-bubble[data-mine="true"] { margin-left: auto; background: var(--hare-hover); }
+.pp-bubble .pp-who > span { display: inline-flex; align-items: center; gap: 4px; }
+.pp-bubble [data-arrival] { color: var(--hare-danger); }
+.pp-bubble > div { margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.project-page[data-mobile="true"] { font-size: 15px; }
+.project-page[data-mobile="true"] :is(.pp-who, .pp-note, .pp-child > small, .pp-block > h3) { font-size: 13px; }
+.project-page[data-mobile="true"] .pp-head { padding: 4px 10px 4px 4px; }
+.project-page[data-mobile="true"] .pp-head h2 { font-size: 17px; }
+.project-page[data-mobile="true"] .pp-act { min-height: 44px; padding: 4px 15px; }
+.project-page[data-mobile="true"] .pp-more { width: 44px; height: 44px; margin: -8px -6px -8px 0; }
+.project-page[data-mobile="true"] :is(.pp-head, .pp-layer > header) .pp-more { margin: 0; }
+.project-page[data-mobile="true"] :is(.pp-fold > button, .pp-child, .pp-all) { min-height: 48px; }
+.project-page[data-mobile="true"] .project-todo-edit { padding: 10px 8px; }
+.project-page[data-mobile="true"] .pp-item > .project-todo-check { width: 44px; min-height: 44px; margin: 0 -14px; }
+.project-page[data-mobile="true"] .pp-title { margin: -14px 0 -9px; border-width: 14px 0 9px; }
+.project-page[data-mobile="true"] .pp-said { margin: -9px 0 -12px; border-width: 11px 0 12px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.project-page[data-mobile="true"] :is(.pp-add textarea, .pp-input) { font-size: 16px; }
+.pp-foot { padding: 8px 14px; border-top: 1px solid var(--hare-border); background: var(--hare-panel); }
+.pp-foot > .pp-act { width: 100%; }

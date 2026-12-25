@@ -62,6 +62,7 @@ test('Chromium shows the launch deadline, lists late zmx sessions and names a di
   await page.clickEl('[role=dialog] button', 'Cancel');
   const rename = async (name: string) => {
     await page.evaluate("document.querySelector('.sess-item').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))");
+    await page.waitForEl('[role=menuitem]');
     await page.clickEl('[role=menuitem]', 'Rename');
     await page.s('Input.insertText', { text: name });
     await page.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });

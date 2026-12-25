@@ -15,18 +15,22 @@ import { feishuDocumentUrl } from '../feishu-embed';
 import type { ShowItem } from './useSessionShow';
 
 const supportsAnnotations = (path: string) => /\.(md|markdown|html|htm)$/i.test(path);
-async function addDocument(context: FolderDocsContext, folder: string, machineId: string, path: string, item?: ShowItem) {
+/** The request that keeps a document in a folder: a file of a machine, or what a session has shown (item). */
+export function documentToAdd(machineId: string, path: string, item?: ShowItem) {
   const remote = item && (item.kind === 'feishu' || item.kind === 'web');
+  return {
+    collection: 'documents',
+    action: 'add',
+    ...(remote ? {kind: item.kind === 'feishu' && feishuDocumentUrl(path) ? 'feishu' : 'web', url: path}
+      : {kind: 'local', machineId, path}),
+    name: item ? item.title : path.split('/').pop(),
+  };
+}
+async function addDocument(context: FolderDocsContext, folder: string, machineId: string, path: string, item?: ShowItem) {
   const response = await fetch(`/api/project-folders/${encodeURIComponent(folder)}/items`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${context.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      collection: 'documents',
-      action: 'add',
-      ...(remote ? {kind: item.kind === 'feishu' && feishuDocumentUrl(path) ? 'feishu' : 'web', url: path}
-        : {kind: 'local', machineId, path}),
-      name: item ? item.title : path.split('/').pop(),
-    }),
+    body: JSON.stringify(documentToAdd(machineId, path, item)),
   });
   if (!response.ok) throw new Error(describeServerMessage(await response.json(), response.statusText));
 }
