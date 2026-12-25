@@ -1,0 +1,115 @@
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useTheme } from './theme';
+import { LOCALES, LOCALE_NAMES, chooseLocale, applyAccountLocale, markLocalePushed, getLocaleState, type Locale } from './i18n';
+import { useLocaleState, useT } from './i18n/react';
+import { accountSupportsLanguage, resolveAccountLocale, saveAccountLanguage } from './i18n/account';
+import type { Profile } from './profile';
+import { Icon } from './icons';
+import { useDialogFocus } from './useDialogFocus';
+
+// 界面语言与账号的对照（docs/i18n.md 第 4 节）。单独一个文件：两个页面一打开就要它，而设置里的语言开关点开才下载。
+
+/** 两个大按钮，每个用它自己的语言写；preselected 那个高亮，autoFocus 时获得焦点（回车即确认）。 */
+export function LanguageChoice({ preselected, autoFocus, onChoose }: { preselected: Locale; autoFocus?: boolean; onChoose: (locale: Locale) => void }) {
+  const T = useTheme();
+  return (
+    <div role="group" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+      {LOCALES.map((locale) => {
+        const on = locale === preselected;
+        return (
+          <button
+            key={locale} type="button" lang={locale} data-locale={locale} aria-pressed={on}
+            autoFocus={autoFocus && on}
+            onClick={() => onChoose(locale)}
+            style={{
+              width: '100%', minHeight: '44px', padding: '0.55rem 0.9rem', textAlign: 'left',
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem',
+              background: on ? T.accentDim : T.bgHover, color: T.textPrimary,
+              border: `1px solid ${on ? T.borderAccent : T.border}`, borderRadius: T.radiusSm,
+              fontSize: '0.9rem', fontWeight: on ? 600 : 500, fontFamily: T.fontSans, cursor: 'pointer',
+            }}
+          >
+            <span>{LOCALE_NAMES[locale]}</span>
+            {on && <Icon name="check" size={16} style={{ color: T.accent }} />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export interface AccountProps {
+  token: string;
+  /** /api/me 的结果；还没回来时为 null */
+  profile: Profile | null;
+  onProfileSaved: (profile: Profile) => void;
+}
+
+/** 写进账号；成功后 markLocalePushed 再把新资料交给调用方（顺序不能反：新资料会触发 AccountLanguageSync 再对一遍）。 */
+export async function pushToAccount(token: string, locale: Locale, onProfileSaved: (profile: Profile) => void): Promise<void> {
+  const saved = await saveAccountLanguage<Profile>(token, locale);
+  if (getLocaleState().locale === locale) markLocalePushed();
+  onProfileSaved(saved);
+}
+
+/**
+ * 登录后对一遍语言偏好（Dashboard 与手机版 MobileShell 各挂一个）：
+ * 账号里有 → 用账号的；本机选过而账号没有 → 回填进账号；都没有 → 弹一次选择，选完写进账号。
+ * 弹出的选择框点遮罩或按 Esc 等于确认当前高亮的那个：不让人卡在这一步。
+ */
+export function AccountLanguageSync({ token, profile, onProfileSaved }: AccountProps) {
+  const localeState = useLocaleState();
+  const { locale } = localeState;
+  const supported = accountSupportsLanguage(profile);
+  const serverLanguage = supported ? profile?.language : undefined;
+  // 要不要问：直接由「账号里的值 + 本机状态」推出来。选完 source 变成 device / account，自然就不问了
+  const asking = !!profile && resolveAccountLocale(serverLanguage, localeState).ask;
+  const latest = useRef(onProfileSaved);
+  useEffect(() => { latest.current = onProfileSaved; }, [onProfileSaved]);
+
+  // 账号资料到了（或换了）时对一遍：用账号的、或者回填进账号。只在资料变化时做，不跟着本机状态反复触发
+  useEffect(() => {
+    if (!profile) return;
+    const decision = resolveAccountLocale(serverLanguage, getLocaleState());
+    if (decision.apply) applyAccountLocale(decision.apply);
+    if (decision.push) pushToAccount(token, decision.push, latest.current).catch(() => { /* 下次打开再回填；本机照常用 */ });
+  }, [token, profile, serverLanguage]);
+
+  const choose = useCallback((next: Locale) => {
+    chooseLocale(next);
+    if (supported) pushToAccount(token, next, latest.current).catch(() => { /* 同上 */ });
+  }, [token, supported]);
+
+  return asking ? <LanguageDialog locale={locale} onChoose={choose} /> : null;
+}
+
+function LanguageDialog({ locale, onChoose }: { locale: Locale; onChoose: (locale: Locale) => void }) {
+  const T = useTheme();
+  const t = useT();
+  const confirm = () => onChoose(locale);
+  const ref = useDialogFocus(confirm);
+  // 不用 autoFocus：它比 useDialogFocus 早，关掉后焦点就回不到原来的地方
+  useLayoutEffect(() => { ref.current!.querySelector<HTMLElement>('[aria-pressed=true]')!.focus(); }, [ref]);
+  return (
+    <div
+      ref={ref} className="hare-fade" role="dialog" aria-modal="true" aria-labelledby="hare-account-language"
+      data-testid="first-run-language"
+      onClick={(e) => e.target === e.currentTarget && confirm()}
+      style={{
+        position: 'fixed', inset: 0, zIndex: 1100, background: T.scrim,
+        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
+      }}
+    >
+      <div className="hare-pop" style={{
+        width: 'min(320px, 100%)', background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: T.radiusLg,
+        padding: '1.25rem', fontFamily: T.fontSans, boxShadow: T.shadow,
+      }}>
+        <div id="hare-account-language" style={{ color: T.textPrimary, fontSize: '0.9rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+          {t('language.chooseTitle')}
+        </div>
+        <div style={{ color: T.textMuted, fontSize: '0.75rem', marginBottom: '0.9rem' }}>{t('language.chooseHint')}</div>
+        <LanguageChoice preselected={locale} onChoose={onChoose} />
+      </div>
+    </div>
+  );
+}

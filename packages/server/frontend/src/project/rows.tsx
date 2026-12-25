@@ -81,7 +81,7 @@ function Answer({ q }: { q: Question }) {
   const [writing, setWriting] = useState(!q.options.length), [text, setText] = useState('');
   const state = messaging.answering.get(q.id), pending = !!state?.pending;
   return <>
-    {q.options.map((option, choice) => <Act key={option} sends main disabled={pending} onClick={() => messaging.answerQuestion(q, { choice })}>{option}</Act>)}
+    {q.options.map((option, choice) => <Act key={option} sends disabled={pending} onClick={() => messaging.answerQuestion(q, { choice })}>{option}</Act>)}
     {writing ? <form className="pp-write" onSubmit={event => { event.preventDefault(); if (text.trim()) messaging.answerQuestion(q, { text: text.trim() }); }}>
       <input className="pp-input" autoFocus={!!q.options.length} aria-label={p('writeAnswer')} placeholder={p('writeAnswer')} maxLength={2000} readOnly={pending} value={text} onChange={event => setText(event.target.value)} />
       <button type="submit" className="pp-act" disabled={pending || !text.trim()}>{p('send')}</button>

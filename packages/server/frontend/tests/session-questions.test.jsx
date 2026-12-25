@@ -1,5 +1,5 @@
 // agent 向人提问（relay 的 agent-questions.js，docs/session-messaging.md 3.7 节）的前端接线：
-// relay 推来的 session_questions / session_question → 桌面版右上角浮层、手机版内容区顶上的卡片；
+// relay 推来的 session_questions / session_question → 桌面版主区顶上的提问条、手机版内容区顶上的卡片；
 // 点选项 / 写一句 → answer_session_question；会话带 askOpen 时状态灯变红「等你回答」；答完（removed）卡片消失。
 // App / MobileShell 全是真组件，替身只有宿主 API（tests/support/dashboard-harness.js）。问题的形状照 wireQuestion()。
 
@@ -35,10 +35,14 @@ afterEach(() => {
 const ws = () => FakeWebSocket.instances.at(-1);
 const sent = (type) => ws().sent.filter(m => m.type === type);
 const cards = () => Array.from(host.querySelectorAll('[role="group"][aria-label$="的提问"]'));
+const pill = () => Array.from(host.querySelectorAll('[data-question-dock] button')).find(b => b.textContent.includes('个问题等你回答'));
+const shownQuestion = card => card.querySelector('[data-question]').textContent;
 const buttonIn = (el, text) => Array.from(el.querySelectorAll('button')).find(b => b.textContent === text);
 const click = async (el) => {
   await act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
 };
+/** 卡片刚挪过的半秒内点击不算：等它过去 */
+const settle = () => act(async () => new Promise(resolve => setTimeout(resolve, 520)));
 async function typeInto(input, value) {
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -71,6 +75,9 @@ describe('桌面版', () => {
   test('回答回执丢失后重连，仍开放的问题可再次提交原草稿', async () => {
     await bootDesktop();
     await act(async () => ws().emit({ type: 'session_questions', questions: [question()] }));
+    await settle();
+    expect(cards()[0].querySelector('input')).toBeNull();   // 有选项时输入框先收着，提问条只占两行
+    await click(buttonIn(cards()[0], '写一句…'));
     await typeInto(cards()[0].querySelector('input'), '重连后的回答');
     await click(buttonIn(cards()[0], '发送'));
     expect(cards()[0].querySelector('input').disabled).toBe(true);
@@ -96,11 +103,13 @@ describe('桌面版', () => {
     const card = cards()[0];
     expect(card.closest('[data-question-dock]')?.nextElementSibling?.querySelector('[data-docs-shell], .xterm, button')).toBeTruthy();
     expect(card.textContent).toContain('先跑哪个实验？');
-    expect(card.textContent).toContain('问你');
-    expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent.startsWith('1 个问题等你回答'))).toBe(true);
+    expect(card.textContent).toContain('mA/train');
+    // 摊开时不再多占一行写「1 个问题等你回答」，收起后才有
+    expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent.includes('个问题等你回答'))).toBe(false);
     const light = Array.from(host.querySelectorAll('.sess-item')).find(d => d.textContent.includes('train')).querySelector('span[title="等你回答"]');
     expect(light).toBeTruthy();
 
+    await settle();
     await click(buttonIn(card, 'B：新方法'));
     expect(sent('answer_session_question')).toEqual([{
       type: 'answer_session_question', requestId: 'q_1', machineId: 'mA', sessionId: 'train', questionId: 'q_1', choice: 1,
@@ -128,11 +137,12 @@ describe('桌面版', () => {
     expect(cards()[0].outerHTML).not.toContain('报价');
   });
 
-  test('写一句话回答（回车提交，输入法组字中不提交）；relay 回错误时卡片上说人话；收起后新问题进来自动展开', async () => {
+  test('写一句话回答（回车提交，输入法组字中不提交）；relay 回错误时卡片上说人话；都收起后来了新问题，只摊开新的', async () => {
     await bootDesktop();
     await act(async () => { ws().emit({ type: 'session_question', question: question({ options: [] }) }); });
     const input = cards()[0].querySelector('input');
     expect(input.placeholder).toBe('写下你的回答…');
+    expect(document.activeElement).not.toBe(input);   // 自己冒出来的输入框不抢焦点
     await typeInto(input, '先别跑，等我看日志');
     await act(async () => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true })); });
     expect(sent('answer_session_question')).toHaveLength(0);
@@ -141,12 +151,62 @@ describe('桌面版', () => {
     await act(async () => { ws().emit({ type: 'session_question_result', requestId: 'q_1', questionId: 'q_1', error: 'already_answered' }); });
     expect(cards()[0].querySelector('[role="alert"]').textContent).toBe('这个问题已经有人答过了');
 
-    const toggle = () => Array.from(host.querySelectorAll('button')).find(b => b.textContent.includes('个问题等你回答'));
-    await click(toggle());
+    await settle();
+    await click(host.querySelector('button[aria-label="收起问题"]'));
     expect(cards()).toHaveLength(0);
-    await act(async () => ws().emit({ type: 'session_questions', questions: [] }));
+    expect(pill().textContent).toBe('1 个问题等你回答');
     await act(async () => { ws().emit({ type: 'session_question', question: question({ id: 'q_2', question: '第二个', createdAt: 1_700_000_001_000 }) }); });
-    expect(cards().map(c => c.textContent.includes('第二个'))).toEqual([true]);
+    expect(cards().map(shownQuestion)).toEqual(['第二个']);
+    expect(pill().textContent).toBe('1 个问题等你回答');   // 收起的那一个还在
+    await settle();
+    await click(pill());
+    expect(cards().map(shownQuestion)).toEqual(['第二个', '先跑哪个实验？\n第二行说明']);   // 新的在前
+    expect(pill()).toBeUndefined();
+    await act(async () => { ws().emit({ type: 'session_question', question: question({ id: 'q_3', question: '第三个', createdAt: 1_700_000_002_000 }) }); });
+    expect(cards().map(shownQuestion)).toEqual(['第二个', '先跑哪个实验？\n第二行说明', '第三个']);   // 摊开之后来的排在最后
+  });
+
+  test('正在看一个问题时又来一个：新的排在后面，原来的不挪地方；重连后整份列表重发，次序也不变', async () => {
+    await bootDesktop();
+    await act(async () => { ws().emit({ type: 'session_questions', questions: [question()] }); });
+    const first = cards()[0], second = question({ id: 'q_2', question: '第二个', createdAt: 1_700_000_001_000 });
+    await act(async () => { ws().emit({ type: 'session_question', question: second }); });
+    expect(cards()[0]).toBe(first);
+    expect(cards().map(shownQuestion)).toEqual(['先跑哪个实验？\n第二行说明', '第二个']);
+    await act(async () => { ws().emit({ type: 'session_questions', questions: [question(), second] }); });
+    expect(cards().map(shownQuestion)).toEqual(['先跑哪个实验？\n第二行说明', '第二个']);
+  });
+
+  test('答完一个，下一张卡片补上来：双击的第二下不会把它也答了', async () => {
+    await bootDesktop();
+    await act(async () => { ws().emit({ type: 'session_questions', questions: [question(), question({ id: 'q_2', question: '第二个', createdAt: 1_700_000_001_000 })] }); });
+    await settle();
+    await click(buttonIn(cards()[0], 'A：基线'));
+    await act(async () => { ws().emit({ type: 'session_question', question: question({ status: 'answered' }), removed: true }); });
+    await click(buttonIn(cards()[0], 'A：基线'));
+    expect(sent('answer_session_question').map(m => m.questionId)).toEqual(['q_1']);
+    await settle();
+    await click(buttonIn(cards()[0], 'A：基线'));
+    expect(sent('answer_session_question').map(m => m.questionId)).toEqual(['q_1', 'q_2']);
+  });
+
+  test('长问题先显示两行，点一下看全文；全文是普通文字，再点不收回去，整条收起再打开又是两行', async () => {
+    await bootDesktop();
+    await act(async () => { ws().emit({ type: 'session_question', question: question() }); });
+    await settle();
+    const text = () => cards()[0].querySelector('[data-question]');
+    const shape = () => [text().getAttribute('role'), text().getAttribute('aria-expanded'), text().style.webkitLineClamp];
+    expect(shape()).toEqual(['button', 'false', '2']);
+    await click(text());
+    expect(shape()).toEqual([null, null, '']);
+    await click(text());
+    expect(shape()).toEqual([null, null, '']);
+    await click(host.querySelector('button[aria-label="收起问题"]'));
+    await settle();
+    await click(pill());
+    expect(shape()).toEqual(['button', 'false', '2']);
+    await act(async () => { text().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(shape()).toEqual([null, null, '']);
   });
 });
 
@@ -174,6 +234,7 @@ describe('手机版', () => {
     await click(badge);
     expect(cards()).toHaveLength(1);
     expect(host.querySelector('span[title="等你回答"]')).toBeTruthy();
+    await settle();
     await click(buttonIn(cards()[0], 'A：基线'));
     expect(sent('answer_session_question')[0]).toMatchObject({ questionId: 'q_1', choice: 0, machineId: 'mA', sessionId: 'train' });
     await act(async () => { ws().emit({ type: 'session_question', question: question({ status: 'answered' }), removed: true }); });

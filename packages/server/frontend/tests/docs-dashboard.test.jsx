@@ -38,7 +38,8 @@ const click = async (el) => {
   await act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
 };
 const item = (cwd) => {
-  const el = Array.from(host.querySelectorAll('.sess-item')).find(d => d.textContent.includes(cwd));
+  // 有仓库的行上不写目录，悬停提示的最后一行总是它
+  const el = Array.from(host.querySelectorAll('.sess-item')).find(d => d.querySelector('.sess-name').title.split('\n').at(-1) === cwd);
   if (!el) throw new Error(`找不到 cwd 为「${cwd}」的会话行`);
   return el;
 };
@@ -152,6 +153,10 @@ describe('「文档」按钮', () => {
 
     expect(shell().getAttribute('data-docs-shell')).toBe('side');
     expect(docsButton().getAttribute('aria-pressed')).toBe('true');
+    // 框只给正在看的那一页；开着的文档只是字变成强调色
+    expect(docsButton().style.borderColor).toBe('transparent');
+    expect(docsButton().style.color).toBe(viewPill('终端').style.color);
+    expect(viewPill('终端').style.borderColor).not.toBe('transparent');
     // 并排：面板定宽、不是盖在上面的浮层；终端的输入框照常可见
     expect(shell().style.position).toBe('relative');
     expect(sideWidth()).toBe(520);

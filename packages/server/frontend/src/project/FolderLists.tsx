@@ -3,7 +3,7 @@ import { AddLocalDocument } from '../docs/FolderDocuments';
 import { FeishuError, FeishuStatus } from '../FeishuSync';
 import type { FeishuDocument, FolderPanelData } from '../FolderProjectPanel';
 import { failureOf, type useFeishu } from '../feishu-client';
-import { feishuDocumentUrl } from '../feishu-embed';
+import { feishuDocumentUrl } from '../feishu-link';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { useTheme } from '../theme';

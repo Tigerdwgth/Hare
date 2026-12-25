@@ -46,8 +46,7 @@ function installReactProbe() {
   }
   browser.armRowProbe = (id: string, marker: 'light' | 'unread', countsOnly: boolean) => {
     if (!lastRoot) throw Error('React DevTools hook did not receive the initial commit');
-    const name = document.querySelector('.sess-name[title="' + CSS.escape(id) + '"]')!;
-    const row = name.closest('.sess-item')!;
+    const row = document.querySelector('.sess-item:not(.needs-you *)[data-session-key$="::' + CSS.escape(id) + '"]')!;
     const markerValue = () => marker === 'light'
       ? row.querySelector('span[title]')!.getAttribute('title')
       : row.querySelector('.sess-msg-badge span[aria-label]')?.getAttribute('aria-label');
@@ -87,7 +86,7 @@ export async function runReact(env, page, unreadSamples = [], countsOnly = false
     const { metrics } = await page.s('Performance.getMetrics');
     navigationStart = metrics.find(m => m.name === 'NavigationStart').value;
   }
-  await page.evaluate(`document.querySelector('.sess-name[title="${sessionId}"]').scrollIntoView({block:'center'})`);
+  await page.evaluate(`document.querySelector('.sess-item:not(.needs-you *)[data-session-key$="::${sessionId}"]').scrollIntoView({block:'center'})`);
   const observed = async (marker: string, send: () => unknown, type: string) => {
     await page.evaluate(`armRowProbe(${JSON.stringify(sessionId)},${JSON.stringify(marker)},${countsOnly})`);
     if (countsOnly) {

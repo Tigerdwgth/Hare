@@ -30,7 +30,6 @@ import useNotices from './useNotices';
 import useBuildWatch from './useBuildWatch';
 // 点小人打开会话时要拼启动命令（与侧栏点会话走同一套规则）
 import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt } from './session-list-utils';
-import { sessionHarness } from './session-harness';
 import { sendSlashCommand } from './slash-commands';
 import SessionTabs from './SessionTabs';
 import { useCommittedCallback } from './useCommittedCallback';
@@ -40,8 +39,9 @@ import { playSound } from './sound';
 import { useQuotaHidden } from './quota-hidden';
 import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
-import { loadHideOthers, loadTabsPosition, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
+import { loadActiveSession, loadHideOthers, loadTabsPosition, saveActiveSession, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
 import { compareMachineId } from './machine-name';
+import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { mergeActiveSessions, renameListedSession, dropOfflineMachines, mergeTownSessions } from './session-merge';
 import useProjectFolders from './useProjectFolders';
 import { foldersByMachine, launchDefaultFolder, needsYouSessions } from './folder-tree';
@@ -65,11 +65,11 @@ import { useProjectPage } from './project/page-source';
 import { UNFILED, UNFILED_FOLDER } from './project/waiting';
 import RebalanceSuggestions from './RebalanceSuggestions';
 import { createMachineLoadStore } from './machine-load-store';
-import { AccountLanguageSync } from './LanguagePicker';
-import { AccountAccentSync } from './AppearanceSettings';
+import { AccountLanguageSync } from './account-language-sync';
+import { AccountAccentSync } from './account-accent-sync';
 import { isSessionActionReply, reportSessionAction, sendOrNotify, sendTitleSource } from './session-action-feedback';
 import useMigrations from './useMigrations';
-import { useDeepLinkOpen } from './deep-link';
+import { parseOpenTarget, useDeepLinkOpen } from './deep-link';
 import { chooseTabsPosition, useOpeningOrder, useSidebarFollowsTabs, useTabsPosition } from './session-tabs-position';
 import './sidebar.css';
 import ViewSwitcher from './ViewSwitcher';
@@ -124,7 +124,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
   const [activeSessions, setActiveSessions] = useState([]);
   const [reportedMachines, recordReport] = useReportedMachines();
-  const [active, setActive]                 = useState(null);
   const [relayState, setRelayState] = useState('connecting');
   const wsReady = relayState === 'open';
   const [showAddUser, setShowAddUser]       = useState(false);
@@ -141,6 +140,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 应用内确认框：{ title, message, confirmLabel, onConfirm }；里面的组件用 useConfirm() 打开它
   const [confirming, setConfirming] = useState(null);
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_TERMINALS_KEY);
+  // 刷新后回到刚才的会话；地址里点名了会话（深链接）就听它的
+  const [reopened] = useState(() => (parseOpenTarget(location.search, location.hash) ? null : loadActiveSession(openTerminals) ?? null));
+  const [active, setActive] = useState(reopened);
+  useEffect(() => { saveActiveSession(active); }, [active]);
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
   useEffect(() => {
@@ -257,8 +260,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (!activeTerminal) return null;
     return shownSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
   }, [activeTerminal, shownSessions]);
-  const isClaude = listedSession && sessionHarness(listedSession)?.id === 'claude';
-  const canSwitchModel = wsReady && isClaude;
+  // 刷新期间已经结束的会话不留一片空终端：它的机器第一次报来的清单里没有它，就回到空页
+  const awaitingReport = useRef(reopened);
+  useEffect(() => {
+    if (!awaitingReport.current || !reportedMachines.has(awaitingReport.current.machineId)) return;
+    if (active === awaitingReport.current && !listedSession) setActive(null);
+    awaitingReport.current = null;
+  }, [active, listedSession, reportedMachines]);
   const currentMigration = listedSession && migrations.forSession(listedSession.machineId, listedSession.sessionId);
   const openMigration = isOpenMigration(currentMigration) ? currentMigration : null;
 
@@ -664,17 +672,26 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (request({ type: 'pin_session', machineId, sessionId, pinned })) setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
   }
 
-  // 向当前激活的终端发送 /model <model>，快速切换模型省 token。
+  // 标题栏的 Opus / Fable。切换前要先 Ctrl+C：正在干活、或停着等你回答时会把它打断，先问一句
+  function switchModel(model) {
+    const busy = ['working', 'permission', 'question'].includes(effectiveSessionPhase(listedSession));
+    if (!busy) { sendModelCommand(activeTerminal, model); return; }
+    setConfirming({
+      title: t('dashboard.modelInterruptTitle'), message: t('dashboard.modelInterrupt', { model }),
+      confirmLabel: t('dashboard.modelInterruptButton'), onConfirm: () => sendModelCommand(activeTerminal, model),
+    });
+  }
+
+  // 向这个终端发送 /model <model>，快速切换模型省 token。
   // 先 Ctrl+C 打断当前输出回到输入框（和 /clear、/compact 按钮同一套路），再发命令。
-  function sendModelCommand(model) {
-    const term = activeTerminal;
+  function sendModelCommand(term, model) {
     const socket = wsRef.current;
-    if (!canSwitchModel || socket?.readyState !== WebSocket.OPEN) return;
+    if (socket?.readyState !== WebSocket.OPEN) { notConnected(); return; }
     sendSlashCommand(text => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({
         type: 'terminal_input', machineId: term.machineId, sessionId: term.sessionId, data: encodeInput(text),
       }));
-    }, `/model ${model}`);
+    }, `/model ${model.toLowerCase()}`);
   }
 
   // 像素小镇的会话列表。必须记住引用：PixelView 的主 effect 以它为依赖，每换一个新数组就
@@ -964,7 +981,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <div {...(tabStrip && activeTerminal && { role: 'tabpanel', 'aria-labelledby': 'session-tab-current' })}
               style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden' }}>
               {activeTerminal && <TerminalHeading terminal={activeTerminal} session={listedSession} connected={wsReady}
-                onModel={sendModelCommand} onStop={() => stopSession(activeTerminal.machineId, activeTerminal.sessionId)}
+                ended={composerSession(activeTerminal, activeSessions, machineSnapshot, wsReady, reportedMachines).ended}
+                onModel={switchModel} onStop={() => stopSession(activeTerminal.machineId, activeTerminal.sessionId)}
                 onMigrate={migrations.available && (openMigration || canMigrate(listedSession))
                   ? () => setMigrateTarget({ ...active, migrationId: openMigration?.id }) : undefined}
               />}

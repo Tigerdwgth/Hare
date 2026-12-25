@@ -77,7 +77,9 @@ export default {
   openAskerTerminal: '打开这个会话的终端',
   asksYou: '问你',
   answerOrWritePlaceholder: '或者写一句…',
+  answerWrite: '写一句…',
   answerWritePlaceholder: '写下你的回答…',
+  foldQuestions: '收起问题',
   send: '发送',
   pendingQuestions: { other: '{count} 个问题等你回答' },
 } as const satisfies Domain;

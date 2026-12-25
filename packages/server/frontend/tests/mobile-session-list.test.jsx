@@ -121,6 +121,13 @@ describe('红绿灯', () => {
     expect(calls).toEqual([['latest', 'workbox', 'my-shell', ['claude', '--resume', 'my-shell'], IDLE_ROW]]);
   });
 
+  test('等人处理的红灯一直亮着，不闪', () => {
+    render({ sessions: [{ ...SESSIONS[0], statusPhase: 'permission' }, { ...SESSIONS[1], statusPhase: 'question' }] });
+    const lights = Array.from(host.querySelectorAll('span[title="等你确认"], span[title="等你回答"]')).filter(el => el.style.background === rgb(DARK.danger));
+    expect(lights.length).toBeGreaterThanOrEqual(2);
+    expect(lights.map(el => el.style.animation).join('')).toBe('');
+  });
+
   test('relay 的 working 是黄灯，idle 是绿灯', () => {
     render();
     const running = row(RUNNING_ROW).querySelector('span[title="工作中"]');
@@ -128,7 +135,7 @@ describe('红绿灯', () => {
     expect(running).toBeTruthy();
     expect(idle).toBeTruthy();
     expect(running.style.background).toBe(rgb(DARK.working));
-    expect(running.style.animation).toContain('pulse');
+    expect(running.style.animation).toContain('hare-working');
     expect(idle.style.background).toBe(rgb(DARK.success));
   });
 });

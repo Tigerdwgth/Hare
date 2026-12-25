@@ -2,6 +2,8 @@
 // 前端偏好只从这里读写，不在组件里散着裸 localStorage。
 // resolveDefaultMachine 是纯函数（不碰 localStorage），可单测。
 
+import { sessionKey } from './session-key.js';
+
 const DIR_KEY = 'lastDir:';
 const HIDE_OTHERS_KEY = 'hideOthers';
 const TABS_POSITION_KEY = 'sessionTabsPosition';
@@ -12,6 +14,9 @@ export const OPEN_TERMINALS_KEY = 'openTerminals';
 export const MOBILE_OPEN_KEY = 'mobileOpenTerminals';
 export const MOBILE_ACTIVE_KEY = 'mobileActiveSession';
 export const MOBILE_ACTIVE_MACHINE_KEY = 'mobileActiveMachine';
+
+// 桌面版眼前的会话，存 sessionStorage：刷新后还在原来的会话，新开的窗口仍从空页开始
+const ACTIVE_SESSION_KEY = 'activeSession';
 
 function store() {
   return typeof localStorage === 'undefined' ? null : localStorage;
@@ -58,8 +63,19 @@ export function saveTabsPosition(position) {
   store()?.setItem(TABS_POSITION_KEY, position);
 }
 
+/** 刷新前眼前的会话在 tabs 里的那一项；没有，或标签已经关了，是 undefined */
+export function loadActiveSession(tabs) {
+  const saved = sessionStorage.getItem(ACTIVE_SESSION_KEY);
+  return tabs.find(tab => sessionKey(tab.machineId, tab.sessionId) === saved);
+}
+
+export function saveActiveSession(session) {
+  if (session) sessionStorage.setItem(ACTIVE_SESSION_KEY, sessionKey(session.machineId, session.sessionId));
+  else sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+}
+
 /**
- * 退出登录时清掉「属于这个人」的那部分本地状态：开着的终端标签、每台机器上次浏览的目录。
+ * 退出登录时清掉「属于这个人」的那部分本地状态：开着的终端标签、眼前的会话、每台机器上次浏览的目录。
  *
  * 为什么必须清：同一个浏览器下一个登录的人会原样继承它们 —— 标签一挂载就按上一个人的
  * sessionId / cwd / 启动命令发 open_terminal（会话已经没了的话开发机会照着**新建**一个，
@@ -70,6 +86,7 @@ export function clearSignedInState() {
   const s = store();
   if (!s) return;
   for (const k of [OPEN_TERMINALS_KEY, MOBILE_OPEN_KEY, MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY]) s.removeItem(k);
+  saveActiveSession(null);
   const dirKeys = [];
   for (let i = 0; i < s.length; i++) {
     const k = s.key(i);

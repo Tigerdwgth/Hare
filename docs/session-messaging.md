@@ -337,8 +337,9 @@ agent 调 `hare_ask { question, options?, timeout? }` 或 `hare msg ask -m "<问
 
 - relay（`packages/server/agent-questions.js`，只存内存）记下问题，推 `session_question` 给看得见提问会话的浏览器，并给该会话带 `askOpen: true`
   （`_filterSessions`，重推这台机器的会话列表）—— Dashboard / 手机的状态灯变红「等你回答」，菜单栏灯变「等你确认」。
-- 桌面版右上角浮层、手机版内容区顶上显示卡片：选项是按钮，也可以不选、自己写一句（`answer_session_question { questionId, choice | text }`，
-  按提问会话的归属判权）。
+- 桌面版终端上方、手机版内容区顶上显示卡片：选项是按钮，也可以不选、自己写一句（`answer_session_question { questionId, choice | text }`，
+  按提问会话的归属判权）。桌面版一个问题占两行：上面是谁问的什么，超过两行的点一下看全文；下面是选项和「写一句…」。
+  右边的箭头把它们收成「1 个问题等你回答」，收起的不会因为来了新问题再摊开；后来的问题排在最后，不挪动前面的。卡片刚换位置的半秒内点击不算，双击不会顺手答掉下一个。
 - 人答了之后，回答作为一条人发来的消息（`from = null`、`fromUser = 回答的人`、带 `questionId`）走 3.3 的门控粘贴送回提问会话：
   `<hare-message id="m_…" from="alice" question="q_…">问题：…\n回答：…</hare-message>`，说明「不用回复，按回答继续」。
   提问时给了 `timeout` 且期间答了：ask 直接返回 `{ status: 'answered', question: { answer, answeredBy, choice } }`，不再粘。

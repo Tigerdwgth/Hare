@@ -288,6 +288,8 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     workbox.call('统筹', 'agent_ask', { question: '旧链接都跳到首页？', options: ['是', '否'], timeoutMs: 600_000 }).catch(() => {});
     await on.openPage();
     await on.reads(WAITING, /现在就把旧首页删掉？[\s\S]*旧链接都跳到首页？/);
+    // Neither answer is the one to press: both are outlined
+    assert.equal(await on.page.evaluate(`[...document.querySelectorAll('${WAITING} .pp-ask button')].filter(el => ['是', '否'].includes(el.innerText)).every(el => getComputedStyle(el).backgroundColor !== getComputedStyle(document.querySelector('.pp-act[data-main=true]')).backgroundColor)`), true);
     assert.equal(await on.page.evaluate(`(async () => {
       const ask = question => [...document.querySelectorAll('${WAITING} .pp-ask')].find(el => el.innerText.includes(question));
       const yes = question => [...ask(question).querySelectorAll('button')].find(el => el.innerText === '是').click();
