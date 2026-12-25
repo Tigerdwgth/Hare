@@ -2,6 +2,8 @@ package hare.android
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.service.notification.StatusBarNotification
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CoroutineStart
@@ -27,6 +29,7 @@ class NoticesTest {
 
     @Before
     fun emptyShade() {
+        restartReceiver(PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
         allowNotifications()
         forgetServers()
         app.notices.createChannels()
@@ -34,7 +37,17 @@ class NoticesTest {
     }
 
     @After
-    fun leaveNothingBehind() = forgetServers()
+    fun leaveNothingBehind() {
+        forgetServers()
+        restartReceiver(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+    }
+
+    /**
+     * A new emulator tells apps minutes later that it has started. That starts the real service, which takes away the
+     * notifications of these servers, as nobody has signed in to them.
+     */
+    private fun restartReceiver(state: Int) =
+        app.packageManager.setComponentEnabledSetting(ComponentName(app, RestartReceiver::class.java), state, PackageManager.DONT_KILL_APP)
 
     /** What the connection of one server does with the relay's lists, without the connection. */
     private inner class Watched(name: String) {
