@@ -47,7 +47,8 @@ import { useCommittedCallback } from './useCommittedCallback';
 // 断线、开发机不在线时（offline）照样能打字、打拼音、换行，只是发不出去：回车把字留在框里，说一句「没连上」，
 // 连上后再按一次。空框透传的键和文件这时不接。会话已经结束（ended）才是 readOnly + aria-disabled ——
 // 不用 disabled，它会把焦点踢走。
-// - 页面刚醒来、连接还没确认通不通（whenConfirmed）：行先扣在框里，确认了才发，只发一次；这期间改了字就不发了。
+// - 页面刚醒来、连接还没确认通不通，或者终端刚打开、还不知道几行字该怎么发（whenSendable）：行先扣在框里，
+//   行了才发，只发一次；这期间改了字就不发了。
 // - 发出去的每一行都等一个回话。回话之前连接断了，这一行就可能没到：原文和附件放回框里，排在后来打的字前面，
 //   提示看一眼再发。不自动重发：说不准是不是已经到了。正在打拼音时先等这个词上屏。
 //   行记在草稿上，不在组件里：等结局的时候会话可能改了名、切走了。
@@ -110,7 +111,8 @@ function returnLine(draft, line) {
  * @param {import('./composer-drafts').ComposerDraft} props.draft 框里的字每次变化都写进 draft.text，挂载时从它恢复
  * @param {(text: string, settle?: (outcome: string) => void) => boolean} props.onSendText 把文本发进 PTY（调用方负责编码与 ws 发送），
  *   连接断开时返回 false。给了 settle 就确认送到没有（awaited-replies.ts 的 CheckOutcome）
- * @param {(settle: (outcome: string) => void) => boolean} [props.whenConfirmed] 连接正在确认通不通：返回 true，有结局时调 settle
+ * @param {(text: string, settle: (outcome: string) => void) => boolean} [props.whenSendable] 这一行现在还不能发（连接正在确认通不通，
+ *   或者还不知道几行字该怎么发）：返回 true，有结局时调 settle
  * @param {() => void} props.onBeforeSendLine 发送非空整行之前调用：查看最新输出
  * @param {() => boolean} props.isBracketedPaste 程序此刻是否开了 bracketed paste，决定多行内容怎么发
  * @param {object} [props.inputStyle]   叠加在默认样式上（手机版调大内边距/换主题色）
@@ -126,7 +128,7 @@ function returnLine(draft, line) {
 const TerminalComposer = forwardRef(function TerminalComposer({
   draft,
   onSendText,
-  whenConfirmed,
+  whenSendable,
   onBeforeSendLine,
   isBracketedPaste,
   inputStyle,
@@ -159,7 +161,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     const timer = setTimeout(() => setNotice(null), NOTICE_MS);
     return () => clearTimeout(timer);
   }, [notice, visible]);
-  /** 按了回车、正等连接确认的那一行 { submit, text } */
+  /** 按了回车、还不能发的那一行 { submit, text } */
   const heldRef = useRef(null);
   const composingRef = useRef(false);
   // IME 组合中按下的回车：见文件头「Android 回车竞态」
@@ -286,7 +288,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     if (!val) { onSendText(submit); return; }
     if (heldRef.current) return;
     const held = { submit, text: el.value };
-    if (whenConfirmed?.(outcome => releaseHeld(held, outcome))) { heldRef.current = held; return; }
+    if (whenSendable?.(val, outcome => releaseHeld(held, outcome))) { heldRef.current = held; return; }
     onBeforeSendLine();
     if (onSendText(formatTextBlock(val, isBracketedPaste())) === false) { notify('terminal.sendOffline'); return; }
     const line = { text: el.value, attachments: draft.attachments };

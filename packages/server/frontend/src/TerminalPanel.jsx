@@ -73,7 +73,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     onSend: (text, typed) => imeTrace.recordSend(t(typed ? 'terminal.traceSourceTerminal' : 'terminal.traceSourceComposer'), text),
   });
   const {
-    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, outputTerm, scrollToBottom,
+    transport, uploadRef, pendingInput, sendText, whenSendable, isOpened, isSizeSent, forgetOpen, outputTerm, scrollToBottom,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   } = session;
 
@@ -654,7 +654,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           offline={!connected}
           ended={ended}
           onSendText={sendText}
-          whenConfirmed={transport.whenConfirmed}
+          whenSendable={whenSendable}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
           onFiles={attachFiles}

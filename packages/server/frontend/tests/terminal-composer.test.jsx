@@ -700,9 +700,9 @@ describe('没连上的时候', () => {
   });
 });
 
-describe('连接还没确认通不通', () => {
+describe('这一行现在还不能发', () => {
   let settle;
-  const checking = { whenConfirmed: callback => { settle = callback; return true; } };
+  const checking = { whenSendable: (_line, callback) => { settle = callback; return true; } };
   const settled = (outcome) => act(() => { const callback = settle; settle = undefined; callback(outcome); });
 
   test('行扣在框里，确认了正好发一次；多按几下回车也是一次', () => {
@@ -711,16 +711,16 @@ describe('连接还没确认通不通', () => {
     key(input, 'Enter');
     key(input, 'Enter');
     expect([sent, input.value]).toEqual([[], '发一次']);
-    checking.whenConfirmed = () => false;
+    checking.whenSendable = () => false;
     render(checking);
     settled('answered');
     expect([sent, input.value]).toEqual([['发一次', '\r'], '']);
-    checking.whenConfirmed = callback => { settle = callback; return true; };
+    checking.whenSendable = (_line, callback) => { settle = callback; return true; };
   });
 
   test('Alt+M 的行确认之后仍按 Alt+M 发', () => {
     let doubtful = true;
-    const { input, ref } = render({ whenConfirmed: callback => { settle = callback; return doubtful; } });
+    const { input, ref } = render({ whenSendable: (_line, callback) => { settle = callback; return doubtful; } });
     type(input, '插队');
     act(() => ref.current.sendNow());
     doubtful = false;
@@ -737,7 +737,7 @@ describe('连接还没确认通不通', () => {
     expect([sent, input.value]).toEqual([[], '改之前，再想想']);
   });
 
-  test('连接已经死了：字留着并说没连上；页面自己断开的不说', () => {
+  test('连接已经断了：字留着并说没连上；页面自己断开的不说', () => {
     const { input } = render(checking);
     type(input, '留着');
     key(input, 'Enter');

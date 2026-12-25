@@ -10,6 +10,7 @@ import type { FitAddon } from '@xterm/addon-fit';
 import type { Settle } from './awaited-replies';
 import { getLaunchCommand } from './launch-config';
 import { usePendingInput } from './pending-input';
+import { createPasteMode } from './paste-mode';
 import { encodeInput, measureTerminalSize } from './terminal-io';
 import { createPlaceKeeper } from './terminal-place';
 import { createTerminalTransport, type OpenOptions } from './terminal-transport';
@@ -66,16 +67,20 @@ export function useTerminalSession({
   // 走 ESC c 而不是 term.reset()：旧连接剩下的输出可能还排在 xterm 的写入队列里，要清在它们后面。
   const clearFirstRef = useRef(false);
   const [place] = useState(createPlaceKeeper);
+  const [pasteMode] = useState(createPasteMode);
   const outputTerm = useCallback(() => {
     const term = termRef.current;
     if (clearFirstRef.current && term) {
       clearFirstRef.current = false;
       place.beforeClear(term);
+      pasteMode.beforeClear(term);
       term.write(CLEAR_TERMINAL);
     }
     return term;
-  }, [termRef, place]);
+  }, [termRef, place, pasteMode]);
   useEffect(() => place.forget, [place]);
+  useEffect(() => pasteMode.dispose, [pasteMode]);
+  useEffect(() => { if (!connected) pasteMode.disconnected(); }, [connected, pasteMode]);
   function scrollToBottom() {
     place.forget();
     termRef.current?.scrollToBottom();
@@ -122,6 +127,9 @@ export function useTerminalSession({
     onSend?.(text, typed);
     return transport.sendInput(encodeInput(text), settle);
   }
+  /** 输入框的一行现在还不能发：返回 true，有了结局调一次 settle */
+  const whenSendable = (text: string, settle: Settle) =>
+    transport.whenConfirmed(settle) || (text.includes('\n') && pasteMode.whenKnown(settle));
   const sendText = useCommittedCallback((text: string, settle?: Settle) => write(text, false, settle));
 
   // 终端里的按键：没连上时先暂存，连回来、终端重新打开后按原顺序补发（pending-input.ts）
@@ -229,7 +237,7 @@ export function useTerminalSession({
   const isSizeSent = (size: TerminalSize) => size.cols === sentSizeRef.current?.cols && size.rows === sentSizeRef.current.rows;
 
   return {
-    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, detach, outputTerm, scrollToBottom,
+    transport, uploadRef, pendingInput, sendText, whenSendable, isOpened, isSizeSent, forgetOpen, detach, outputTerm, scrollToBottom,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   };
 }

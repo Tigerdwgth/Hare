@@ -82,7 +82,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     sizeWithheld: pageHidden, uploadWaitMs: UPLOAD_WAIT_MS,
   });
   const {
-    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, detach, outputTerm, scrollToBottom,
+    transport, uploadRef, pendingInput, sendText, whenSendable, isOpened, isSizeSent, forgetOpen, detach, outputTerm, scrollToBottom,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   } = session;
   const composerRef = useRef(null);
@@ -558,7 +558,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
           offline={!connected}
           ended={ended}
           onSendText={sendText}
-          whenConfirmed={transport.whenConfirmed}
+          whenSendable={whenSendable}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
           placeholder={directKeyboard ? t('mobile.composerDirect') : undefined}

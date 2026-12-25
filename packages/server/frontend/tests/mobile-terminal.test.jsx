@@ -166,10 +166,12 @@ describe('输入链路', () => {
     expect(inputs().map(m => decode(m.data))).toEqual(['\x03', '\x1b', '继续\r']);
   });
 
-  test('工具条换行键 → 输入框里多一行，回车后整段发出', () => {
+  test('工具条换行键 → 输入框里多一行，回车后等历史重放过来、知道程序收不收整段粘贴，再整段发出', async () => {
+    const restore = installDashboardHost();
     mount();
     const input = host.querySelector('textarea[aria-label="终端输入框"]');
     input.value = '第一行';
+    await vi.waitFor(() => expect(ws.sent.some(m => m.type === 'open_terminal')).toBe(true));
     input.setSelectionRange(3, 3);
     click('换行');
     input.value += '第二行';
@@ -177,7 +179,15 @@ describe('输入链路', () => {
     act(() => {
       input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     });
-    expect(inputs().map(m => decode(m.data))).toEqual(['第一行\r第二行', '\r']);
+    expect([inputs(), input.value]).toEqual([[], '第一行\n第二行']);
+    await act(async () => {
+      ws.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({
+        type: 'pty_data', machineId: 'workbox', sessionId: 's-1', data: b64('\x1bchistory\r\n\x1b[?2004h'),
+      }) }));
+      await vi.waitFor(() => expect(inputs().map(m => decode(m.data))).toEqual(['\x1b[200~第一行\r第二行\x1b[201~', '\r']));
+    });
+    expect(input.value).toBe('');
+    restore();
   });
 
   test('ws 没连上时不发也不炸', () => {
