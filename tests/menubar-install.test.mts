@@ -42,7 +42,7 @@ case "$1" in
     touch '${loaded}' ;;
 esac`);
   const env = { HOME: home, PATH: `${bin}:/usr/bin:/bin`, TMPDIR: root };
-  return { plist, install: () => runAsync('/bin/bash', [INSTALL], { env }), calls: () => fs.readFileSync(path.join(root, 'calls'), 'utf8').trim().split('\n') };
+  return { root, plist, install: (extra = {}) => runAsync('/bin/bash', [INSTALL], { env: { ...env, ...extra } }), calls: () => fs.readFileSync(path.join(root, 'calls'), 'utf8').trim().split('\n') };
 }
 
 test('旧的应用还在退出时等它的 label 消失，再装上新的 LaunchAgent', async t => {
@@ -60,4 +60,14 @@ test('一直退不掉：说清楚怎么办，旧的 plist 不动（重跑时才�
   assert.match(r.out, /launchctl bootout gui\/\d+\/com\.hare\.menubar/);
   assert.equal(fs.readFileSync(m.plist, 'utf8'), 'old plist');
   assert.ok(!m.calls().includes('bootstrap'));
+});
+
+test('给了编好的可执行文件就不编译，装上的就是它（没装 Xcode 的 Mac）', async t => {
+  const m = machine(t, 0);
+  fs.writeFileSync(path.join(m.root, 'bin', 'swift'), '#!/bin/sh\necho no compiler here >&2; exit 1\n', { mode: 0o755 });
+  const built = path.join(m.root, 'built elsewhere');
+  fs.writeFileSync(built, 'built elsewhere');
+  const r = await m.install({ HARE_MENUBAR_BIN: built });
+  assert.equal(r.code, 0, r.out);
+  assert.equal(fs.readFileSync(path.join(m.root, 'home/Applications/HareMenuBar.app/Contents/MacOS/HareMenuBar'), 'utf8'), 'built elsewhere');
 });

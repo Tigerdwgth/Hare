@@ -135,6 +135,13 @@
 ./uninstall.sh --purge  # 另外删掉配置、日志和钥匙串里的登录票
 ```
 
+没有 Xcode 的 Mac：macOS 27 的命令行工具不带 SwiftUI 的宏，会报 `plugin for module 'SwiftUIMacros' not found`。在装了 Xcode 的 Mac 上编好，把可执行文件和本目录、`packages/server/i18n/` 一起拷过去：
+
+```bash
+swift build -c release --product HareMenuBar                       # 有 Xcode 的 Mac；产物在 .build/release/HareMenuBar
+HARE_MENUBAR_BIN=/path/to/HareMenuBar ./install.sh                 # 要装的那台：不编译，只组装、签名、启动
+```
+
 - LaunchAgent：`~/Library/LaunchAgents/com.hare.menubar.plist`（崩溃自动拉起；菜单里「退出」则不拉起）；
   已安装时 `install.sh` 用 `launchctl kickstart -k` 按服务名重启。日志：`~/Library/Logs/HareMenuBar.log`（只记连接状态）。
 - 首次运行弹登录框，之后按服务器记住上次填写的用户名。「重新登录…」在新登录成功后才替换旧票。换到的登录票存**钥匙串**，不存密码；启动、每 6 小时、睡眠唤醒后自动续期，
