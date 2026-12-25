@@ -58,7 +58,7 @@ import { insertPathIntoSession } from './docs/insert-path';
 import { useSessionShow } from './docs/useSessionShow';
 import { NO_SESSION, useDocTabs } from './docs/doc-tabs';
 import { SessionShowProvider, ShowBanner } from './docs/ShowIndicators';
-import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-io';
+import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-input';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
 import { useProjectPage } from './project/page-source';

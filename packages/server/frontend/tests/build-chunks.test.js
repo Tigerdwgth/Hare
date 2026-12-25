@@ -105,11 +105,12 @@ describe('首屏块的内容（真实构建）', () => {
     }
   });
 
-  test('只有点开才用的面板、只有 app 里才用的桥不在首屏', () => {
+  test('只有点开才用的面板、终端才用的代码、只有 app 里才用的桥不在首屏', () => {
     const everything = modulesOf([...chunks.keys()]);
     for (const entry of entries()) {
       const eager = modulesOf(closure(entry.fileName));
       for (const panel of ['src/AddUser.jsx', 'src/MachinesPanel.jsx', 'src/ChangePasswordModal.jsx', 'src/FileBrowser.jsx',
+        'src/SettingsModal.tsx', 'src/terminal-io.js', 'src/terminal-upload.js',
         'src/PhoneSetting.tsx', 'src/native/start.tsx', 'src/native/host.ts', 'src/mobile/MobileShareSheet.tsx']) {
         expect(everything, panel).toContain(panel);
         expect(eager, `${entry.name}: ${panel}`).not.toContain(panel);
