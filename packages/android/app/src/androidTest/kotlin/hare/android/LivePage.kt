@@ -196,7 +196,7 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
         waitFor("the keyboard") { keyboardHeight() > 0 }
         type(command)
         waitForPage("the typed command", "$COMPOSER.value === ${JsonPrimitive(command)}")
-        tap("document.querySelector('.mobile-terminal-keys [aria-label^=\"Send the text\"]')")
+        tap(SEND)
     }
 
     /** The last line of the terminal with something in it; a lone `$` is an empty prompt. */
@@ -217,6 +217,9 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
     companion object {
         private const val TERMINAL = "[...document.querySelectorAll('.xterm-rows')].find(e => e.checkVisibility())"
         const val COMPOSER = "[...document.querySelectorAll('[data-terminal-composer]')].find(e => e.checkVisibility())"
+
+        /** The key in the input box that sends it. */
+        const val SEND = "document.querySelector('.mobile-terminal-dock [aria-label^=\"Send the text\"]')"
 
         fun script(name: String): String = instrumentation.context.assets.open("$name.js").use { it.readBytes().decodeToString() }
 

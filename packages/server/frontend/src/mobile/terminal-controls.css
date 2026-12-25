@@ -21,65 +21,95 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  padding: 8px calc(8px + var(--safe-right)) 2px calc(8px + var(--safe-left));
+  padding: 8px calc(8px + var(--safe-right)) 3px calc(8px + var(--safe-left));
 }
+/* 提示语只占一行：右端有发送键，窄屏上放不下也不折到看不见的第二行。用界面字体，比等宽字体窄 */
+.mobile-terminal-composer textarea { text-overflow: ellipsis; }
+.mobile-terminal-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--dock-font); }
+
 .mobile-key {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
   min-width: 44px;
   min-height: 44px;
   flex-shrink: 0;
-  padding: 0 10px;
-  border: 1px solid var(--dock-line);
-  border-radius: 8px;
-  background: var(--dock);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--dock-text);
-  font: 13px var(--dock-font);
-  font-variant-emoji: text;
+  font: 500 14px var(--dock-font);
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
-.mobile-key:active { background: var(--dock-line); }
-.mobile-key:disabled { opacity: .45; }
-.mobile-key.on, .terminal-permission-answers .mobile-key {
-  border-color: var(--dock-accent-line);
+.mobile-key:disabled { opacity: .4; }
+
+/* 输入框右端：贴着框的底边，框长高时留在最后一行旁边。点的地方 44px 见方，看得见的圆 36px */
+.mobile-send-keys { position: absolute; right: 0; bottom: 0; display: flex; }
+.mobile-send > span {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
   background: var(--dock-accent-dim);
   color: var(--dock-accent);
+  transition: background .12s, color .12s;
 }
+.mobile-send.has-text > span { background: var(--dock-accent-fill); color: var(--dock-on-accent); }
+.mobile-send-now { min-width: 50px; }
+.mobile-send-now > span {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--dock-key);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.mobile-send-keys [data-pressed] > span { filter: brightness(1.35); }
+
+/* 一排键：每个按钮一格挨一格，看得见的键帽比格子每边小 2px，所以键之间没有点不中的缝。最外侧的键帽和输入框左右对齐。
+ * 九个键在 360px 宽的屏上一眼看全；更窄才横滑，「更多」不跟着滑走 */
 .mobile-terminal-keys {
+  --key-pad: 5px 2px calc(4px + var(--key-foot));
   grid-area: keys;
   display: flex;
   min-width: 0;
   margin: 0;
   border: 0;
-  padding: 0 calc(2px + var(--safe-right)) 0 calc(2px + var(--safe-left));
+  padding: 0 calc(6px + var(--safe-right)) 0 calc(6px + var(--safe-left));
 }
-.mobile-key-scroll-wrap { position: relative; min-width: 0; flex: 1; }
-.mobile-key-scroll { display: flex; scrollbar-width: none; overscroll-behavior-x: contain; }
-.mobile-key-scroll > .mobile-key, .mobile-terminal-keys > .mobile-key {
-  flex: 1 0 38px;   /* AGY 的会话多一个键：十个也要在 390px 宽的屏上一眼看全 */
+.mobile-key-scroll-wrap { position: relative; flex: 8 1 304px; min-width: 0; }
+.mobile-key-scroll { display: flex; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.mobile-arrow-keys { display: flex; flex: 4 0 152px; }
+:is(.mobile-key-scroll, .mobile-arrow-keys, .mobile-terminal-keys) > .mobile-key {
+  flex: 1 0 38px;
+  align-items: stretch;
   min-width: 38px;
-  min-height: calc(48px + var(--key-foot));
-  padding: 0 0 var(--key-foot);
-  border: 0;
-  border-radius: 12px;
-  background: none;
+  padding: var(--key-pad);
 }
-.mobile-terminal-keys > .mobile-key { flex: 0 0 42px; }
-.mobile-key-scroll > .mobile-key:active, .mobile-terminal-keys > .mobile-key:active { background: var(--dock-line); }
-.mobile-key.sign { font-size: 18px; }
-.mobile-key.send > span {
+.mobile-key-cap {
   display: grid;
+  flex: 1;
   place-items: center;
-  width: 38px;
-  height: 34px;
-  border-radius: 10px;
-  background: var(--dock-accent-dim);
-  color: var(--dock-accent);
+  height: var(--key-height, 40px);
+  border-radius: 12px;
+  background: var(--dock-key);
+  transition: background .12s, color .12s;
 }
-.mobile-key-scroll > .send-now { font-size: 12px; color: var(--dock-accent); white-space: nowrap; }
+/* 四个方向键连成一块，中间只有一条细缝。按住连发，手指晃一下不能被当成横滑 */
+.mobile-arrow-keys > .mobile-key { padding-left: 0; padding-right: 0; touch-action: none; }
+.mobile-arrow-keys > .mobile-key:first-child { padding-left: 2px; }
+.mobile-arrow-keys > .mobile-key:last-child { padding-right: 2px; }
+.mobile-arrow-keys > .mobile-key:not(:first-child) > .mobile-key-cap { border-left: 1px solid var(--dock); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.mobile-arrow-keys > .mobile-key:not(:last-child) > .mobile-key-cap { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.mobile-key.on > .mobile-key-cap { background: var(--dock-accent-dim); color: var(--dock-accent); }
+.mobile-key[data-pressed] > .mobile-key-cap { background: var(--dock-line); transition: none; }
 .mobile-key-scroll-wrap.can-scroll::after {
   content: "";
   position: absolute;
@@ -88,6 +118,52 @@
   background: linear-gradient(to right, transparent, var(--dock));
   pointer-events: none;
 }
+
+/* 「更多」：开在底部面板上面（--more-bottom 由 TerminalMoreKeys 量），一格一个键，四格一行 */
+.mobile-more-layer { inset: 0; width: 100vw; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; padding: 0; overflow: hidden; background: none; }
+.mobile-more-panel {
+  position: absolute;
+  right: calc(8px + var(--safe-right));
+  bottom: calc(var(--more-bottom) + 8px);
+  display: grid;
+  gap: 12px;
+  width: min(100vw - 16px - var(--safe-left) - var(--safe-right), 480px);
+  max-height: calc(var(--app-height) - var(--more-bottom) - 16px - var(--safe-top));
+  padding: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--dock-line);
+  border-radius: 16px;
+  background: var(--dock);
+  color: var(--dock-text);
+  box-shadow: var(--dock-shadow);
+}
+.mobile-more-layer:popover-open > .mobile-more-panel { animation: mobile-more-in .14s ease-out; }
+@keyframes mobile-more-in { from { opacity: 0; transform: translateY(6px); } }
+.mobile-more-label { margin: 0 2px 6px; color: var(--dock-muted); font: 12px/16px var(--dock-font); }
+.mobile-more-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.mobile-more-panel .mobile-key {
+  gap: 5px;
+  border-radius: 12px;
+  background: var(--dock-key);
+}
+.mobile-more-panel .mobile-key[data-pressed] { background: var(--dock-line); }
+.mobile-more-grid > .mobile-key { flex-direction: column; min-width: 0; min-height: 58px; padding: 6px 2px; font-size: 12px; font-weight: 400; text-align: center; }
+.mobile-more-panel .mobile-direct { justify-content: flex-start; gap: 12px; min-height: 52px; padding: 6px 12px; text-align: start; }
+.mobile-direct-text { flex: 1; min-width: 0; }
+.mobile-direct-text > small { display: block; color: var(--dock-muted); font: 12px/16px var(--dock-font); }
+.mobile-switch {
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 2px;
+  border: 1px solid var(--dock-muted);
+  border-radius: 13px;
+}
+.mobile-switch::before { content: ""; display: block; width: 20px; height: 20px; border-radius: 50%; background: var(--dock-muted); transition: transform .14s; }
+[aria-checked=true] > .mobile-switch { border-color: var(--dock-accent); background: var(--dock-accent-fill); }
+[aria-checked=true] > .mobile-switch::before { transform: translateX(18px); background: var(--dock-on-accent); }
+
 .terminal-permission-answers {
   grid-area: permission;
   display: flex;
@@ -97,7 +173,15 @@
   max-height: calc(var(--app-height) * .26);
   overflow-y: auto;
 }
-.terminal-permission-answers > .mobile-key { flex: 1; }
+.terminal-permission-answers > .mobile-key {
+  flex: 1;
+  padding: 0 12px;
+  border: 1px solid var(--dock-accent-line);
+  border-radius: 12px;
+  background: var(--dock-accent-dim);
+  color: var(--dock-accent);
+}
+.terminal-permission-answers > .mobile-key[data-pressed] { background: var(--dock-line); }
 .terminal-permission-answers.numbered { flex-direction: column; }
 .terminal-permission-answers.numbered > .mobile-key {
   flex: none;
@@ -115,5 +199,7 @@
     padding-bottom: var(--safe-bottom);
   }
   .mobile-terminal-composer { padding: 4px 4px 4px calc(8px + var(--safe-left)); }
-  .mobile-terminal-keys { padding-left: 0; }
+  .mobile-terminal-keys { --key-height: 44px; --key-pad: 4px 2px; padding-left: 0; }
+  /* 横屏矮：两组并排，不用滚 */
+  .mobile-more-panel { grid-template-columns: 1fr 1fr; width: min(100vw - 16px - var(--safe-left) - var(--safe-right), 680px); }
 }

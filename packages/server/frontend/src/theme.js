@@ -24,7 +24,7 @@ const BASE = {
   radiusPill:   '9999px',
   fontSans:     '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, "Segoe UI", sans-serif',
   fontMono:     '"JetBrains Mono", monospace',
-  termBase: '#0d1117', termPanel: '#1b1f25', termBorder: '#434b55',
+  termBase: '#0d1117', termPanel: '#1b1f25', termKey: '#272d36', termBorder: '#434b55',
   termText: '#e6edf3', termMuted: '#a6b0bc', termSuccess: '#60d29b', termDanger: '#ff958e',
 };
 

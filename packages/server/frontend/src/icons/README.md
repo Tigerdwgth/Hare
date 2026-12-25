@@ -18,7 +18,7 @@ import { Icon, ICON_BUTTON_BOX } from './icons';
 | 画板 | 24 × 24，内容落在 3–21 之间（`tests/icons.test.tsx` 检查每个落点在 1–23 内） |
 | 线宽 | 1.75（`ICON_STROKE`），圆头、圆角拐角；只描边不填充 |
 | 颜色 | `stroke="currentColor"`：跟所在按钮的文字颜色走。常态 `T.textMuted` / `T.textSecondary`，激活态 `T.accent` |
-| 尺寸 | `size` 默认 16；侧栏窄条 18，手机顶栏 20，菜单 15（桌面）/ 18（手机） |
+| 尺寸 | `size` 默认 16；侧栏窄条 18，手机顶栏和终端按键 20，菜单 15（桌面）/ 18（手机） |
 | 无障碍 | 图标永远 `aria-hidden`；名字由按钮的 `aria-label` / `title` 或旁边的文字给 |
 | 点击区 | 纯图标按钮用 `ICON_BUTTON_BOX`（28 × 28，图标居中）；手机上 Dashboard 的全局样式会把按钮撑到 44 × 44 |
 | 状态 | 悬停 / 按下 / 键盘焦点由页面里的 `.sidebar-btn`、`.view-pill` 样式统一管（`Dashboard.jsx`），禁用态降透明度 |
@@ -55,7 +55,8 @@ import { Icon, ICON_BUTTON_BOX } from './icons';
 
 | 哪里 | 留的字符 | 为什么 |
 |---|---|---|
-| 终端触屏键盘条（`TerminalToolbar.tsx`、`mobile/MobileKeyBar.jsx`）、词条「⤓ 最新」 | `↑ ↓ ← → ⏎ ⇥ ⤓` | 键帽：画的就是键盘上那颗键。按钮设了 `font-variant-emoji: text`，系统不会换成彩色表情 |
+| 桌面版终端键盘条（`TerminalToolbar.tsx`）、词条「⤓ 最新」 | `↑ ↓ ← → ⏎ ⇥ ⤓` | 键帽：画的就是键盘上那颗键。按钮设了 `font-variant-emoji: text`，系统不会换成彩色表情 |
+| 手机「更多」里的「Shift ←」（`mobile/MobileKeyBar.jsx`） | `←` | 组合键的名字，写法同键盘快捷键说明。手机按键条上的键都用图标 |
 | 迁移标记、设置步骤、诊断文字、线程页标题、迁移计划里的仓库路径 | `→ ←` | 句子里的排版箭头，读作「从 A 到 B」或「设置 → 群机器人」，不是图标 |
 | 像素小镇（`pixel-components/`） | `✓ ✕` | 跟像素角色一起保持像素风，不在这套线性图标的范围里 |
 

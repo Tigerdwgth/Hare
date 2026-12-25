@@ -54,7 +54,8 @@ function mount(props = {}) {
 }
 
 const inputs = () => ws.sent.filter(m => m.type === 'terminal_input');
-const byText = (t) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === t);
+const byText = (t) => Array.from(host.querySelectorAll('button')).find(b => (b.textContent || b.title) === t);
+const SEND = '发送输入框里的内容，留空时只发回车';
 const click = (t) => act(() => { byText(t).dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
 
 /** 路径要等终端打开后才敲进去，而量不到尺寸就不打开：给容器一个尺寸 */
@@ -104,7 +105,7 @@ describe('基本构件都在', () => {
     // 手机上没有拖拽、粘贴也不顺手，相册选图是主入口，必须能直接调起图库
     expect(picker.accept).toBe('image/*');
     expect(picker.multiple).toBe(true);
-    for (const label of ['Esc', '⇥', '↑', '↓', '^C', '⏎', '继续']) {
+    for (const label of ['Esc', 'Tab', '上方向键', '下方向键', '^C', SEND, '继续']) {
       expect(byText(label), `工具条缺少「${label}」`).toBeTruthy();
     }
   });
@@ -120,6 +121,39 @@ describe('输入链路', () => {
     });
     expect(inputs().map(m => decode(m.data))).toEqual(['看看日志', '\r']);
     expect(inputs().every(m => m.machineId === 'workbox' && m.sessionId === 's-1')).toBe(true);
+  });
+
+  test('输入框里的发送键：没字只发回车，有字发整行，输入法待选的文字也算有字，不抢焦点', () => {
+    mount();
+    const input = host.querySelector('textarea[aria-label="终端输入框"]');
+    const icon = () => byText(SEND).querySelector('svg').dataset.icon;
+    const put = (text) => act(() => { input.value = text; input.dispatchEvent(new window.Event('input', { bubbles: true })); });
+    expect(icon()).toBe('corner-down-left');
+    click(SEND);
+    act(() => { input.dispatchEvent(new window.CompositionEvent('compositionstart', { bubbles: true })); });
+    put('ni');
+    expect(icon()).toBe('arrow-up');
+    put('');
+    expect(icon()).toBe('corner-down-left');
+    put('你好');
+    click(SEND);
+    expect(input.value).toBe('');
+    expect(icon()).toBe('corner-down-left');
+    expect(document.activeElement).toBe(document.body);
+    expect(inputs().map(m => decode(m.data))).toEqual(['\r', '你好', '\r']);
+  });
+
+  test('AGY 会话的 Alt M 发出框里的字和 Alt+M，不发回车', () => {
+    mount({ harness: 'agy' });
+    host.querySelector('textarea[aria-label="终端输入框"]').value = '先停';
+    click('Alt M');
+    expect(inputs().map(m => decode(m.data))).toEqual(['先停', '\x1bm']);
+  });
+
+  test('草稿恢复出来时发送键就是有字的样子', () => {
+    const draft = { text: '没写完' };
+    mount({ drafts: { of: () => draft } });
+    expect(byText(SEND).classList.contains('has-text')).toBe(true);
   });
 
   test('工具条按键各发各的字节', () => {
@@ -180,7 +214,7 @@ describe('往上滚过之后发文字', () => {
   test('方向键只发送对应的按键序列', () => {
     mount();
     act(() => {
-      Array.from(host.querySelectorAll('button')).find(b => b.textContent === '↑')
+      Array.from(host.querySelectorAll('button')).find(b => b.title === '上方向键')
         .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
     expect(flow()).toEqual(['\x1b[A']);
@@ -409,10 +443,11 @@ describe('⌨ 直连模式', () => {
   test('打开直连后 textarea 可输入，再点一次又压回去', () => {
     mount();
     const ta = host.querySelector('.xterm-helper-textarea');
-    click('直连');
+    const toggle = () => act(() => host.querySelector('[role=switch]').click());
+    toggle();
     expect(ta.hasAttribute('readonly')).toBe(false);
     expect(ta.inputMode).toBe('text');
-    click('直连');
+    toggle();
     expect(ta.hasAttribute('readonly')).toBe(true);
     expect(ta.inputMode).toBe('none');
   });

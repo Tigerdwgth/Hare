@@ -59,9 +59,9 @@ relay 目前没有独立判据能识别「这个观众其实已经不看了」�
 
 字节序列本身很简单（都能加进 `mobile/key-sequences.js`），放进「更多」（`TerminalMoreKeys.tsx`）就不会挤到常用键；还没定的是这么多键在里面怎么分组。
 
-### 按钮只在「真的滚上去了」时才出现
+### 桌面版：按钮只在「真的滚上去了」时才亮
 
-前端可以读取 xterm 缓冲区的 `viewportY` 和 `baseY`，再据此控制按钮显示。
+手机版已经这样（`MobileTerminal.jsx` 的 `scrolledUp`：xterm 缓冲区的 `viewportY` 小于 `baseY`），桌面版工具条的「⤓ 最新」还一直是同一个样子。
 
 ### 键盘快捷键
 

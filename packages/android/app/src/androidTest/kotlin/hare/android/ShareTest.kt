@@ -120,7 +120,7 @@ class ShareTest {
         live.waitForPage("the text in the box", "${LivePage.COMPOSER}.value.includes('echo shared-$((2+3))')")
         Thread.sleep(2000)
         assertFalse("nothing was sent", live.evaluate("document.body.innerText").contains("shared-5"))
-        live.tap("document.querySelector('.mobile-terminal-keys [aria-label^=\"Send the text\"]')")
+        live.tap(LivePage.SEND)
         live.waitForOutput("shared-5")
     }
 
