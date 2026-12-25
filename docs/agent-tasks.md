@@ -408,6 +408,7 @@ agent 建的任务只在项目所在的机器上开新会话：发起会话归�
 | 旧 relay + 新 daemon | `agent_task_*` 被旧 relay 当成未登记的 `agent_*` 丢弃；daemon 看 `relay_hello.capabilities` 里没有 `tasks/1`，本机 socket 立即回 `unsupported` |
 | 新前端 + 旧 relay | 没收到过 `tasks` 就不显示看板入口（同消息面板的做法）。`whoami.features` 里没有 `project-page/1` 的 relay 不带 2.10 节的字段，也会忽略请求里的 `folderId` |
 | 旧前端 + 新 relay | 忽略 2.10 节的字段，其余不变 |
+| 旧 relay 读新 relay 写过的 `tasks.jsonl`（回退，或集群里版本不一致） | 任务照常用，但旧 relay 不认识 2.10 节的字段，会把任务里存着的 `folderId` 也发给管理员、把会话名也发给任务主人的 agent。集群要先把每个节点都升级 |
 | gpubox1 的旧检出 | 按旧 daemon 处理 |
 
 部署顺序同消息：relay → 各开发机 daemon → 前端。
