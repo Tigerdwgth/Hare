@@ -94,7 +94,7 @@
 .project-page[data-mobile="true"] :is(.pp-fold > button, .pp-child, .pp-all) { min-height: 48px; }
 .project-page[data-mobile="true"] .project-todo-edit { padding: 10px 8px; }
 .project-page[data-mobile="true"] .pp-item > .project-todo-check { width: 44px; min-height: 44px; margin: 0 -14px; }
-.project-page[data-mobile="true"] .pp-title { margin: -12px 0 -11px; border-width: 12px 0 11px; }
+.project-page[data-mobile="true"] .pp-title { margin: -14px 0 -9px; border-width: 14px 0 9px; }
 .project-page[data-mobile="true"] .pp-said { margin: -9px 0 -12px; border-width: 11px 0 12px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .project-page[data-mobile="true"] :is(.pp-add textarea, .pp-input) { font-size: 16px; }
 .pp-foot { padding: 8px 14px; border-top: 1px solid var(--hare-border); background: var(--hare-panel); }
