@@ -8,10 +8,10 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import useBuildWatch from '../src/useBuildWatch.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+let useBuildWatch;   // 每条用例一个新页面：版本记在模块里
 let host;
 let root;
 let seen;        // onNewBuild 的回调参数
@@ -47,7 +47,9 @@ const advance = async (ms) => {
   });
 };
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.resetModules();
+  ({ default: useBuildWatch } = await import('../src/useBuildWatch.js'));
   vi.useFakeTimers();
   seen = [];
   host = document.createElement('div');

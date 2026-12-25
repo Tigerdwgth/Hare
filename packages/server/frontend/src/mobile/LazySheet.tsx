@@ -8,5 +8,5 @@ prefetchChunk(loadMobileSheet);
 
 /** 给了 items 是动作列表，否则是输入面板（MobileSheet.jsx）。 */
 export default function LazySheet(props: ComponentProps<typeof import('./MobileSheet')['default']>) {
-  return <LazyPanel><Sheet {...props} /></LazyPanel>;
+  return <LazyPanel onClose={props.onClose}><Sheet {...props} /></LazyPanel>;
 }
