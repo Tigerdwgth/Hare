@@ -1,0 +1,163 @@
+import UIKit
+import XCTest
+
+/// The app as a person uses it, against a real relay.
+@MainActor
+class HareUITestCase: XCTestCase {
+  /// CI simulators can take tens of seconds to show a screen.
+  let patience: TimeInterval = 60
+  let app = XCUIApplication()
+  var web: XCUIElement { app.webViews.firstMatch }
+
+  // MARK: Starting
+
+  /// Starts the app as after the first install, or with what it has stored.
+  func launch(fresh: Bool = true, language: String = "en", locale: String = "en_US") {
+    continueAfterFailure = false
+    app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locale] + (fresh ? ["-fresh"] : [])
+    app.launch()
+  }
+
+  func submit(address: String, replacing old: String = "") {
+    let field = app.textFields["server-address"]
+    assertAppears(field)
+    // Behind the old text: a tap on it would put the cursor in the middle.
+    bringUpKeyboard { field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap() }
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + address)
+    XCTAssertTrue(becomes(field, "value == %@", address), field.debugDescription)
+    field.typeText("\n")
+  }
+
+  // A button that carries aria-pressed is a switch to the accessibility tree.
+  var english: XCUIElement { web.switches["English"] }
+
+  /// Waits for the server whose address was submitted. On a busy test machine WebKit may need longer to start than the app
+  /// waits for an answer. A person would try again.
+  func waitForSignInPage(line: UInt = #line) {
+    let isLate = text(startingWith: "No answer: the server took too long")
+    for _ in 0..<4 where !english.waitForExistence(timeout: 20) {
+      if isLate.exists { app.buttons["connect"].tap() }
+    }
+    assertAppears(english, line: line)
+  }
+
+  func signIn(to relay: LiveRelay) {
+    enterPassword(of: relay)
+    assertAppears(web.buttons[relay.sessionId].firstMatch)
+  }
+
+  func enterPassword(of relay: LiveRelay) {
+    waitForSignInPage()
+    english.tap()
+    let username = web.textFields.firstMatch
+    assertAppears(username)
+    // The field takes focus by itself; the page must stay at its own size.
+    XCTAssertTrue(app.frame.contains(username.frame), "\(username.frame) is outside \(app.frame)")
+    type(relay.username, into: username)
+    type(relay.password + "\n", into: web.secureTextFields.firstMatch)
+  }
+
+  // MARK: In the page
+
+  var composer: XCUIElement { web.textViews["Terminal input box"] }
+  var send: XCUIElement { web.buttons["Send the text in the box, or press Enter if it is empty"] }
+
+  func openSession(of relay: LiveRelay) {
+    web.buttons[relay.sessionId].firstMatch.tap()
+    assertAppears(composer)
+  }
+
+  /// Types a command that writes `text` into a file, sends it, and looks for the file: what the terminal shows is hidden
+  /// from the accessibility tree.
+  func run(writing text: String, to file: String, on relay: LiveRelay) throws {
+    let command = "echo \(text) > \(file)"
+    // The box takes nothing while the page connects again, and the page may only just be noticing that it has to.
+    for _ in 0..<3 {
+      XCTAssertTrue(becomes(composer, "placeholderValue == %@ OR value == %@", "Type here, Enter to send"), composer.debugDescription)
+      type(command, into: composer)
+      if becomes(composer, "value == %@", command, within: 10) { break }
+      type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: command.count), into: composer)
+    }
+    XCTAssertEqual(composer.value as? String, command)
+    send.tap()
+    var content = ""
+    for _ in 0..<30 {
+      content = try finish { try await relay.projectFile(file) }
+      if content.contains(text) { return }
+      Thread.sleep(forTimeInterval: 1)
+    }
+    screenshot("no-\(file)")
+    XCTFail("the session did not run the command: \(content.prefix(200))")
+  }
+
+  // MARK: Tools
+
+  /// Waits for `work`. An async test would not stop at its first failure.
+  func finish<Value: Sendable>(_ work: @escaping @Sendable () async throws -> Value) throws -> Value {
+    let outcome = Outcome<Value>()
+    let done = expectation(description: "the relay")
+    Task.detached {
+      do { outcome.result = .success(try await work()) } catch { outcome.result = .failure(error) }
+      done.fulfill()
+    }
+    wait(for: [done], timeout: patience)
+    return try XCTUnwrap(outcome.result).get()
+  }
+
+  /// Written once before the wait ends, read after it.
+  private final class Outcome<Value: Sendable>: @unchecked Sendable {
+    var result: Result<Value, any Error>?
+  }
+
+  func type(_ text: String, into field: XCUIElement) {
+    bringUpKeyboard { field.tap() }
+    field.typeText(text)
+  }
+
+  /// On a busy test machine the simulator's keyboard sometimes gives up on its way in and takes the focus with it. A person
+  /// would tap again.
+  func bringUpKeyboard(tap: () -> Void, line: UInt = #line) {
+    let keyboard = app.keyboards.firstMatch
+    for _ in 0..<4 {
+      tap()
+      if keyboard.waitForExistence(timeout: 15) { return }
+    }
+    assertAppears(keyboard, line: line)
+  }
+
+  func assertAppears(_ element: XCUIElement, line: UInt = #line) {
+    XCTAssertTrue(element.waitForExistence(timeout: patience), app.debugDescription, line: line)
+  }
+
+  func assertGoes(_ element: XCUIElement, line: UInt = #line) {
+    XCTAssertTrue(element.waitForNonExistence(timeout: patience), app.debugDescription, line: line)
+  }
+
+  /// Whether `format` gets true of the element, with `value` for each of its places.
+  func becomes(_ element: XCUIElement, _ format: String, _ value: String, within time: TimeInterval? = nil) -> Bool {
+    let places = format.components(separatedBy: "%@").count - 1
+    let predicate = NSPredicate(format: format, argumentArray: Array(repeating: value, count: places))
+    return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)], timeout: time ?? patience) == .completed
+  }
+
+  func text(startingWith text: String) -> XCUIElement {
+    app.staticTexts.element(matching: NSPredicate(format: "label BEGINSWITH %@", text))
+  }
+
+  /// How bright the screen is, from 0 to 1, at the left edge halfway down.
+  func brightness() throws -> Double {
+    let screen = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+    let spot = try XCTUnwrap(screen.cropping(to: CGRect(x: 4, y: screen.height / 2, width: 1, height: 1)))
+    let context = try XCTUnwrap(CGContext(
+      data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+    context.draw(spot, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return Double(try XCTUnwrap(context.data).load(as: UInt8.self)) / 255
+  }
+
+  func screenshot(_ name: String) {
+    let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    screenshot.name = name
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+  }
+}

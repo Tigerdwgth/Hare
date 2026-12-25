@@ -3,3 +3,6 @@ HARE_BUNDLE_ID = io.github.tigerdwgth.hare
 
 // Debug builds install next to the released app.
 HARE_BUNDLE_SUFFIX[config=Debug] = .debug
+
+// Storage the app shares with its share extension. Both Info.plists and the entitlements take it from here.
+HARE_APP_GROUP = group.$(HARE_BUNDLE_ID)$(HARE_BUNDLE_SUFFIX)

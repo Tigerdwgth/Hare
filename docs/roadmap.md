@@ -358,7 +358,7 @@ relay 从不下发工具粒度的 `agent_status`，要做只能走 Claude Code �
 
 ## 手机 App
 
-现状、各端还缺什么、真机要核对什么见 [mobile-apps.md](mobile-apps.md) 第 7 节。这里是两端都做完以后的事：
+现状、各端还缺什么、真机要核对什么见 [mobile-apps.md](mobile-apps.md) 第 8 节。这里是两端都做完以后的事：
 
 - **在通知上直接批准或回答**：现在点通知只能打开会话。
 - **桌面小组件**：不打开 app 就看到有几个会话在等人。

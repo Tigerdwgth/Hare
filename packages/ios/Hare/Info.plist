@@ -18,19 +18,53 @@
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>hare</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>HareAppGroup</key>
+	<string>$(HARE_APP_GROUP)</string>
 	<!-- Relays are often plain http inside a tailnet. Only web content may load them; the app's own requests stay under ATS. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoadsInWebContent</key>
 		<true/>
 	</dict>
-	<!-- WebKit offers the camera for the page's image button, and the photo library for an image held down. Translated in InfoPlist.xcstrings. -->
+	<!-- The app scans codes; WebKit offers the camera for the page's image button, and the photo library for an image held down. Translated in InfoPlist.xcstrings. -->
 	<key>NSCameraUsageDescription</key>
-	<string>Take a photo to send to a session.</string>
+	<string>Scan the QR code of your server, or take a photo to send to a session.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save an image you pressed and held on the page.</string>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).screen</string>
+	</array>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Main</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
