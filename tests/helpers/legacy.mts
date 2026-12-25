@@ -4,6 +4,7 @@
 import { createRequire } from 'node:module';
 import type { ListedSession, Pane } from '../../lib/terminal/types.mts';
 import type { EnvPatch } from './isolated-zmx.mts';
+import type { TitleBindings, TitleState } from '../../lib/agent-titles.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -17,6 +18,9 @@ export interface RelaySession {
   phase?: string;
   isRunning?: boolean;
   conversationId?: string;
+  title?: string;
+  titleSource?: string;
+  agentTitle?: string;
 }
 
 /** 浏览器连接收到的下行消息（只列测试断言的字段）。 */
@@ -142,6 +146,8 @@ export interface BindingEntry {
   /** zmx 会话：daemon 第一次看到它不在了的时刻与当时的开机标识（reconcileZmx）。 */
   zmxGoneAt?: number;
   zmxGoneBoot?: string;
+  configDir?: string;
+  titles?: TitleState;
 }
 
 export interface HookEventRecord {
@@ -151,11 +157,16 @@ export interface HookEventRecord {
   sessionId: string;
   cwd: string;
   timestamp: number;
+  hookEvent?: string;
+  transcriptPath?: string;
 }
 
-export interface BindingLedger {
-  recordHookEvent(evt: HookEventRecord): boolean;
-  get(name: string): BindingEntry | null;
+/** The part of the ledger lib/agent-titles.mts works with is typed there. */
+export interface BindingLedger extends TitleBindings {
+  recordHookEvent(evt: HookEventRecord, workerLaunchForPane?: (pane: string, name: string) => string | undefined): boolean;
+  rename(oldName: string, newName: string): boolean;
+  markMigrated(name: string, to: { machineId: string; migrationId: string }): boolean;
+  flushSeenAt(): boolean;
   reconcileZmx(alive: Set<string>, boot: { bootId: string }): boolean;
 }
 

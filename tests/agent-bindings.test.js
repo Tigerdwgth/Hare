@@ -87,6 +87,44 @@ test('a tool hook cannot replace the session directory, and a new conversation c
   assert.equal(loadBindings(file).sessions.work.cwd, '');
 });
 
+test('Claude 的自定义配置目录从对话记录路径认出来，默认目录不记，看不出来的事件不改它', () => {
+  const file = tmpFile();
+  const ledger = createBindingLedger({ file });
+  const transcript = (root, id = 'c-1') => path.join(root, 'projects', '-proj', `${id}.jsonl`);
+  const saved = () => loadBindings(file).sessions.work.configDir;
+  ledger.recordHookEvent(evt({ transcriptPath: transcript(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')) }));
+  assert.equal('configDir' in ledger.get('work'), false);
+  assert.equal(ledger.recordHookEvent(evt({ transcriptPath: transcript('/x'), timestamp: 2000 })), true);
+  assert.equal(saved(), '/x');
+  for (const transcriptPath of [undefined, '/y/.claude/p.jsonl', transcript('/y', 'other'), 'projects/-proj/c-1.jsonl']) {
+    assert.equal(ledger.recordHookEvent(evt({ transcriptPath, timestamp: 3000 })), false, String(transcriptPath));
+  }
+  assert.equal(saved(), '/x');
+  ledger.recordHookEvent(evt({ sessionId: 'c-2', timestamp: 4000 }));
+  assert.equal(saved(), undefined, 'a new conversation does not inherit it');
+  ledger.recordHookEvent(evt({ agent: 'codex', sessionId: 'c-3', transcriptPath: transcript('/x', 'c-3'), timestamp: 5000 }));
+  assert.equal(saved(), undefined);
+});
+
+test('标题的判断依据跟着会话走：换对话、换 agent、退出后重开、改名都带着，变了才写盘', () => {
+  const file = tmpFile();
+  const ledger = createBindingLedger({ file });
+  const titles = { conversationId: 'c-1', knownName: 'foo', choice: 'hare' };
+  ledger.recordHookEvent(evt());
+  ledger.setTitleState(ledger.get('work'), titles);
+  assert.deepEqual(loadBindings(file).sessions.work.titles, titles);
+  const inode = fs.statSync(file).ino;
+  ledger.setTitleState(ledger.get('work'), { ...titles });
+  assert.equal(fs.statSync(file).ino, inode);
+  ledger.recordHookEvent(evt({ sessionId: 'c-2', timestamp: 2000 }));
+  ledger.recordHookEvent(evt({ sessionId: 'c-2', hookEvent: 'SessionEnd', timestamp: 3000 }));
+  ledger.recordHookEvent(evt({ sessionId: 'c-3', agent: 'codex', timestamp: 4000 }));
+  ledger.rename('work', 'api');
+  assert.deepEqual(loadBindings(file).sessions.api.titles, titles);
+  ledger.recordHookEvent(evt({ tmuxSession: 'other', tmuxPane: 'zmx:other', sessionId: 'c-3', agent: 'codex', timestamp: 5000 }));
+  assert.equal(loadBindings(file).sessions.other.titles, undefined, '对话搬到别的会话，那边重新认名字');
+});
+
 test('reconciliation keeps skipped zmx bindings until this daemon observes their sockets', () => {
   const file = tmpFile();
   const boot = { bootId: 'current' };
