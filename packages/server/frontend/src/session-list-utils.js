@@ -43,12 +43,15 @@ export function getRunningSessionTitle(session) {
 /** 会话的地址，和 hare 命令里的写法一样。改标题不会变，改名会变。 */
 export const sessionAddress = ({ machineId, sessionId }) => `${machineId}/${sessionId}`;
 
+/** 名字是人起的，或者派活时起的；不是自动生成的那种 */
+const hasOwnName = ({ sessionId, autoSpawned }) => autoSpawned || !isAutoSessionId(sessionId);
+
 /**
  * 同一台机器上两个会话显示同一个名字时靠什么分清：自动起的 id 取末四位（开头是时间戳，前几位都一样），起过的名字用整个。
  * @param {{ sessionId: string, autoSpawned?: boolean }} session
  */
-export const distinctIdPart = ({ sessionId, autoSpawned }) => (
-  !autoSpawned && isAutoSessionId(sessionId) ? stripSessionPrefix(sessionId).slice(-4) : sessionId);
+export const distinctIdPart = session => (
+  hasOwnName(session) ? session.sessionId : stripSessionPrefix(session.sessionId).slice(-4));
 
 /**
  * 几个会话放在一起时各自显示的名字：列表、标签、下拉框、消息和任务里都用它。显示着 agent 标题、又和别的会话重名的，
@@ -75,18 +78,35 @@ function withTwins(sessions) {
     add(here);
     return { s, name, here };
   });
-  return rows.map(({ s, name, here }) => ({ s, name, onMachine: seen.get(here) > 1, elsewhere: seen.get(name) > seen.get(here) }));
+  return rows.map(({ s, name, here }) => ({ s, name, here, onMachine: seen.get(here) > 1, elsewhere: seen.get(name) > seen.get(here) }));
+}
+
+/**
+ * 起过的名字里和同组其余的不一样的那一段：窄行里只放得下开头几个字，不能都用在相同的部分上。
+ * @param {string} id
+ * @param {string[]} group 同组起过的名字，含 id 自己
+ */
+function differingPart(id, group) {
+  const words = name => name.match(/[^-_]*[-_]*/g);
+  const first = words(id).findIndex((word, i) => group.some(other => words(other)[i] !== word));
+  return words(id).slice(Math.max(first, 0)).join('');
 }
 
 /**
  * 「需要你」的行只写名字，机器和目录在悬停提示里。和别的会话显示成同一个名字时（不管名字从哪来），后面跟这一小段分清：
- * 同一台机器上的用 id 的一段，别的机器上的用机器短名。
+ * 同一台机器上的用 id 的一段（自动起的 id 取末四位，起过的名字取不一样的那段），别的机器上的用机器短名。
  * @param {object[]} sessions 看得见的全部会话
  * @returns {Map<string, string>} sessionKey → 那一小段，只有重名的会话有
  */
 export function sameNameMarks(sessions) {
-  return new Map(withTwins(sessions).flatMap(({ s, name, onMachine, elsewhere }) => {
-    const mark = onMachine ? distinctIdPart(s) : elsewhere && shortMachineId(s.machineId);
+  const rows = withTwins(sessions);
+  const idMark = ({ s, name, here }) => {
+    if (!hasOwnName(s) || s.sessionId === name) return distinctIdPart(s);
+    return differingPart(s.sessionId, rows.filter(row => row.here === here && hasOwnName(row.s)).map(row => row.s.sessionId));
+  };
+  return new Map(rows.flatMap(row => {
+    const { s, name, onMachine, elsewhere } = row;
+    const mark = onMachine ? idMark(row) : elsewhere && shortMachineId(s.machineId);
     return mark && mark !== name ? [[sessionKey(s.machineId || 'local', s.sessionId), mark]] : [];
   }));
 }

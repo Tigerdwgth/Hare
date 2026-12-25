@@ -6,6 +6,7 @@ import {
   getRunningSessionDetail,
   getRunningSessionTitle,
   getSessionGitLabel,
+  sameNameMarks,
   stopSessionPrompt,
   toolName,
 } from '../src/session-list-utils.js';
@@ -124,4 +125,16 @@ test('git 标记：还没有提交的仓库（head 为 null）照常显示分支
   const label = getSessionGitLabel({ git });
   assert.equal(label.ref, 'trunk');
   assert.equal(label.detached, false);
+});
+
+test('同一台机器上重名的会话：起过的名字只标不一样的那一段，自动起的标末四位，每个标记都不同', () => {
+  const marks = (...ids) => {
+    const found = sameNameMarks(ids.map(sessionId => ({ machineId: 'workbox', sessionId, title: 'Fix login' })));
+    return ids.map(id => found.get(`workbox::${id}`));
+  };
+  assert.deepEqual(marks('checkout-rounding-and-tests', 'checkout-rounding-second-try'), ['and-tests', 'second-try']);
+  assert.deepEqual(marks('shop', 'shop-2'), ['shop', 'shop-2']);
+  assert.deepEqual(marks('shop-fix', 'shop-fix-2', 'shop-try'), ['fix', 'fix-2', 'try']);
+  assert.deepEqual(marks('修复_登录', '修复_支付'), ['登录', '支付']);
+  assert.deepEqual(marks('checkout-rounding', 'new-claude-1766490001234'), ['checkout-rounding', '1234']);
 });

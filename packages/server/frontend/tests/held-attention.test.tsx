@@ -130,6 +130,14 @@ describe('what a row says', () => {
     ]);
   });
 
+  test('sessions with chosen names show the part of the name that differs, and their buttons say which one they mean', () => {
+    const title = 'Fix the rounding';
+    render([done('cart-rounding-tests', 9, { title }), done('cart-rounding-second-try', 8, { title }), done('notes', 7, { title: 'Notes' })]);
+    expect(needed().map(r => r.querySelector('.sess-mark')?.textContent)).toEqual(['tests', 'second-try', undefined]);
+    expect(needed().map(r => $(r, '.sess-stop').getAttribute('aria-label')?.split('workbox:')[1])).toEqual([
+      'Fix the rounding · tests', 'Fix the rounding · second-try', 'Notes']);
+  });
+
   test('titles of agents are marked once, not twice', () => {
     render([done('a', 9, { title: 'Fix login' }), done('b', 8, { title: 'Fix login', machineId: 'laptop-a' })]);
     expect(needed().map(r => $(r, '.sess-name').textContent)).toEqual(['Fix loginworkbox', 'Fix loginlaptop-a']);

@@ -409,6 +409,67 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     await page.close();
   });
 
+  const TWINS = ['checkout-rounding-and-regression-tests', 'checkout-rounding-second-attempt'];
+  let turn = 5000;
+  /** Two finished sessions of one title on one machine, both with a task and an unread message */
+  async function twins(t: TestContext) {
+    const title = 'Fix the rounding of the cart total in checkout';
+    const laptop = await relay.machine('laptop-a', TWINS.map(name => finished(name, turn++, { mtime: Date.now(), title, titleSource: 'auto', agentTitle: title })), { capabilities: ['messaging/1', 'tasks/1', 'titles/1'] });
+    const tasks: [string, string][] = [];
+    t.after(async () => {
+      for (const [name, id] of tasks) await laptop.call(name, 'agent_task_update', { id, status: 'done' });
+      laptop.terminate();
+    });
+    for (const name of TWINS) {
+      relay.owners.setOwner('laptop-a', name, 'alice');
+      const { result } = await laptop.call(name, 'agent_task_create', { title: 'Round the total' }) as { result: { task: { id: string } } };
+      await laptop.call(name, 'agent_task_claim', { id: result.task.id });
+      tasks.push([name, result.task.id]);
+      laptop.call(TWINS.find(other => other !== name)!, 'agent_send', { to: [{ machineId: 'laptop-a', sessionId: name }], text: 'The preview is up' }).catch(() => {});
+    }
+  }
+
+  const neededRow = (name: string) => `.needs-you [data-session-key$="::${name}"]`;
+  async function openTwins(t: TestContext, width: string) {
+    await twins(t);
+    const page = await open('/', 1440, 900, t.signal, { 'sidebar-width': width });
+    for (const name of TWINS) for (const badge of ['.sess-task-badge', '.sess-msg-badge']) await page.waitForEl(`${neededRow(name)} ${badge}`);
+    return page;
+  }
+
+  for (const width of ['240', '196']) test(`desktop: two sessions of one title are told apart at ${width}px`, async t => {
+    const page = await openTwins(t, width);
+    if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `twins-${width}.png`));
+    const names = await page.evaluate(`${JSON.stringify(TWINS)}.map(id => { const name = document.querySelector('.needs-you [data-session-key$="::' + id + '"] .sess-name'), mark = name.querySelector('.sess-mark');
+      return { start: name.firstElementChild.firstElementChild.clientWidth, mark: mark.textContent, seen: mark.clientWidth, out: Math.max(0, Math.round(mark.getBoundingClientRect().right - name.getBoundingClientRect().right)) }; })`) as { start: number; mark: string; seen: number; out: number }[];
+    assert.deepEqual(names.filter(name => name.start < 20 || name.seen < 25 || name.out), [], 'the start of the title, the mark');
+    assert.deepEqual(names.map(name => name.mark), ['and-regression-tests', 'second-attempt']);
+    await page.close();
+  });
+
+  for (const width of ['240', '196']) test(`desktop: the badges of a row get the click, open or not, at ${width}px`, async t => {
+    const page = await openTwins(t, width), row = neededRow(TWINS[0]);
+    /** Every badge stands still when the pointer comes, and is what a click there hits */
+    const badgesGetTheClick = async () => {
+      for (const badge of ['.sess-task-badge', '.sess-msg-badge']) {
+        await point(page, '.needs-you h3');
+        const before = await rect(page, `${row} ${badge}`), at = await point(page, `${row} ${badge}`);
+        await t.waitFor(async () => assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('${row} .sess-tools')).pointerEvents`), 'auto'), { timeout: 3000 });
+        assert.ok(Math.abs((await rect(page, `${row} ${badge}`)).left - before.left) < 1);
+        assert.equal(await page.evaluate(`document.elementFromPoint(${at.x}, ${at.y}).closest('button').className`), badge.slice(1));
+      }
+    };
+    await badgesGetTheClick();
+    await click(page, await point(page, row, 40));
+    await page.waitForEl(`${row} button[title^="Close"]`);
+    await badgesGetTheClick();
+    if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `twins-open-${width}.png`));
+    await click(page, await point(page, `${row} .sess-msg-badge`));
+    await page.waitForEl('[role=dialog][aria-label="Session messages"]');
+    await page.waitForEl(`${row} button[title^="Close"]`);
+    await page.close();
+  });
+
   test('phone: forms keep the margin of the list, and actions show their whole name', async t => {
     const page = await open('/m', 320, 568, t.signal);
     const newSession = button('New folder') + ' + button';

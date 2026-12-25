@@ -27,7 +27,8 @@ export function SessionName({ name, mark }: { name: string; mark?: string }) {
   // The tail is the last third, but no more than four wide or eight narrow characters: those fit a narrow row uncut.
   // No width in percent for it: on the phone that would count from the name's own width, and cut short names
   let end = chars.length, room = 8;
-  while (end > chars.length * 2 / 3 && (room -= chars[end - 1] > '\u2e7f' ? 2 : 1) >= 0) end--;
+  // Names that need a mark are the same up to the end: the mark takes the place of the tail
+  while (!mark && end > chars.length * 2 / 3 && (room -= chars[end - 1] > '\u2e7f' ? 2 : 1) >= 0) end--;
   // pre: titles contain spaces, and one at the cut would be lost at the edge of its box
   return <span style={{ display: 'flex', maxWidth: '100%', whiteSpace: 'pre' }}>
     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{chars.slice(0, end).join('')}</span>

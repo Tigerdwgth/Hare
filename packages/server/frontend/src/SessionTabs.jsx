@@ -195,11 +195,13 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
   const detail = getRunningSessionDetail(session) || stripSessionPrefix(session.sessionId);
   const phase = effectiveSessionPhase(session);
   const git = getSessionGitLabel(session), harness = sessionHarness(session);
-  const tooltip = [mark ? `${name} · ${mark}` : name, sessionAddress({ machineId, sessionId: session.sessionId }), harness && t(harness.labelKey), git?.title, detail];
+  const fullName = mark ? `${name} · ${mark}` : name;
+  const tooltip = [fullName, sessionAddress({ machineId, sessionId: session.sessionId }), harness && t(harness.labelKey), git?.title, detail];
   const detailTitle = compact ? [detail, git?.title].filter(Boolean).join(' · ') : detail;
   const needsAnswer = phase === 'permission' || phase === 'question';
   // 占一行的行：按钮平时不占位置，指到这一行才盖在行尾（和文件夹行一样）。触屏上不放：「⋯」里有常用的，其余在文件夹里的那一行
   const showTools = hovered || focused;
+  const closable = isOpened && canClose, stoppable = canStop && canStopSession(session);
   const oneLineTools = attention && { position: 'absolute', right: 0, background: T.bgCard, borderRadius: T.radiusSm, opacity: showTools ? 1 : 0, pointerEvents: showTools ? 'auto' : 'none' };
   const badges = (
     <>
@@ -237,7 +239,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
         ...insertionLine(hinted, T),
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', position: 'relative' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', position: 'relative', '--sess-tools': touchUi ? 0 : closable + stoppable }}>
         <SessionLight phase={phase} />
         {editing ? (
           <EditableText value={getRunningSessionTitle(session)} onSubmit={(v, prefilled) => { if (v.trim() !== prefilled) actions.current.onRenameSession(machineId, session.sessionId, v); setEditingKey(null); }} onCancel={() => setEditingKey(null)} T={T} />
@@ -246,7 +248,8 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
             <SessionName name={name} mark={mark} />
           </button>
         )}
-        {attention && badges}
+        {/* 点开后「关闭」出现，标记要让出一格：双击的第二下不能点中刚挪过来的标记 */}
+        {attention && <span className="sess-badges" onClickCapture={e => { if (isSecondClick(e)) e.stopPropagation(); }}>{badges}</span>}
         {session.folderPinned && inFolder && (
           <span role="img" title={t('sessions.pinnedInFolder')} aria-label={t('sessions.pinnedInFolder')} data-folder-pinned
             style={{ color: T.textMuted, flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}><Icon name="pin" size={11} /></span>
@@ -257,7 +260,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
             type="button"
             className="sess-more"
             aria-haspopup="menu"
-            aria-label={t('sessions.rowActions', { title: name })}
+            aria-label={t('sessions.rowActions', { title: fullName })}
             title={t('sessions.rowActionsTitle')}
             onClick={e => {
               e.stopPropagation();
@@ -279,11 +282,11 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
             onClick={e => { e.stopPropagation(); actions.current.onPinSession(machineId, session.sessionId, false); }}
             onMouseDown={e => e.stopPropagation()}
             title={t('sessions.unpinTitle')}
-            aria-label={t('sessions.unpinAria', { title: name })}
+            aria-label={t('sessions.unpinAria', { title: fullName })}
             style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', padding: '0 2px', flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}><Icon name="pin-off" size={12} /></button>
         )}
         {/* 关闭（仅对已打开会话显示）：只关闭 Tab，不杀进程 */}
-        {isOpened && canClose && (
+        {closable && (
           <button
             onClick={e => { e.stopPropagation(); if (!isSecondClick(e)) actions.current.onClose(machineId, session.sessionId); }}
             onMouseDown={e => e.stopPropagation()}
@@ -292,14 +295,14 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
         )}
         {/* 停止此 session：真正杀进程。隐藏时用透明 + 不接指针（仍留在 Tab 序列里，键盘能走到它），
             点击区采用共用控件尺寸，并与左边的取消置顶 / 关闭隔开一段 */}
-        {canStop && canStopSession(session) && (
+        {stoppable && (
           <button
             className="sess-stop"
             disabled={stopping}
             onClick={e => { e.stopPropagation(); if (!isSecondClick(e)) actions.current.onStop(machineId, session.sessionId); }}
             onMouseDown={e => e.stopPropagation()}
             title={t(stopping ? 'sessions.stopping' : 'sessions.stopTitle')}
-            aria-label={t('sessions.stopAria', { target: `${machineId}:${name}` })}
+            aria-label={t('sessions.stopAria', { target: `${machineId}:${fullName}` })}
             style={{
               // 触屏上常驻：占自己的位置，不再浮在时间上面
               position: touchUi || attention ? 'static' : 'absolute', right: '100%', zIndex: 1, background: T.bgCard, border: `1px solid ${T.border}`, color: T.danger, cursor: stopping ? 'default' : 'pointer',
