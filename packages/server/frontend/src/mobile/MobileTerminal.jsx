@@ -23,7 +23,6 @@ import { draftOf } from '../composer-draft';
 import { createDraftStore } from '../composer-drafts';
 import { useDelivery } from '../native/share';
 import MobileKeyBar, { MobileSendKeys } from './MobileKeyBar';
-import { blurWhenKeyboardCloses } from './keyboard-focus';
 import { CopySheet, PasteSheet } from './ClipboardSheets';
 import { createTouchSelection } from './terminal-touch-select';
 import { readPermissionOptions } from './permission-options';
@@ -455,8 +454,6 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     }, HIDDEN_DETACH_MS);
     return () => clearInterval(timer);
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => (visible ? blurWhenKeyboardCloses() : undefined), [visible]);
 
   // 「⌨ 直连」：解开 / 压回 xterm 的隐藏 textarea。
   // 打开后按键直达 PTY（TUI 的 y/n、vim 这类逐键交互只能这么用），代价是输入法归 xterm 管。

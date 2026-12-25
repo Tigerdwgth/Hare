@@ -36,6 +36,7 @@ import { AccountAccentSync } from '../account-accent-sync';
 import { lazyPanel, loadSessionDocuments, prefetchChunk } from '../lazy-chunk';
 import { LazyPage, LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
+import { followKeyboard } from './keyboard-focus';
 import QuestionCards, { useQuestionCollapse } from '../QuestionCards';
 import { useDocClient } from '../docs/doc-client';
 import { useSessionShow } from '../docs/useSessionShow';
@@ -179,6 +180,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   });
   const relayHas = feature => Array.isArray(relayFeatures) && relayFeatures.includes(feature);
   const questionDock = useQuestionCollapse(messaging.questions);
+  useEffect(() => followKeyboard(), []);
 
   useEffect(() => {
     activeSessionsRef.current = activeSessions;
