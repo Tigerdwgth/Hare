@@ -112,7 +112,7 @@ describe('桌面：置顶组', () => {
     const age = pinnedContent().querySelector('.sess-time');
     expect(age.textContent).toBe('刚刚');
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 1100)); });
-    expect(age.textContent).toBe('1m');
+    expect(age.textContent).toBe('1 分钟');
   });
   test('排在未归类列表上面，把不同开发机上置顶的会话聚在一起', () => {
     renderDesktop();
