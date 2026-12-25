@@ -178,10 +178,18 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     return () => ro.disconnect();
   }, [draft]);
 
+  // 脚本改了框里的字，浏览器就地结束组合，却不给 compositionend（12-24 真 Chrome 实测）：这里替它收尾，
+  // 否则之后的回车一直被当成组合中的扣住，等下一条消息的第一个词上屏时自己发出去
+  function endComposition() {
+    composingRef.current = false;
+    enterPendingRef.current = false;
+  }
+
   function setValue(text) {
     const el = inputRef.current;
     if (!el) return;
     el.value = text;
+    endComposition();
     setMenuToken(null);
     onValueChanged();
   }
@@ -195,6 +203,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   function insertSkill(text, hareTemplate) {
     const el = inputRef.current;
     el.setRangeText(text, menuToken.start, menuToken.end, 'end');
+    endComposition();
     el.focus();
     onValueChanged();
     // After filling a session, advance to a machine slot in the same inserted template.
@@ -247,6 +256,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     const start = el.selectionStart ?? el.value.length;
     const end = el.selectionEnd ?? el.value.length;
     el.value = el.value.slice(0, start) + text + el.value.slice(end);
+    endComposition();
     el.setSelectionRange(start + text.length, start + text.length);
     onValueChanged();
     syncMenu();

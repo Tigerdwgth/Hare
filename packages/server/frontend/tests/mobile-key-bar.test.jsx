@@ -238,6 +238,36 @@ describe('按住方向键连发', () => {
     expect(sent()).toBe(9);
   });
 
+  test('手指在键里挪远了，浏览器不给 click，松手照样发一个', () => {
+    render();
+    pointer('pointerdown');
+    pointer('pointerup');
+    expect(sent()).toBe(1);
+    // 手指滑出去、系统取消，都不算点
+    pointer('pointerdown'); pointer('pointermove', { clientX: 200, clientY: 5 }); pointer('pointerup');
+    pointer('pointerdown'); pointer('pointercancel'); pointer('pointerup');
+    expect(sent()).toBe(1);
+  });
+
+  test('鼠标右键不发', () => {
+    render();
+    pointer('pointerdown', { button: 2 });
+    wait(5000);
+    pointer('pointerup', { button: 2 });
+    expect(sent()).toBe(0);
+  });
+
+  test('断线时按下的不算：不亮，连上以后也不自己发起来；焦点仍留在输入框', () => {
+    render({ disabled: true });
+    const down = new window.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 7 });
+    act(() => { button(UP).dispatchEvent(down); });
+    expect([down.defaultPrevented, button(UP).hasAttribute('data-pressed')]).toEqual([true, false]);
+    render();
+    wait(5000);
+    pointer('pointerup');
+    expect(sent()).toBe(0);
+  });
+
   const stops = {
     '系统取消': () => pointer('pointercancel'),
     '鼠标离开按钮': () => pointer('pointerout', { relatedTarget: document.body }),

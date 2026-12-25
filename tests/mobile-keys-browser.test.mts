@@ -20,6 +20,7 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
   let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>;
   let machine: Awaited<ReturnType<typeof relay.machine>>;
   let browser: Awaited<ReturnType<typeof cdp.launch>>;
+  let viewer: { sessionId: string; browserId: string };
 
   before(async () => {
     relay = await taskRelay.startTaskRelay({ users: [['alice', 'password']], machines: ['workbox'] });
@@ -29,6 +30,7 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
     machine = await relay.machine('workbox', [taskRelay.S('notes'), taskRelay.S('agy', { tool: 'agy', agent: 'agy' })]);
     machine.on('message', raw => {
       const { type, sessionId, browserId } = JSON.parse(raw.toString());
+      if (type === 'pty_open') viewer = { sessionId, browserId };
       const data = Buffer.from(Array.from({ length: 90 }, (_, i) => `line ${i + 1}`).join('\r\n')).toString('base64');
       if (type === 'pty_open') machine.send(JSON.stringify({ type: 'pty_data', sessionId, browserId, data }));
     });
@@ -69,9 +71,14 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
         await page.evaluate(`document.querySelector('${COMPOSER}').focus()`);
         await page.s('Input.insertText', { text });
       },
+      enter: async () => {
+        for (const type of ['keyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...type === 'keyDown' && { text: '\r' } });
+      },
       value: () => page.evaluate(`document.querySelector('${COMPOSER}').value`) as Promise<string>,
       icon: () => page.evaluate(`document.querySelector('${SEND} svg').dataset.icon`) as Promise<string>,
       open: () => page.evaluate(`document.querySelector('.mobile-more-layer').matches(':popover-open')`) as Promise<boolean>,
+      settle: () => page.evaluate(`Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))).then(() => true)`),
+      focused: () => page.evaluate(`document.activeElement === document.querySelector('${COMPOSER}')`) as Promise<boolean>,
       color: (selector: string, property: string) => page.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)}))[${JSON.stringify(property)}]`) as Promise<string>,
     };
   }
@@ -149,23 +156,46 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
       await p.wait(() => assert.equal(p.typed(), '\r' + FOUR_LINES.replaceAll('\n', '\r') + (session === 'agy' ? '\x1bm' : '\r')));
       assert.equal(await p.value(), '');
       assert.equal(await p.icon(), 'corner-down-left');
-      assert.equal(await p.page.evaluate(`document.activeElement === document.querySelector('${COMPOSER}')`), true, 'the keyboard stays');
+      assert.equal(await p.focused(), true, 'the keyboard stays');
       assert.equal((await p.boxes('.mobile-send-now')).length, session === 'agy' ? 1 : 0);
       await p.page.close();
     }
   });
 
-  test('text an input method still holds counts as text, and is sent once', async t => {
+  test('text an input method still holds counts as text, is sent once, and leaves nothing behind', async t => {
+    const compose = (p: Awaited<ReturnType<typeof open>>, text: string) => p.page.s('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+    for (const [session, key, submit] of [['notes', SEND, '\r'], ['agy', '.mobile-send-now', '\x1bm']]) {
+      const p = await open(t, session);
+      await p.page.evaluate(`document.querySelector('${COMPOSER}').focus()`);
+      await compose(p, '你好');
+      await p.wait(async () => assert.equal(await p.icon(), 'arrow-up'));
+      await p.tap(key);
+      await p.wait(() => assert.equal(p.typed(), '你好' + submit));
+      await new Promise(resolve => setTimeout(resolve, 400));
+      assert.equal(p.typed(), '你好' + submit);
+      assert.equal(await p.value(), '');
+      assert.equal(await p.icon(), 'corner-down-left');
+      // Clearing the box ended the composition without a compositionend. The keyboard's Enter is an Enter again ...
+      await p.enter();
+      await p.wait(() => assert.equal(p.typed(), `你好${submit}\r`));
+      // ... and the first word of the next message stays in the box
+      await compose(p, '再');
+      await p.page.s('Input.insertText', { text: '再' });
+      await new Promise(resolve => setTimeout(resolve, 200));
+      assert.deepEqual([p.typed(), await p.value()], [`你好${submit}\r`, '再']);
+      await p.page.close();
+    }
+
+    // The newline key in More writes into the box as well
     const p = await open(t, 'notes');
     await p.page.evaluate(`document.querySelector('${COMPOSER}').focus()`);
-    await p.page.s('Input.imeSetComposition', { text: '你好', selectionStart: 2, selectionEnd: 2 });
-    await p.wait(async () => assert.equal(await p.icon(), 'arrow-up'));
-    await p.tap(SEND);
-    await p.wait(() => assert.equal(p.typed(), '你好\r'));
-    await new Promise(resolve => setTimeout(resolve, 400));
-    assert.equal(p.typed(), '你好\r');
-    assert.equal(await p.value(), '');
-    assert.equal(await p.icon(), 'corner-down-left');
+    await compose(p, '你好');
+    await p.tap(MORE);
+    await p.wait(async () => assert.equal(await p.open(), true));
+    await p.tap(PANEL + ' > :first-child .mobile-key:last-child');
+    await p.wait(async () => assert.match(await p.value(), /^你好\n$/));
+    await p.enter();
+    await p.wait(() => assert.equal(p.typed(), '你好\r\r'));
     await p.page.close();
   });
 
@@ -177,7 +207,14 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
     await p.wait(() => assert.equal(p.typed(), '\x1b[A'));
     assert.equal(await settled(), 1);
 
-    let from = 1;
+    // Far enough for the browser not to call it a tap, and still on the key
+    const start = await p.press(UP);
+    await p.touch('touchMove', { x: start.x, y: start.y + 18 });
+    await p.touch('touchEnd');
+    await p.wait(() => assert.equal(count(), 2));
+    assert.equal(await settled(), 2);
+
+    let from = 2;
     const hold = async () => {
       const point = await p.press(UP);
       await p.wait(() => assert.ok(count() >= from + 8));   // well past the time Chrome takes for a long press
@@ -209,6 +246,15 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
     assert.equal(p.typed(), '\x1b[A'.repeat(from));
     await p.wait(async () => assert.equal(await p.page.evaluate(`document.querySelectorAll('[data-pressed]').length`), 0));
     assert.equal(await p.page.evaluate('getSelection().toString()'), '');
+
+    // A finger that came down on a grey key starts nothing, not even once the connection is back
+    await p.press(UP);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.equal(await p.page.evaluate(`document.querySelectorAll('[data-pressed]').length`), 0);
+    await p.page.s('Network.setBlockedURLs', { urls: [] });
+    await p.page.waitForEl('.mobile-terminal-keys:enabled');
+    assert.equal(await settled(), from);
+    await p.touch('touchEnd');
     await p.page.close();
   });
 
@@ -232,7 +278,7 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
       await p.write(FOUR_LINES);
       await p.tap(MORE);
       await p.wait(async () => assert.equal(await p.open(), true));
-      await p.page.evaluate(`Promise.all(document.querySelector('${PANEL}').getAnimations().map(a => a.finished)).then(() => true)`);
+      await p.settle();
       const panel = await p.box(PANEL), input = await p.box(COMPOSER);
       assert.ok(panel.bottom <= input.top && panel.top >= 0 && panel.left >= 0 && panel.right <= width, JSON.stringify({ panel, input }));
       const tiles = await p.boxes('.mobile-more-grid > button');
@@ -249,7 +295,7 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
       await p.touch('touchEnd');
       await p.wait(async () => assert.equal(await p.open(), false));
       assert.deepEqual([await p.value(), p.typed(), await p.page.evaluate('window.reached')], [FOUR_LINES, before, undefined]);
-      assert.equal(await p.page.evaluate(`document.activeElement === document.querySelector('${COMPOSER}')`), true);
+      assert.equal(await p.focused(), true);
 
       // Turned while open, the panel follows the box
       await p.tap(MORE);
@@ -267,6 +313,59 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
     }
   });
 
+  test('with More open the keys and the box still work at the first tap, which closes it', async t => {
+    const p = await open(t, 'notes');
+    const more = async () => { await p.tap(MORE); await p.wait(async () => assert.equal(await p.open(), true)); };
+    const closed = () => p.wait(async () => assert.equal(await p.open(), false));
+    let sent = '';
+    for (const [key, bytes] of [[SEND, '\r'], ['.mobile-key-scroll > :first-child', '\x1b'], [UP, '\x1b[A']]) {
+      await more();
+      await p.tap(key);
+      sent += bytes;
+      await p.wait(() => assert.equal(p.typed(), sent));
+      await closed();
+    }
+    await more();
+    await p.tap(MORE);
+    await closed();
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(await p.open(), false, 'More itself closes it for good');
+    await more();
+    assert.equal(await p.focused(), false);
+    await p.tap(COMPOSER);
+    await p.wait(async () => assert.equal(await p.focused(), true));
+    await closed();
+    assert.equal(p.typed(), sent);
+    await p.page.close();
+  });
+
+  test('More makes way for a question that arrives, and uses the room an iPhone keyboard leaves', async t => {
+    const p = await open(t, 'notes');
+    const above = async () => {
+      const panel = await p.box(PANEL), input = await p.box(COMPOSER);
+      assert.ok(panel.bottom <= input.top && input.top - panel.bottom < 20 && panel.top >= 0, JSON.stringify({ panel, input }));
+      return panel;
+    };
+    await p.tap(MORE);
+    await p.wait(async () => assert.equal(await p.open(), true));
+    await p.settle();
+    const whole = await above(), before = await p.box(COMPOSER);
+    const report = (phase: string) => machine.sessions([taskRelay.S('notes', { phase }), taskRelay.S('agy', { tool: 'agy', agent: 'agy' })]);
+    await report('waiting');
+    machine.send(JSON.stringify({ type: 'pty_data', ...viewer, data: Buffer.from('\x1b[2J\x1b[HDo you want to proceed?\r\n> 1. Yes\r\n  2. Yes, always\r\n  3. No').toString('base64') }));
+    await p.wait(async () => assert.equal((await p.boxes('.terminal-permission-answers.numbered > button')).length, 3));
+    await p.wait(async () => { assert.ok((await p.box(COMPOSER)).top < before.top - 100); await above(); });
+    await report('idle');
+    await p.wait(async () => { near((await p.box(COMPOSER)).top, before.top, 'the box is back'); await above(); });
+
+    // iOS keeps the layout viewport as it is when the keyboard comes up; only --app-height shrinks
+    await p.page.evaluate(`document.documentElement.style.setProperty('--app-height', '560px'); true`);
+    await p.wait(async () => { assert.ok((await p.box('.mobile-terminal-dock')).bottom <= 560); await above(); });
+    const small = await above();
+    near(small.bottom - small.top, whole.bottom - whole.top, 'there is room for the whole panel');
+    await p.page.close();
+  });
+
   test('keys stay readable with every kind of accent color', async t => {
     const hex = (rgb: string) => '#' + rgb.match(/[\d.]+/g)!.slice(0, 3).map(v => Math.round(Number(v)).toString(16).padStart(2, '0')).join('');
     const fills = new Set<string>();
@@ -275,10 +374,18 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
       const p = await open(t, 'agy');
       await p.write('text');
       await p.wait(async () => assert.equal(await p.icon(), 'arrow-up'));
-      await p.page.evaluate(`Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))).then(() => true)`);
+      await p.settle();
       for (const part of [SEND + ' > span', '.mobile-send-now > span', '.mobile-key-cap', '.mobile-more-grid > button']) {
         const [color, fill] = [hex(await p.color(part, 'color')), hex(await p.color(part, 'backgroundColor'))];
         assert.ok(contrast(color, fill) >= 4.5, `${part} with ${accent}: ${color} on ${fill}`);
+      }
+      for (const key of [SEND, '.mobile-send-now']) {
+        const width = async () => { const { left, right } = await p.box(key + ' > span'); return right - left; };
+        const idle = await width();
+        await p.press(key);
+        await p.settle();
+        assert.ok(await width() < idle - 2, `${key} with ${accent}: a pressed key shows without any color`);
+        await p.touch('touchCancel');
       }
       await p.page.evaluate(`document.querySelector('.mobile-direct').click(); true`);
       await p.wait(async () => assert.equal(await p.page.evaluate(`document.querySelector('.mobile-direct').getAttribute('aria-checked')`), 'true'));

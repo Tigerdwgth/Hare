@@ -71,7 +71,8 @@
   font-size: 12px;
   white-space: nowrap;
 }
-.mobile-send-keys [data-pressed] > span { filter: brightness(1.35); }
+/* 按下时缩一点、淡一点：主题色可以是任何颜色，已经最亮的再调亮看不出来 */
+.mobile-send-keys [data-pressed] > span { transform: scale(.9); opacity: .75; }
 
 /* 一排键：每个按钮一格挨一格，看得见的键帽比格子每边小 2px，所以键之间没有点不中的缝。最外侧的键帽和输入框左右对齐。
  * 九个键在 360px 宽的屏上一眼看全；更窄才横滑，「更多」不跟着滑走 */
@@ -119,16 +120,16 @@
   pointer-events: none;
 }
 
-/* 「更多」：开在底部面板上面（--more-bottom 由 TerminalMoreKeys 量），一格一个键，四格一行 */
-.mobile-more-layer { inset: 0; width: 100vw; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; padding: 0; overflow: hidden; background: none; }
+/* 「更多」：透明的一层从屏幕顶到底部面板（高度由 TerminalMoreKeys 量），面板贴着它的底；一格一个键，四格一行 */
+.mobile-more-layer { inset: 0 0 auto; width: 100vw; max-width: none; max-height: none; margin: 0; border: 0; padding: 0; overflow: visible; background: none; }
 .mobile-more-panel {
   position: absolute;
   right: calc(8px + var(--safe-right));
-  bottom: calc(var(--more-bottom) + 8px);
+  bottom: 8px;
   display: grid;
   gap: 12px;
   width: min(100vw - 16px - var(--safe-left) - var(--safe-right), 480px);
-  max-height: calc(var(--app-height) - var(--more-bottom) - 16px - var(--safe-top));
+  max-height: calc(100% - 16px - var(--safe-top));
   padding: 12px;
   overflow-y: auto;
   overscroll-behavior: contain;

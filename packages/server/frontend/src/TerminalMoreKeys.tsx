@@ -9,8 +9,8 @@ type Props = {
   children: ReactNode;
   /**
    * 面板开在整个底部面板上面，输入框（可能已经长高）始终看得见；样子在 mobile/terminal-controls.css。
-   * 弹出的是盖住整屏的透明一层，面板在里面：xterm 不让终端上的触摸变成 click，浏览器就不会因为点了终端而收起弹层；
-   * 有这一层，点旁边只是收起，也不会顺带点到终端里的程序。
+   * 弹出的是从屏幕顶到底部面板的透明一层，面板在里面：xterm 不让终端上的触摸变成 click，浏览器就不会因为点了终端而收起弹层；
+   * 有这一层，点终端只是收起，也不会顺带点到里面的程序。底部面板不盖：那里的键和输入框一点就用上，浏览器同时收起弹层。
    */
   mobile?: boolean;
   /** 切走的终端还挂着：面板跟着收起，不然它仍占着返回键 */
@@ -24,27 +24,30 @@ export default function TerminalMoreKeys({ children, mobile = false, visible = t
   const button = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  /** 手机的底部面板，和里面会往上长出去的输入框 */
+  const dockParts = () => {
+    const dock = button.current!.closest('.mobile-terminal-dock')!;
+    return [dock, dock.querySelector('[data-terminal-composer]')!];
+  };
   const place = () => {
-    const rect = button.current!.getBoundingClientRect();
     const menu = popup.current!;
-    const { clientWidth, clientHeight } = document.documentElement;
     if (mobile) {
-      const dock = button.current!.closest('.mobile-terminal-dock')!;
-      const top = Math.min(...[dock, dock.querySelector('[data-terminal-composer]')!].map(el => el.getBoundingClientRect().top));
-      menu.style.setProperty('--more-bottom', clientHeight - top + 'px');
+      menu.style.height = Math.min(...dockParts().map(el => el.getBoundingClientRect().top)) + 'px';
       return;
     }
+    const rect = button.current!.getBoundingClientRect();
+    const { clientWidth, clientHeight } = document.documentElement;
     menu.style.right = Math.max(4, clientWidth - rect.right) + 'px';
     menu.style.bottom = clientHeight - rect.top + 4 + 'px';
     menu.style.maxHeight = Math.max(44, rect.top - 8) + 'px';
   };
   useBackLayer(mobile && open, () => popup.current!.hidePopover());
   useEffect(() => { if (open && !visible) popup.current!.hidePopover(); }, [open, visible]);
-  // 开着的时候转屏、软键盘收起：底部面板挪了，跟着挪
+  // 开着的时候底部面板挪了就跟着挪：转屏、软键盘收放改的是外面那一格的大小，来了要回答的问题改的是它自己
   useEffect(() => {
     if (!mobile || !open) return undefined;
     const observer = new ResizeObserver(place);
-    observer.observe(document.documentElement);
+    for (const el of [button.current!.closest('.mobile-terminal-dock')!.parentElement!, ...dockParts()]) observer.observe(el);
     return () => observer.disconnect();
   }, [mobile, open]);   // eslint-disable-line react-hooks/exhaustive-deps
   return <>
