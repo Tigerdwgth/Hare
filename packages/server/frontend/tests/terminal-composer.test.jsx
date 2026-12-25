@@ -11,6 +11,8 @@ import { createRoot } from 'react-dom/client';
 import { createRef } from 'react';
 import TerminalComposer from '../src/TerminalComposer.jsx';
 import { SkillMenuList } from '../src/ComposerSkillMenu';
+import { draftOf } from '../src/composer-draft';
+import { createDraftStore } from '../src/composer-drafts';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -18,13 +20,15 @@ let host;
 let root;
 let sent;
 
+const newDraft = () => { sessionStorage.clear(); return draftOf(createDraftStore(), 'workbox', 'notes'); };
+
 function render(props = {}) {
   const ref = createRef();
   act(() => {
     root.render(
       <TerminalComposer
         ref={ref}
-        draft={{ text: '', attachments: [], returned: [] }}
+        draft={newDraft()}
         onSendText={(t) => sent.push(t)}
         onBeforeSendLine={() => {}}
         isBracketedPaste={() => true}
@@ -675,7 +679,7 @@ describe('没连上的时候', () => {
   });
 
   test('打拼音时按回车：词留在框里，之后连上了也不自己发出去', () => {
-    const draft = { text: '', attachments: [], returned: [] };
+    const draft = newDraft();
     const { input } = render({ offline: true, draft });
     composition(input, 'compositionstart');
     input.value = '你好';
@@ -806,7 +810,7 @@ describe('没送到的行放回输入框', () => {
   test('附件跟着回来；会话藏着的时候放回，提示等看得见了才开始计时', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const returned = [];
-    const draft = { text: '', attachments: [{ id: 'a', status: 'ready', path: '/up/a.png' }], returned: [] };
+    const draft = Object.assign(newDraft(), { attachments: [{ id: 'a', status: 'ready', path: '/up/a.png' }] });
     const common = { ...props(), draft, composeLine: text => `/up/a.png ${text}`, onAttachmentsReturned: back => returned.push(...back) };
     const { input } = render(common);
     type(input, '看图');
@@ -823,8 +827,26 @@ describe('没送到的行放回输入框', () => {
     vi.useRealTimers();
   });
 
+  test('刷新时还没得到确认的行：在框里，说一句；手机上另一页确认了它，这边没动过就跟着清掉', () => {
+    const sentBefore = newDraft();
+    sentBefore.unconfirmed.push({ text: '刷新前发的', attachments: [] });
+    sentBefore.save();
+    const { input } = render({ draft: draftOf(createDraftStore(), 'workbox', 'notes') });
+    expect([input.value, notice()]).toEqual(['刷新前发的', LOST]);
+    sentBefore.unconfirmed.length = 0;
+    sentBefore.save();
+    act(() => { window.dispatchEvent(new Event('storage')); });
+    expect(input.value).toBe('');
+  });
+
+  test('行还等着放回时面板重建了（打着拼音时会话改名）：放在已有的字前面，不顶掉它', () => {
+    const draft = Object.assign(newDraft(), { text: '后来打的', returned: [{ text: '丢的', attachments: [] }] });
+    const { input } = render({ draft });
+    expect([input.value, draft.text]).toEqual(['丢的\n后来打的', '丢的\n后来打的']);
+  });
+
   test('等结局的时候组件换了一个（会话改名）：放进新的那个', async () => {
-    const draft = { text: '', attachments: [], returned: [] };
+    const draft = newDraft();
     const common = { ...props(), draft };
     type(render({ ...common, key: 'old' }).input, '改名前发的');
     key(host.querySelector('textarea'), 'Enter');

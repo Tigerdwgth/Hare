@@ -24,6 +24,7 @@ import TerminalToolbar from './TerminalToolbar';
 import { isAgySendNow } from './agy-send-now';
 import { KEY_SEQUENCES } from './mobile/key-sequences';
 import TerminalComposer from './TerminalComposer';
+import { draftOf } from './composer-draft';
 import { createDraftStore } from './composer-drafts';
 import { imeTrace, buildDiagnosticReport } from './ime-trace';
 import { attachUploadHandlers, inferFileName, quotePath } from './terminal-upload';
@@ -80,9 +81,9 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // 终端操作共用一条提示，拖入文件时另外高亮落点。
   const [uploadNotice, setUploadNotice] = useState(null);
   const [dragActive, setDragActive] = useState(false);
-  // 没发出去的内容记在 drafts 里（composer-drafts.ts），会话改名、面板重建之后还在。
+  // 没发出去的内容记在 drafts 里（composer-draft.ts），会话改名、面板重建之后还在。
   // attachments：贴 / 拖进输入框的附件（结构见 composer-attachments.ts）
-  const [draft] = useState(() => (drafts ?? createDraftStore()).of(machineId, sessionId));
+  const [draft] = useState(() => draftOf(drafts ?? createDraftStore(), machineId, sessionId));
   const [attachments, showAttachments] = useState(draft.attachments);
   const setAttachments = (change) => {
     draft.attachments = change(draft.attachments);

@@ -38,6 +38,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  sessionStorage.clear();   // 没得到确认的行留在这里
 });
 
 function mount(props = {}) {

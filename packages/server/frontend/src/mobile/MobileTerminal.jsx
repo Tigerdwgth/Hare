@@ -19,6 +19,7 @@ import { sendSlashCommand } from '../slash-commands';
 import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-upload';
 import { useTerminalSession } from '../useTerminalSession';
 import TerminalComposer from '../TerminalComposer';
+import { draftOf } from '../composer-draft';
 import { createDraftStore } from '../composer-drafts';
 import { useDelivery } from '../native/share';
 import MobileKeyBar, { MobileSendKeys } from './MobileKeyBar';
@@ -86,7 +87,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   } = session;
   const composerRef = useRef(null);
-  const [draft] = useState(() => (drafts ?? createDraftStore()).of(machineId, sessionId));
+  const [draft] = useState(() => draftOf(drafts ?? createDraftStore(), machineId, sessionId));
   const fileInputRef = useRef(null);
   const noticeTimerRef = useRef(null);
 

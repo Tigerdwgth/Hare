@@ -73,6 +73,7 @@ beforeEach(() => {
 afterEach(() => {
   if (mounted) act(() => root.unmount());
   host.remove();
+  sessionStorage.clear();   // 没得到确认的行留在这里
   vi.restoreAllMocks();
 });
 /** 建过、还没释放的对象 URL */

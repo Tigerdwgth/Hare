@@ -11,8 +11,10 @@ import MessagesPanelJs from '../src/MessagesPanel.jsx';
 import TerminalComposerJs from '../src/TerminalComposer.jsx';
 import ContextMenu from '../src/ContextMenu.jsx';
 import MobileTasksSheet from '../src/mobile/MobileTasks.jsx';
-import type { ComposerDraft } from '../src/composer-drafts';
+import type { ComposerDraft } from '../src/composer-draft';
 import useTasks from '../src/useTasks.js';
+import { draftOf } from '../src/composer-draft';
+import { createDraftStore } from '../src/composer-drafts';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { $, must } from './support/dom';
 
@@ -131,7 +133,7 @@ describe('Escape closes only the layer on top', () => {
 
   test('interrupting an agent from the composer leaves the messages drawer open', () => {
     const sent: string[] = [], onClose = vi.fn();
-    render(<>{messages(onClose)}<TerminalComposer draft={{ text: '', attachments: [], returned: [] }} onSendText={(text: string) => { sent.push(text); return true; }} onBeforeSendLine={() => {}} isBracketedPaste={() => true} /></>);
+    render(<>{messages(onClose)}<TerminalComposer draft={draftOf(createDraftStore(), 'workbox', 'notes')} onSendText={(text: string) => { sent.push(text); return true; }} onBeforeSendLine={() => {}} isBracketedPaste={() => true} /></>);
     press(must([...host.querySelectorAll('textarea')].at(-1), 'composer'));
     expect(sent).toEqual(['\x1b']);
     expect(onClose).not.toHaveBeenCalled();

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { draftOf } from '../composer-draft';
 import type { DraftStore } from '../composer-drafts';
 import ErrorText from '../ErrorText';
 import { formatBytes } from '../i18n';
@@ -47,7 +48,7 @@ export default function MobileShareSheet({ share, sessions, drafts, onOpen }: {
     try {
       const delivery = await readShare(nativeApp!.request, share);
       if (!shownRef.current) return;   // 读的时候关掉了，或者退出了登录
-      deliver(drafts.of(session.machineId, session.sessionId), delivery);
+      deliver(draftOf(drafts, session.machineId, session.sessionId), delivery);
       onOpen(session.machineId, session.sessionId, getRunningSessionCommand(session), session.cwd);
       finishShare(share.id);
     } catch (reason) {

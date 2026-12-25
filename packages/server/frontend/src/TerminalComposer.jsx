@@ -51,7 +51,7 @@ import { useCommittedCallback } from './useCommittedCallback';
 //   行了才发，只发一次；这期间改了字就不发了。
 // - 发出去的每一行都等一个回话。回话之前连接断了，这一行就可能没到：原文和附件放回框里，排在后来打的字前面，
 //   提示看一眼再发。不自动重发：说不准是不是已经到了。正在打拼音时先等这个词上屏。
-//   行记在草稿上，不在组件里：等结局的时候会话可能改了名、切走了。
+//   行记在草稿上，不在组件里：等结局的时候会话可能改了名、切走了，页面也可能刷新了。
 //
 // ── 长文字：框向上长，不挤终端 ──
 // 文字自动换行，框随内容长高，到上限后在框内上下滚动。框盖在终端底部而不是把终端往上推：
@@ -101,14 +101,20 @@ const IME_ENTER_ECHO_MS = 300;
 /** 提示显示这么久。会话藏着的时候不算 */
 const NOTICE_MS = 4000;
 
-/** 这一行可能没送到：放回它的草稿。一次断线丢的几行一起放，先后不变 */
-function returnLine(draft, line) {
-  if (draft.returned.push(line) === 1) queueMicrotask(() => draft.onReturned?.());
+/** 发出去的一行：有了结局之前记在草稿上，可能没送到就放回去。一次断线丢的几行一起放，先后不变 */
+function awaitOutcome(draft, line) {
+  draft.unconfirmed.push(line);
+  return (outcome) => {
+    draft.unconfirmed.splice(draft.unconfirmed.indexOf(line), 1);
+    if (outcome === 'lost' && draft.returned.push(line) === 1) queueMicrotask(() => draft.onReturned?.());
+    draft.save();
+  };
 }
 
 /**
  * @param {object} props
- * @param {import('./composer-drafts').ComposerDraft} props.draft 框里的字每次变化都写进 draft.text，挂载时从它恢复
+ * @param {import('./composer-draft').ComposerDraft} props.draft 框里的字每次变化都写进 draft.text，挂载时从它恢复；
+ *   手机上另一页把这些字发出去了，也跟着变
  * @param {(text: string, settle?: (outcome: string) => void) => boolean} props.onSendText 把文本发进 PTY（调用方负责编码与 ws 发送），
  *   连接断开时返回 false。给了 settle 就确认送到没有（awaited-replies.ts 的 CheckOutcome）
  * @param {(text: string, settle: (outcome: string) => void) => boolean} [props.whenSendable] 这一行现在还不能发（连接正在确认通不通，
@@ -194,12 +200,6 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     onAttachmentsReturned?.(lines.flatMap(line => line.attachments));
     notify('terminal.lineReturned');
   });
-  useEffect(() => {
-    draft.onReturned = takeReturned;
-    takeReturned();
-    return () => { draft.onReturned = undefined; };
-  }, [draft, takeReturned]);
-
   // 框高跟内容走。隐藏的面板量不出高度（scrollHeight=0），等它显示时由下面的 ResizeObserver 补量。
   function fitHeight() {
     const el = inputRef.current;
@@ -218,10 +218,22 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     if (h > 0) wrapRef.current?.style.setProperty('--composer-h', `${h}px`);
   }
 
+  /** 草稿里的字放进框里 */
+  const showDraft = useCommittedCallback(() => {
+    inputRef.current.value = draft.text;
+    setHasText(!!draft.text);
+    fitHeight();
+  });
+  useEffect(() => {
+    if (draft.text) showDraft();
+    const follow = () => { if (draft.reread()) showDraft(); };
+    window.addEventListener('storage', follow);
+    return () => window.removeEventListener('storage', follow);
+  }, [draft, showDraft]);
+
   // 宽度变了（旋转屏幕、拖分栏、面板从隐藏切回来）折行就变了，要重量
   useEffect(() => {
     const el = inputRef.current;
-    if (draft.text) { el.value = draft.text; fitHeight(); }
     let lastWidth = el.clientWidth;
     const ro = new ResizeObserver(() => {
       if (el.clientWidth === lastWidth) return;
@@ -230,7 +242,15 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [draft]);
+  }, []);
+
+  // 排在 showDraft 后面：框里先有了草稿，放回的行才排在它前面，而不是顶掉它
+  useEffect(() => {
+    draft.onReturned = takeReturned;
+    takeReturned();
+    if (draft.doubtful) { draft.doubtful = false; notify('terminal.lineReturned'); }
+    return () => { draft.onReturned = undefined; };
+  }, [draft, takeReturned]);
 
   // 脚本改了框里的字，浏览器就地结束组合，却不给 compositionend（12-24 真 Chrome 实测）：这里替它收尾，
   // 否则之后的回车一直被当成组合中的扣住，等下一条消息的第一个词上屏时自己发出去
@@ -291,8 +311,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     if (whenSendable?.(val, outcome => releaseHeld(held, outcome))) { heldRef.current = held; return; }
     onBeforeSendLine();
     if (onSendText(formatTextBlock(val, isBracketedPaste())) === false) { notify('terminal.sendOffline'); return; }
-    const line = { text: el.value, attachments: draft.attachments };
-    onSendText(submit, outcome => { if (outcome === 'lost') returnLine(draft, line); });
+    onSendText(submit, awaitOutcome(draft, { text: el.value, attachments: draft.attachments }));
     setNotice(null);
     setValue('');
     onLineSent?.();

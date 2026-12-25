@@ -10,6 +10,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
 import { closeTop, depth } from '../src/back-stack';
+import { draftOf } from '../src/composer-draft';
 import { createDraftStore } from '../src/composer-drafts';
 import { installDashboardHost } from './support/dashboard-harness.js';
 
@@ -40,6 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  sessionStorage.clear();   // 没得到确认的行留在这里
 });
 
 function mount(props = {}) {
@@ -153,7 +155,7 @@ describe('输入链路', () => {
 
   test('草稿恢复出来时发送键就是有字的样子', () => {
     const drafts = createDraftStore();
-    drafts.of('workbox', 's-1').text = '没写完';
+    draftOf(drafts, 'workbox', 's-1').text = '没写完';
     mount({ drafts });
     expect(byText(SEND).classList.contains('has-text')).toBe(true);
   });
@@ -169,9 +171,9 @@ describe('输入链路', () => {
   test('工具条换行键 → 输入框里多一行，回车后等历史重放过来、知道程序收不收整段粘贴，再整段发出', async () => {
     const restore = installDashboardHost();
     mount();
+    await vi.waitFor(() => expect(ws.sent.some(m => m.type === 'open_terminal')).toBe(true));
     const input = host.querySelector('textarea[aria-label="终端输入框"]');
     input.value = '第一行';
-    await vi.waitFor(() => expect(ws.sent.some(m => m.type === 'open_terminal')).toBe(true));
     input.setSelectionRange(3, 3);
     click('换行');
     input.value += '第二行';
