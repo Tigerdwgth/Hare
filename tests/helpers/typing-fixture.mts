@@ -22,11 +22,12 @@ export const NOT_UPLOADED = 'A file did not upload. Retry or remove it, then sen
 export const DEVICES = ['desktop', 'phone'] as const;
 type Device = typeof DEVICES[number];
 
-/** Takes pasted text in brackets, as agents do. Shows 120 lines, then a question; keeps every byte it is given */
+/** Takes pasted text in brackets, as agents do. Shows its history, 120 lines and a question; keeps every byte it is given */
 const receiver = `
   const fs = require('node:fs');
   process.stdin.setRawMode(true);
   process.stdout.write('\\x1b[?2004h');
+  for (let left = Number(process.argv[2]); left > 0; left--) process.stdout.write(require('node:crypto').randomBytes(45).toString('base64') + '\\r\\n');
   for (let i = 1; i <= 120; i++) process.stdout.write('line ' + i + ';\\r\\n');
   process.stdout.write('Do you want to proceed?\\r\\n> 1. Yes\\r\\n  2. No\\r\\n');
   process.stdin.on('data', bytes => { fs.appendFileSync(process.argv[1] + '.in', bytes); });
@@ -41,8 +42,8 @@ async function freePort() {
   return port;
 }
 
-/** @param sessions each runs the program above */
-export async function startTypingFixture(cleanup: FixtureCleanup, sessions: string[]) {
+/** @param sessions each runs the program above; `history` is how many lines of noise come before the 120, by session */
+export async function startTypingFixture(cleanup: FixtureCleanup, sessions: string[], history: Record<string, number> = {}) {
   const zmx = createIsolatedZmx()!;
   cleanup.defer(() => zmx.kill());
   const rig = await createDaemonRig({ machine: 'workbox', prefix: 'hare-drops-', zmx, owned: sessions });
@@ -52,7 +53,7 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
   cleanup.defer(() => directProxy.close());
   rig.writeConfig({ directTerminal: { host: '127.0.0.1', port: directPort, advertise: [`ws://127.0.0.1:${directProxy.port}/`] } });
   fs.writeFileSync(path.join(rig.data, 'plan.md'), '# Plan\n\n' + 'Some text about the release.\n\n'.repeat(60));
-  for (const name of sessions) zmx.start('cc-' + name, [process.execPath, '-e', receiver, path.join(rig.data, name)], { cwd: rig.data, env: rig.env() });
+  for (const name of sessions) zmx.start('cc-' + name, [process.execPath, '-e', receiver, path.join(rig.data, name), String(history[name] ?? 0)], { cwd: rig.data, env: rig.env() });
   await serveFrontend(rig.relay.server, rig.data);
   await rig.startDaemon();
   const proxy = await startProxy(Number(new URL(rig.relay.httpBase).port));

@@ -4,8 +4,10 @@
 import type { Terminal } from '@xterm/xterm';
 import type { CheckOutcome, Settle } from './awaited-replies';
 
-/** 重放开始这么久还没开，就是程序不用它 */
-export const REPLAY_MS = 2000;
+/** 输出停了这么久还没开，就是程序不用它。慢网络上历史要分几秒才放完，所以不从重放开始算 */
+export const QUIET_MS = 2000;
+/** 程序一直在输出，或者什么也没来：到这时就不再等 */
+export const LONGEST_MS = 10_000;
 
 export function createPasteMode() {
   let known = false;
@@ -16,15 +18,27 @@ export function createPasteMode() {
     waiting = [];
     for (const line of lines) line(outcome);
   };
+  const learn = () => { stop(); known = true; settle('answered'); };
+  function wait() {
+    stop();
+    known = false;
+    const longest = setTimeout(learn, LONGEST_MS);
+    stop = () => clearTimeout(longest);
+  }
   return {
-    /** 清屏之前调：历史要从头重放 */
+    /** 要重新打开了，历史会再放一遍。上次只放了一半的，看到的「没开」不算数 */
+    reopening(term: Terminal | null) { if (!term?.modes.bracketedPasteMode) wait(); },
+    /** 清屏之前调：历史从这里开始重放 */
     beforeClear(term: Terminal) {
-      stop();
-      known = false;
-      const learn = () => { stop(); known = true; settle('answered'); };
-      const timer = setTimeout(learn, REPLAY_MS);
-      const parsed = term.onWriteParsed(() => { if (term.modes.bracketedPasteMode) learn(); });
-      stop = () => { clearTimeout(timer); parsed.dispose(); };
+      wait();
+      const longest = stop;
+      let quiet: ReturnType<typeof setTimeout>;
+      const parsed = term.onWriteParsed(() => {
+        clearTimeout(quiet);
+        if (term.modes.bracketedPasteMode) learn();
+        else quiet = setTimeout(learn, QUIET_MS);
+      });
+      stop = () => { longest(); clearTimeout(quiet); parsed.dispose(); };
     },
     /** 还不知道：返回 true，有了结局调一次 line */
     whenKnown: (line: Settle) => !known && !!waiting.push(line),

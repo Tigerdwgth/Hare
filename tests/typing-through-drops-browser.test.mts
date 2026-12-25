@@ -12,7 +12,7 @@ import { BOX, DEVICES, MAYBE_LOST, NOT_CONNECTED, NOT_UPLOADED, startTypingFixtu
 describe('typing while the connection drops', { skip: typingSkipReason() }, () => {
   const cleanup = new FixtureCleanup();
   let f: Awaited<ReturnType<typeof startTypingFixture>>;
-  before(async () => { f = await startTypingFixture(cleanup, ['steady-desktop', 'steady-phone', 'short-desktop', 'short-phone', 'reading', 'reload-desktop', 'reload-phone', 'opening', 'early', 'renaming', 'twice', 'keys', 'upload', 'covered']); });
+  before(async () => { f = await startTypingFixture(cleanup, ['steady-desktop', 'steady-phone', 'short-desktop', 'short-phone', 'reading', 'reload-desktop', 'reload-phone', 'opening', 'early', 'long-history', 'renaming', 'twice', 'keys', 'upload', 'covered'], { 'long-history': 4000 }); });
   after(() => cleanup.close());
 
   for (const device of DEVICES) {
@@ -145,22 +145,26 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
     assert.deepEqual([p.received(), await p.value()], ['early bird\r', '']);
   });
 
-  test('several lines still there after a reload go out as one text, however early Enter comes', async t => {
-    const p = await f.open(t, 'early');
-    await p.write('first\nsecond\nthird');
-    f.directProxy.cut({ then: 'ignore' });   // the terminal waits for it in vain, and until it has opened nobody knows how to send several lines
-    await p.reload({ ready: false });
-    await p.evaluate(`new Promise(done => (function look() {
-      const box = document.querySelector('${BOX}');
-      if (!box?.value || document.querySelector('.terminal-toolbar').disabled) { requestAnimationFrame(look); return; }
-      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-      done(true);
-    })())`);
-    assert.equal(await p.value(), 'first\nsecond\nthird');
-    const once = '\x1b[200~first\rsecond\rthird\x1b[201~\r';
-    await p.wait(() => assert.equal(p.received(), once));
-    await sleep(500);
-    assert.deepEqual([p.received(), await p.value()], [once, '']);
+  test('several lines still there after a reload go out as one text, however early Enter comes and however slowly the history arrives', async t => {
+    for (const session of ['early', 'long-history']) {
+      const p = await f.open(t, session);
+      await p.write('first\nsecond\nthird');
+      f.directProxy.cut({ then: 'ignore' });   // the terminal waits for it in vain, and until it has opened nobody knows how to send several lines
+      await p.reload({ ready: false });
+      await p.evaluate(`new Promise(done => (function look() {
+        const box = document.querySelector('${BOX}');
+        if (!box?.value || document.querySelector('.terminal-toolbar').disabled) { requestAnimationFrame(look); return; }
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        done(true);
+      })())`);
+      if (session === 'long-history') f.proxy.setRates({ download: 60 * 1024 });
+      t.after(() => f.proxy.setRates());
+      assert.equal(await p.value(), 'first\nsecond\nthird');
+      const once = '\x1b[200~first\rsecond\rthird\x1b[201~\r';
+      await p.wait(() => assert.equal(p.received(), once));
+      await sleep(500);
+      assert.deepEqual([p.received(), await p.value()], [once, '']);
+    }
   });
 
   test('a lost line that waits for the end of a word does not replace newer text when the session is renamed meanwhile', async t => {

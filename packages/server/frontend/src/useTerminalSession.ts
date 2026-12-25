@@ -78,6 +78,10 @@ export function useTerminalSession({
     }
     return term;
   }, [termRef, place, pasteMode]);
+  const expectReplay = useCallback(() => {
+    clearFirstRef.current = true;
+    pasteMode.reopening(termRef.current);
+  }, [termRef, pasteMode]);
   useEffect(() => place.forget, [place]);
   useEffect(() => pasteMode.dispose, [pasteMode]);
   useEffect(() => { if (!connected) pasteMode.disconnected(); }, [connected, pasteMode]);
@@ -88,8 +92,8 @@ export function useTerminalSession({
   // 开发机回来后由 relay 替所有观众重新打开，这个页面不会再发 open_terminal
   useEffect(() => {
     if (!machineOffline) return undefined;
-    return () => { clearFirstRef.current = true; };   // 回来时才算：掉线那一刻可能还有旧输出没写完
-  }, [machineOffline]);
+    return expectReplay;   // 回来时才算：掉线那一刻可能还有旧输出没写完
+  }, [machineOffline, expectReplay]);
 
   // 字节通道（terminal-transport.ts）：开发机开了直连就走直连，否则走 relay；直连断了经 relay 重开
   const directUrlsRef = useRef(directUrls);
@@ -178,7 +182,7 @@ export function useTerminalSession({
         ...extra,
       }));
       openSentRef.current = true;
-      clearFirstRef.current = true;
+      expectReplay();
       sentSizeRef.current = size;
       if (sizeWithheld()) releaseSize();   // 等直连的那一会儿切到了后台：这个尺寸是之前量的
       pendingInput.flush();
@@ -223,6 +227,7 @@ export function useTerminalSession({
   function forgetOpen() {
     openedRef.current = false;
     openSentRef.current = false;
+    pasteMode.reopening(termRef.current);
   }
 
   /** 不看了但面板还留着：退掉观众身份、停收输出。再显示时像第一次那样重新打开 */
