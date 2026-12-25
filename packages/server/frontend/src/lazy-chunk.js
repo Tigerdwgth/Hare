@@ -20,6 +20,9 @@ export const loadMobileSheet = () => import('./mobile/MobileSheet');
 /** 桌面侧栏和标签的右键菜单（LazyMenu.tsx）。 */
 export const loadContextMenu = () => import('./ContextMenu');
 
+/** 手机上点开才看的开发机负载。桌面版在设置里，和设置一起加载。 */
+export const loadMachineLoad = () => import('./MachineLoad').then(({ MachineLoadRow }) => ({ default: MachineLoadRow }));
+
 /** 右侧文档面板。桌面、手机、终端（预取）用同一个加载器，预取好的才认得出来。 */
 export const loadSessionDocuments = () => import('./docs/SessionDocuments');
 

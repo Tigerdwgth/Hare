@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import Login from './Login';
-import Register from './Register';
+import Register from './LazyRegister';
 import Dashboard from './Dashboard';
 import ErrorText from './ErrorText';
 import { ThemeContext, getTheme } from './theme';

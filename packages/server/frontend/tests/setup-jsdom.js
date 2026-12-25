@@ -44,8 +44,8 @@ if (typeof window !== 'undefined') {
   window.localStorage.removeItem(LOCALE_STORAGE_KEY);
 
   // 线上列表画完后就预取好底部面板和右键菜单；用例里点开它们是同步断言的，先拉好
-  const { loadContextMenu, loadMobileSheet, preloadChunk } = await import('../src/lazy-chunk');
-  await Promise.all([loadContextMenu, loadMobileSheet].map(preloadChunk));
+  const { loadContextMenu, loadMachineLoad, loadMobileSheet, preloadChunk } = await import('../src/lazy-chunk');
+  await Promise.all([loadContextMenu, loadMachineLoad, loadMobileSheet].map(preloadChunk));
 
   if (!window.ResizeObserver) {
     window.ResizeObserver = class {

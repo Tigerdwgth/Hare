@@ -2,7 +2,7 @@ import { useFeishuProjectSelection } from '../feishu';
 import SessionHarnessBadge from '../SessionHarnessBadge';
 import { FolderNumbers, UnfiledHeading } from '../FolderNumbers';
 import { UNFILED, UNFILED_FOLDER } from '../project/waiting';
-import { lazyPanel } from '../lazy-chunk';
+import { lazyPanel, loadMachineLoad, prefetchChunk } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
 import SessionSearch from '../SessionSearch';
 import { searchSessionsAndFolders } from '../session-search';
@@ -31,7 +31,6 @@ import SessionMessageBadge from '../SessionMessageBadge';
 import { ShowBadge } from '../docs/ShowIndicators';
 import MigrationBadge from '../MigrationBadge';
 import SessionGitChip from '../SessionGitChip';
-import { MachineLoadRow } from '../MachineLoad';
 import { useMachineLoad } from '../machine-load-store';
 import { SessionLight, SessionName, NeedsYou, EmptySessions, SessionsLoading } from '../SessionListParts';
 import { sessionLightTitle } from '../session-light';
@@ -263,9 +262,11 @@ function LoadButton({ loads, onClick, style }) {
   return <button aria-label={t('settings.tabLoad')} onClick={onClick} style={style}><Icon name="monitor" size={15} /></button>;
 }
 
+const MachineLoadRow = lazyPanel(loadMachineLoad);
+prefetchChunk(loadMachineLoad);
 function MachineLoadRows({ loads, machines }) {
   const { byMachine } = useMachineLoad(loads);
-  return machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={byMachine[m.machineId]} />);
+  return <LazyPanel>{machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={byMachine[m.machineId]} />)}</LazyPanel>;
 }
 
 export default function MobileSessionList({
