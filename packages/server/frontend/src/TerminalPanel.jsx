@@ -74,7 +74,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     onSend: (text, typed) => imeTrace.recordSend(t(typed ? 'terminal.traceSourceTerminal' : 'terminal.traceSourceComposer'), text),
   });
   const {
-    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, outputTerm,
+    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, outputTerm, scrollToBottom,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   } = session;
 
@@ -110,11 +110,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   function sendToProgram(text) {
     scrollToBottom();
     return sendText(text);
-  }
-
-  // zmx history is replayed into the browser terminal.
-  function scrollToBottom() {
-    termRef.current?.scrollToBottom();
   }
 
   // 统一复制入口（HTTP 非 secure context 下的回退实现见 clipboard.js）。

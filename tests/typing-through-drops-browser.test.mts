@@ -12,7 +12,7 @@ import { BOX, DEVICES, NOT_CONNECTED, NOT_UPLOADED, startTypingFixture, typingSk
 describe('typing while the connection drops', { skip: typingSkipReason() }, () => {
   const cleanup = new FixtureCleanup();
   let f: Awaited<ReturnType<typeof startTypingFixture>>;
-  before(async () => { f = await startTypingFixture(cleanup, ['steady-desktop', 'steady-phone', 'short-desktop', 'short-phone', 'reload-desktop', 'reload-phone', 'opening', 'upload', 'covered']); });
+  before(async () => { f = await startTypingFixture(cleanup, ['steady-desktop', 'steady-phone', 'short-desktop', 'short-phone', 'reading', 'reload-desktop', 'reload-phone', 'opening', 'upload', 'covered']); });
   after(() => cleanup.close());
 
   for (const device of DEVICES) {
@@ -79,6 +79,30 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
       f.proxy.accept();
     });
   }
+
+  test('someone reading further up stays there through a drop, and when the direct connection gives way to the relay', async t => {
+    const p = await f.open(t, 'reading', { direct: true });
+    const opened = () => p.frames.filter(frame => frame.type === 'open_terminal');
+    const reopened = async (count: number) => {
+      await p.wait(() => assert.equal(opened().length, count));
+      await sleep(800);
+    };
+    f.proxy.cut();   // the first replay is made for another height and leaves blank lines, which the next one does not have
+    await reopened(2);
+    const lines = () => p.evaluate(`[...document.querySelectorAll('.xterm-rows > div')].map(row => row.textContent.trim()).filter(Boolean).join()`) as Promise<string>;
+    const { x, y } = await p.evaluate(`(({ x, y }) => ({ x: x + 100, y: y + 100 }))(document.querySelector('.xterm-screen').getBoundingClientRect())`) as { x: number; y: number };
+    for (let i = 0; i < 8; i++) await p.page.s('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -120 });
+    await sleep(500);
+    const reading = await lines();
+    assert.doesNotMatch(reading, /line 120;/);
+    f.proxy.cut();
+    await reopened(3);
+    assert.equal(await lines(), reading);
+    f.directProxy.cut({ then: 'refuse' });
+    await reopened(4);
+    assert.deepEqual(opened().map(frame => 'direct' in frame), [true, true, true, false]);
+    assert.equal(await lines(), reading);
+  });
 
   test('half a sentence is still there after a reload, and gone once it was sent', async t => {
     for (const device of DEVICES) {

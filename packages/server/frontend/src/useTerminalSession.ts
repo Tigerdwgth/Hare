@@ -11,6 +11,7 @@ import type { Settle } from './awaited-replies';
 import { getLaunchCommand } from './launch-config';
 import { usePendingInput } from './pending-input';
 import { encodeInput, measureTerminalSize } from './terminal-io';
+import { createPlaceKeeper } from './terminal-place';
 import { createTerminalTransport, type OpenOptions } from './terminal-transport';
 import { createUploadTransport, type UploadTransport } from './upload-transport';
 import { useCommittedCallback } from './useCommittedCallback';
@@ -64,13 +65,21 @@ export function useTerminalSession({
   // 会话已经结束、开发机离线时没有重放，提前清掉就把最后一屏弄丢了。
   // 走 ESC c 而不是 term.reset()：旧连接剩下的输出可能还排在 xterm 的写入队列里，要清在它们后面。
   const clearFirstRef = useRef(false);
+  const [place] = useState(createPlaceKeeper);
   const outputTerm = useCallback(() => {
-    if (clearFirstRef.current) {
+    const term = termRef.current;
+    if (clearFirstRef.current && term) {
       clearFirstRef.current = false;
-      termRef.current?.write(CLEAR_TERMINAL);
+      place.beforeClear(term);
+      term.write(CLEAR_TERMINAL);
     }
-    return termRef.current;
-  }, [termRef]);
+    return term;
+  }, [termRef, place]);
+  useEffect(() => place.forget, [place]);
+  function scrollToBottom() {
+    place.forget();
+    termRef.current?.scrollToBottom();
+  }
   // 开发机回来后由 relay 替所有观众重新打开，这个页面不会再发 open_terminal
   useEffect(() => {
     if (!machineOffline) return undefined;
@@ -220,7 +229,7 @@ export function useTerminalSession({
   const isSizeSent = (size: TerminalSize) => size.cols === sentSizeRef.current?.cols && size.rows === sentSizeRef.current.rows;
 
   return {
-    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, detach, outputTerm,
+    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, detach, outputTerm, scrollToBottom,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   };
 }

@@ -83,7 +83,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     sizeWithheld: pageHidden, uploadWaitMs: UPLOAD_WAIT_MS,
   });
   const {
-    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, detach, outputTerm,
+    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, detach, outputTerm, scrollToBottom,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   } = session;
   const composerRef = useRef(null);
@@ -107,11 +107,6 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   function sendToProgram(text) {
     scrollToBottom();
     return sendText(text);
-  }
-
-  // zmx history is replayed into the browser terminal.
-  function scrollToBottom() {
-    termRef.current?.scrollToBottom();
   }
 
   // 一条自动消失的提示。错误留久一点，够看清为什么没传上去。
