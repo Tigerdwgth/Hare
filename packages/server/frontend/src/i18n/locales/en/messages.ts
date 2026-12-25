@@ -72,7 +72,9 @@ const en: DomainShape<typeof zh> = {
   openAskerTerminal: "Open this session's terminal",
   asksYou: 'asks you',
   answerOrWritePlaceholder: 'Or write a reply…',
+  answerWrite: 'Write a reply…',
   answerWritePlaceholder: 'Write your answer…',
+  foldQuestions: 'Fold the questions',
   send: 'Send',
   pendingQuestions: { one: '{count} question waiting for you', other: '{count} questions waiting for you' },
 };

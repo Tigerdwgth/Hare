@@ -301,6 +301,48 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     }
   });
 
+  test('desktop: a question takes two lines, a folded one stays folded, and a double click answers only one', async t => {
+    const laptop = await relay.machine('laptop-a', [taskRelay.S('release', { phase: 'running' })]);
+    t.after(() => laptop.terminate());
+    relay.owners.setOwner('laptop-a', 'release', 'alice');
+    const answers: string[] = [];
+    const ask = (question: string) => laptop.call('release', 'agent_ask', { question, options: ['yes', 'no'], timeoutMs: 600_000 })
+      .then(() => { answers.push(question); }, () => {});
+    ask('Ship the release today?');
+    const page = await open('/?open=laptop-a%3A%3Arelease', 1440, 900, t.signal), card = '[data-question-dock] [role=group]';
+    const questions = () => page.evaluate(`[...document.querySelectorAll('${card} [role=button]')].map(e => e.textContent.slice(0, 20))`) as Promise<string[]>;
+    const heights = () => page.evaluate(`[document.querySelector('[data-question-dock]'), ...document.querySelectorAll('${card}')].map(e => e.offsetHeight)`) as Promise<number[]>;
+    await t.waitFor(async () => assert.deepEqual(await questions(), ['Ship the release tod', 'Which branch should ']), { timeout: 5000 });
+    // The question of the fixture is long: two lines of it until it is clicked
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${card} [role=button]')].map(e => e.clientHeight)`), [20, 40]);
+    const short = await heights();
+    assert.ok(short[1] <= 82 && short[0] <= short[1] + 9, `the bar is ${short}`);
+    assert.deepEqual(await page.evaluate(`[...new Set([...document.querySelectorAll('${card} button')].map(e => e.offsetHeight))]`), [28]);
+    await new Promise(resolve => setTimeout(resolve, 550));
+    await click(page, await point(page, `${card}:nth-child(2) [role=button]`));
+    await t.waitFor(async () => assert.ok(await page.evaluate(`(e => e.clientHeight > 40 && e.scrollHeight <= e.clientHeight)(document.querySelector('${card}:nth-child(2) [role=button]'))`)), { timeout: 3000 });
+    if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, 'questions.png'));
+
+    await click(page, await point(page, button('Fold the questions')));
+    await t.waitFor(async () => assert.deepEqual(await questions(), []), { timeout: 3000 });
+    ask('Tag it as well?');
+    await t.waitFor(async () => assert.deepEqual(await questions(), ['Tag it as well?']), { timeout: 5000 });
+    await new Promise(resolve => setTimeout(resolve, 550));
+    await page.clickEl('[data-question-dock] > button', '2 questions waiting for you');
+    await t.waitFor(async () => assert.equal((await questions()).length, 3), { timeout: 3000 });
+
+    await new Promise(resolve => setTimeout(resolve, 550));
+    const yes = await page.evaluate(`(() => { const b = [...document.querySelector('${card}').querySelectorAll('button')].find(b => b.textContent === 'yes'), r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`) as { x: number; y: number };
+    await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', ...yes });
+    await click(page, yes);
+    await t.waitFor(async () => assert.equal((await questions()).length, 2), { timeout: 3000 });
+    await click(page, yes, 2);
+    await new Promise(resolve => setTimeout(resolve, 600));
+    assert.deepEqual(answers, ['Tag it as well?']);
+    assert.deepEqual(await questions(), ['Ship the release tod', 'Which branch should ']);
+    await page.close();
+  });
+
   test('phone: forms keep the margin of the list, and actions show their whole name', async t => {
     const page = await open('/m', 320, 568, t.signal);
     const newSession = button('New folder') + ' + button';
