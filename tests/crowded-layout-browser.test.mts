@@ -448,10 +448,10 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
   });
 
   for (const width of ['240', '196']) test(`desktop: the badges of a row get the click, open or not, at ${width}px`, async t => {
-    const page = await openTwins(t, width), row = neededRow(TWINS[0]);
+    const page = await openTwins(t, width), row = neededRow(TWINS[0]), waiting = neededRow('shop-api');
     /** Every badge stands still when the pointer comes, and is what a click there hits */
-    const badgesGetTheClick = async () => {
-      for (const badge of ['.sess-task-badge', '.sess-msg-badge']) {
+    const badgesGetTheClick = async (row: string, badges = ['.sess-task-badge', '.sess-msg-badge']) => {
+      for (const badge of badges) {
         await point(page, '.needs-you h3');
         const before = await rect(page, `${row} ${badge}`), at = await point(page, `${row} ${badge}`);
         await t.waitFor(async () => assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('${row} .sess-tools')).pointerEvents`), 'auto'), { timeout: 3000 });
@@ -459,10 +459,20 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
         assert.equal(await page.evaluate(`document.elementFromPoint(${at.x}, ${at.y}).closest('button').className`), badge.slice(1));
       }
     };
-    await badgesGetTheClick();
-    await click(page, await point(page, row, 40));
+    await badgesGetTheClick(row);
+    await badgesGetTheClick(waiting, ['.sess-msg-badge']);
+    await click(page, await point(page, waiting, 40));
+    await page.waitForEl(`${waiting} button[title^="Close"]`);
+    await badgesGetTheClick(waiting, ['.sess-msg-badge']);
+    // The badges make room for the button that closes: the second press of a double click there does not open the task
+    const { left } = await rect(page, `${row} .sess-task-badge`), { top, bottom } = await rect(page, row), end = { x: left - 8, y: (top + bottom) / 2 };
+    await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', ...end });
+    await click(page, end);
     await page.waitForEl(`${row} button[title^="Close"]`);
-    await badgesGetTheClick();
+    assert.equal(await page.evaluate(`document.elementFromPoint(${end.x}, ${end.y}).closest('button').className`), 'sess-task-badge');
+    await click(page, end, 2);
+    await badgesGetTheClick(row);
+    assert.equal(await page.evaluate(`document.querySelector('[data-terminal-heading] strong').checkVisibility()`), true, 'the terminal is still shown, not the task');
     if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `twins-open-${width}.png`));
     await click(page, await point(page, `${row} .sess-msg-badge`));
     await page.waitForEl('[role=dialog][aria-label="Session messages"]');
