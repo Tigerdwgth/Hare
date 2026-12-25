@@ -179,10 +179,10 @@ export class AnnotationStore {
         const c = comment();
         if (author.kind === 'agent' && input.operationId !== undefined) {
           if (!text(input.operationId)) throw new AnnotationError('annotation_invalid');
-          // Scope idempotency to the authenticated writer and thread. The receipt and the
-          // comment are the same disk write, including if the relay restarts before replying.
+          // Scope idempotency to the authenticated writer's machine and thread, not to its session: that can be renamed
+          // before the retry. The receipt and the comment are the same disk write, including if the relay restarts before replying.
           c.id = createHash('sha256').update(JSON.stringify([
-            author.username, author.machineId, author.sessionId, t.id, input.operationId,
+            author.username, author.machineId, t.id, input.operationId,
           ])).digest('hex');
           if (t.comments.some((item) => item.id === c.id)) return this.list(machineId, file);
         }
