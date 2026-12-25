@@ -254,7 +254,7 @@ test('派给谁：名字和侧栏一样，带上机器；自动起的编号放�
     ));
     await until(() => host.querySelectorAll('[data-thread]').length > 0);
     expect([...host.querySelector('[data-thread] select')!.querySelectorAll('option')].map((o) => [o.textContent, o.title])).toEqual([
-      ['shop · workbox · claude', 'cc-1a2b3c'], ['shop · laptop-a · claude', 'cc-4d5e6f'], ['review · workbox · codex', 'review'],
+      ['workbox/shop · claude', 'workbox/cc-1a2b3c'], ['laptop-a/shop · claude', 'laptop-a.example.com/cc-4d5e6f'], ['workbox/review · codex', 'workbox/review'],
     ]);
   } finally {
     await act(async () => root.unmount());

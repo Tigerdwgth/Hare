@@ -270,6 +270,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let item = menuItem(named: s.menuName, status: status, action: #selector(openSession(_:)))
         item.target = self
         item.representedObject = s
+        item.toolTip = s.tooltip
         item.image = StatusIcon.dot(for: s.phase, dark: dark)
         menu.addItem(item)
       }

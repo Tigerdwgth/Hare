@@ -46,6 +46,9 @@ test('equal visible titles get the machine, or on one machine a part of the id; 
     ['demo · 1', 'demo', 'demo', 'demo']);
   assert.deepEqual(names([row('workbox', 'a', 'Plan', { pendingName: 'Plan b' }), row('workbox', 'b', 'Plan')]), ['Plan b', 'Plan']);
   assert.deepEqual([...distinctSessionTitles([row('workbox', 'a', 'Plan')]).keys()], ['workbox::a']);
+  // With the machine in front, only equal titles on one machine need a mark
+  assert.deepEqual([...distinctSessionTitles([row('workbox.example.com', 'api', 'Plan'), row('workbox.example.com', 'web', 'Plan'), row('laptop-a', 'web', 'Plan'), row('laptop-a', 'docs')], true).values()],
+    ['workbox/Plan · api', 'workbox/Plan · web', 'laptop-a/Plan', 'laptop-a/docs']);
 });
 
 test('the search finds a session by the title it shows, and still by its id', () => {

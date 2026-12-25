@@ -4,6 +4,7 @@ import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 import { sessionKey } from './session-key';
+import { sessionAddress } from './session-list-utils';
 import { assignableSessions, isTerminalStatus, TASK_TITLE_MAX, TASK_BODY_MAX } from './tasks';
 import { taskFormStyles } from './task-ui';
 import { closeOnEscape } from './useDialogFocus';
@@ -75,7 +76,7 @@ export default function FanoutForm({ tasks, activeSessions, large = false, onClo
       <label style={label}>{t('tasks.assignToSession')}
         <select style={input} value={r.target} onChange={e => change(r.key, { target: e.target.value })}>
           <option value="">{t('tasks.autoAssign')}</option>
-          {sessions.map(s => <option key={sessionKey(s.machineId,s.sessionId)} value={sessionKey(s.machineId,s.sessionId)}>{tasks.sessionLabel(s)}</option>)}
+          {sessions.map(s => <option key={sessionKey(s.machineId,s.sessionId)} value={sessionKey(s.machineId,s.sessionId)} title={sessionAddress(s)}>{tasks.sessionLabel(s)}</option>)}
         </select>
       </label>
       <label style={label}>{t('tasks.dependencies')}

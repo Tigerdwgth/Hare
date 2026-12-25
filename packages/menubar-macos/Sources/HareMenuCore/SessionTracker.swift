@@ -39,33 +39,43 @@ public struct TrackedSession: Equatable, Sendable {
   public var name: String { SessionTitle.runningSessionTitle(sessionId: sessionId, cwd: cwd, autoSpawned: autoSpawned) }
   /// 只用在你自己打开的列表里
   public var displayTitle: String { title ?? name }
+  /// 菜单里的提示：完整的名字和会话地址
+  public var tooltip: String { "\(displayTitle)\n\(machineId)/\(sessionId)" }
   public var machineLabel: String { SessionTitle.shortMachineId(machineId) }
 }
 
 /// 重名的加后缀。菜单和岛显示的名字不同，各自判断重不重名：
-///  · 菜单：机器不同 → 「名字 · 机器短名」；同一台机器上也重名 → 再加 sessionId 去前缀后的前 8 位；
-///  · 岛：机器写在第二行，只有同一台机器上重名（如两个自动命名的会话 cwd 末段相同）才加那 8 位。
+///  · 菜单：机器不同 → 「名字 · 机器短名」；同一台机器上也重名 → 再加 sessionId 里分得清的一段（SessionTitle.distinctIdPart）；
+///  · 岛：机器写在第二行，只有同一台机器上重名（如两个自动命名的会话 cwd 末段相同）才加那一段。
+/// 标题最长 80 个字，菜单会跟着变宽：菜单里只写开头，写出来一样的也算重名。
 enum MenuNames {
   static func assign(_ sessions: inout [TrackedSession]) {
-    for same in Dictionary(grouping: sessions.indices, by: { sessions[$0].displayTitle }).values {
+    for same in Dictionary(grouping: sessions.indices, by: { menuTitle(sessions[$0]) }).values {
       let machines = Dictionary(grouping: same, by: { sessions[$0].machineLabel })
       for i in same {
-        let (title, machine) = (sessions[i].displayTitle, sessions[i].machineLabel)
+        let (title, machine) = (menuTitle(sessions[i]), sessions[i].machineLabel)
         if same.count == 1 { sessions[i].menuName = title }
         else if machines[machine]?.count == 1 { sessions[i].menuName = "\(title) · \(machine)" }
-        else { sessions[i].menuName = "\(title) · \(machine)/\(shortId(sessions[i]))" }
+        else { sessions[i].menuName = "\(title) · \(machine)/\(idPart(sessions[i]))" }
       }
     }
     for same in Dictionary(grouping: sessions.indices, by: { [sessions[$0].name, sessions[$0].machineLabel] }).values {
       for i in same {
         let name = sessions[i].name
-        sessions[i].islandName = same.count == 1 ? name : "\(name) · \(shortId(sessions[i]))"
+        sessions[i].islandName = same.count == 1 ? name : "\(name) · \(idPart(sessions[i]))"
       }
     }
   }
 
-  private static func shortId(_ session: TrackedSession) -> Substring {
-    SessionTitle.stripSessionPrefix(session.sessionId).prefix(8)
+  private static let longest = 40
+
+  private static func menuTitle(_ session: TrackedSession) -> String {
+    guard let title = session.title, title.count > longest else { return session.displayTitle }
+    return title.prefix(longest - 1).trimmingCharacters(in: .whitespaces) + "…"
+  }
+
+  private static func idPart(_ session: TrackedSession) -> String {
+    SessionTitle.distinctIdPart(sessionId: session.sessionId, autoSpawned: session.autoSpawned)
   }
 }
 

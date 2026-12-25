@@ -43,16 +43,21 @@ export function getRunningSessionTitle(session) {
 /** 会话的地址，和 hare 命令里的写法一样。改标题不会变，改名会变。 */
 export const sessionAddress = ({ machineId, sessionId }) => `${machineId}/${sessionId}`;
 
-/** 同一台机器上两个会话显示同一个名字时靠什么分清：自动起的 id 取末四位（开头是时间戳，前几位都一样），人起的名字用整个。 */
-export const distinctIdPart = sessionId => (isAutoSessionId(sessionId) ? stripSessionPrefix(sessionId).slice(-4) : sessionId);
+/**
+ * 同一台机器上两个会话显示同一个名字时靠什么分清：自动起的 id 取末四位（开头是时间戳，前几位都一样），起过的名字用整个。
+ * @param {{ sessionId: string, autoSpawned?: boolean }} session
+ */
+export const distinctIdPart = ({ sessionId, autoSpawned }) => (
+  !autoSpawned && isAutoSessionId(sessionId) ? stripSessionPrefix(sessionId).slice(-4) : sessionId);
 
 /**
- * 列表里每个会话显示的名字。显示着 agent 标题、又和别的会话重名的，后面加上机器名；同一台机器上的加 id 的一段。
- * 没有标题的会话和原来一样，不加。改名框要预填的是 getRunningSessionTitle，不是这个。
+ * 几个会话放在一起时各自显示的名字：列表、标签、下拉框、消息和任务里都用它。显示着 agent 标题、又和别的会话重名的，
+ * 后面加上机器名；同一台机器上的加 id 的一段。没有标题的会话和原来一样，不加。改名框要预填的是 getRunningSessionTitle，不是这个。
  * @param {object[]} sessions 看得见的全部会话
+ * @param {boolean} [withMachine] 写成「机器短名/名字」，用在不按机器分组的地方
  * @returns {Map<string, string>} sessionKey → 名字
  */
-export function distinctSessionTitles(sessions) {
+export function distinctSessionTitles(sessions, withMachine) {
   const seen = new Map();
   const add = key => seen.set(key, (seen.get(key) || 0) + 1);
   const rows = sessions.map(s => {
@@ -61,11 +66,11 @@ export function distinctSessionTitles(sessions) {
     add(onMachine);
     return { s, name, onMachine };
   });
-  return new Map(rows.map(({ s, name, onMachine }) => [
-    sessionKey(s.machineId || 'local', s.sessionId),
-    name !== s.title || seen.get(name) < 2 ? name
-      : `${name} · ${seen.get(onMachine) < 2 ? shortMachineId(s.machineId) : distinctIdPart(s.sessionId)}`,
-  ]));
+  return new Map(rows.map(({ s, name, onMachine }) => {
+    const machine = shortMachineId(s.machineId), twin = seen.get(onMachine) > 1;
+    const mark = name === s.title && (twin ? distinctIdPart(s) : !withMachine && seen.get(name) > 1 && machine);
+    return [sessionKey(s.machineId || 'local', s.sessionId), (withMachine ? machine + '/' : '') + name + (mark ? ' · ' + mark : '')];
+  }));
 }
 
 export function getRunningSessionDetail(session) {
@@ -150,9 +155,9 @@ export function stopErrorText(msg) {
 }
 
 /**
- * 「机器短名/会话名」：会话还在列表里就用列表里的标题，不在了用 sessionId 去前缀。
- * 会话间消息与任务看板共用（认领者、reviewer、派活目标的显示）。
- * @param {object|undefined} session 列表里找到的会话
+ * 「机器短名/会话名」，给不在列表里的会话（用 sessionId 去前缀）和单独显示的一个会话用；
+ * 列表里的会话用 distinctSessionTitles(sessions, true)，重名的才分得清。
+ * @param {object|null|undefined} session 列表里找到的会话
  * @param {{machineId:string, sessionId:string}} ref
  */
 export function sessionRefLabel(session, ref) {

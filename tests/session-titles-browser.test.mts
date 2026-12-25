@@ -13,7 +13,9 @@ import { createDaemonRig, sleep, until } from './helpers/daemon-rig.mts';
 import type { DaemonRig } from './helpers/daemon-rig.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
+import type { IsolatedZmx } from './helpers/isolated-zmx.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
+import { processesIn } from './helpers/zmx-processes.mts';
 
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const LOGIN = 'new-claude-1766490001234', LOGIN_TOO = 'new-claude-1766490005678', PLAN = 'new-claude-1766490007777';
@@ -21,16 +23,15 @@ const LONG = '把登录页的报错信息改成用户能看懂的话'.repeat(5);
 type Page = Awaited<ReturnType<Awaited<ReturnType<typeof cdp.launch>>['newPage']>>;
 
 /** What Claude Code keeps in <config>/sessions/<pid>.json while it runs, and the hook event that says where it runs. */
-function claudeIn(rig: DaemonRig, zmxDir: string) {
+function claudeIn(rig: DaemonRig, zmx: IsolatedZmx) {
   const root = path.join(rig.home, '.claude'), registry = path.join(root, 'sessions');
   fs.mkdirSync(registry, { recursive: true });
   const ids = new Map<string, { pid: number; conversation: string }>();
   return {
     start(session: string, name: string, nameSource: string) {
-      const n = ids.size + 1;
-      ids.set(session, { pid: 40_000 + n, conversation: `0f8fad5b-d9cb-469f-a165-70867728950${n}` });
+      ids.set(session, { pid: processesIn(zmx, session)[1]!, conversation: `0f8fad5b-d9cb-469f-a165-70867728950${ids.size + 1}` });
       this.name(session, name, nameSource);
-      rig.hookFrom({ ZMX_SESSION: session, ZMX_DIR: zmxDir, HARE_AGENT: 'claude' }, {
+      rig.hookFrom({ ZMX_SESSION: session, ZMX_DIR: zmx.dir, HARE_AGENT: 'claude' }, {
         hook_event_name: 'SessionStart', session_id: ids.get(session)!.conversation, cwd: rig.home,
         transcript_path: path.join(root, 'projects', 'demo', `${ids.get(session)!.conversation}.jsonl`),
       });
@@ -103,9 +104,9 @@ test('Session titles: shown in the lists, taken and dropped in one menu entry, a
   cleanup.defer(() => browser.close());
   const { token } = (await rig.relay.request('POST', '/api/login', { body: { username: 'admin', password: 'admin-pass' } })).body;
   assert.equal((await rig.relay.request('PATCH', '/api/profile', { token, body: { language: 'en' } })).status, 200);
-  for (const name of [LOGIN, LOGIN_TOO, PLAN, 'api']) zmx.start(name, ['bash'], { cwd: rig.home });
+  for (const name of [LOGIN, LOGIN_TOO, PLAN, 'api']) zmx.start(name, ['/bin/sh', '-c', 'sleep 600 & exec bash'], { cwd: rig.home });
   await rig.startDaemon();
-  const claude = claudeIn(rig, zmx.dir);
+  const claude = claudeIn(rig, zmx);
   claude.start(LOGIN, 'Fix the login page', 'auto');
   claude.start(LOGIN_TOO, 'Fix the login page', 'auto');
   claude.start(PLAN, 'Plan the release', 'auto');
@@ -159,6 +160,25 @@ test('Session titles: shown in the lists, taken and dropped in one menu entry, a
     await on.choose('Don\'t use the name from the session');
     await on.shows(start);
 
+    // Two sessions with one title stay apart wherever a session is chosen, and what they are really called can be read there
+    const twins = [`workbox/${LOGIN}`, `workbox/${LOGIN_TOO}`];
+    const press = (selector: string, text = '') => page.evaluate(`[...document.querySelectorAll('${selector}')].find(el => el.textContent.trim().startsWith(${JSON.stringify(text)})).click()`);
+    await press('button[aria-label="Tasks"]');
+    await page.waitForEl('[aria-label="Task board"] button');
+    await press('[aria-label="Task board"] button', 'New task');
+    await page.waitForEl('input[name="task-dispatch"]');
+    await press('input[name="task-dispatch"][value="assign"]');
+    await page.waitForEl('select[aria-label="Assign to session"]');
+    const options = await page.evaluate(`[...document.querySelectorAll('select[aria-label="Assign to session"] option')].map(el => [el.title, el.textContent]).filter(([address]) => ${JSON.stringify(twins)}.includes(address)).sort()`);
+    assert.deepEqual(options, [[twins[0], 'workbox/Fix the login page · 1234'], [twins[1], 'workbox/Fix the login page · 5678']]);
+    await shot(page, 'desktop-task-picker');
+    await press('button[aria-label="Close new task"]');
+    await on.open(start[0]!);
+    await on.choose('Share session');
+    await on.eventually(async () => assert.match(String(await page.evaluate("document.querySelector('[role=dialog]').textContent")), new RegExp(`Fix the login page${twins[0]}`)));
+    await shot(page, 'desktop-share');
+    await press('button[aria-label="Close sharing settings"]');
+
     // Typed in the agent: it wins for an automatic id, and its twin needs no mark any more
     claude.name(LOGIN, 'login-work', 'user');
     await on.shows(['login-work', 'Fix the login page', ...start.slice(2)]);
@@ -203,6 +223,7 @@ test('Session titles: shown in the lists, taken and dropped in one menu entry, a
     assert.equal(await on.type(''), shown);
     await on.open(shown);
     await shot(page, 'phone-menu-drop');
+    assert.equal(await page.evaluate("document.querySelector('.hare-sheet-up header').innerText"), `${shown}\nworkbox/api`);
     await on.choose('Don\'t use the name from the session');
     await on.shows(list);
     assert.deepEqual(on.renames, []);

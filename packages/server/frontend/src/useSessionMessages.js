@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isSameSession, sessionKey } from './session-key';
 import { useLocale } from './i18n/react';
-import { sessionRefLabel } from './session-list-utils';
+import { distinctSessionTitles, sessionRefLabel } from './session-list-utils';
 import {
   EMPTY_MESSAGE_STATE, LIST_LIMIT, applyMessageEvent, sortedMessages, groupThreads,
   sessionBadges, totalUnread, readReceipts, applyQuestionEvent, sortedQuestions,
@@ -82,8 +82,7 @@ export default function useSessionMessages(send, wsReady, activeSessions) {
 
   const previousLabels = useRef(new Map());
   const labels = useMemo(() => {
-    const map = new Map();
-    for (const s of activeSessions) map.set(sessionKey(s.machineId, s.sessionId), sessionRefLabel(s, s));
+    const map = distinctSessionTitles(activeSessions, true);
     const previous = previousLabels.current;
     if (previous.size === map.size && [...map].every(([key, label]) => previous.get(key) === label)) return previous;
     return map;
@@ -108,7 +107,7 @@ export default function useSessionMessages(send, wsReady, activeSessions) {
   useLayoutEffect(() => { previousBadges.current = badges; }, [badges]);
   const unreadTotal = useMemo(() => totalUnread(badges), [badges]);
 
-  /** 「机器短名/会话名」：会话还在列表里就用列表里的标题，不在了用 sessionId 去前缀。 */
+  /** 「机器短名/会话名」：会话还在列表里就用列表里的名字，不在了用 sessionId 去前缀。 */
   const sessionLabel = useCallback(
     (ref) => labels.get(sessionKey(ref.machineId, ref.sessionId)) ?? sessionRefLabel(null, ref),
     [labels]

@@ -1,11 +1,11 @@
-import { createContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
 import { useTheme } from '../theme';
 import ErrorText from '../ErrorText';
 import SessionHarnessBadge from '../SessionHarnessBadge';
-import { shortMachineId } from '../machine-name';
-import { getRunningSessionTitle } from '../session-list-utils';
+import { sessionKey } from '../session-key';
+import { distinctSessionTitles, sessionAddress } from '../session-list-utils';
 import { parseWsMessage } from '../ws-message';
 import { quoteOf, quoteRanges, type TextQuote } from '../../../annotation-dom.mts';
 import type { DocSession } from './FolderDocsProvider';
@@ -66,6 +66,7 @@ function ThreadCard({
   const [target, setTarget] = useState('');
   const text = edit ? edit.text : draft;
   const draftVersion = useRef(0);
+  const names = useMemo(() => distinctSessionTitles(sessions, true), [sessions]);
   const key = (s: DocSession) => JSON.stringify([s.machineId, s.sessionId]);
   const chosen = sessions.find((s) => key(s) === target) || sessions[0];
   async function apply(fields: Record<string, unknown>) {
@@ -156,8 +157,8 @@ function ThreadCard({
         }}
       >
         {sessions.map((s) => (
-          <option key={key(s)} value={key(s)} title={s.sessionId}>
-            {getRunningSessionTitle(s)} · {shortMachineId(s.machineId)} · {s.agent}
+          <option key={key(s)} value={key(s)} title={sessionAddress(s)}>
+            {names.get(sessionKey(s.machineId, s.sessionId))} · {s.agent}
           </option>
         ))}
       </select>

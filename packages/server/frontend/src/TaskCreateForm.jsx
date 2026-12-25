@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from './theme';
 import { sessionKey } from './session-key';
+import { sessionAddress } from './session-list-utils';
 import { TASK_PRIORITIES, DEFAULT_PRIORITY, TASK_TITLE_MAX, TASK_BODY_MAX, assignableSessions, buildCreatePayload } from './tasks';
 import { taskFormStyles } from './task-ui';
 import { useT } from './i18n/react';
@@ -117,7 +118,7 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
             <option value="">{t('tasks.pickSession')}</option>
             {targets.map(s => {
               const k = sessionKey(s.machineId, s.sessionId);
-              return <option key={k} value={k}>{tasks.sessionLabel(s)}</option>;
+              return <option key={k} value={k} title={sessionAddress(s)}>{tasks.sessionLabel(s)}</option>;
             })}
           </select>
         )}

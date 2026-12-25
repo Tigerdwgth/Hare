@@ -36,7 +36,7 @@ const SessionSharing = lazyPanel(() => import('./SessionSharing'));
 const SessionTransfer = lazyPanel(() => import('./SessionTransfer'));
 
 interface Term { machineId: string; sessionId: string; cwd?: string; command?: string[] }
-type ListedSession = Term & HarnessSession & RowSession & { statusPhase?: AgentPhase; pendingName?: string };
+type ListedSession = Term & HarnessSession & RowSession & { statusPhase?: AgentPhase; pendingName?: string; autoSpawned?: boolean };
 type RowSession = Parameters<typeof sessionMenuItems>[1];
 type Actions = Omit<RowMenuActions<ListedSession>, 'folderPaths' | 'onShare' | 'onTransfer'>;
 
@@ -80,7 +80,7 @@ function useTabViews({ terminals, sessions, connection, selfUsername }: Props): 
   const waiting = useMemo(() => new Set((needsYouSessions(sessions, selfUsername) as Term[]).map(keyOf)), [sessions, selfUsername]);
   const named = terminals.map(term => {
     const session = sessions.find(s => isSameSession(s, term.machineId, term.sessionId));
-    return { ...term, term, session, title: getRunningSessionTitle(session ?? term) as string };
+    return { ...term, term, session, autoSpawned: session?.autoSpawned, title: getRunningSessionTitle(session ?? term) as string };
   });
   const hints = tabHints(named);
   return named.map(({ term, session, title }, i) => {

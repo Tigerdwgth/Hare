@@ -37,7 +37,7 @@ import { sessionLightTitle } from '../session-light';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { FolderStatus } from '../FolderStatus';
 import {
-  getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession, compareSessionActivity, distinctSessionTitles,
+  getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession, compareSessionActivity, distinctSessionTitles, sessionAddress,
 } from '../session-list-utils';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
@@ -235,7 +235,8 @@ function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolde
         { key: 'end', label: t('sessions.atEnd'), onSelect: () => { onMoveFolder(sheet.node.id, destination, siblings.length); close(); } }];
     }
     const siblings = orderedSessions(destination).filter(s => sessionKey(s.machineId, s.sessionId) !== sessionKey(sheet.session.machineId, sheet.session.sessionId));
-    return [...siblings.map(s => ({ key: sessionKey(s.machineId, s.sessionId), label: t('sessions.beforeItem', { name: `${shortMachineId(s.machineId)} / ${getRunningSessionTitle(s)}` }),
+    const names = distinctSessionTitles(siblings, true);
+    return [...siblings.map(s => ({ key: sessionKey(s.machineId, s.sessionId), label: t('sessions.beforeItem', { name: names.get(sessionKey(s.machineId, s.sessionId)) }),
       onSelect: () => moveBeside(sheet.session, s, false) })),
       { key: 'end', label: t('sessions.atEnd'), onSelect: () => {
         if (siblings.length) moveBeside(sheet.session, siblings[siblings.length - 1], true);
@@ -685,7 +686,7 @@ export default function MobileSessionList({
       {sheet?.kind === 'session' && (
         <MobileActionSheet
           title={getRunningSessionTitle(sheet.session)}
-          subtitle={sheet.session.cwd}
+          subtitle={sheet.session.title ? sessionAddress(sheet.session) : sheet.session.cwd}
           items={sessionMenuItems(sheet.session)}
           onClose={close}
         />
