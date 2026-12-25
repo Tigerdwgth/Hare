@@ -127,19 +127,19 @@ export default function useTasks(send, wsReady, activeSessions, { onNotice } = {
     setOverrides(prev => ({ ...prev, [task.id]: { status, requestId } }));
   }, [update]);
 
-  /** 指派：target = {machineId, sessionId}（有认领者时就是交接）或 'auto'。 */
-  const assign = useCallback((task, target, note) => {
+  /** 指派：target = {machineId, sessionId}（有认领者时就是交接）或 'auto'。callbacks：成了 onDone(新任务)，没成 onFail(原因)。 */
+  const assign = useCallback((task, target, note, callbacks) => {
     const payload = { type: 'assign_task', taskId: task.id, ifVersion: task.version };
     if (target === 'auto') payload.auto = true;
     else { payload.machineId = target.machineId; payload.sessionId = target.sessionId; }
     if (note) payload.note = note;
-    return request(payload, { kind: t(target === 'auto' ? 'tasks.actionAutoAssign' : 'tasks.actionAssign'), taskId: task.id });
+    return request(payload, { kind: t(target === 'auto' ? 'tasks.actionAutoAssign' : 'tasks.actionAssign'), taskId: task.id, ...callbacks });
   }, [request]);
 
-  const review = useCallback((task, verdict, note) => {
+  const review = useCallback((task, verdict, note, callbacks) => {
     const payload = { type: 'review_task', taskId: task.id, verdict };
     if (note) payload.note = note;
-    return request(payload, { kind: t(verdict === 'approve' ? 'tasks.actionApprove' : 'tasks.actionReject'), taskId: task.id });
+    return request(payload, { kind: t(verdict === 'approve' ? 'tasks.actionApprove' : 'tasks.actionReject'), taskId: task.id, ...callbacks });
   }, [request]);
 
   const setWorker = useCallback((machineId, sessionId, on) => request(

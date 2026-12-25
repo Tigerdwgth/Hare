@@ -5,7 +5,7 @@ import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { involves, isAwaitingReply } from '../session-messages';
 import {
   DAY, heldTasks, isOldReview, keyOf, waitingCounts, waitingRows,
-  type Session, type SessionRef, type Task, type WaitingRow,
+  type Session, type SessionRef, type Task,
 } from './waiting';
 
 // Everything one project page shows, merged from what the relay has already sent: sessions, tasks, live messages,
@@ -46,7 +46,8 @@ const RELEASED = new Set(['task_session_stopped', 'task_auto_released']);
 /** The worker went away and the relay took the task back: nobody has it, and the user should decide. */
 export const wasReleased = (task: Task) => task.status === 'todo' && !task.assignee && RELEASED.has(task.lastEvent.code ?? '');
 
-const activity = (s: Session) => Math.max(s.statusAt ?? 0, s.mtime ? new Date(s.mtime).getTime() : 0);
+/** When something last happened in a session, as the list shows it. statusAt also moves when a relay first hears of a session. */
+const activity = (s: Session) => s.mtime ? new Date(s.mtime).getTime() : s.statusAt ?? 0;
 
 function sessionState(session: Session, messages: Message[]): { state: State; waitingFor?: SessionRef } {
   const phase = effectiveSessionPhase(session);
@@ -88,8 +89,8 @@ function sessionDocuments(sessions: Session[], shows: ProjectData['shows'], own:
   const found = new Map<string, SessionDocument>();
   for (const { machineId, sessionId } of sessions) {
     for (const item of shows[keyOf({ machineId, sessionId })]?.entries ?? []) {
-      const key = target(machineId, item);
-      if (!known.has(key) && !(found.get(key)?.item.at! >= item.at)) found.set(key, { item, from: { machineId, sessionId } });
+      const key = target(machineId, item), other = found.get(key);
+      if (!known.has(key) && (!other || other.item.at < item.at)) found.set(key, { item, from: { machineId, sessionId } });
     }
   }
   return [...found.values()].sort((a, b) => b.item.at - a.item.at);

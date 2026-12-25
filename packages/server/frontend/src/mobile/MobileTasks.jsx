@@ -193,13 +193,14 @@ function AssignToSession({ target, tasks, onCreate, onClose }) {
 
 /**
  * @param {{tasks:object, activeSessions:object[], onClose:()=>void,
- *          onOpenSession?:(ref:{machineId:string, sessionId:string})=>void,
+ *          onOpenSession?:(ref:{machineId:string, sessionId:string})=>void, taskId?:string,
  *          assignTarget?:{machineId:string, sessionId:string}|null, onAssignTargetDone?:()=>void}} props
  */
-export default function MobileTasksSheet({ tasks, username, activeSessions, onClose, onOpenSession, assignTarget = null, onAssignTargetDone, rebalance }) {
+export default function MobileTasksSheet({ tasks, username, activeSessions, onClose, onOpenSession, taskId = null, assignTarget = null, onAssignTargetDone, rebalance }) {
   const T = useTheme();
   const t = useT();
-  const [openId, setOpenId] = useState(null);
+  const [openId, setOpenId] = useState(taskId);   // 项目页直接打开一条的详情：退回时整个收起
+  const closeTask = taskId ? onClose : () => setOpenId(null);
   const [view, setView] = useState(null);
   const tree = view === 'tree' || (view === null && tasks.list.some(task => task.parentId));
   const [editing, setEditing] = useState(false);
@@ -213,7 +214,7 @@ export default function MobileTasksSheet({ tasks, username, activeSessions, onCl
   const leavePage = creating ? () => setCreating(null)
     : assignTarget ? onAssignTargetDone
       : task && editing ? () => setEditing(false)
-        : task ? () => setOpenId(null) : null;
+        : task ? closeTask : null;
   useBackLayer(leavePage !== null, leavePage);
 
   let content;
@@ -239,7 +240,7 @@ export default function MobileTasksSheet({ tasks, username, activeSessions, onCl
     content = (
       <TaskDetail
         key={task.id} task={task} tasks={tasks} username={username} activeSessions={activeSessions} now={now}
-        onBack={() => setOpenId(null)} onEdit={() => setEditing(true)} onOpenSession={onOpenSession} onClose={onClose}
+        onBack={closeTask} onEdit={() => setEditing(true)} onOpenSession={onOpenSession} onClose={onClose}
       />
     );
   } else if (tree) {

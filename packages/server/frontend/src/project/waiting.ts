@@ -28,6 +28,8 @@ export interface WaitingRow { folderId: string | null; session?: Session; task?:
 export const PROJECT_PAGE = 'project-page/1';
 /** Stands for 未归类 wherever a folder id is asked for; relay ids are UUIDs. */
 export const UNFILED = 'unfiled';
+/** The panel of 未归类: nothing can be kept there, the page only shows. */
+export const UNFILED_FOLDER = { id: UNFILED, name: '', panel: { todos: [], documents: [] } };
 export const DAY = 86_400_000;
 
 export const keyOf = (ref: SessionRef) => sessionKey(ref.machineId, ref.sessionId);
@@ -53,7 +55,7 @@ export function waitingRows(sessions: Session[], tasks: Task[], username: string
   const rows: WaitingRow[] = (needsYouSessions(sessions, username) as Session[]).map(session => {
     const task = held.get(keyOf(session));
     const folderId = (task ? task.folderId : session.folderId) ?? null;
-    if (task?.status !== 'in_review') return { folderId, session, task };
+    if (task?.status !== 'in_review') return { folderId, session, task: task?.status === 'in_progress' ? task : undefined };
     // Finished and handed in is one thing to look at; a question asked meanwhile is another.
     if (effectiveSessionPhase(session) !== 'done') return { folderId, session };
     together.add(task);

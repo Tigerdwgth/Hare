@@ -132,6 +132,14 @@ describe('要你处理', () => {
     expect(asks.waiting).toHaveLength(2);
   });
 
+  test('会话停下来了，派给它的下一件还没开始：各一行，不说那件做完了', () => {
+    const next = task('todo', { folderId: 'film', assignee: ref('a') });
+    const { waiting, work } = film({ sessions: [session('a', { statusPhase: 'done', completionUnread: true })], tasks: [next] });
+    expect(waiting).toMatchObject([{ session: { sessionId: 'a' } }]);
+    expect(waiting[0].task).toBeUndefined();
+    expect(work).toMatchObject([{ key: next.id, state: 'queued' }]);
+  });
+
   test('让别的会话审的、别人的任务、旧 relay 的任务都不算', () => {
     const foreign = task('in_review'); delete foreign.folderId;
     const page = projectWork(null, data({ tasks: [foreign, task('in_review', { reviewer: ref('b'), assignee: ref('a') })] }));

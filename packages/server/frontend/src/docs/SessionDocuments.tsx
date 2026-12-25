@@ -14,6 +14,7 @@ import MobileDocs from '../mobile/MobileDocs';
 import ProjectDocsPanel from './ProjectDocsPanel';
 import ExternalPage from './ExternalPage';
 import { siteSupport } from './site-preview';
+import { UNFILED } from '../project/waiting';
 import { NO_SESSION, type DocTab, type ShowTab, type TabGroup } from './doc-tabs';
 import { useShow, type ShowItem, type ShowSession } from './useSessionShow';
 import useOpenDocument, { type Open } from './useOpenDocument';
@@ -57,7 +58,7 @@ export default function SessionDocuments(props: Props) {
   const scope = session ? sessionKey(session.machineId, session.sessionId) : NO_SESSION;
   const group = docTabs.groups[scope] ?? NO_TABS;
   // 文件夹已经被删掉的标签不再显示；树还没到手时先留着
-  const tabs = group.tabs.filter(tab => tab.kind !== 'project' || !ctx.folders || ctx.folders.some(f => f.id === tab.folderId));
+  const tabs = group.tabs.filter(tab => tab.kind !== 'project' || !ctx.folders || tab.folderId === UNFILED || ctx.folders.some(f => f.id === tab.folderId));
   const active = tabs.some(tab => tab.id === group.active) ? group.active : session ? null : tabs[0]?.id ?? null;
   const [mounted, setMounted] = useState<ReadonlySet<string | null>>(() => new Set([active]));
   if (!mounted.has(active)) setMounted(new Set(mounted).add(active));
@@ -104,7 +105,7 @@ export default function SessionDocuments(props: Props) {
       {mobile && <button type="button" className="doc-tabs-back" onClick={onClose}><Icon name="arrow-left" size={16} />{t('docs.toTerminal')}</button>}
       <div role="tablist" aria-label={t('docs.tabs')} className="doc-tabs-list" ref={strip} onKeyDown={onKeyDown}>
         {session && <Tab id={null} active={active === null} icon="sessions" title={t('docs.list')} onSelect={() => docTabs.select(scope, null)} />}
-        {tabs.map(tab => <Tab key={tab.id} id={tab.id} active={tab.id === active} {...labelOf(tab, ctx.folders)}
+        {tabs.map(tab => <Tab key={tab.id} id={tab.id} active={tab.id === active} {...labelOf(tab, ctx.folders, t('sessions.unfiled'))}
           onSelect={() => docTabs.select(scope, tab.id)} onClose={() => docTabs.close(scope, tab.id)} />)}
       </div>
       {!mobile && <>
@@ -132,9 +133,9 @@ function ProjectTab({ render, folderId, visible, scope, id, close }: {
   return render(folderId, visible, onClose);
 }
 
-function labelOf(tab: DocTab, folders: { id: string; name: string }[] | null): { icon: IconName; title: string; hint: string } {
+function labelOf(tab: DocTab, folders: { id: string; name: string }[] | null, unfiled: string): { icon: IconName; title: string; hint: string } {
   if (tab.kind === 'project') {
-    const name = folders?.find(f => f.id === tab.folderId)?.name ?? '';
+    const name = tab.folderId === UNFILED ? unfiled : folders?.find(f => f.id === tab.folderId)?.name ?? '';
     return { icon: 'folder', title: name, hint: name };
   }
   if (tab.kind === 'file') return { icon: 'file-text', title: basename(tab.path), hint: tab.path };

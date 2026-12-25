@@ -328,6 +328,7 @@ const ERROR_TEXT = labelTable({
   no_target: 'errors.no_target',
   migrating: 'errors.migrating',
   save_failed: 'errors.save_failed',
+  folder_not_found: 'errors.folder_not_found',
   not_found: 'tasks.errorNotFound',
   conflict: 'tasks.errorConflict',
   bad_transition: 'tasks.errorBadTransition',

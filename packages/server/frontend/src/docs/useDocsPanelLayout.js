@@ -24,7 +24,7 @@ function load() {
 }
 
 /**
- * @returns {{ open: boolean, isOpen: (scope: string) => boolean, expanded: boolean, width: number, dragging: boolean,
+ * @returns {{ open: boolean, isOpen: (scope: string) => boolean, setOpenOf: (scope: string, open: boolean) => void, expanded: boolean, width: number, dragging: boolean,
  *   attachRow: (el: HTMLElement | null) => void, toggleOpen: () => void, close: () => void,
  *   toggleExpanded: () => void, present: () => void, halve: () => void, onResizeStart: (e: PointerEvent) => void,
  *   nudge: (delta: number) => void, maxWidth: number }}
@@ -53,6 +53,8 @@ export default function useDocsPanelLayout(scope = '') {
   }, [layout, dragging]);
 
   const [sessionOpens, setSessionOpens] = useState(() => JSON.parse(sessionStorage.getItem('hare-show-panels') ?? '{}'));
+  /** 打开或收起某个会话的面板，不管现在看的是不是它 */
+  const setOpenOf = useCallback((of, value) => setSessionOpens(previous => ({ ...previous, [of]: value })), []);
   /** 某个会话的面板开没开；没单独开关过的跟着 layout.open */
   const isOpen = of => of && Object.hasOwn(sessionOpens, of) ? sessionOpens[of] : layout.open;
   const open = isOpen(scope);
@@ -141,5 +143,5 @@ export default function useDocsPanelLayout(scope = '') {
     setLayout(prev => ({ ...prev, width: Math.round(Math.min(max, Math.max(MIN_PANEL_WIDTH, prev.width + delta))), sized: true }));
   }, []);
 
-  return { ...layout, open, isOpen, dragging, attachRow, toggleOpen, close, toggleExpanded, onResizeStart, present, halve, nudge, maxWidth };
+  return { ...layout, open, isOpen, setOpenOf, dragging, attachRow, toggleOpen, close, toggleExpanded, onResizeStart, present, halve, nudge, maxWidth };
 }

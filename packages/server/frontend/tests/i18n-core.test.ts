@@ -14,6 +14,8 @@ import { resolveAccountLocale } from '../src/i18n/account';
 import type { Entry } from '../src/i18n/types';
 import zhActions from '../src/i18n/locales/zh-CN/composerActions';
 import enActions from '../src/i18n/locales/en/composerActions';
+import zhPage from '../src/i18n/locales/zh-CN/projectPage';
+import enPage from '../src/i18n/locales/en/projectPage';
 
 const NOW = Date.UTC(2026, 10, 30, 12, 0, 0);
 const MIN = 60_000;
@@ -38,9 +40,9 @@ afterEach(() => {
 });
 
 describe('两种语言的词条一致（类型层面之外的运行时核对）', () => {
-  // composerActions 不在语言分块里（只有命令面板用），一样要两边一致
-  const zh = { ...CATALOGS['zh-CN'], composerActions: zhActions } as Record<string, Record<string, Entry>>;
-  const en = { ...CATALOGS.en, composerActions: enActions } as Record<string, Record<string, Entry>>;
+  // composerActions 与 projectPage 不在语言分块里（只有命令面板、项目页用），一样要两边一致
+  const zh = { ...CATALOGS['zh-CN'], composerActions: zhActions, projectPage: zhPage } as Record<string, Record<string, Entry>>;
+  const en = { ...CATALOGS.en, composerActions: enActions, projectPage: enPage } as Record<string, Record<string, Entry>>;
 
   test('功能域与键集合完全一样', () => {
     expect(Object.keys(en).sort()).toEqual(Object.keys(zh).sort());
