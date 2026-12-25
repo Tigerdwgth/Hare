@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { formatSize } from './composer-attachments';
 import type { AttachmentStatus, ComposerAttachment } from './composer-attachments';
 import type { PlainMessageKey } from './i18n';
@@ -18,6 +19,7 @@ import { Icon } from './icons';
 //
 // 预览是模态对话框：打开时焦点移进去并被限制在里面，关掉后还给输入框。原来焦点一直留在输入框里，
 // 预览开着按回车照样把附件和草稿发了出去，空框里的方向键、Ctrl+C 也透传给终端（2026-11-30 审查）。
+// 它画在 document.body 上：终端面板自成一层（isolation），留在里面会被旁边展开的文档盖住。
 //
 // attachments 的结构见 composer-attachments.ts 的 ComposerAttachment。
 interface ComposerAttachmentsProps {
@@ -195,7 +197,7 @@ function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () 
     next?.focus();
   };
 
-  return (
+  return createPortal(
     <div
       ref={dialogRef}
       role="dialog" aria-modal="true" aria-label={t('terminal.previewName', { name: a.name })} tabIndex={-1}
@@ -225,6 +227,7 @@ function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () 
           fontSize: '13px', lineHeight: '19px', fontFamily: '"JetBrains Mono", monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
         }}>{a.text}{a.textTruncated ? `\n\n${t('terminal.previewTruncated')}` : ''}</pre>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }

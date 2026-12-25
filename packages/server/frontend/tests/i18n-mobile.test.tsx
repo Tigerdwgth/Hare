@@ -219,9 +219,10 @@ describe('MobileShell（英文）', () => {
   test('断线横幅、顶栏按钮、任务看板标题与任务数', async () => {
     await bootShell();
     expect(host.textContent).not.toContain('Connection lost, reconnecting…');
+    FakeWebSocket.startConnecting = true;
     await act(async () => { ws().close(); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 2100)); });
     expect(host.textContent).toContain('Connection lost, reconnecting…');
-    await act(async () => { window.dispatchEvent(new Event('online')); });   // reconnect without the backoff
     await act(async () => { ws().open(); });
     await emit({ type: 'whoami', role: 'user', username: 'alice' });
     await emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/home/kai', capabilities: ['tasks/1'] }] });

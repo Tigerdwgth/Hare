@@ -90,8 +90,10 @@ describe('重连横幅', () => {
     await act(async () => { vi.advanceTimersByTime(1000); });
     const before = FakeWebSocket.instances.length;
     await act(async () => { ws().close(); });
+    expect(host.querySelector('.reconnect-banner')).toBeNull();   // 断开还不到两秒
+    await act(async () => { vi.advanceTimersByTime(1000); });
     const banner = host.querySelector('.reconnect-banner');
-    expect(banner.textContent).toContain('2 秒后重试');
+    expect(banner.textContent).toContain('1 秒后重试');
     await act(async () => { [...banner.querySelectorAll('button')].find(b => b.textContent === '立即重连').click(); });
     expect(FakeWebSocket.instances.length).toBe(before + 1);
   });

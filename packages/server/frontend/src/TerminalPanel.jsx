@@ -584,6 +584,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     <div style={{
       flex: 1, height: '100%',
       background: '#0d1117', overflow: 'hidden',
+      isolation: 'isolate',   // 输入框的 zIndex 只在面板里比：不能盖到展开的文档、项目页上去
       display: visible ? 'flex' : 'none',
       flexDirection: 'column',
       ...style,

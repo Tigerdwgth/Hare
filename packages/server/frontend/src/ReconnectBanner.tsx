@@ -2,6 +2,9 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
 
+/** 和 relay 断开这么久才显示横幅：一两秒就连回来的，终端不变高矮，选中的文字、看的位置都不动 */
+export const BANNER_DELAY_MS = 2000;
+
 /** 「N 秒后重试」：换了重连时刻就按 key 重新挂载，起点取挂载这一刻，之后每秒走一次（只重渲染它自己）。 */
 function RetryCountdown({ at }: { at: number }) {
   const t = useT();
@@ -25,7 +28,7 @@ const actionStyle = (T: ReturnType<typeof useTheme>): CSSProperties => ({
 
 /**
  * 连接中断的横幅。
- * - 不带 machineId：页面和 relay 断了。retryAt 是下一次自动重连的时刻，有就显示倒计时和「立即重连」；
+ * - 不带 machineId：页面和 relay 断了，过 BANNER_DELAY_MS 才显示。retryAt 是下一次自动重连的时刻，有就显示倒计时和「立即重连」；
  *   正在连（或续期中）时 retryAt 为 null，只显示「正在重连」。
  * - 带 machineId：这个终端所在的开发机不在线（没有倒计时，等开发机自己连回来）。
  * 倒计时不放进 role=status，读屏不会每秒念一遍。
@@ -33,6 +36,12 @@ const actionStyle = (T: ReturnType<typeof useTheme>): CSSProperties => ({
 export default function ReconnectBanner({ machineId, retryAt = null, onRetry }: { machineId?: string; retryAt?: number | null; onRetry?: () => void }) {
   const t = useT();
   const T = useTheme();
+  const [shown, setShown] = useState(machineId !== undefined);
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), BANNER_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!shown) return null;
   return <div className="reconnect-banner" style={barStyle(T)}>
     <span aria-hidden="true" style={{ background: T.textMuted, width: 8, height: 8, borderRadius: '50%' }} />
     <span role="status">{machineId === undefined ? t('common.reconnecting') : t('errors.machine_offline', { machineId })}</span>

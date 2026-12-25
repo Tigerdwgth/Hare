@@ -174,10 +174,10 @@ describe('输入框粘贴图片', () => {
     uploaded(uploads()[1], { path: '/up/two.png' });
 
     click($(host, 'button[aria-label="预览 one.png"]'));
-    const dialog = $(host, '[role="dialog"][aria-label="预览 one.png"]');
+    const dialog = $(document.body, '[role="dialog"][aria-label="预览 one.png"]');
     expect($(dialog, 'img').getAttribute('src')).toMatch(/^blob:/);
     keyOnFocused({ key: 'Escape' });
-    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(inputs()).toEqual([]);            // 关预览的 Esc 没有漏给终端
 
     click($(host, 'button[aria-label="移除 one.png"]'));
@@ -251,7 +251,7 @@ describe('输入框粘贴 / 拖入文档', () => {
     expect(card(0).textContent).toContain(`${doc.size} B`);
     expect(card(0).querySelector('img')).toBeNull();
     click($(host, 'button[aria-label="预览 plan.md"]'));
-    expect($(host, '[role="dialog"] pre').textContent).toBe('# 方案\n\n第一步：先看日志\n');
+    expect($(document.body, '[role="dialog"] pre').textContent).toBe('# 方案\n\n第一步：先看日志\n');
   });
 
   test('拖进输入框和粘贴走同一条路；不能预览的文件只有名字和大小', async () => {
@@ -375,7 +375,7 @@ describe('缩略图不长期持有整份 base64', () => {
     await give('paste', [pngFile('b.png')]);
     uploaded(uploads()[1], { path: '/up/b.png' });
     click($(host, 'button[aria-label="预览 b.png"]'));
-    expect($(host, '[role="dialog"] img').getAttribute('src')).toMatch(/^blob:/);
+    expect($(document.body, '[role="dialog"] img').getAttribute('src')).toMatch(/^blob:/);
     keyOnFocused({ key: 'Escape' });
     pressEnter();
     expect(inputs()).toEqual([b64('/up/b.png'), b64('\r')]);
@@ -395,7 +395,7 @@ describe('附件预览打开时，键盘归预览', () => {
     await give('paste', [pngFile()]);
     uploaded(uploads()[0], { path: '/up/shot.png' });
     click($(host, 'button[aria-label="预览 shot.png"]'));
-    return $(host, '[role="dialog"][aria-label="预览 shot.png"]');
+    return $(document.body, '[role="dialog"][aria-label="预览 shot.png"]');
   }
 
   test('焦点进对话框；回车不发附件也不发字，方向键、Ctrl+C 不透传给终端', async () => {
@@ -410,7 +410,7 @@ describe('附件预览打开时，键盘归预览', () => {
     expect(inputs()).toEqual([]);
     expect(uploads().length).toBe(1);
     expect(input().value).toBe('草稿');
-    expect(host.querySelector('[role="dialog"]')).toBe(dialog);
+    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
   });
 
   test('焦点被限制在对话框里：Tab 不出去，别处抢焦点（比如终端面板自己 focus）会被拉回来', async () => {
@@ -425,12 +425,12 @@ describe('附件预览打开时，键盘归预览', () => {
   test('Esc / 点「关闭」关掉之后焦点还给输入框，回车照常发', async () => {
     await openPreview();
     keyOnFocused({ key: 'Escape' });
-    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(input());
     expect(inputs()).toEqual([]);                                                     // 关预览的 Esc 没有漏给终端
 
     click($(host, 'button[aria-label="预览 shot.png"]'));
-    click(must($$(host, '[role="dialog"] button').find(b => b.textContent === '关闭'), '关闭按钮'));
+    click(must($$(document.body, '[role="dialog"] button').find(b => b.textContent === '关闭'), '关闭按钮'));
     expect(document.activeElement).toBe(input());
     keyOnFocused({ key: 'Enter' });
     expect(inputs()).toEqual([b64('/up/shot.png'), b64('\r')]);
