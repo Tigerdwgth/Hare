@@ -66,6 +66,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | 手机版 `/m` | 单独为手机做的界面。桌面版「设置 → 手机」有它的二维码，相机一扫就能在手机上打开。发送键在输入框里；下面一排是 Esc、^C、Tab、方向键（按住连发）、回到最新输出，「更多」里是桌面版的其他快捷键（`/clear`、`/compact`、粘贴、Shift+← 等） |
 | 断线与重连 | 打开页面还没连上时，会话列表显示「连接中…」，不会误报没有开发机。连接断了顶部横幅倒数下一次重试，可以点「立即重连」。手机锁屏、换网之后回到页面，会先确认原来的连接还通不通，不通就马上换一条。断线期间（或开发机掉线时）在终端里敲的字先存着，最多 4 KB，连上并重新打开终端后按原顺序发出，会话已经结束的不再存；终端底部的输入框变成只读但不丢焦点。「目录」里开发机不在线时当场报错，15 秒没有回应也提示，都能点「重试」 |
 | 停止与改名 | 停止会话、退出登录用页面里的确认框。确认停止后行上显示「停止中…」，按钮变灰，不会重复发送，20 秒没回应会提示。改名后行上立即显示新名字（空格、点、冒号按开发机的规则换成连字符），失败或断线时恢复原名 |
+| 会话标题 | 会话可以显示它在 agent 里的名字：Claude Code、Codex、OpenCode、agy 生成的标题代替 `new-claude-…` 这类自动起的名字，在 Claude Code 里 `/rename` 也会代替 Hare 里的名字。在 Hare 里起的名字，只有之后又在 Claude Code 里改成另一个名字才会被换掉。会话菜单里有一项可以在两个名字之间切换。会话地址和链接不变，标题不会出现在通知里（[docs/session-folders.md](docs/session-folders.md#会话标题session-titles)） |
 | 顶部标签 | 开着的会话可以像浏览器标签一样排在终端上方，侧栏收成窄条：设置 → 外观 →「会话标签位置」（[docs/appearance.md](docs/appearance.md#会话标签位置)） |
 | 键盘与触屏 | 桌面版：⌘K（Mac）/ Ctrl+K 聚焦会话搜索（焦点在终端里时 Ctrl+K 仍交给终端），搜索框里回车打开第一条结果、↑↓ 在结果间移动；Alt+Shift+↑/↓ 按侧栏顺序切换会话（标签放在顶部时按标签顺序），Alt+J 跳到下一个需要你处理的会话；AGY 会话里 Alt+M（Mac 上是 Option+M，手机上是输入框里的「Alt M」键）发出输入框里的内容且不排队；点当前会话的行会把焦点放回终端。侧栏和文档面板的分隔条可以用 Tab 选中后按 ←/→ 调宽。没有悬停的触屏设备上，会话行常驻停止按钮和「⋯」菜单按钮 |
 
@@ -389,7 +390,7 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 
 | 文档 | 内容 |
 |---|---|
-| [docs/session-folders.md](docs/session-folders.md) | 会话重命名、跨开发机的项目文件夹、置顶 |
+| [docs/session-folders.md](docs/session-folders.md) | 会话重命名、会话标题、跨开发机的项目文件夹、置顶 |
 | [docs/git-worktree-display.md](docs/git-worktree-display.md) | 会话行上的 git 仓库 / 分支 / 工作树标记 |
 | [docs/project-docs.md](docs/project-docs.md) | 项目文档面板 |
 | [docs/notifications.md](docs/notifications.md) | 手机系统通知（Web Push）与飞书群机器人 |

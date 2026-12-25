@@ -126,6 +126,7 @@
 { "ref": "workbox/api-server", "machineId": "workbox", "sessionId": "api-server",
   "principal": "alice", "agent": "claude", "pane": "%12" }
 ```
+页面上显示着 agent 里的名字时多带 `"title"`（[会话标题](session-folders.md#会话标题session-titles)），只给人看，寻址仍用 `ref`。只有声明了 `titles/1` 的 daemon 收得到。
 找不到身份（不在 Hare 的 zmx 会话里、会话无主且没配默认主人）时返回 `{ "error": "not_in_session" | "no_principal", "hint": "…" }`。
 调用方所在机器被限制为只能触达本机时（共用账号且管理员没有信任它，第 4.2 节）多带 `"sharedAccount": true` 与 `"sharedAccountHint": "…"`（出路提示），`ls` 的返回同样带这两个字段；不受限时 `whoami` 回 `"sharedAccount": false`，`ls` 不带。
 
@@ -135,7 +136,7 @@
 | `machine` | string? | 只看某台机器 |
 | `agent` | `claude\|codex\|opencode\|shell`? | 按 agent 过滤 |
 | `phase` | `running\|idle\|waiting\|unknown`? | 按状态过滤 |
-| `query` | string? | 会话名 / 目录子串 |
+| `query` | string? | 会话名 / 标题 / 目录子串 |
 | `limit` | int? | 默认 50，上限 200 |
 
 返回（只含调用方代理身份 `canAccess` 的会话，第 4 节）：
@@ -147,6 +148,7 @@
     "self": false, "pendingFromMe": 1, "machineOnline": true }],
   "machines": [{ "machineId": "gpubox1", "online": true, "messaging": true }] }
 ```
+会话在页面上显示着标题时，这一项多带 `title`，规则同 `whoami`。
 `phase` 是新字段（第 3.2 节），`agent` 复用 `inferActiveSessionTool`（`lib/ws-client.js:138-153`）+ hook 证据。
 「当前在调用哪个工具」（`PreToolUse` 的 `tool_name`）放第二期：把它塞进 `active_sessions` 会让整机列表每次工具调用都重推一次。
 
@@ -762,7 +764,7 @@ hare annotations reply --machine workbox --path /home/alice/project/README.md --
 hare annotations resolve --machine workbox --path /home/alice/project/README.md --thread "$thread"
 ```
 
-`list` 只列未解决的线程。将返回的线程 id 或投递消息里的 id 赋给 `thread`。回复也可从标准输入读取；加 `--json` 可取得结构化结果。正在查看同一文件的页面会立即收到更新。
+`list` 只列未解决的线程。将返回的线程 id 或投递消息里的 id 赋给 `thread`。回复也可从标准输入读取；加 `--json` 可取得结构化结果。正在查看同一文件的页面会立即收到更新。会话改名后，它写过的回复仍算它的。
 
 ## 输入框技能菜单
 
