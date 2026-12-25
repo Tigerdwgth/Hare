@@ -14,11 +14,11 @@ const awaited = new WeakMap<object, Map<unknown, number>>();
 
 /**
  * @param id 请求里的 requestId 或 uploadId，回话原样带回
- * @param bytes 一大段文字连同排在它前面的有多少：按慢网络发完要多久，就多等多久
+ * @param bytes 一大段文字连同排在它前面的有多少：按慢网络发完要多久，就多等多久；最多多等两分钟，relay 自己也只等 150 秒
  */
 export function expectReply(socket: object, id: string, bytes = 0): void {
   const ids = awaited.get(socket) ?? new Map<unknown, number>();
-  awaited.set(socket, ids.set(id, BUSY_TIMEOUT_MS + bytes / SLOW_BYTES_PER_MS));
+  awaited.set(socket, ids.set(id, BUSY_TIMEOUT_MS + Math.min(bytes / SLOW_BYTES_PER_MS, 120_000)));
 }
 
 export function replyArrived(socket: object, msg: { requestId?: unknown; uploadId?: unknown }): void {

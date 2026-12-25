@@ -378,6 +378,18 @@ test('a long paste gets the time a slow network needs for it, whatever else arri
   expect([seen, sockets.length]).toEqual([['before answered', 'paste answered', 'after lost'], 2]);
 });
 
+test('a line behind a large upload on a dead connection waits no longer than the relay would', () => {
+  const s = live();
+  const seen: string[] = [];
+  const terminal = createTerminalTransport({
+    machineId: 'workbox', sessionId: 'notes', getRelayWs: () => s as unknown as WebSocket, getTerm: () => null, getDirectUrls: () => undefined, onDirectLost: () => {},
+  });
+  s.bufferedAmount = 26_000_000;
+  terminal.sendInput('AAA', outcome => seen.push(outcome));
+  vi.advanceTimersByTime(150_000);
+  expect([seen, sockets.length]).toEqual([['lost'], 2]);
+});
+
 test('a line the relay could not pass on is lost, once, whatever the answer behind it says', () => {
   const s = live();
   const seen: string[] = [];
