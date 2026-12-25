@@ -3,12 +3,14 @@ import { flattenFolderPaths } from '../folder-tree';
 import { formatRelativeTime } from '../i18n';
 import { Icon } from '../icons';
 import { lazyPanel } from '../lazy-chunk';
+import { shortMachineId } from '../machine-name';
 import { LazyPanel } from '../LazyPanel';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { assignableSessions } from '../tasks';
-import { Act, Light, PageLayer } from './parts';
+import { Act, LayerBox, Light, PageLayer } from './parts';
 import { usePage, type Layer } from './page-context';
 import { exchangeOf, type Message } from './project-work';
+import { arrival } from './rows';
 import { UNFILED, keyOf, type Session, type SessionRef, type Task } from './waiting';
 
 // What opens over the page: messages of a row, details of a task, choosing a session or a project, sending work back.
@@ -16,14 +18,16 @@ import { UNFILED, keyOf, type Session, type SessionRef, type Task } from './wait
 const TaskDrawer = lazyPanel(() => import('../TaskDrawer'));
 const MobileTasks = lazyPanel(() => import('../mobile/MobileTasks'));
 const LONG = 400;
+const ARRIVAL = { pending: 'notYetArrived', failed: 'notArrived', unknown: 'maybeArrived' } as const;
 
 function Bubble({ message }: { message: Message }) {
   const { p, nameOf, now } = usePage(), [full, setFull] = useState(false);
-  const long = message.text.length > LONG;
+  const long = message.text.length > LONG, state = arrival(message.status);
   return <article className="pp-bubble" data-mine={!message.from}>
     <p className="pp-who">
       <span><strong>{message.from ? nameOf(message.from) : p('you')}</strong><Icon name="arrow-right" size={12} /> {nameOf(message.to)}</span>
       <span>{formatRelativeTime(message.createdAt, { now })}</span>
+      {state !== 'said' && <span data-arrival={state}>{p(ARRIVAL[state])}</span>}
     </p>
     <div>{long && !full ? `${message.text.slice(0, LONG)}…` : message.text}</div>
     {long && !full && <Act onClick={() => setFull(true)}>{p('fullText')}</Act>}
@@ -74,19 +78,25 @@ function FolderPicker({ onPick }: { onPick: (folderId: string | null) => void })
   </div>;
 }
 
-function SendBack({ task, onDone }: { task: Task; onDone: () => void }) {
-  const { p, source: { tasks }, isGone, nameOf } = usePage();
-  const [note, setNote] = useState(''), [picking, setPicking] = useState(false);
+/** Stays open until the relay has taken the comment, so that nothing typed is lost. */
+function SendBack({ taskId, onDone }: { taskId: string; onDone: () => void }) {
+  const { p, source: { tasks }, isGone, liveOf, nameOf } = usePage();
+  const [note, setNote] = useState(''), [picking, setPicking] = useState(false), [sending, setSending] = useState(false);
+  const task = tasks.list.find(other => other.id === taskId);
+  if (!task) return <p className="pp-note pp-scroll">{p('taskGone')}</p>;
   const worker = task.assignee, gone = !worker || isGone(worker), name = worker ? nameOf(worker) : task.assigneeTitle ?? p('goneSession');
   const send = (target?: SessionRef) => {
-    tasks.review(task, 'changes', note.trim(), target && { onDone: returned => { tasks.assign(returned, target, note.trim()); } });
-    onDone();
+    setPicking(false);
+    setSending(!!tasks.review(task, 'changes', note.trim(), {
+      onDone: returned => { if (target) tasks.assign(returned, target, note.trim()); onDone(); }, onFail: () => setSending(false),
+    }));
   };
   if (picking) return <SessionPicker onPick={send} />;
+  const hint = gone ? p('sendBackGone', { name }) : liveOf(worker) ? p('sendBackHint', { name }) : p('sendBackAway', { name, machine: shortMachineId(worker.machineId) });
   return <form className="pp-scroll" onSubmit={event => { event.preventDefault(); if (gone) setPicking(true); else send(); }}>
-    <p className="pp-note">{p(gone ? 'sendBackGone' : 'sendBackHint', { name })}</p>
-    <textarea autoFocus className="pp-input" rows={5} required maxLength={4000} aria-label={p('sendBackPlaceholder')} placeholder={p('sendBackPlaceholder')} value={note} onChange={event => setNote(event.target.value)} />
-    <div className="pp-acts"><button type="submit" className="pp-act" data-main disabled={!note.trim()}>{p(gone ? 'sendBackPick' : 'sendBackConfirm')}</button></div>
+    <p className="pp-note">{hint}</p>
+    <textarea autoFocus className="pp-input" rows={5} required maxLength={4000} readOnly={sending} aria-label={p('sendBackPlaceholder')} placeholder={p('sendBackPlaceholder')} value={note} onChange={event => setNote(event.target.value)} />
+    <div className="pp-acts"><button type="submit" className="pp-act" data-main disabled={sending || !note.trim()}>{p(gone ? 'sendBackPick' : 'sendBackConfirm')}</button></div>
   </form>;
 }
 
@@ -96,7 +106,7 @@ function Detail({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   if (!task) return null;
   const props = { tasks, username, activeSessions: sessions, onClose, onOpenSession: (ref: SessionRef) => openSession(ref, folderId) };
   return <LazyPanel>{mobile ? <MobileTasks {...props} taskId={taskId} rebalance={null} />
-    : <div className="pp-layer"><TaskDrawer {...props} key={taskId} task={task} now={now} /></div>}</LazyPanel>;
+    : <LayerBox><TaskDrawer {...props} key={taskId} task={task} now={now} /></LayerBox>}</LazyPanel>;
 }
 
 export function PageLayers({ layer, onClose }: { layer: Layer | null; onClose: () => void }) {
@@ -107,6 +117,6 @@ export function PageLayers({ layer, onClose }: { layer: Layer | null; onClose: (
     case 'detail': return <Detail taskId={layer.taskId} onClose={onClose} />;
     case 'pick-session': return <PageLayer title={layer.title} onClose={onClose}><SessionPicker onPick={ref => { onClose(); layer.onPick(ref); }} /></PageLayer>;
     case 'pick-folder': return <PageLayer title={layer.title} onClose={onClose}><FolderPicker onPick={id => { onClose(); layer.onPick(id); }} /></PageLayer>;
-    case 'send-back': return <PageLayer title={p('sendBackTitle', { title: layer.task.title })} onClose={onClose}><SendBack task={layer.task} onDone={onClose} /></PageLayer>;
+    case 'send-back': return <PageLayer title={p('sendBackTitle', { title: layer.title })} onClose={onClose}><SendBack taskId={layer.taskId} onDone={onClose} /></PageLayer>;
   }
 }

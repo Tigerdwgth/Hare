@@ -3,7 +3,7 @@ import SessionSearch from './SessionSearch';
 import { handleSearchKey } from './session-shortcuts';
 import { useMediaQuery } from './useMediaQuery';
 import { searchSessionsAndFolders } from './session-search';
-import { FolderNumbers, UnfiledHeading } from './FolderNumbers';
+import { FolderNumbers, UnfiledHeading, waitingIn } from './FolderNumbers';
 import { UNFILED } from './project/waiting';
 import { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useState, useRef, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
@@ -591,7 +591,7 @@ function FolderNode({ node, depth, collapse, list, T }) {
   return (
     // 放进去才整块高亮；排到前后只画插入线（插入线画在整个文件夹块的上下沿：排到后面是排在它整棵子树后面）
     <div className="folder-node" data-drop-hint={hinted || undefined} style={{ background: hinted === 'inside' ? T.accentDim : 'transparent', borderRadius: T.radiusSm, ...insertionLine(hinted, T) }}>
-      <FolderRow node={node.folder} total={node.total} {...node.counts} waiting={callbacks.waiting && (callbacks.waiting.get(node.id) ?? 0)}
+      <FolderRow node={node.folder} total={node.total} {...node.counts} waiting={waitingIn(node, callbacks.waiting, collapsed)}
         depth={depth} collapsed={collapsed} toggle={collapse.toggle} T={T}
         editing={editingKey === `folder:${node.id}`} setEditingKey={setEditingKey} openMenu={openMenu}
         setDropRef={drop.setNodeRef} onLaunchFolder={callbacks.onLaunchFolder} onStartCreateFolder={callbacks.onStartCreateFolder}
@@ -880,7 +880,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
               active={active} openSessionKeys={openSessionKeys} callbacks={callbacks}
             />
           )}
-          {activeSessions.length > 0 && <UnfiledList sessions={tree.unfiled} callbacks={callbacks}>
+          {(activeSessions.length > 0 || waiting?.has(null)) && <UnfiledList sessions={tree.unfiled} callbacks={callbacks}>
             {ownerGroups ? ownerGroups.map(g => (
               <OwnerGroup key={g.owner} owner={g.owner} isSelf={g.owner === selfUsername}
                 sessions={g.sessions} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />

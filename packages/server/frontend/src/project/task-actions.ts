@@ -2,12 +2,24 @@ import { useEffect, useRef, useState } from 'react';
 import { useConfirm } from '../useConfirm';
 import type { MenuItem } from './parts';
 import { usePage, type PageValue, type TasksApi } from './page-context';
-import type { Session, Task } from './waiting';
+import { keyOf, type Session, type Task } from './waiting';
 
-type Names = Pick<PageValue, 'p' | 'isGone'>;
+type Names = Pick<PageValue, 'p' | 'isGone' | 'liveOf' | 'nameOf'>;
+
+/** What else closing this one task does, or does not do. */
+function closeNotes(task: Task, tasks: TasksApi, { p, isGone, liveOf, nameOf }: Names): string[] {
+  const { assignee, createdBy: { ref } } = task, parent = tasks.list.find(other => other.id === task.parentId);
+  const informed = ref && !isGone(ref);
+  return [
+    ...(informed ? [p('closeNotice')] : []),
+    ...(task.status === 'in_progress' && assignee && liveOf(assignee) && !(informed && keyOf(ref) === keyOf(assignee)) ? [p('closeWorker', { name: nameOf(assignee) })] : []),
+    ...(parent && parent.status !== 'done' && parent.status !== 'canceled' ? [p('closePart', { title: parent.title })] : []),
+  ];
+}
 
 /** Ask once, say what closing does, then close. The list shrinks as the relay confirms each one. */
-export function useCloseTasks(tasks: TasksApi, { p, isGone }: Names) {
+export function useCloseTasks(tasks: TasksApi, names: Names) {
+  const { p, isGone } = names;
   const confirm = useConfirm();
   const [closing, setClosing] = useState<string[]>([]);
   const sent = useRef<string | null>(null);
@@ -25,10 +37,10 @@ export function useCloseTasks(tasks: TasksApi, { p, isGone }: Names) {
   }, [closing, next, tasks, p]);
   function close(list: Task[]) {
     const noticed = list.filter(task => task.createdBy.ref && !isGone(task.createdBy.ref)).length;
-    const notice = !noticed ? '' : list.length > 1 ? p('closeNoticeMany', { count: noticed }) : p('closeNotice');
+    const notes = list.length === 1 ? closeNotes(list[0], tasks, names) : noticed ? [p('closeNoticeMany', { count: noticed })] : [];
     confirm({
       title: list.length > 1 ? p('closeTitleMany', { count: list.length }) : p('closeTitle', { title: list[0].title }),
-      message: p('closeMessage') + (notice && `\n${notice}`), confirmLabel: p('closeConfirm'),
+      message: [p('closeMessage'), ...notes].join('\n'), confirmLabel: p('closeConfirm'),
       onConfirm: () => setClosing(ids => [...new Set([...ids, ...list.map(task => task.id)])]),
     });
   }

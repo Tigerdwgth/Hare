@@ -5,9 +5,9 @@ import { shortMachineId } from '../machine-name';
 import { distinctSessionTitles, isAutoSessionId, stripSessionPrefix } from '../session-list-utils';
 import { projectWork, rememberedNames, type Folder, type Message, type ProjectWork } from './project-work';
 import { usePageText, type PageText } from './text';
-import { UNFILED, keyOf, type Session, type SessionRef, type Task } from './waiting';
+import { UNFILED, goneFrom, keyOf, type Session, type SessionRef, type Task } from './waiting';
 
-interface TaskCallbacks { kind?: string; onDone?: (task: Task) => void; onFail?: (error: { code?: string }) => void }
+export interface TaskCallbacks { kind?: string; onDone?: (task: Task) => void; onFail?: (error: { code?: string }) => void }
 /** The part of useTasks the page uses. */
 export interface TasksApi {
   list: Task[];
@@ -16,6 +16,8 @@ export interface TasksApi {
   assign: (task: Task, target: SessionRef, note?: string, callbacks?: TaskCallbacks) => string | null;
   review: (task: Task, verdict: 'approve' | 'changes', note?: string, callbacks?: TaskCallbacks) => string | null;
   getTask: (id: string) => boolean;
+  /** Read by the details of a task, which open over the page. */
+  suggestions: object; sessionLabel: (ref: SessionRef) => string;
 }
 export interface Question { id: string; from: SessionRef; question: string; options: string[]; createdAt: number }
 export interface MessagingApi {
@@ -35,7 +37,7 @@ export type Layer =
   | { kind: 'detail'; taskId: string }
   | { kind: 'pick-session'; title: string; onPick: (ref: SessionRef) => void }
   | { kind: 'pick-folder'; title: string; onPick: (folderId: string | null) => void }
-  | { kind: 'send-back'; task: Task };
+  | { kind: 'send-back'; taskId: string; title: string };
 
 export interface PageValue {
   p: PageText; mobile: boolean; visible: boolean; now: number; folderId: string; source: PageSource;
@@ -46,7 +48,7 @@ export interface PageValue {
   whoOf: (ref: SessionRef) => string;
   liveOf: (ref: SessionRef | null | undefined) => Session | undefined;
   /** Its machine has reported its sessions and this one is not among them. */
-  isGone: (ref: SessionRef) => boolean;
+  isGone: (ref: SessionRef | null | undefined) => boolean;
   show: (layer: Layer | null) => void;
   /** Ask, then close these tasks; `closing` are the ones still on their way. */
   close: (tasks: Task[]) => void; closing: string[];
@@ -76,15 +78,15 @@ export function usePageValue(folderId: string, source: PageSource, mobile: boole
     folders, sessions, tasks: list, messages, username, now, shows: shows ?? {}, online, reported,
   }), [folderId, folders, sessions, list, messages, username, now, shows, online, reported]);
   const names = useMemo(() => {
-    const live = new Map(sessions.map(s => [keyOf(s), s]));
+    const live = new Map(sessions.map(s => [keyOf(s), s])), gone = goneFrom(sessions, reported);
     const titles = distinctSessionTitles(sessions), full = distinctSessionTitles(sessions, true), old = rememberedNames(list);
     const nameOf = (ref: SessionRef) => titles.get(keyOf(ref)) ?? old.get(keyOf(ref))
       ?? (isAutoSessionId(ref.sessionId) ? p('goneSession') : stripSessionPrefix(ref.sessionId));
     return {
       nameOf, liveOf: (ref: SessionRef | null | undefined) => ref ? live.get(keyOf(ref)) : undefined,
       whoOf: (ref: SessionRef) => full.get(keyOf(ref))?.replace('/', ' / ') ?? `${shortMachineId(ref.machineId)} / ${nameOf(ref)}`,
-      isGone: (ref: SessionRef) => !live.has(keyOf(ref)) && online.has(ref.machineId) && reported.has(ref.machineId),
+      isGone: (ref: SessionRef | null | undefined) => !!ref && gone(ref),
     };
-  }, [sessions, list, online, reported, p]);
+  }, [sessions, list, reported, p]);
   return { p, mobile, visible, now, folderId, source, work, sessions, folders, messages, ...names };
 }

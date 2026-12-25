@@ -39,6 +39,8 @@
 .pp-who[data-state="idle"] > span:first-child, .pp-who[data-state="stopped"] > span:first-child { color: var(--hare-muted); }
 .pp-said { display: block; overflow: hidden; width: 100%; margin: -3px 0 -5px; padding: 0; border: solid transparent; border-width: 5px 0; background: none; color: var(--hare-muted) !important; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .pp-said:hover { color: var(--hare-primary) !important; }
+.pp-ask { padding: 3px 0 5px; }
+.pp-ask .pp-acts { margin-top: 5px; }
 .pp-question { max-height: 9em; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pp-old { color: var(--hare-muted); }
 .project-page[data-mobile="false"] .pp-old .pp-light { margin-top: 10px; }
@@ -75,6 +77,7 @@
 .pp-add select { margin-left: 8px; }
 .pp-input { box-sizing: border-box; width: 100%; margin: 4px 0; padding: 7px 10px; border: 1px solid var(--hare-border); border-radius: var(--hare-radius-sm); background: var(--hare-input); color: inherit; font: inherit; resize: vertical; }
 
+.project-page:focus-visible, .pp-layer:focus-visible { outline: 0 !important; }   /* they only hold the focus between two controls */
 .pp-layer { position: absolute; z-index: 5; inset: 0; display: flex; flex-direction: column; background: var(--hare-bg); }
 .pp-layer > header { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--hare-border); background: var(--hare-panel); }
 .pp-layer > header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -82,6 +85,7 @@
 .pp-bubble { max-width: 92%; margin-top: 12px; padding: 8px 11px; border: 1px solid var(--hare-border); border-radius: 10px; background: var(--hare-panel); }
 .pp-bubble[data-mine="true"] { margin-left: auto; background: var(--hare-hover); }
 .pp-bubble .pp-who > span { display: inline-flex; align-items: center; gap: 4px; }
+.pp-bubble [data-arrival] { color: var(--hare-danger); }
 .pp-bubble > div { margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .project-page[data-mobile="true"] { font-size: 15px; }

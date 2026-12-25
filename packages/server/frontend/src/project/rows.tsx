@@ -5,11 +5,12 @@ import { useT } from '../i18n/react';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import type { AgentPhase } from '../pixel-office/types';
 import { shortMachineId } from '../machine-name';
-import { Act, Block, Light, MenuButton, type MenuItem } from './parts';
+import { FAILED_STATUSES, PENDING_STATUSES } from '../session-messages';
+import { Act, Block, Light, MenuButton, RequestAct, type MenuItem } from './parts';
 import { usePage, type PageValue, type Question } from './page-context';
-import type { State, WorkRow } from './project-work';
+import { reportOf, type Last, type ProjectWork, type State, type WorkRow } from './project-work';
 import { useTaskActions } from './task-actions';
-import { DAY, keyOf, type Session, type SessionRef, type Task, type WaitingRow } from './waiting';
+import { DAY, keyOf, type Session, type SessionRef, type Task } from './waiting';
 
 const SHOWN = 8;
 
@@ -37,14 +38,17 @@ function Row({ phase, title, tooltip, at, onTitle, menu, facts, state, children,
   </article>;
 }
 
-/** Who has it, and who handed it over. */
-function people({ p, whoOf, nameOf, source, liveOf }: PageValue, session?: SessionRef, task?: Task): string[] {
-  const worker = session ?? (task?.assignee && liveOf(task.assignee) ? task.assignee : null);
-  const who = worker && (task ? whoOf(worker) : shortMachineId(worker.machineId));
-  const by = task?.handedBy;
-  const from = by?.ref ? p('bySession', { name: nameOf(by.ref) }) : by && by.user === source.username ? p('byYou') : null;
-  return [who, from].filter((text): text is string => !!text);
+/** Who has it, whose session that is if not the user's, and who handed it over. */
+function people(page: PageValue, session?: Session, task?: Task): string[] {
+  const { p, whoOf, nameOf, source: { username }, isGone } = page;
+  const worker = session ?? task?.assignee, owner = session?.owner, by = task?.handedBy;
+  return [
+    worker && !isGone(worker) && (task ? whoOf(worker) : shortMachineId(worker.machineId)),
+    owner && owner !== username && p('ownedBy', { name: owner }),
+    by?.ref ? p('bySession', { name: nameOf(by.ref) }) : by?.user === username && p('byYou'),
+  ].filter((text): text is string => !!text);
 }
+const goneWorker = ({ p, isGone, nameOf }: PageValue, task?: Task) => isGone(task?.assignee) && p('stateGone', { name: nameOf(task!.assignee!) });
 
 function useOpenRow(session?: SessionRef, task?: Task) {
   const { source, folderId, show, liveOf } = usePage();
@@ -52,17 +56,22 @@ function useOpenRow(session?: SessionRef, task?: Task) {
   return () => live ? source.openSession(live, folderId) : show({ kind: 'detail', taskId: task!.id });
 }
 
-/** A task with unfinished parts cannot be approved yet: the row says which ones to look at first. */
+/** A task with unfinished parts cannot be approved yet: the row says which ones to look at first. A closed part never gets finished, it can only leave. */
 function useReview(task: Task | undefined) {
   const { p, source: { tasks }, show } = usePage();
   if (task?.status !== 'in_review') return null;
   const blocked = task.progress.done < task.progress.total;
-  const parts = tasks.list.filter(part => part.parentId === task.id && part.status !== 'done').map(part => part.title);
+  const parts = tasks.list.filter(part => part.parentId === task.id && part.status !== 'done');
+  const open = parts.filter(part => part.status !== 'canceled'), closed = blocked && !open.length ? parts : [];
+  const titles = (open.length ? open : closed).map(part => part.title).join(' / ');
   return {
-    note: blocked && <p className="pp-note">{p('finishFirst', { titles: parts.join(' / ') })}</p>,
+    note: blocked && <p className="pp-note">{p(open.length ? 'finishFirst' : 'closedParts', { titles })}</p>,
     actions: <>
-      {!blocked && <Act main onClick={() => tasks.review(task, 'approve')}>{p('approve')}</Act>}
-      <Act onClick={() => show({ kind: 'send-back', task })}>{p('sendBack')}</Act>
+      {!blocked && <RequestAct main request={callbacks => tasks.review(task, 'approve', undefined, callbacks)}>{p('approve')}</RequestAct>}
+      {/* the part keeps the project it has, which may be known only from this task */}
+      {closed.length > 0 && <RequestAct main request={callbacks => closed.map(part => (
+        tasks.update(part, { parentId: null, ...(part.folderId && { folderId: part.folderId }) }, callbacks))).some(Boolean)}>{p('dropParts')}</RequestAct>}
+      <Act onClick={() => show({ kind: 'send-back', taskId: task.id, title: task.title })}>{p('sendBack')}</Act>
     </>,
   };
 }
@@ -82,18 +91,23 @@ function Answer({ q }: { q: Question }) {
   </>;
 }
 
-function Waiting({ session, task }: WaitingRow) {
+function Waiting({ session, task, last }: ProjectWork['waiting'][number]) {
   const page = usePage(), { p, source: { messaging, openSession }, folderId, nameOf } = page;
   const { menu } = useTaskActions(), open = useOpenRow(session, task), review = useReview(task);
-  const phase = session ? effectiveSessionPhase(session) : 'done';
+  const phase = session ? effectiveSessionPhase(session) : 'done', title = task?.title ?? nameOf(session!);
   const questions = session && phase === 'question' ? messaging.questions.filter(q => keyOf(q.from) === keyOf(session)) : [];
-  const reason = phase === 'permission' ? p('wantsPermission') : phase === 'question' ? p(questions.length ? 'askedYou' : 'askedInTerminal') : p(review ? 'doneReview' : task ? 'stoppedUnseen' : 'doneUnseen');
+  const reviewer = review && task!.reviewer !== 'human' && task!.reviewer;
+  const reason = phase === 'permission' ? p('wantsPermission') : phase === 'question' ? p(questions.length ? 'askedYou' : 'askedInTerminal')
+    : reviewer ? p('reviewerGone', { name: nameOf(reviewer) }) : p(review ? 'doneReview' : task ? 'stoppedUnseen' : 'doneUnseen');
   const at = questions.length ? questions[0].createdAt : review ? task!.statusSince : session!.statusAt!;
-  return <Row phase={phase} title={task?.title ?? nameOf(session!)} tooltip={task?.id} at={at} onTitle={open} menu={task && menu(task, session)}
-    state="waiting-you" facts={[reason, ...people(page, session, task)]}
-    actions={review ? review.actions : questions.length ? questions.map(q => <Answer key={q.id} q={q} />)
-      : <Act main onClick={() => openSession(session!, folderId)}>{p(phase === 'done' ? 'goLook' : 'goTerminal')}</Act>}>
-    {questions.map(q => <p key={q.id} className="pp-question">{q.question}</p>)}
+  return <Row phase={phase} title={title} tooltip={task?.id} at={at} onTitle={open} menu={task && menu(task, session)}
+    state="waiting-you" facts={[reason, ...people(page, session, task), goneWorker(page, task)]}
+    actions={review ? review.actions : !questions.length && <Act main onClick={() => openSession(session!, folderId)}>{p(phase === 'done' ? 'goLook' : 'goTerminal')}</Act>}>
+    {questions.map(q => <div key={q.id} className="pp-ask">
+      <p className="pp-question">{q.question}</p>
+      <div className="pp-acts"><Answer q={q} /></div>
+    </div>)}
+    <LastSaid last={last} title={title} session={session} task={task} />
     {review?.note}
   </Row>;
 }
@@ -114,9 +128,12 @@ function OldReviews({ tasks }: { tasks: Task[] }) {
   </>;
 }
 function OldReview({ task }: { task: Task }) {
-  const page = usePage(), { menu } = useTaskActions(), open = useOpenRow(undefined, task), review = useReview(task)!;
+  const page = usePage(), { menu } = useTaskActions(), open = useOpenRow(undefined, task), review = useReview(task)!, said = reportOf(task);
   return <Row phase={null} title={task.title} tooltip={task.id} at={task.statusSince} onTitle={open} menu={menu(task)}
-    facts={[...people(page, undefined, task), page.isGone(task.assignee!) && page.p('stateGone', { name: page.nameOf(task.assignee!) })]} actions={review.actions}>{review.note}</Row>;
+    facts={[...people(page, undefined, task), goneWorker(page, task)]} actions={review.actions}>
+    <LastSaid last={said ? { said } : undefined} title={task.title} task={task} />
+    {review.note}
+  </Row>;
 }
 
 export function WaitingBlock() {
@@ -130,7 +147,7 @@ export function WaitingBlock() {
   </Block>;
 }
 
-const PHASE: Partial<Record<State, AgentPhase>> = { asking: 'question', working: 'working', waiting: 'idle', reviewing: 'idle', queued: 'idle', stopped: 'idle', idle: 'idle' };
+const PHASE: Partial<Record<State, AgentPhase>> = { asking: 'question', working: 'working', waiting: 'idle', reviewing: 'idle', taken: 'idle', blocked: 'idle', queued: 'idle', stopped: 'idle', idle: 'idle' };
 
 function stateText({ p, nameOf }: PageValue, { state, task, waitingFor }: WorkRow): string {
   switch (state) {
@@ -138,6 +155,8 @@ function stateText({ p, nameOf }: PageValue, { state, task, waitingFor }: WorkRo
     case 'gone': return p('stateGone', { name: task!.assignee ? nameOf(task!.assignee) : task!.assigneeTitle ?? p('goneSession') });
     case 'offline': return p('stateOffline', { machine: shortMachineId(task!.assignee!.machineId) });
     case 'reviewing': return p('stateReviewing', { name: nameOf(task!.reviewer as SessionRef) });
+    case 'nobody': return p('stateNobody');
+    case 'taken': return p('stateTaken');
     case 'split': return p('stateSplit', task!.progress);
     case 'asking': return p('stateAsking');
     case 'working': return p('stateWorking');
@@ -148,22 +167,38 @@ function stateText({ p, nameOf }: PageValue, { state, task, waitingFor }: WorkRo
   }
 }
 
-function lastText({ p, nameOf }: PageValue, last: NonNullable<WorkRow['last']>): string {
+/** Whether a message has arrived; one that has not must not read as said. */
+export const arrival = (status: string) => PENDING_STATUSES.has(status) ? 'pending' : status === 'unknown' ? 'unknown' : FAILED_STATUSES.has(status) ? 'failed' : 'said';
+const SAID = { said: 'someoneSaid', pending: 'someoneWillSay', failed: 'someoneCouldNotSay', unknown: 'someoneMaySay' } as const;
+
+/** The last message or report on one line; it opens the messages of the row. */
+function LastSaid({ last, title, session, task }: { last?: Last; title: string; session?: SessionRef; task?: Task }) {
+  const { p, nameOf, now, show } = usePage();
+  if (!last) return null;
   const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 300);
-  if ('said' in last) return p('saidLast', { text: oneLine(last.said) });
-  const { from, to, text } = last.message;
-  return p('someoneSaid', { from: from ? nameOf(from) : p('you'), to: nameOf(to), text: oneLine(text) });
+  const said = 'said' in last ? p('saidLast', { text: oneLine(last.said) }) : p(SAID[arrival(last.message.status)], {
+    from: last.message.from ? nameOf(last.message.from) : p('you'), to: nameOf(last.message.to),
+    time: formatRelativeTime(last.message.createdAt, { now }), text: oneLine(last.message.text),
+  });
+  return <button type="button" className="pp-said" onClick={() => show({ kind: 'exchange', title, session: session ?? task?.assignee ?? undefined, task })}>{said}</button>;
+}
+
+/** What to change in a task, or the task itself, has not arrived at its session. */
+function undelivered({ p }: PageValue, task?: Task): string | false {
+  if (task?.status !== 'in_progress') return false;
+  if (task.dispatch && !task.dispatch.delivered) return p('changesPending');
+  return task.lastEvent.kind === 'dispatch_failed' && p('changesFailed');
 }
 
 export function Work({ row }: { row: WorkRow }) {
-  const page = usePage(), { p, nameOf, show, close } = page, { session, task, state, last } = row;
+  const page = usePage(), { p, nameOf, close, liveOf } = page, { session, task, state, last } = row;
   const { menu, give } = useTaskActions(), open = useOpenRow(session, task);
   const title = task?.title ?? nameOf(session!);
-  const worker = session ?? page.liveOf(task?.assignee) ?? task?.assignee ?? undefined;
-  return <Row phase={session || state === 'queued' ? PHASE[state] ?? null : null} title={title} tooltip={task?.id} at={row.at} onTitle={open} menu={task && menu(task, session)}
-    state={state} facts={[stateText(page, row), ...people(page, session, task), row.quietDays > 0 && p('quietDays', { count: row.quietDays })]}
-    actions={state === 'gone' && <><Act main onClick={() => give(task!)}>{p('giveOther')}</Act><Act onClick={() => close([task!])}>{p('close')}</Act></>}>
-    {last && <button type="button" className="pp-said" onClick={() => show({ kind: 'exchange', title, session: worker, task })}>{lastText(page, last)}</button>}
+  return <Row phase={session || liveOf(task?.assignee) ? PHASE[state] ?? null : null} title={title} tooltip={task?.id} at={row.at} onTitle={open} menu={task && menu(task, session)}
+    state={state} facts={[stateText(page, row), ...people(page, session, task), undelivered(page, task), row.quietDays > 0 && p('quietDays', { count: row.quietDays })]}
+    actions={state === 'gone' ? <><Act main onClick={() => give(task!)}>{p('giveOther')}</Act><Act onClick={() => close([task!])}>{p('close')}</Act></>
+      : state === 'nobody' && <Act main onClick={() => give(task!)}>{p('give')}</Act>}>
+    <LastSaid last={last} title={title} session={session} task={task} />
   </Row>;
 }
 

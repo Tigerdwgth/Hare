@@ -22,6 +22,8 @@ export interface Task {
   reviewer: 'human' | SessionRef | null; statusSince: number; doneAt: number | null; createdAt: number;
   lastEvent: TaskEvent; latestReport: string | null; result?: string | null; body?: string;
   progress: { done: number; total: number }; parentId: string | null; blockedBy: string[]; auto?: boolean;
+  /** The last message with the task or with what to change in it. */
+  dispatch?: { kind: string; delivered: boolean } | null;
 }
 export interface WaitingRow { folderId: string | null; session?: Session; task?: Task }
 
@@ -33,16 +35,24 @@ export const UNFILED_FOLDER = { id: UNFILED, name: '', panel: { todos: [], docum
 export const DAY = 86_400_000;
 
 export const keyOf = (ref: SessionRef) => sessionKey(ref.machineId, ref.sessionId);
+/** Whether a session is known to have ended: its machine has reported its sessions and this one is not among them. */
+export type IsGone = (ref: SessionRef) => boolean;
+export function goneFrom(sessions: Session[], reported: ReadonlySet<string>): IsGone {
+  const live = new Set(sessions.map(keyOf));
+  return ref => reported.has(ref.machineId) && !live.has(keyOf(ref));
+}
+/** Handed in, and only the user can say yes: no session is to look at it, or the one that was to has ended. */
+export const waitsForUser = ({ status, reviewer }: Task, isGone: IsGone) => (
+  status === 'in_review' && (!reviewer || reviewer === 'human' || isGone(reviewer)));
 /** A review nobody looked at for a week: all of them share one line, are not counted and do not hold their session. */
-export const isOldReview = (task: Task, now: number) => (
-  task.status === 'in_review' && task.reviewer === 'human' && now - task.statusSince > 7 * DAY);
+export const isOldReview = (task: Task, now: number, isGone: IsGone) => waitsForUser(task, isGone) && now - task.statusSince > 7 * DAY;
 
 const RANK: Record<string, number> = { in_progress: 0, todo: 1, in_review: 2 };
 /** Session → the open task it is shown with. Of several, the one it works on, then the newest. */
-export function heldTasks(tasks: Task[], now: number): Map<string, Task> {
+export function heldTasks(tasks: Task[], now: number, isGone: IsGone): Map<string, Task> {
   const held = new Map<string, Task>();
   for (const task of tasks) {
-    if (!task.assignee || task.folderId === undefined || !(task.status in RANK) || isOldReview(task, now)) continue;
+    if (!task.assignee || task.folderId === undefined || !(task.status in RANK) || isOldReview(task, now, isGone)) continue;
     const key = keyOf(task.assignee), other = held.get(key);
     if (!other || (RANK[task.status] - RANK[other.status] || other.statusSince - task.statusSince) < 0) held.set(key, task);
   }
@@ -50,30 +60,32 @@ export function heldTasks(tasks: Task[], now: number): Map<string, Task> {
 }
 
 /** One row per thing: a session that asks, wants permission or has finished unseen, and work that waits for approval. */
-export function waitingRows(sessions: Session[], tasks: Task[], username: string, now: number, held = heldTasks(tasks, now)): WaitingRow[] {
+export function waitingRows(sessions: Session[], tasks: Task[], username: string, now: number, isGone: IsGone, held = heldTasks(tasks, now, isGone)): WaitingRow[] {
   const together = new Set<Task>();
   const rows: WaitingRow[] = (needsYouSessions(sessions, username) as Session[]).map(session => {
     const task = held.get(keyOf(session));
     const folderId = (task ? task.folderId : session.folderId) ?? null;
     if (task?.status !== 'in_review') return { folderId, session, task: task?.status === 'in_progress' ? task : undefined };
-    // Finished and handed in is one thing to look at; a question asked meanwhile is another.
-    if (effectiveSessionPhase(session) !== 'done') return { folderId, session };
+    // Finished and handed in to the user is one thing to look at; a question asked meanwhile, or work for another session's eyes, is not.
+    if (effectiveSessionPhase(session) !== 'done' || !waitsForUser(task, isGone)) return { folderId, session };
     together.add(task);
     return { folderId, session, task };
   });
   for (const task of tasks) {
-    if (task.folderId !== undefined && task.status === 'in_review' && task.reviewer === 'human'
-      && !isOldReview(task, now) && !together.has(task)) rows.push({ folderId: task.folderId, task });
+    if (task.folderId !== undefined && waitsForUser(task, isGone)
+      && !isOldReview(task, now, isGone) && !together.has(task)) rows.push({ folderId: task.folderId, task });
   }
   return rows;
 }
 
-/** Folder id (null = 未归类) → how many things wait there. */
-export function waitingCounts(rows: WaitingRow[], folders: { id: string }[]): Map<string | null, number> {
+/** Folder id (null = 未归类) → how many things wait there. A place where there is only some task of the user has a 0. */
+export function waitingCounts(rows: WaitingRow[], folders: { id: string }[], tasks: Task[] = []): Map<string | null, number> {
   const known = new Set(folders.map(f => f.id)), counts = new Map<string | null, number>();
-  for (const { folderId } of rows) {
-    const place = known.has(folderId!) ? folderId : null;
-    counts.set(place, (counts.get(place) ?? 0) + 1);
-  }
+  const add = (folderId: string | null | undefined, count: number) => {
+    const place = known.has(folderId!) ? folderId! : null;
+    counts.set(place, (counts.get(place) ?? 0) + count);
+  };
+  for (const { folderId } of rows) add(folderId, 1);
+  for (const { folderId } of tasks) if (folderId !== undefined) add(folderId, 0);
   return counts;
 }

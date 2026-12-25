@@ -1,6 +1,6 @@
 import { useFeishuProjectSelection } from '../feishu';
 import SessionHarnessBadge from '../SessionHarnessBadge';
-import { FolderNumbers, UnfiledHeading } from '../FolderNumbers';
+import { FolderNumbers, UnfiledHeading, waitingIn } from '../FolderNumbers';
 import { UNFILED, UNFILED_FOLDER } from '../project/waiting';
 import { lazyPanel, loadMachineLoad, prefetchChunk } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
@@ -271,8 +271,8 @@ function MachineLoadRows({ loads, machines }) {
 
 export default function MobileSessionList({
   token, isAdmin, selfUsername,
-  // 项目页（src/project/page-source.ts）：relay 不支持时都没有，点文件夹名照旧折叠
-  page, waiting,
+  // 项目页（src/project/page-source.ts）：relay 不支持时都没有，点文件夹名照旧折叠。returnTo：列表一出来就打开的那一页
+  page, waiting, returnTo,
   machines, machineLoad,
   // 还没收到第一份开发机列表（首屏握手中）：显示「连接中」而不是空态
   loading = false,
@@ -303,11 +303,9 @@ export default function MobileSessionList({
   const [query, setQuery] = useState('');
   const searching = Boolean(query.trim());
   const [showLoad, setShowLoad] = useState(false);
-  const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection();
+  const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection(returnTo);
   const project = projectId === UNFILED ? page && UNFILED_FOLDER : folders && folders.find(f => f.id === projectId && f.panel);
-  const projectPage = useMemo(() => page && {
-    ...page, openFolder: setProjectId, openSession: ref => { setProjectId(null); page.openSession(ref); },
-  }, [page, setProjectId]);
+  const projectPage = useMemo(() => page && { ...page, openFolder: setProjectId }, [page, setProjectId]);
   const [launchFolder, setLaunchFolder] = useState(null);
   // 一个底部面板一次只开一个：{ kind, ... }
   const [sheet, setSheet] = useState(null);
@@ -492,7 +490,7 @@ export default function MobileSessionList({
       <FolderRow
         key={`f:${node.id}`}
         node={node.folder} total={node.total} {...node.counts} depth={depth} collapsed={collapsed}
-        waiting={waiting && (waiting.get(node.id) ?? 0)}
+        waiting={waitingIn(node, waiting, collapsed)}
         onToggle={toggle}
         onOpen={page && setProjectId}
         onLaunch={setLaunchFolder}
@@ -662,7 +660,7 @@ export default function MobileSessionList({
               </button>
             </div>}
             {/* 未归类会话也显示所有开发机，每行标出机器短名 */}
-            {(sessions.length > 0 || waiting?.get(null) > 0) && <div className="machine-section" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5,
+            {(sessions.length > 0 || waiting?.has(null)) && <div className="machine-section" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5,
               minHeight: page && 44, padding: '6px 12px', borderBottom: `1px solid ${T.border}`,
               color: T.textMuted, fontSize: 12, fontFamily: T.fontSans,
             }}><UnfiledHeading counts={countSessionPhases(sessions)} waiting={waiting && (waiting.get(null) ?? 0)} onOpen={() => setProjectId(UNFILED)} /></div>}

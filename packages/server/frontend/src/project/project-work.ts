@@ -4,8 +4,8 @@ import { isDescendant } from '../folder-tree';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { involves, isAwaitingReply } from '../session-messages';
 import {
-  DAY, heldTasks, isOldReview, keyOf, waitingCounts, waitingRows,
-  type Session, type SessionRef, type Task,
+  DAY, goneFrom, heldTasks, isOldReview, keyOf, waitingCounts, waitingRows, waitsForUser,
+  type Session, type SessionRef, type Task, type WaitingRow,
 } from './waiting';
 
 // Everything one project page shows, merged from what the relay has already sent: sessions, tasks, live messages,
@@ -25,14 +25,15 @@ export interface ProjectData {
 }
 
 /** What the person or session of a row is doing, most interesting first. */
-export const STATES = ['asking', 'working', 'waiting', 'gone', 'offline', 'reviewing', 'blocked', 'queued', 'split', 'stopped', 'idle'] as const;
+export const STATES = ['asking', 'working', 'waiting', 'gone', 'nobody', 'offline', 'reviewing', 'taken', 'blocked', 'queued', 'split', 'stopped', 'idle'] as const;
 export type State = typeof STATES[number];
+/** The newest message the relay still holds, or the last report on the task. */
+export type Last = { message: Message } | { said: string };
 export interface WorkRow {
   key: string; state: State; session?: Session; task?: Task; at: number;
   /** Days without any sign of life; 0 while it is fresh or working. */
   quietDays: number;
-  /** The newest live message, else the last report on the task. */
-  last?: { message: Message } | { said: string };
+  last?: Last;
   /** The session a `waiting` row waits for. */
   waitingFor?: SessionRef;
 }
@@ -57,25 +58,31 @@ function sessionState(session: Session, messages: Message[]): { state: State; wa
   return asked ? { state: 'waiting', waitingFor: asked.to } : { state: 'idle' };
 }
 
-function taskState(task: Task, session: Session | undefined, data: ProjectData, open: ReadonlySet<string>): { state: State; waitingFor?: SessionRef } {
-  if (wasReleased(task)) return { state: 'gone' };
-  if (task.status === 'in_review') return { state: 'reviewing' };
-  if (!task.assignee) return { state: 'split' };
-  if (!session) {
-    if (!data.online.has(task.assignee.machineId)) return { state: 'offline' };
+/** What is known of a task without looking at what its session does right now. */
+function taskState(task: Task, live: boolean, data: ProjectData, open: ReadonlySet<string>): State {
+  if (wasReleased(task)) return 'gone';
+  if (task.status === 'in_review') return 'reviewing';
+  if (!task.assignee) return task.progress.total ? 'split' : 'nobody';
+  if (!live) {
+    if (!data.online.has(task.assignee.machineId)) return 'offline';
     // Right after the machine connects its list is still empty; that does not mean the session is gone.
-    return { state: data.reported.has(task.assignee.machineId) ? 'gone' : 'stopped' };
+    return data.reported.has(task.assignee.machineId) ? 'gone' : 'stopped';
   }
-  if (task.status === 'todo') return { state: task.blockedBy.some(id => open.has(id)) ? 'blocked' : 'queued' };
-  const now = sessionState(session, data.messages);
-  return now.state === 'idle' ? { state: 'stopped' } : now;
+  if (task.status === 'in_progress') return 'taken';
+  return task.blockedBy.some(id => open.has(id)) ? 'blocked' : 'queued';
 }
 
-function lastSaid(messages: Message[], session: SessionRef | undefined, task?: Task): WorkRow['last'] {
-  const message = exchangeOf(messages, session, task).at(-1);
-  const report = task?.latestReport;
-  if (message && !(report && task.lastEvent.kind === 'report' && task.lastEvent.at > message.createdAt)) return { message };
-  return report ? { said: report } : undefined;
+/** The words a task was handed in with, else its last report, else its result. */
+export function reportOf({ lastEvent: { kind, code, text }, latestReport, result }: Task): string | undefined {
+  return (kind === 'review_requested' && !code && text) || latestReport || result || undefined;
+}
+
+function lastSaid(messages: Message[], session: SessionRef | undefined, task?: Task): Last | undefined {
+  const message = exchangeOf(messages, session, task).at(-1), report = task && reportOf(task);
+  // Whoever is to approve needs what was handed in; otherwise the newer of the two
+  const reported = task?.status === 'in_review' || (task?.lastEvent.kind === 'report' && task.lastEvent.at > (message?.createdAt ?? 0));
+  if (report && (reported || !message)) return { said: report };
+  return message && { message };
 }
 
 /** Messages from and to a row that the relay still holds, oldest first. Handing a task over is not a conversation. */
@@ -113,15 +120,16 @@ export function projectWork(folderId: string | null, data: ProjectData) {
   const known = new Set(folders.map(f => f.id));
   const place = (id: string | null | undefined) => known.has(id!) ? id! : null;
   const folder = folders.find(f => f.id === folderId);
-  const held = heldTasks(tasks, now);
-  const allWaiting = waitingRows(sessions, tasks, username, now, held);
+  const isGone = goneFrom(sessions, data.reported);
+  const held = heldTasks(tasks, now, isGone);
+  const allWaiting = waitingRows(sessions, tasks, username, now, isGone, held);
   const counts = waitingCounts(allWaiting, folders);
   const here = (id: string | null | undefined) => place(id) === folderId;
   const placeOf = (s: Session) => place((held.get(keyOf(s)) ?? s).folderId);
 
-  const waiting = allWaiting.filter(row => here(row.folderId));
+  const waiting = allWaiting.filter(row => here(row.folderId)).map((row): WaitingRow & { last?: Last } => ({ ...row, last: lastSaid(messages, row.session, row.task) }));
   const mine = tasks.filter(task => task.folderId !== undefined && here(task.folderId));
-  const oldReviews = mine.filter(task => isOldReview(task, now)).sort((a, b) => a.statusSince - b.statusSince);
+  const oldReviews = mine.filter(task => isOldReview(task, now, isGone)).sort((a, b) => a.statusSince - b.statusSince);
   const live = new Map(sessions.map(s => [keyOf(s), s]));
   const open = new Set(tasks.filter(t => t.status !== 'done').map(t => t.id));
 
@@ -130,17 +138,18 @@ export function projectWork(folderId: string | null, data: ProjectData) {
   const rows: WorkRow[] = [];
   for (const task of mine) {
     const working = task.status === 'in_progress' || (task.status === 'todo' && (task.assignee || wasReleased(task) || task.progress.total > 0))
-      || (task.status === 'in_review' && task.reviewer !== 'human');
+      || (task.status === 'in_review' && !waitsForUser(task, isGone));
     if (!working || shownTasks.has(task.id)) continue;
-    const session = task.assignee ? live.get(keyOf(task.assignee)) : undefined;
-    // Of several tasks of one session only the one it works on speaks for the session.
-    const holds = session && held.get(keyOf(session)) === task && !shownSessions.has(keyOf(session));
-    const state = holds || !session ? taskState(task, session, data, open) : { state: 'queued' as const };
-    const at = Math.max(task.lastEvent.at, holds ? activity(session) : 0);
+    const worker = task.assignee ? live.get(keyOf(task.assignee)) : undefined;
+    // What the session does right now is work on one task: the one in progress that it holds. The others only have their own state.
+    const session = worker && task.status === 'in_progress' && held.get(keyOf(worker)) === task && !shownSessions.has(keyOf(worker)) ? worker : undefined;
+    const doing = session && sessionState(session, messages);
+    const state = !doing ? { state: taskState(task, !!worker, data, open) } : doing.state === 'idle' ? { state: 'stopped' as const } : doing;
+    const at = Math.max(task.lastEvent.at, session ? activity(session) : 0);
     rows.push({
-      key: task.id, task, ...(holds ? { session } : {}), ...state, at,
+      key: task.id, task, ...(session && { session }), ...state, at,
       quietDays: state.state === 'working' || now - at < QUIET ? 0 : Math.floor((now - at) / DAY),
-      last: lastSaid(messages, holds ? session : undefined, task),
+      last: lastSaid(messages, session, task),
     });
   }
 
@@ -149,8 +158,9 @@ export function projectWork(folderId: string | null, data: ProjectData) {
     const key = keyOf(session), task = held.get(key);
     if (shownSessions.has(key) || placeOf(session) !== folderId) continue;
     const state = sessionState(session, messages);
-    // Its task has the row; only work beside a review that waits for the user gets a row of its own.
-    if (task && !(task.status === 'in_review' && task.reviewer === 'human' && state.state !== 'idle')) continue;
+    // Its task has a row. That row speaks for the session while the task is in progress; beside a task that is
+    // handed in or not begun, whatever else the session does gets a row of its own.
+    if (task && (task.status === 'in_progress' || state.state === 'idle')) continue;
     const at = activity(session);
     const row: WorkRow = { key, session, ...state, at, quietDays: 0, last: lastSaid(messages, session) };
     (state.state === 'idle' && now - at >= QUIET ? quiet : rows).push(row);

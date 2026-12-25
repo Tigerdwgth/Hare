@@ -9,7 +9,6 @@ import { useFeishu } from './feishu-client';
 import FeishuEmbed from './FeishuEmbed';
 import ExternalPage from './docs/ExternalPage';
 import { FolderDocumentHeader } from './docs/FolderDocumentHeader';
-import { useShow } from './docs/useSessionShow';
 import FolderLists from './project/FolderLists';
 import ProjectPage from './project/ProjectPage';
 import { usePanelItems } from './project/panel-items';
@@ -30,7 +29,7 @@ interface Props {
 const button: CSSProperties = { border: 'none', borderRadius: 'var(--hare-radius-sm)', padding: '4px 8px', background: 'var(--hare-hover)', color: 'inherit', cursor: 'pointer', font: 'inherit', flexShrink: 0 };
 function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, folder, token, mobile = false, visible = true, onClose, onLaunch, page }: Props) {
   const T = useTheme(), t = useT(), feishu = useFeishu(token, visible);
-  const items = usePanelItems(folder.id, token), shows = useShow()?.states;
+  const items = usePanelItems(folder.id, token);
   const [navigation, setNavigation] = useState<DocumentNavigation>(() => {
     const previous = panelHistories?.get(folder.id);
     if (previous) return previous;
@@ -40,7 +39,7 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
     return { visits: visit ? [visit] : [], index: 0 };
   });
   const visit = navigation.visits[navigation.index];
-  const opened = visit && shows && sessionDocumentRow(visit.documentId, shows);
+  const opened = visit && sessionDocumentRow(visit.documentId);
   const row = visit && (opened?.row ?? folder.panel.documents.find(item => item.id === visit.documentId));
   const selected = visit?.url && row ? { id: row.id, url: visit.url, name: '', kind: 'feishu' as const } : row;
   useEffect(() => { panelHistories?.set(folder.id, navigation); }, [panelHistories, folder.id, navigation]);

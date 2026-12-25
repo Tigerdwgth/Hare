@@ -17,6 +17,13 @@ export function WaitingCount({ count }: { count: number }) {
   }}>{count}</span>;
 }
 
+interface FolderNode { id: string; children: FolderNode[] }
+/** The number of a folder row. A folded one speaks for the sub-folders it hides. */
+export function waitingIn({ id, children }: FolderNode, waiting: Map<string | null, number> | undefined, folded: boolean): number | undefined {
+  if (!waiting) return undefined;
+  return (folded ? children : []).reduce((sum, child) => sum + waitingIn(child, waiting, true)!, waiting.get(id) ?? 0);
+}
+
 /** The end of a folder row: one light and the number of things that wait. A relay without project pages gets the old numbers. */
 export function FolderNumbers({ panel, counts, total, waiting }: ComponentProps<typeof FolderStatus> & { panel?: FolderPanelData; total: number; waiting?: number }) {
   const T = useTheme(), t = useT();

@@ -21,10 +21,11 @@ export function returningProject(): FeishuProject | null {
   const saved = sessionStorage.getItem(returnKey);
   return saved === null ? null : JSON.parse(saved);
 }
-export function useFeishuProjectSelection() {
+/** returnTo: the project to open with, when no document is being returned to. */
+export function useFeishuProjectSelection(returnTo?: string | null) {
   const [panelHistories] = useState(() => new Map<string, DocumentNavigation>());
   const [selection, setSelection] = useState<{ folderId: string; documentId?: string; url?: string } | null>(() =>
-    returningProject() ?? (history.state?.folderDocument ? { folderId: history.state.folderDocument.folderId } : null));
+    returningProject() ?? (history.state?.folderDocument ? { folderId: history.state.folderDocument.folderId } : returnTo ? { folderId: returnTo } : null));
   useEffect(() => {
     const url = new URL(location.href);
     if (!url.searchParams.has('feishu')) return;

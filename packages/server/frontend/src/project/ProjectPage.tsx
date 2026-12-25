@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FeishuError } from '../FeishuSync';
 import type { FolderPanelData } from '../FolderProjectPanel';
 import type { useFeishu } from '../feishu-client';
@@ -19,19 +19,36 @@ interface Props {
   token: string; mobile: boolean; visible: boolean; onClose?: () => void; onLaunch: (folderId: string) => void; openDocument: (id: string) => void;
 }
 
+/** The layer over the page. When it closes, the keyboard goes back to what opened it, or to the page if that is gone. */
+function useLayer() {
+  const [layer, setLayer] = useState<Layer | null>(null), root = useRef<HTMLDivElement>(null), opener = useRef<Element | null>(null);
+  const show = useCallback((next: Layer | null) => {
+    if (next) opener.current = document.activeElement;
+    setLayer(next);
+  }, []);
+  useLayoutEffect(() => {
+    // Somewhere else by now, for example in the terminal: leave it there
+    if (layer || !opener.current || document.activeElement !== document.body) return;
+    const back = opener.current instanceof HTMLElement && opener.current.isConnected && opener.current !== document.body ? opener.current : root.current!;
+    opener.current = null;
+    back.focus({ preventScroll: true });
+  }, [layer]);
+  return { layer, show, root };
+}
+
 /** One project on one page: what waits for the user, who does what, todos and documents (docs/project-page.md). */
 export default function ProjectPage({ folder, source, items, feishu, mobile, visible, onClose, onLaunch, openDocument }: Props) {
   const value = usePageValue(folder.id, source, mobile, visible), { p, work, folders } = value;
-  const [layer, setLayer] = useState<Layer | null>(null), [adding, setAdding] = useState(false);
+  const { layer, show, root } = useLayer(), [adding, setAdding] = useState(false);
   const { closing, close } = useCloseTasks(source.tasks, value);
-  const page = useMemo(() => ({ ...value, show: setLayer, close, closing }), [value, close, closing]);
+  const page = useMemo(() => ({ ...value, show, close, closing }), [value, show, close, closing]);
   const unfiled = folder.id === UNFILED;
   const parent = folders.find(f => f.id === folders.find(other => other.id === folder.id)?.parentId);
   const empty = ![work.waiting, work.oldReviews, work.work, work.todos, work.quiet, work.documents, work.sessionDocuments, work.children, work.done.tasks, work.done.todos].some(list => list.length);
   const connected = feishu.state?.connection === 'connected';
   return <Page.Provider value={page}>
-    <div className="project-page" data-mobile={mobile}>
-      <header className="pp-head">
+    <div className="project-page" ref={root} tabIndex={-1} data-mobile={mobile}>
+      <header className="pp-head" inert={!!layer}>
         {mobile && <button type="button" className="pp-more" aria-label={p('back')} title={p('back')} onClick={onClose}><Icon name="arrow-left" size={18} /></button>}
         <h2>
           {parent && <button type="button" onClick={() => source.openFolder(parent.id)}>{parent.name} ›</button>}
@@ -40,7 +57,7 @@ export default function ProjectPage({ folder, source, items, feishu, mobile, vis
         {!unfiled && <button type="button" className="pp-act" onClick={() => onLaunch(folder.id)}><Icon name="plus" size={14} />{p('newSession')}</button>}
         {!unfiled && connected && <MenuButton label={p('more')} items={[{ label: p('createFeishu'), icon: 'book', onClick: () => void items.send({}, true) }]} />}
       </header>
-      <div className="pp-scroll">
+      <div className="pp-scroll" inert={!!layer}>
         {!unfiled && !mobile && <AddField items={items} />}
         {items.error && <FeishuError error={items.error} />}
         {empty && <p className="pp-note pp-empty">{p(unfiled ? 'emptyUnfiled' : mobile ? 'emptyPhone' : 'empty')}</p>}
@@ -51,10 +68,10 @@ export default function ProjectPage({ folder, source, items, feishu, mobile, vis
         <ChildBlock />
         <FoldedBlocks items={items} />
       </div>
-      {!unfiled && mobile && <footer className="pp-foot">
+      {!unfiled && mobile && <footer className="pp-foot" inert={!!layer}>
         {adding ? <AddField items={items} autoFocus onDone={() => setAdding(false)} /> : <Act onClick={() => setAdding(true)}><Icon name="plus" size={18} />{p('add')}</Act>}
       </footer>}
-      <PageLayers layer={layer} onClose={() => setLayer(null)} />
+      <PageLayers layer={layer} onClose={() => show(null)} />
     </div>
   </Page.Provider>;
 }

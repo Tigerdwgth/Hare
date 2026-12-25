@@ -2,7 +2,9 @@
 // 48 个会话大多早就做完，13 条旧任务里 7 条在等人点头，接手的会话有的不在了，文件夹有嵌套，也有没归类的。
 import { describe, expect, test } from 'vitest';
 import { projectWork, rememberedNames, type Folder, type Message, type ProjectData } from '../src/project/project-work';
-import { DAY, keyOf, waitingCounts, waitingRows, type Session, type Task } from '../src/project/waiting';
+import { sessionDocumentId, sessionDocumentRow } from '../src/project/session-documents';
+import { waitingIn } from '../src/FolderNumbers';
+import { DAY, goneFrom, keyOf, waitingCounts, waitingRows, type Session, type Task } from '../src/project/waiting';
 
 const NOW = Date.UTC(2026, 11, 25, 12);
 const HOUR = 3_600_000;
@@ -87,7 +89,7 @@ describe('线上那种形状的数据', () => {
 
   test('文件夹行上的数字就是那一页「要你处理」的行数', () => {
     const input = liveShaped();
-    const counts = waitingCounts(waitingRows(input.sessions, input.tasks, 'alice', NOW), input.folders);
+    const counts = waitingCounts(waitingRows(input.sessions, input.tasks, 'alice', NOW, goneFrom(input.sessions, input.reported)), input.folders);
     for (const id of [null, ...input.folders.map(f => f.id)]) expect(counts.get(id) ?? 0).toBe(projectWork(id, input).waiting.length);
     expect(projectWork('empty', input)).toMatchObject({ waiting: [], work: [], todos: [], quiet: [], children: [] });
   });
@@ -142,9 +144,42 @@ describe('要你处理', () => {
 
   test('让别的会话审的、别人的任务、旧 relay 的任务都不算', () => {
     const foreign = task('in_review'); delete foreign.folderId;
-    const page = projectWork(null, data({ tasks: [foreign, task('in_review', { reviewer: ref('b'), assignee: ref('a') })] }));
+    const page = projectWork(null, data({ sessions: [session('b')], tasks: [foreign, task('in_review', { reviewer: ref('b'), assignee: ref('a') })] }));
     expect(page.waiting).toEqual([]);
-    expect(page.work).toMatchObject([{ state: 'reviewing' }]);
+    expect(page.work).toMatchObject([{ state: 'reviewing' }, { session: { sessionId: 'b' } }]);
+  });
+
+  test('会话审的活不等人：交活的会话停下来只说它停了；审的会话没了，或没有人审，才轮到人', () => {
+    const worker = session('a', { statusPhase: 'done', completionUnread: true });
+    const review = (reviewer: Task['reviewer'], extra: Partial<Task> = {}) => task('in_review', { folderId: 'film', assignee: ref('a'), reviewer, ...extra });
+    const byBoss = review(ref('boss')), page = film({ sessions: [worker, session('boss')], tasks: [byBoss] });
+    expect(page.waiting).toMatchObject([{ session: { sessionId: 'a' } }]);
+    expect(page.waiting[0].task).toBeUndefined();
+    expect(page.work).toMatchObject([{ key: byBoss.id, state: 'reviewing' }]);
+    for (const reviewer of [ref('boss'), null]) {
+      const mine = review(reviewer), alone = film({ sessions: [worker], tasks: [mine] });
+      expect(alone.waiting).toMatchObject([{ session: { sessionId: 'a' }, task: { id: mine.id } }]);
+      expect(alone.work).toEqual([]);
+      const old = review(reviewer, { assignee: null, statusSince: NOW - 9 * DAY }), later = film({ tasks: [old] });
+      expect([later.waiting, later.oldReviews]).toEqual([[], [old]]);
+    }
+    expect(film({ tasks: [review(ref('boss'))], reported: new Set() }).waiting).toEqual([]);   // 还不知道它在不在
+  });
+
+  test('等点头的那一行带着交上来的话：交活时写的、之后的汇报、结论，都没有才用消息', () => {
+    const said = (extra: Partial<Task>) => film({
+      tasks: [task('in_review', { folderId: 'film', assignee: ref('a'), ...extra })], messages: [message('b', 'a', { createdAt: NOW, taskId: `T-${taskNo}` })],
+    }).waiting[0].last;
+    const event = { at: NOW - HOUR, actor: 'alice@workbox/a' };
+    expect(said({ latestReport: '旧的', lastEvent: { ...event, kind: 'review_requested', text: '4 个版式都画完了' } })).toEqual({ said: '4 个版式都画完了' });
+    expect(said({ latestReport: '第 3 个最像', lastEvent: { ...event, kind: 'review_requested', text: 'reviewer：人', code: 'task_reviewer_human' } })).toEqual({ said: '第 3 个最像' });
+    expect(said({ result: '定稿在 out/' })).toEqual({ said: '定稿在 out/' });
+    expect(said({})).toMatchObject({ message: { from: ref('b') } });
+  });
+
+  test('在等人的会话也带着最近一条消息', () => {
+    const { waiting } = film({ sessions: [session('a', { folderId: 'film', statusPhase: 'permission' })], messages: [message('a', 'b')] });
+    expect(waiting[0].last).toMatchObject({ message: { to: ref('b') } });
   });
 
   test('从「需要你」里移走的会话不催人，但还在谁在做什么里；管理员看见的别人的会话也一样', () => {
@@ -167,6 +202,26 @@ describe('要你处理', () => {
 
 describe('谁在做什么', () => {
   const doing = (extra: Partial<Task> = {}) => task('in_progress', { folderId: 'film', assignee: ref('a'), ...extra });
+
+  test('手里的任务还没开始，或已经交出去：会话在干的别的事另有一行', () => {
+    const sessions = [session('a', { statusPhase: 'working' }), session('boss')];
+    for (const [held, state] of [[doing({ status: 'todo' }), 'queued'], [doing({ status: 'in_review', reviewer: ref('boss') }), 'reviewing']] as const) {
+      const { work } = film({ sessions, tasks: [held] });
+      expect(work.map(row => [row.state, row.session?.sessionId, row.task?.id])).toEqual([['working', 'a', undefined], [state, undefined, held.id]]);
+      expect(film({ sessions: [session('a'), session('boss')], tasks: [held] }).work.map(row => row.state)).toEqual([state]);   // 闲着就不另占一行
+    }
+  });
+
+  test('一个会话的几件事各说各的：在做的、也接了的、交上去的、没开始的', () => {
+    const boss = ref('boss'), tasks = [doing(), doing({ statusSince: NOW - 2 * HOUR }), doing({ status: 'in_review', reviewer: boss }), doing({ status: 'todo' })];
+    const { work } = film({ sessions: [session('a', { statusPhase: 'working' }), session('boss')], tasks });
+    expect(work.map(row => [row.key, row.state])).toEqual([[tasks[0].id, 'working'], [tasks[2].id, 'reviewing'], [tasks[1].id, 'taken'], [tasks[3].id, 'queued']]);
+  });
+
+  test('进行中却没有人接，也没有分成几份：没有人在做', () => {
+    expect(film({ tasks: [doing({ assignee: null })] }).work).toMatchObject([{ state: 'nobody' }]);
+    expect(film({ tasks: [doing({ assignee: null, progress: { done: 1, total: 2 } })] }).work).toMatchObject([{ state: 'split' }]);
+  });
 
   test('选定的项目比会话自己的文件夹优先', () => {
     const input = data({ folders: [folder('film'), folder('shop')], sessions: [session('a', { folderId: 'shop', statusPhase: 'working' })], tasks: [doing()] });
@@ -218,6 +273,28 @@ describe('谁在做什么', () => {
     const { work } = film({ sessions: [session('a'), session('b', { statusPhase: 'working' })], tasks: [first, next] });
     expect(work.find(row => row.key === next.id)!.state).toBe('blocked');
   });
+});
+
+test('有任务的地方才有数字，没有等着的就是 0：未归类靠它才点得开', () => {
+  const input = data({ folders: [folder('film'), folder('shop')], tasks: [task('todo'), task('done', { folderId: 'film' })] });
+  const rows = waitingRows(input.sessions, input.tasks, 'alice', NOW, () => false);
+  expect([...waitingCounts(rows, input.folders, input.tasks)]).toEqual([[null, 0], ['film', 0]]);
+  expect(waitingCounts(rows, input.folders).has(null)).toBe(false);
+});
+
+test('折起来的文件夹连同里面藏着的一起数，展开时只数自己的', () => {
+  const node = { id: 'film', children: [{ id: 'app', children: [{ id: 'ios', children: [] }] }] };
+  const waiting = new Map<string | null, number>([['film', 1], ['app', 2], ['ios', 3]]);
+  expect([waitingIn(node, waiting, false), waitingIn(node, waiting, true), waitingIn(node, undefined, true)]).toEqual([1, 6, undefined]);
+});
+
+test('会话的文档自己带着打开它要的一切，断线时也认得出', () => {
+  const from = ref('a'), at = 1, pinned = false;
+  expect(sessionDocumentRow(sessionDocumentId({ from, item: { target: '/w/a.md', title: '草稿', kind: 'md', at, pinned } })))
+    .toEqual({ from, row: { kind: 'local', id: expect.any(String), machineId: 'workbox', path: '/w/a.md', name: '草稿' } });
+  expect(sessionDocumentRow(sessionDocumentId({ from, item: { target: 'https://example.com', title: '大纲', kind: 'web', at, pinned } }))!.row)
+    .toMatchObject({ kind: 'web', url: 'https://example.com', name: '大纲' });
+  expect(sessionDocumentRow('4f1d')).toBeUndefined();
 });
 
 test('待办和做完的：文件夹里的和任务里的放在一起', () => {

@@ -5,7 +5,7 @@ import type { FeishuDocument, FolderDocument, Todo } from '../FolderProjectPanel
 import type { useFeishu } from '../feishu-client';
 import { Icon } from '../icons';
 import { TASK_TITLE_MAX } from '../tasks';
-import { Act, Block, Fold, MenuButton, type MenuItem } from './parts';
+import { Act, Block, Fold, MenuButton, RequestAct, type MenuItem } from './parts';
 import { usePage } from './page-context';
 import { EditText, type PanelItems } from './panel-items';
 import type { TodoRow } from './project-work';
@@ -35,32 +35,41 @@ function useOrder(collection: 'todos' | 'documents', order: { id: string }[], it
   };
 }
 
+/** given: the session has it, only the todo could not be deleted; removing: that is being tried again. */
+type Handover = 'giving' | 'unsure' | 'given' | 'removing';
+const HANDOVER = { giving: 'giving', unsure: 'giveUnsure', given: 'given', removing: 'given' } as const;
 /** Handing a todo over makes a task of it. The todo goes only when the relay has taken the task. */
 function useHandOver(items: PanelItems) {
   const { p, folderId, source: { tasks }, show } = usePage();
-  const [state, setState] = useState<Record<string, 'giving' | 'unsure' | undefined>>({});
-  const mark = (id: string, value?: 'giving' | 'unsure') => setState(prev => ({ ...prev, [id]: value }));
+  const [state, setState] = useState<Record<string, Handover | undefined>>({});
+  const mark = (id: string, value?: Handover) => setState(prev => ({ ...prev, [id]: value }));
+  const remove = (todo: Todo, during: Handover = 'removing') => {
+    mark(todo.id, during);
+    void items.post({ collection: 'todos', action: 'delete', id: todo.id }).then(ok => mark(todo.id, ok ? undefined : 'given'));
+  };
   const give = (todo: Todo) => show({ kind: 'pick-session', title: p('giveTitle', { title: todo.text }), onPick: assign => {
     const title = todo.text.slice(0, TASK_TITLE_MAX);
     const sent = tasks.create({ title, ...(title === todo.text ? {} : { body: todo.text }), folderId, assign }, {
-      onDone: () => { void items.post({ collection: 'todos', action: 'delete', id: todo.id }).then(() => mark(todo.id)); },
+      onDone: () => remove(todo, 'giving'),
       onFail: error => mark(todo.id, error.code === 'unconfirmed' ? 'unsure' : undefined),
     });
     if (sent) mark(todo.id, 'giving');
   } });
-  return { state, give };
+  return { state, give, remove };
 }
 
-function TodoList({ rows, all, items }: { rows: TodoRow[]; all: Todo[]; items: PanelItems }) {
-  const { p } = usePage(), { state, give } = useHandOver(items), order = useOrder('todos', all, items);
+function TodoList({ rows, all, items, handover: { state, give, remove } }: { rows: TodoRow[]; all: Todo[]; items: PanelItems; handover: ReturnType<typeof useHandOver> }) {
+  const { p } = usePage(), order = useOrder('todos', all, items);
   const own = rows.flatMap(row => row.todo ? [row.todo] : []);
   return <>{rows.map(row => row.task ? <TodoTask key={row.task.id} task={row.task} /> : <article key={row.todo.id} className="pp-item" {...order.drag(row.todo.id)}>
     <Check todo={row.todo} items={items} />
     <div className="pp-row-main">
       <TodoText todo={row.todo} items={items} />
-      {state[row.todo.id] && <p className="pp-note" role="status">{p(state[row.todo.id] === 'giving' ? 'giving' : 'giveUnsure')}</p>}
+      {state[row.todo.id] && <p className="pp-note" role="status">{p(HANDOVER[state[row.todo.id]!])}</p>}
     </div>
-    <Act disabled={state[row.todo.id] === 'giving'} onClick={() => give(row.todo)}>{p('give')}</Act>
+    {state[row.todo.id] === 'given' || state[row.todo.id] === 'removing'
+      ? <Act disabled={state[row.todo.id] === 'removing'} onClick={() => remove(row.todo)}>{p('remove')}</Act>
+      : <Act disabled={state[row.todo.id] === 'giving'} onClick={() => give(row.todo)}>{p('give')}</Act>}
     <MenuButton label={p('rowMenu', { title: row.todo.text })} items={order.menu(row.todo.id, own[own.indexOf(row.todo) - 1]?.id, own[own.indexOf(row.todo) + 1]?.id)} />
   </article>)}</>;
 }
@@ -77,11 +86,12 @@ function TodoText({ todo, items }: { todo: Todo; items: PanelItems }) {
 function TodoTask({ task }: { task: Task }) {
   const { p, show, source: { tasks } } = usePage(), { give, menu } = useTaskActions();
   const blocked = tasks.list.some(other => task.blockedBy.includes(other.id) && other.status !== 'done');
+  const note = blocked ? 'blocked' : task.auto ? 'autoWaiting' : task.lastEvent.kind === 'dispatch_failed' && 'giveFailed';
   return <article className="pp-item">
     <span className="project-todo-check"><Icon name="circle" size={16} /></span>
     <div className="pp-row-main">
       <button type="button" className="pp-title" title={task.id} onClick={() => show({ kind: 'detail', taskId: task.id })}>{task.title}</button>
-      {(blocked || task.auto) && <p className="pp-note">{p(blocked ? 'blocked' : 'autoWaiting')}</p>}
+      {note && <p className="pp-note">{p(note)}</p>}
     </div>
     <Act onClick={() => give(task)}>{p('give')}</Act>
     <MenuButton label={p('rowMenu', { title: task.title })} items={menu(task)} />
@@ -89,9 +99,10 @@ function TodoTask({ task }: { task: Task }) {
 }
 
 export function TodoBlock({ items, all }: { items: PanelItems; all: Todo[] }) {
-  const { p, mobile, work: { todos } } = usePage();
+  // Kept here: on the phone the list itself comes and goes as it is folded
+  const { p, mobile, work: { todos } } = usePage(), handover = useHandOver(items);
   if (!todos.length) return null;
-  const list = <TodoList rows={todos} all={all} items={items} />;
+  const list = <TodoList rows={todos} all={all} items={items} handover={handover} />;
   return mobile ? <Fold label={`${p('todos')} ${todos.length}`}>{list}</Fold> : <Block title={p('todos')} count={todos.length}>{list}</Block>;
 }
 
@@ -178,7 +189,7 @@ export function FoldedBlocks({ items }: { items: PanelItems }) {
           <button type="button" className="pp-title" title={task.id} onClick={() => show({ kind: 'detail', taskId: task.id })}>{task.title}</button>
           <p className="pp-who"><span>{p(task.status === 'done' ? 'finished' : 'canceled')}</span></p>
         </div>
-        <Act onClick={() => tasks.update(task, { status: 'todo' })}>{p('restore')}</Act>
+        <RequestAct request={callbacks => tasks.update(task, { status: 'todo' }, callbacks)}>{p('restore')}</RequestAct>
       </article>)}
       {done.todos.map(todo => <article key={todo.id} className="pp-item">
         <Check todo={todo} items={items} />

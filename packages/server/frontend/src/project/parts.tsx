@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import ContextMenu from '../ContextMenu';
 import { useBackLayer } from '../back-stack';
 import { Icon, type IconName } from '../icons';
@@ -7,7 +7,7 @@ import { sessionLightStyle } from '../session-light';
 import { useTheme } from '../theme';
 import { useEscape } from '../useDialogFocus';
 import type { AgentPhase } from '../pixel-office/types';
-import { usePage } from './page-context';
+import { usePage, type TaskCallbacks } from './page-context';
 
 // The few shapes every block of the page is made of (project-page.css).
 
@@ -40,19 +40,27 @@ export function Act({ children, onClick, main, disabled }: { children: ReactNode
   return <button type="button" className="pp-act" data-main={main} disabled={disabled} onClick={onClick}>{children}</button>;
 }
 
+/** A button that asks the relay for something. It rests until the answer is there, so pressing it twice asks once. */
+export function RequestAct({ children, main, request }: { children: ReactNode; main?: boolean; request: (callbacks: TaskCallbacks) => unknown }) {
+  const [sent, setSent] = useState(false), settled = () => setSent(false);
+  return <Act main={main} disabled={sent} onClick={() => { if (request({ onDone: settled, onFail: settled })) setSent(true); }}>{children}</Act>;
+}
+
 export interface MenuItem { label: string; icon: IconName; onClick: () => void; danger?: boolean }
 export function MenuButton({ label, items }: { label: string; items: MenuItem[] }) {
-  const { mobile } = usePage();
+  const { mobile } = usePage(), button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const close = () => setAt(null);
+  // What an entry opens gives the focus back to this button when it closes; the entry itself is gone by then
+  const entries = items.map(item => ({ ...item, onClick: () => { button.current!.focus({ preventScroll: true }); item.onClick(); } }));
   return <>
-    <button type="button" className="pp-more" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={!!at} onClick={event => {
+    <button ref={button} type="button" className="pp-more" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={!!at} onClick={event => {
       const box = event.currentTarget.getBoundingClientRect();
       setAt({ x: box.left, y: box.bottom + 2 });
     }}><Icon name="more" size={16} /></button>
     {at && (mobile
-      ? <MobileActionSheet title={label} onClose={close} items={items.map(item => ({ ...item, key: item.label, onSelect: () => { close(); item.onClick(); } }))} />
-      : <ContextMenu {...at} items={items} onClose={close} />)}
+      ? <MobileActionSheet title={label} onClose={close} items={entries.map(item => ({ ...item, key: item.label, onSelect: () => { close(); item.onClick(); } }))} />
+      : <ContextMenu {...at} items={entries} onClose={close} />)}
   </>;
 }
 
@@ -61,11 +69,17 @@ export function PageLayer({ title, onClose, children }: { title: string; onClose
   const { p, visible } = usePage();
   useBackLayer(visible, onClose);
   useEscape(visible ? onClose : undefined);
-  return <div className="pp-layer" role="dialog" aria-label={title}>
+  return <LayerBox role="dialog" aria-label={title}>
     <header>
       <button type="button" className="pp-more" aria-label={p('back')} title={p('back')} onClick={onClose}><Icon name="arrow-left" size={16} /></button>
       <strong>{title}</strong>
     </header>
     {children}
-  </div>;
+  </LayerBox>;
+}
+/** Takes the keyboard when it opens, unless a field in it already has; what it covers is inert meanwhile (ProjectPage.tsx). */
+export function LayerBox({ children, ...props }: ComponentProps<'div'>) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (!box.current!.contains(document.activeElement)) box.current!.focus({ preventScroll: true }); }, []);
+  return <div ref={box} className="pp-layer" tabIndex={-1} {...props}>{children}</div>;
 }
