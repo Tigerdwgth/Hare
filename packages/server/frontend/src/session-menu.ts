@@ -1,7 +1,8 @@
 import { t } from './i18n';
 import type { IconName } from './icons';
 import { isPinned } from './session-pins';
-import { conversationMenuItems } from './session-conversation';
+import { conversationMenuItems, copyItem } from './session-conversation';
+import { sessionAddress } from './session-list-utils';
 
 interface MenuSession {
   machineId: string;
@@ -9,6 +10,9 @@ interface MenuSession {
   canShare?: boolean;
   hideFromNeedsYou?: boolean;
   folderPinned?: boolean;
+  /** 会话里 agent 的标题；title 只在正显示着它时才有（docs/session-folders.md 的「会话标题」） */
+  title?: string;
+  agentTitle?: string;
 }
 type OnSession = (machineId: string, sessionId: string) => void;
 type OnSwitch = (machineId: string, sessionId: string, on: boolean) => void;
@@ -20,6 +24,8 @@ export interface SessionMenuActions<S extends MenuSession> {
   onNeedsYouHidden: OnSwitch;
   onPinInFolder: OnSwitch;
   onRename: () => void;
+  /** 显示会话里的名字（agent），还是不用它（hare） */
+  onTitleSource: (machineId: string, sessionId: string, source: 'hare' | 'agent') => void;
   onShare: (session: S) => void;
   /** 改会话主人：只有管理员给 */
   onTransfer?: (session: S) => void;
@@ -37,6 +43,16 @@ export interface SessionMenuItem {
   /** 开关项：开着时行尾一个勾 */
   checked?: boolean;
   onClick: () => void;
+}
+
+/** 标题最长 80 字，菜单里只写开头，免得撑出屏幕 */
+const MENU_TITLE_CHARS = 24;
+function titleItem({ title, agentTitle }: MenuSession, choose: (source: 'hare' | 'agent') => void): SessionMenuItem[] {
+  if (title) return [{ key: 'title-source', label: t('sessions.menuIgnoreAgentTitle'), icon: 'eraser', onClick: () => choose('hare') }];
+  if (!agentTitle) return [];
+  const chars = [...agentTitle];
+  const short = chars.length > MENU_TITLE_CHARS ? `${chars.slice(0, MENU_TITLE_CHARS).join('')}…` : agentTitle;
+  return [{ key: 'title-source', label: t('sessions.menuUseAgentTitle', { title: short }), icon: 'swap', onClick: () => choose('agent') }];
 }
 
 /**
@@ -67,6 +83,8 @@ export function sessionActions<S extends MenuSession>(session: S, on: SessionMen
   }
   if (session.canShare) items.push({ key: 'share', label: t('sessions.menuShare'), icon: 'share', onClick: () => on.onShare(session) });
   if (on.onTransfer) items.push({ key: 'transfer', label: t('sessions.menuTransfer'), icon: 'user', onClick: () => on.onTransfer!(session) });
-  items.push({ key: 'rename', label: t('sessions.menuRename'), icon: 'pencil', onClick: on.onRename });
-  return [...items, ...conversationMenuItems(session).map(item => ({ ...item, key: 'copy-conversation-id' }))];
+  items.push({ key: 'rename', label: t('sessions.menuRename'), icon: 'pencil', onClick: on.onRename },
+    ...titleItem(session, source => on.onTitleSource(machineId, sessionId, source)));
+  return [...items, ...conversationMenuItems(session).map(item => ({ ...item, key: 'copy-conversation-id' })),
+    { ...copyItem(t('sessions.copyAddress'), sessionAddress(session), t('sessions.copyAddressPrompt')), key: 'copy-address' }];
 }

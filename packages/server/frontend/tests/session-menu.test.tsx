@@ -20,7 +20,7 @@ const MobileSessionList = MobileSessionListJs as unknown as ComponentType<Record
 
 const SESSION = { machineId: 'workbox', sessionId: 'api', cwd: '/w/api', folderId: 'work', canShare: true, agent: 'claude', conversationId: 'c-1' };
 const FOLDERS = [{ id: 'work', name: 'Work', parentId: null }];
-const SHARED = ['置顶', '不上浮到「需要你」', '在文件夹内置顶', '查看消息', '派任务给它…', '接活', '共享会话…', '转交给…', '重命名', '复制对话 ID（c-1）'];
+const SHARED = ['置顶', '不上浮到「需要你」', '在文件夹内置顶', '查看消息', '派任务给它…', '接活', '共享会话…', '转交给…', '重命名', '复制对话 ID（c-1）', '复制地址'];
 
 let host: HTMLDivElement;
 let root: Root;
@@ -28,7 +28,7 @@ let calls: unknown[][];
 const call = (name: string) => (...args: unknown[]) => { calls.push([name, ...args]); };
 const common = () => ({
   isAdmin: true, selfUsername: 'alice', machines: [{ machineId: 'workbox' }],
-  onPinSession: call('pin'), onNeedsYouHidden: call('needs-you'), onPinInFolder: call('pin-in-folder'), onViewMessages: call('messages'),
+  onPinSession: call('pin'), onTitleSource: call('title-source'), onRenameSession: call('rename'), onNeedsYouHidden: call('needs-you'), onPinInFolder: call('pin-in-folder'), onViewMessages: call('messages'),
 });
 const tasks = () => ({ onAssignTask: call('assign'), onToggleWorker: call('worker') });
 
@@ -49,8 +49,8 @@ function mount(node: ReactNode) {
 }
 const click = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
-function desktop() {
-  mount(<SessionTabs {...common()} activeSessions={[SESSION]} projectFolders={FOLDERS} openTerminals={[]} active={null}
+function desktop(session: object = SESSION) {
+  mount(<SessionTabs {...common()} activeSessions={[session]} projectFolders={FOLDERS} openTerminals={[]} active={null}
     taskActions={{ ...tasks(), isTaskWorker: () => true }}
     migrationActions={{ migrationFor: () => null, onMigrate: call('migrate') }} />);
   return () => {
@@ -59,8 +59,8 @@ function desktop() {
   };
 }
 
-function phone() {
-  mount(<MobileSessionList {...common()} sessions={[]} folderSessions={[SESSION]} folders={FOLDERS}
+function phone(session: object = SESSION) {
+  mount(<MobileSessionList {...common()} sessions={[]} folderSessions={[session]} folders={FOLDERS}
     openSessionKeys={new Set([sessionKey('workbox', 'api')])} taskActions={{ ...tasks(), isWorker: () => true }} />);
   return () => {
     click($(host, '.mobile-session-row button[aria-label="会话操作"]'));
@@ -84,4 +84,51 @@ test.each([['desktop', desktop], ['phone', phone]] as const)('%s: shared entries
     click(must(menu()[i], `entry ${i + 1}`));
     expect(calls).toEqual([wanted]);
   });
+});
+
+test.each([['desktop', desktop], ['phone', phone]] as const)('%s: one entry takes or drops the name from the session, after 重命名', (_name, open) => {
+  const long = '把登录页的报错信息改成用户能看懂的话并补上测试再发布到两台机器上';
+  for (const [fields, label, source] of [
+    [{ title: 'Fix login', agentTitle: 'Fix login' }, '不用会话里的名字', 'hare'],
+    [{ agentTitle: 'Fix login' }, '改用会话里的名字：『Fix login』', 'agent'],
+    [{ agentTitle: long }, `改用会话里的名字：『${long.slice(0, 24)}…』`, 'agent'],
+  ] as const) {
+    const menu = open({ ...SESSION, ...fields });
+    const rows = menu();
+    const at = SHARED.indexOf('重命名') + 1;
+    expect(rows[at].textContent).toBe(label);
+    calls = [];
+    click(rows[at]);
+    expect(calls).toEqual([['title-source', 'workbox', 'api', source]]);
+  }
+  expect(open()().some(row => row.textContent?.includes('会话里的名字'))).toBe(false);
+});
+
+test('desktop: the row shows the title, its tooltip the address; the rename box starts with the title and sends only a change', () => {
+  const menu = desktop({ ...SESSION, title: 'Fix login', agentTitle: 'Fix login' });
+  const name = $(host, '.sess-name');
+  expect([name.textContent, name.title]).toEqual(['Fix login', 'Fix login\nworkbox/api']);
+  const rename = (value?: string) => {
+    click(must(menu().find(row => row.textContent === '重命名'), 'rename'));
+    const input = $(host, '.sess-item input') as HTMLInputElement;
+    expect(input.value).toBe('Fix login');
+    if (value) input.value = value;
+    act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  };
+  calls = [];
+  rename();
+  expect(calls).toEqual([]);
+  rename('api');
+  expect(calls).toEqual([['rename', 'workbox', 'api', 'api']]);
+});
+
+test('phone: confirming the rename sheet without a change sends nothing and closes it', () => {
+  const menu = phone({ ...SESSION, title: 'Fix login', agentTitle: 'Fix login' });
+  expect($(host, '.mobile-session-row .sess-name').textContent).toBe('Fix login');
+  click(must(menu().find(row => row.textContent?.startsWith('重命名')), 'rename'));
+  expect(($(host, '.hare-sheet-up input') as HTMLInputElement).value).toBe('Fix login');
+  calls = [];
+  click(must($$(host, '.hare-sheet-up button').find(b => b.textContent === '确定'), 'confirm'));
+  expect(calls).toEqual([]);
+  expect(host.querySelector('.hare-sheet-up')).toBeNull();
 });

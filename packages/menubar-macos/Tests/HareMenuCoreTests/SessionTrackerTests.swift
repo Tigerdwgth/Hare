@@ -154,6 +154,51 @@ final class SessionTrackerTests: XCTestCase {
     XCTAssertEqual(tracker.light, .permission)
   }
 
+  /// 菜单与岛各按自己显示的名字判断重名：标题相同、会话名不同，或反过来
+  func testMenuShowsTitlesAndTheIslandNever() {
+    list("workbox", [ActiveSession(sessionId: "new-claude-11112222aaaa", cwd: "/w/api", title: "Fix login"),
+                     ActiveSession(sessionId: "new-claude-33334444bbbb", cwd: "/w/api", title: "Add tests"),
+                     ActiveSession(sessionId: "web", cwd: "/w/web", title: "Fix login"),
+                     ActiveSession(sessionId: "docs", cwd: "/w/docs")])
+    let rows = Dictionary(uniqueKeysWithValues: tracker.sessions.map { ($0.sessionId, $0) })
+    XCTAssertEqual(rows.mapValues(\.menuName), [
+      "new-claude-11112222aaaa": "Fix login · workbox/aaaa", "new-claude-33334444bbbb": "Add tests",
+      "web": "Fix login · workbox/web", "docs": "docs"])
+    XCTAssertEqual(rows.mapValues(\.islandName), [
+      "new-claude-11112222aaaa": "api · aaaa", "new-claude-33334444bbbb": "api · bbbb",
+      "web": "web", "docs": "docs"])
+  }
+
+  /// 名字开头一样、时间戳差几秒的，在菜单里也分得清
+  func testEqualTitlesStayApart() {
+    func names(_ ids: [String], title: String?) -> Set<String> {
+      list("workbox", ids.map { ActiveSession(sessionId: $0, cwd: "/w/shop", title: title) })
+      return Set(tracker.sessions.map(\.menuName))
+    }
+    XCTAssertEqual(names(["payments-api", "payments-web"], title: "Fix login"),
+                   ["Fix login · workbox/payments-api", "Fix login · workbox/payments-web"])
+    for title in ["Fix login", nil] {
+      XCTAssertEqual(names(["new-claude-1766490001234", "new-claude-1766490005678"], title: title),
+                     ["\(title ?? "shop") · workbox/1234", "\(title ?? "shop") · workbox/5678"])
+    }
+  }
+
+  func testLongTitlesAreCutInTheMenuAndStayApart() {
+    let start = String(repeating: "长", count: 60)
+    list("workbox", [ActiveSession(sessionId: "api", title: start + "a"), ActiveSession(sessionId: "web", title: start + "b"),
+                     ActiveSession(sessionId: "docs", title: String(repeating: "x", count: 40))])
+    let rows = Dictionary(uniqueKeysWithValues: tracker.sessions.map { ($0.sessionId, $0) })
+    let shown = String(repeating: "长", count: 39) + "…"
+    XCTAssertEqual(rows.mapValues(\.menuName), [
+      "api": "\(shown) · workbox/api", "web": "\(shown) · workbox/web", "docs": String(repeating: "x", count: 40)])
+    XCTAssertEqual(rows["api"]?.tooltip, "\(start)a\nworkbox/api")
+  }
+
+  func testUnfiledMenuSortsByTheTitleItShows() {
+    list("workbox", [ActiveSession(sessionId: "a", title: "zebra", mtime: 5), ActiveSession(sessionId: "m", mtime: 5)])
+    XCTAssertEqual(tracker.menuEntries.compactMap { if case .session(let s) = $0 { s.menuName } else { nil } }, ["m", "zebra"])
+  }
+
   func testNewAccountGetsCleanRosterAndRole() {
     XCTAssertTrue(tracker.isAdmin)
     list("workbox", [row("one", .question)])

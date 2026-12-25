@@ -45,4 +45,6 @@ test('重名的标签标出机器短名，同一台机器上的再加会话名�
   expect(tabHints([tab('main', 'main'), tab('main', 'main', 'laptop-a'), tab('web', 'web')])).toEqual(['workbox', 'laptop-a', '']);
   expect(tabHints([tab('demo', 'new-claude-1766490001234'), tab('demo', 'new-codex-1766490005678'), tab('demo', 'demo', 'laptop-a')]))
     .toEqual(['workbox 1234', 'workbox 5678', 'laptop-a']);
+  // 显示着 agent 标题、名字是人起的：末尾可能一样，写整个
+  expect(tabHints([tab('Plan', 'api-server'), tab('Plan', 'web-server')])).toEqual(['workbox api-server', 'workbox web-server']);
 });

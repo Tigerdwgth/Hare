@@ -52,6 +52,22 @@ final class RelayMessagesTests: XCTestCase {
     XCTAssertEqual(sessions[2].sharedBy, "robin")
   }
 
+  func testActiveSessionTitleAndWorkerFlagAreOptional() {
+    let text = #"""
+    {"type":"active_sessions","machineId":"workbox","sessions":[
+      {"sessionId":"new-claude-1","cwd":"/w","statusPhase":"idle","statusAt":0,"completionUnread":false,
+       "title":"Fix login","titleSource":"auto","agentTitle":"Fix login"},
+      {"sessionId":"cc-parser","cwd":"/w","statusPhase":"idle","statusAt":0,"completionUnread":false,"autoSpawned":true},
+      {"sessionId":"api","cwd":"/w","statusPhase":"idle","statusAt":0,"completionUnread":false,"agentTitle":"Fix login"}
+    ]}
+    """#
+    XCTAssertEqual(RelayMessage.decode(text), .activeSessions(machineId: "workbox", sessions: [
+      ActiveSession(sessionId: "new-claude-1", cwd: "/w", title: "Fix login"),
+      ActiveSession(sessionId: "cc-parser", cwd: "/w", autoSpawned: true),
+      ActiveSession(sessionId: "api", cwd: "/w"),
+    ]))
+  }
+
   func testRawHookDoesNotOverrideRelayProjection() {
     XCTAssertNil(RelayMessage.decode(#"{"type":"hook_event","machineId":"workbox","sessionId":"one","hookEvent":"Stop"}"#))
   }

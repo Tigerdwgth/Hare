@@ -101,6 +101,8 @@ const BROWSER_POLICY = {
   list_agent_skills: { session: m => m.sessionId, composerReply: 'agent_skills' },
   list_composer_targets: { session: m => m.sessionId, composerReply: 'composer_targets' },
   rename_session:  { session: m => m.sessionId },
+  // 显示会话里的名字（agent 的标题）还是 Hare 里的名字：与改名同一条规则
+  set_title_source: { session: m => m.sessionId, composerReply: 'title_source_error' },
   // 项目文件夹（session-folders.mts）：树与「会话 → 文件夹」的归属都记在 relay 上、按用户隔离，
   // 这五条由 relay 自己处理，不再转给开发机。归类要同时满足：看得见这个会话 + 目标是自己的文件夹
   move_session:    { session: m => m.sessionId, folders: m => [m.folderId] },
@@ -1606,6 +1608,7 @@ class RelayServer {
         for (const username of projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId)) this._pushSessions(username);
       });
       this._agents.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
+      this._safely('文档批注 renameSession', () => this.localDocs.renameSession(machineId, msg.oldSessionId, msg.newSessionId));
       this._tasks.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       this._finishRename(machineId, msg.oldSessionId, { type: 'session_action_succeeded', action: 'rename_session' });
       // 也要下发给浏览器：sessionId 就是 zmx 名，改完之后开着的那个标签还指着旧名，
@@ -1870,6 +1873,7 @@ class RelayServer {
     }
     if (msg.type === 'pin_folder' && (typeof msg.folderId !== 'string' || !msg.folderId || typeof msg.pinned !== 'boolean')) return;
     if (msg.type === 'pin_in_folder' && typeof msg.pinned !== 'boolean') return;
+    if (msg.type === 'set_title_source' && msg.source !== 'hare' && msg.source !== 'agent') return;
     if (msg.type === 'read_session_completion' && (typeof msg.completionId !== 'string' || !msg.completionId)) return;
     if (msg.type === 'open_terminal' && msg.create !== undefined && typeof msg.create !== 'boolean') return;
     if (msg.type === 'open_terminal' && msg.direct !== undefined && typeof msg.direct !== 'string') return;
@@ -2062,8 +2066,12 @@ class RelayServer {
         });
       } else if (name === msg.sessionId && this.machines.has(msg.machineId)) {
         // The daemon does not emit a rename result when the public name stays the same.
-        if (this._machineHasSession(msg.machineId, msg.sessionId)) this._sendTo(browser, { type: 'session_action_succeeded', action: 'rename_session' });
-        else this._sendTo(browser, { type: 'rename_error', machineId: msg.machineId, sessionId: msg.sessionId,
+        if (this._machineHasSession(msg.machineId, msg.sessionId)) {
+          // The row may show the agent's title: typing the id then means "show this name", which only the daemon can record.
+          // An older daemon would really rename the zmx session behind a cc- id.
+          if (this.machines.get(msg.machineId).capabilities.includes('titles/1')) this._toMachine(msg.machineId, msg);
+          this._sendTo(browser, { type: 'session_action_succeeded', action: 'rename_session' });
+        } else this._sendTo(browser, { type: 'rename_error', machineId: msg.machineId, sessionId: msg.sessionId,
           code: 'rename_session_not_found', params: { sessionId: msg.sessionId } });
       } else if (this._toMachine(msg.machineId, msg)) {
         // The daemon synchronously handles each rename and replies in wire order.
@@ -2077,6 +2085,19 @@ class RelayServer {
           code: 'machine_offline', params: { machineId: msg.machineId },
         });
       }
+    } else if (msg.type === 'set_title_source') {
+      this._setTitleSource(browser, msg);
+    }
+  }
+
+  /** 选择由开发机记在对话绑定旁边（lib/agent-titles.mts）。成功时这一行的 title 会变，不另发回执；这里只回失败。 */
+  _setTitleSource(browser, { machineId, sessionId, source, requestId }) {
+    const reply = { type: 'title_source_error', machineId, sessionId, requestId };
+    const machine = this.machines.get(machineId);
+    if (machine && !machine.capabilities.includes('titles/1')) {
+      this._sendTo(browser, { ...reply, code: 'title_source_unsupported' });
+    } else if (!this._toMachine(machineId, { type: 'set_title_source', sessionId, source, requestId })) {
+      this._sendTo(browser, { ...reply, code: 'machine_offline', params: { machineId } });
     }
   }
 

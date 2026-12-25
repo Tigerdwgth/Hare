@@ -126,3 +126,8 @@ test('改名只换那台机器上的那一行，其余原样', () => {
   expect(next).toEqual([{ machineId: 'workbox', sessionId: 'new', cwd: '/a' }, { machineId: 'laptop-a', sessionId: 'old' }, { machineId: 'workbox', sessionId: 'x' }]);
   expect(next[1]).toBe(list[1]);
 });
+
+test('改名后那一行不再带着原来的标题：人刚起的名字优先，不等开发机的下一份列表', () => {
+  const row = { machineId: 'workbox', sessionId: 'new-claude-1', cwd: '/a', title: 'Fix login', titleSource: 'auto', agentTitle: 'Fix login' };
+  expect(renameListedSession([row], 'workbox', 'new-claude-1', 'api')).toEqual([{ machineId: 'workbox', sessionId: 'api', cwd: '/a', agentTitle: 'Fix login' }]);
+});

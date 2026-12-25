@@ -142,7 +142,7 @@ test('新建：命令 / 目录 / 环境变量都到位，会话里有 ZMX_SESSIO
     assert.ok(entry.pid > 1);
     const listed = zmx.listSessions().find((s) => s.tmuxName === 'cc-newbie') as ListedSession;
     assert.deepEqual({ ...listed, activityMs: 0, createdMs: 0 }, {
-      tmuxName: 'cc-newbie', sessionIdPrefix: 'newbie', zmxName: 'cc-newbie', cwd, startCommand: 'claude', activityMs: 0, createdMs: 0, backend: 'zmx',
+      tmuxName: 'cc-newbie', sessionIdPrefix: 'newbie', zmxName: 'cc-newbie', pid: entry.pid, cwd, startCommand: 'claude', activityMs: 0, createdMs: 0, backend: 'zmx',
     });
     assert.ok(Math.abs(listed.createdMs - Date.now()) < 60000, '创建时间是刚才');
     const pane = zmx.listPanes('cc-newbie')[0] as zmx.ZmxPane;

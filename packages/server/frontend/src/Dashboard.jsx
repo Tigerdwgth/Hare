@@ -65,7 +65,7 @@ import RebalanceSuggestions from './RebalanceSuggestions';
 import { createMachineLoadStore } from './machine-load-store';
 import { AccountLanguageSync } from './LanguagePicker';
 import { AccountAccentSync } from './AppearanceSettings';
-import { reportSessionAction, sendOrNotify } from './session-action-feedback';
+import { isSessionActionReply, reportSessionAction, sendOrNotify, sendTitleSource } from './session-action-feedback';
 import useMigrations from './useMigrations';
 import { useDeepLinkOpen } from './deep-link';
 import { chooseTabsPosition, useOpeningOrder, useSidebarFollowsTabs, useTabsPosition } from './session-tabs-position';
@@ -335,8 +335,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       if (msg.type === 'hook_event') {
         playSound(msg.hookEvent);
       }
-      if (msg.type === 'pty_error' || msg.type === 'rename_error' || msg.type === 'folder_error'
-        || msg.type === 'session_status_error' || msg.type === 'session_action_succeeded') {
+      if (isSessionActionReply(msg)) {
         reportSessionAction(msg, notify);
         if (msg.type === 'pty_error' && (msg.action === 'scope' || msg.action === 'open_terminal')) {
           closeTerminal(msg.machineId, msg.sessionId);
@@ -643,6 +642,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     // 真改会话名 → sessionId 会变：本地不改 sessionId，只在行上先显示新名，失败 / 断线 / 超时就显示回原名
     if (request({ type: 'rename_session', machineId, sessionId, newName: name })) pendingActions.markRenaming(machineId, sessionId, name);
   }
+  const setTitleSource = (machineId, sessionId, source) => sendTitleSource(request, machineId, sessionId, source);
   function setNeedsYouHidden(machineId, sessionId, hidden) {
     if (request({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) setActiveSessions(prev => applyNeedsYouHidden(prev, machineId, sessionId, hidden));
   }
@@ -709,7 +709,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 会话的右键菜单要用的：侧栏的会话行和上方的标签是同一份
   const rowActions = {
     token, isAdmin, selfUsername: username, projectFolders: projectFolders.folders, taskActions, migrationActions,
-    onRenameSession: renameSession, onPinSession: pinSession, onNeedsYouHidden: setNeedsYouHidden,
+    onRenameSession: renameSession, onTitleSource: setTitleSource, onPinSession: pinSession, onNeedsYouHidden: setNeedsYouHidden,
     onMoveSession: projectFolders.moveSession, onPinInFolder: projectFolders.pinInFolder,
     onViewMessages: messaging.available ? viewSessionMessages : undefined,
   };
@@ -934,7 +934,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
           <QuestionStack
             questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
-            sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
+            sessionLabel={messaging.questionLabel} onOpenSession={openSessionFromMessage}
           />
           {/* 会话标签放在顶部：壳定高，标签条的分块晚到也不会让终端再变一次高 */}
           {tabStrip && <div style={{ display: 'flex', height: 'calc(var(--hare-control-size) + 10px)', flexShrink: 0, background: T.bgBase, borderBottom: `1px solid ${T.border}` }}>

@@ -4,7 +4,7 @@ import { SessionLight } from './SessionListParts';
 import { sessionLightTitle } from './session-light';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { sessionHarness, type HarnessSession } from './session-harness';
-import { canStopSession, getRunningSessionTitle, getSessionGitLabel } from './session-list-utils';
+import { canStopSession, getRunningSessionTitle, getSessionGitLabel, sessionAddress } from './session-list-utils';
 import { useTheme } from './theme';
 
 type Session = HarnessSession & Parameters<typeof effectiveSessionPhase>[0] & {
@@ -49,7 +49,7 @@ export function TerminalHeading({ terminal, session, connected, onModel, onStop,
     padding: '6px 10px', borderBottom: `1px solid ${T.border}`, flexShrink: 0, background: T.bgPanel,
   }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-        <strong title={shown.sessionId} style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: T.fontBody }}>
+        <strong title={sessionAddress(shown)} style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: T.fontBody }}>
           {getRunningSessionTitle(shown)}
         </strong>
         <TerminalStatus session={session} connected={connected} />

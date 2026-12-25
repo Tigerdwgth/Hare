@@ -37,7 +37,7 @@ import { sessionLightTitle } from '../session-light';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { FolderStatus } from '../FolderStatus';
 import {
-  getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession, compareSessionActivity,
+  getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession, compareSessionActivity, distinctSessionTitles, sessionAddress,
 } from '../session-list-utils';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
@@ -108,10 +108,9 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
 
 // machineLabel：置顶组、项目文件夹里的行要标出会话在哪台开发机上（里面混着几台机器的会话）
 // migrationBadge：迁移状态（只读，手机上不发起迁移）
-const SessionRow = memo(function SessionRow({ session, machineId, machineLabel, depth, inFolder = false, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
+const SessionRow = memo(function SessionRow({ session, name, machineId, machineLabel, depth, inFolder = false, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
   const t = useT();
   const phase = effectiveSessionPhase(session);
-  const name = getRunningSessionTitle(session);
   const detail = getRunningSessionDetail(session);
   return (
     <div className="mobile-session-row"
@@ -236,7 +235,8 @@ function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolde
         { key: 'end', label: t('sessions.atEnd'), onSelect: () => { onMoveFolder(sheet.node.id, destination, siblings.length); close(); } }];
     }
     const siblings = orderedSessions(destination).filter(s => sessionKey(s.machineId, s.sessionId) !== sessionKey(sheet.session.machineId, sheet.session.sessionId));
-    return [...siblings.map(s => ({ key: sessionKey(s.machineId, s.sessionId), label: t('sessions.beforeItem', { name: `${shortMachineId(s.machineId)} / ${getRunningSessionTitle(s)}` }),
+    const names = distinctSessionTitles(siblings, true);
+    return [...siblings.map(s => ({ key: sessionKey(s.machineId, s.sessionId), label: t('sessions.beforeItem', { name: names.get(sessionKey(s.machineId, s.sessionId)) }),
       onSelect: () => moveBeside(sheet.session, s, false) })),
       { key: 'end', label: t('sessions.atEnd'), onSelect: () => {
         if (siblings.length) moveBeside(sheet.session, siblings[siblings.length - 1], true);
@@ -275,7 +275,7 @@ export default function MobileSessionList({
   sessions, openSessionKeys, activeSessionKey,
   // 置顶的会话（来自所有开发机，已按置顶先后排好）；sessions 里不含它们
   pinnedSessions = [], onPinSession, onNeedsYouHidden,
-  onOpen, onCloseTab, onStop, onCreate, onRenameSession,
+  onOpen, onCloseTab, onStop, onCreate, onRenameSession, onTitleSource,
   // 项目文件夹：folders 是登录用户自己的整棵树（null = relay 不支持，没有文件夹这一段）；
   // folderSessions 是归进了文件夹的会话，来自所有开发机；sessions 里不含它们
   folders = null, folderSessions = [],
@@ -295,6 +295,7 @@ export default function MobileSessionList({
   const confirm = useConfirm();
   const [creating, setCreating] = useState(false);
   const allSessions = useMemo(() => [...pinnedSessions, ...folderSessions, ...sessions], [sessions, pinnedSessions, folderSessions]);
+  const names = useMemo(() => distinctSessionTitles(allSessions), [allSessions]);
   const [query, setQuery] = useState('');
   const searching = Boolean(query.trim());
   const [showLoad, setShowLoad] = useState(false);
@@ -349,7 +350,7 @@ export default function MobileSessionList({
     };
     // 与桌面右键菜单共用的那一段（session-menu.ts），下面接只有手机版有的
     const items = sessionActions(session, {
-      filed: Boolean(folder), onPinSession, onNeedsYouHidden, onPinInFolder, onViewMessages,
+      filed: Boolean(folder), onTitleSource, onPinSession, onNeedsYouHidden, onPinInFolder, onViewMessages,
       isTaskWorker: taskActions?.isWorker, onAssignTask: taskActions?.onAssignTask, onToggleWorker: taskActions?.onToggleWorker,
       onRename: () => setSheet({ kind: 'rename-session', session }),
       onShare: () => setSheet({ kind: 'share', session }),
@@ -511,6 +512,7 @@ export default function MobileSessionList({
       <SessionRow
         key={key}
         session={s}
+        name={names.get(key)}
         machineId={s.machineId}
         machineLabel={machineLabel}
         depth={depth}
@@ -684,7 +686,7 @@ export default function MobileSessionList({
       {sheet?.kind === 'session' && (
         <MobileActionSheet
           title={getRunningSessionTitle(sheet.session)}
-          subtitle={sheet.session.cwd}
+          subtitle={sheet.session.title ? sessionAddress(sheet.session) : sheet.session.cwd}
           items={sessionMenuItems(sheet.session)}
           onClose={close}
         />
@@ -743,7 +745,8 @@ export default function MobileSessionList({
           subtitle={t('mobile.sessionIdLabel', { name: sheet.session.sessionId })}
           initial={getRunningSessionTitle(sheet.session)}
           placeholder={t('mobile.sessionName')}
-          onConfirm={(name) => { if (onRenameSession(sheet.session.machineId, sheet.session.sessionId, name)) close(); }}
+          // 没改过就不发：预填的可能是 agent 的标题，发出去会把会话真的改成那个名字
+          onConfirm={(name) => { if (name === getRunningSessionTitle(sheet.session) || onRenameSession(sheet.session.machineId, sheet.session.sessionId, name)) close(); }}
           onClose={close}
         />
       )}

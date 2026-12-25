@@ -18,6 +18,10 @@ public enum SessionOwner: Equatable, Sendable {
 public struct ActiveSession: Equatable, Sendable {
   public var sessionId: String
   public var cwd: String
+  /// 会话里 agent 的标题，只在该用它代替会话名时才有。自动起的标题概括了你的提问，只能用在你自己打开的列表里
+  public var title: String?
+  /// 任务自动开的 worker：会话名有意义，哪怕像自动起的
+  public var autoSpawned: Bool
   public var tool: String?
   public var statusPhase: SessionPhase
   public var statusAt: Double
@@ -34,11 +38,13 @@ public struct ActiveSession: Equatable, Sendable {
   public var folderOrder: Int?
   public var mtime: Double?
 
-  public init(sessionId: String, cwd: String = "", tool: String? = nil, statusPhase: SessionPhase = .idle,
-              statusAt: Double = 0, completionId: String? = nil, completionUnread: Bool = false, owner: SessionOwner = .absent, sharedBy: String? = nil,
+  public init(sessionId: String, cwd: String = "", title: String? = nil, autoSpawned: Bool = false,
+              tool: String? = nil, statusPhase: SessionPhase = .idle, statusAt: Double = 0, completionId: String? = nil, completionUnread: Bool = false, owner: SessionOwner = .absent, sharedBy: String? = nil,
               pinnedAt: Double? = nil, createdAt: Double? = nil, mtime: Double? = nil) {
     self.sessionId = sessionId
     self.cwd = cwd
+    self.title = title
+    self.autoSpawned = autoSpawned
     self.tool = tool
     self.statusPhase = statusPhase
     self.statusAt = statusAt
@@ -56,6 +62,8 @@ public struct ActiveSession: Equatable, Sendable {
     guard let sid = (json["sessionId"] as? String) ?? (json["id"] as? String), !sid.isEmpty else { return nil }
     sessionId = sid
     cwd = json["cwd"] as? String ?? ""
+    title = json["title"] as? String
+    autoSpawned = json["autoSpawned"] as? Bool ?? false
     tool = json["tool"] as? String
     guard let raw = json["statusPhase"] as? String, let phase = SessionPhase(rawValue: raw),
           let time = json["statusAt"] as? Double, let unread = json["completionUnread"] as? Bool else { return nil }

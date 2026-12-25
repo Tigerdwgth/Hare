@@ -11,7 +11,7 @@ import { deliver, finishShare, isTooLarge, readShare, type Share } from '../nati
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import type { AgentPhase } from '../pixel-office/types';
 import { sessionKey } from '../session-key';
-import { compareSessionActivity, getRunningSessionCommand, getRunningSessionDetail, getRunningSessionTitle } from '../session-list-utils';
+import { compareSessionActivity, distinctSessionTitles, getRunningSessionCommand, getRunningSessionDetail } from '../session-list-utils';
 import { searchSessionsAndFolders } from '../session-search';
 import { SessionLight, SessionName, SessionsLoading } from '../SessionListParts';
 import SessionSearch from '../SessionSearch';
@@ -36,6 +36,7 @@ export default function MobileShareSheet({ share, sessions, drafts, onOpen }: {
     shownRef.current = true;
     return () => { shownRef.current = false; };
   }, []);
+  const names = useMemo(() => distinctSessionTitles(sessions ?? []), [sessions]);
   const sorted = useMemo(() => [...sessions ?? []].sort(compareSessionActivity), [sessions]);
   const shown = query.trim() ? searchSessionsAndFolders(null, sorted, query).sessions : sorted;
   const usable = share.items.some(item => !isTooLarge(item));
@@ -76,7 +77,7 @@ export default function MobileShareSheet({ share, sessions, drafts, onOpen }: {
               color: T.textPrimary, fontSize: T.fontBody, fontFamily: T.fontSans, opacity: reading ? 0.6 : 1,
             }}>
             <SessionLight phase={effectiveSessionPhase(session)} />
-            <SessionName name={getRunningSessionTitle(session)} />
+            <SessionName name={names.get(sessionKey(session.machineId, session.sessionId))!} />
             <span style={{ gridColumn: 2, fontSize: 12, color: T.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {shortMachineId(session.machineId)} · {getRunningSessionDetail(session)}
             </span>

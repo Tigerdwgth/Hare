@@ -1,4 +1,4 @@
-# 会话重命名 + 项目文件夹（跨开发机）+ 置顶
+# 会话重命名与标题 + 项目文件夹（跨开发机）+ 置顶
 
 Dashboard「会话」页签支持给会话重命名、用任意层级嵌套的文件夹组织会话、把常用会话置顶。
 文件夹**不挂在哪台开发机下面**：一个项目的会话散在几台机器上（本机写代码、GPU 机跑训练），
@@ -277,13 +277,64 @@ relay 把这两样当作导入的来源，不再下发给浏览器。
 - Hare 会把 `.`、`:` 和空白规范成 `-`，保留中文。规范后的名字如果已有会话使用，面板会显示重命名失败。
 - **不能改成 `cc-` 开头的名字**（按清洗之后的名字判，`cc.x`、` cc-x` 一样）：`cc-` 是 Dashboard 新建会话的会话名格式，扫描时前缀会被去掉当 sessionId，
   改名回执里的新名与之后扫描出来的 sessionId 对不上，归属、共享、归类全挂到一个不存在的 id 上。relay 在转给开发机之前直接回 `rename_error`，旧 daemon 不用升级。
-- **sessionId 会改变**：扫描时非 `cc-` 前缀的会话名直接作为 sessionId。重命名后该会话的 sessionId = 新名字。relay 收到 `session_renamed` 后把归属、置顶、文件夹归类都迁到新 id。
+- **sessionId 会改变**：扫描时非 `cc-` 前缀的会话名直接作为 sessionId。重命名后该会话的 sessionId = 新名字。relay 收到 `session_renamed` 后把归属、置顶、文件夹归类、文档批注的作者都迁到新 id。
 - Dashboard 用会话名匹配的 Claude 历史元数据可能随改名改变。daemon 同时按对话绑定查找 Claude 的记录。
 - **已打开的终端 tab 跟着换名**：relay 把 `session_renamed` 推给看得见它的人，桌面版与手机版收到后把开着的 tab 换成新 sessionId（会话里的进程不受影响）。
 
 | type | 字段 | 开发机动作 |
 |---|---|---|
 | `rename_session` | machineId, sessionId, newName | 开发机更新 zmx 标签 `hare.name`；成功回 `session_renamed`，失败回 `rename_error`（`{ sessionId, error }`）。新名是 `cc-` 开头时 relay 不转，自己回 `rename_error` |
+
+## 会话标题（Session titles）
+
+agent 自己也会给对话起名字：Claude Code 的 `/rename` 和自动标题、Codex 的线程名、OpenCode 和 agy 的标题。Hare 可以显示它。
+**sessionId 不会因此改变**，标题只用来显示：终端不重连，发出去的链接和会话地址照旧有效。Hare 也从不把自己的名字写回 agent。
+
+显示哪一个：
+
+1. 人最后起的那个名字，不论是在 Hare 里改名，还是在 Claude Code 里 `/rename`；
+2. 自动起的会话名（`new-claude-…` 之类）没有人起过名字时，用 agent 生成的标题；
+3. 都没有就和原来一样，用目录名。Claude Code 结束后（包括被强行结束）、Codex 正常退出后也回到原来的名字。
+
+「最后」看的是**名字变没变**，不比时间：
+
+- 第一次看到一个人起了名字的会话（包括升级后、接回旧对话后），agent 里现有的名字只记下来，显示的不变；
+- 在 Hare 里改名时，agent 里当时的名字也重新记下，所以 Hare 的名字生效；之后在 Claude Code 里改成**另一个**名字，才换成那个；
+- 生成的标题不会顶掉人在 Hare 里起的名字，哪怕那个名字长得像自动起的。Codex、OpenCode、agy 分不出名字是人起的还是生成的，一律当生成的；
+- 派活时自动起的 worker 会话按人起的名字算；
+- 同一个对话开在两个会话里时，各看各的：只读这个终端里还在运行的 Claude Code，另一个终端里的、被强行结束后留下的文件都不算。
+  对话只算在最近用它的那个会话里，另一个暂时没有标题，回去再用时照旧；
+- 这些记录跟着终端走：会话结束后又用同一个名字新建，从头认；重启开发机后由 Hare 恢复的会话接着用原来的。
+
+会话菜单（桌面右键，手机「⋯」）里有一项可以改主意，会记住：
+
+- 正显示着 agent 的名字时是「不用会话里的名字」，之后一直用 Hare 的名字，再点一次菜单才恢复；
+- 没显示、但 agent 里有名字时是「改用会话里的名字：『…』」，之后跟着 agent 走，直到下次在 Hare 里改名。
+
+谁能改名，谁就能点这一项；会话共享给谁，谁就看得到它的标题（他们本来就能打开终端）。
+
+页面上：
+
+- 列表、标签、搜索、任务、消息页和浏览器标签页标题都显示标题。鼠标停在会话名上能看到地址 `机器/会话`，菜单里有「复制地址」。
+- 两个会话显示的名字一样时，带标题的那个后面加机器名；在同一台机器上就加会话名（自动起的只取末四位）。没有标题的会话和原来一样，不加。
+  新建任务、指派、批注里选会话的地方也这样写，前面带着机器名。共享和转交的对话框、手机的会话菜单直接写出会话地址。
+- **通知里没有标题**：生成的标题概括的是你的提问，推送、飞书、App 通知、状态灯自己弹出的内容和页面上自己弹出的提问卡片都只写原来的名字（[notifications.md](notifications.md#1-什么时候发发给谁)）。
+
+标题去掉控制字符和不可见字符，最长 80 个字；一个看得见的字都没有的不算标题。开发机每轮扫描时读 agent 自己的文件，读过的记在 `~/.hare/agent-bindings.json` 里，和对话绑定放在一起，重启后还在。
+
+| type | 字段 | 说明 |
+|---|---|---|
+| `active_sessions` 的一行 | `title` `titleSource`（`user` / `auto`）`agentTitle` | `title` 只在该显示它时才有；`agentTitle` 是 agent 里现在的名字，给菜单用。没有就不带 |
+| `set_title_source` | machineId, sessionId, source（`hare` / `agent`）, requestId | 浏览器 → relay → 开发机，权限同 `rename_session`。成功不另回，那一行会变 |
+| `title_source_error` | machineId, sessionId, requestId, code | 只在失败时回：`session_forbidden`、`machine_offline`、`title_source_unsupported`（开发机没有 `titles/1`） |
+
+新旧混用：旧 daemon 不带这几个字段，菜单里也没有这一项；旧 relay 原样转发，旧页面忽略它们。
+把会话改名成它现在的 sessionId，对正显示标题的会话等于「就用这个名字」，relay 会转给有 `titles/1` 的开发机。
+自动起的 sessionId 也一样：标题不再显示，列表里和没有标题时一样写目录名。
+
+代码：`lib/agent-titles.mts`（读取与判断）、`lib/session-title.mts`（哪些会话名算自动起的）、前端 `session-list-utils.js`（显示用的名字）、
+`packages/server/session-phase.js`（通知用的名字）。测试：`tests/agent-titles.test.mts`、`tests/session-titles.test.mts`、
+`tests/session-titles-browser.test.mts`（真 Chrome + 真 daemon）、`packages/server/tests/session-titles.test.mts`。
 
 ## 置顶
 

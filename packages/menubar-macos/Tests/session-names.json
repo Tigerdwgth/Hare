@@ -1,0 +1,27 @@
+{
+  "about": "The name of a session and the part of its id that tells two equal names apart. Read by SessionTitleTests.swift and by packages/server/frontend/tests/server-parity.test.js: the page, the notifications and the macOS app must agree.",
+  "sessions": [
+    { "sessionId": "", "cwd": "/home/alice/shop", "name": "shop", "idPart": "" },
+    { "sessionId": "", "cwd": "", "name": "/", "idPart": "" },
+    { "sessionId": "cc-1712345678", "cwd": "/home/alice/shop", "name": "shop", "idPart": "5678" },
+    { "sessionId": "cc-17", "cwd": "  /w/x/ ", "name": "x", "idPart": "17" },
+    { "sessionId": "cc-17", "cwd": "/", "name": "/", "idPart": "17" },
+    { "sessionId": "new-claude-1766490001234", "cwd": "/home/alice/shop", "name": "shop", "idPart": "1234" },
+    { "sessionId": "new-claude-1766490005678", "cwd": "/home/alice/shop", "name": "shop", "idPart": "5678" },
+    { "sessionId": "new-codex-17", "cwd": "rel", "name": "rel", "idPart": "17" },
+    { "sessionId": "new-agy-17", "cwd": "", "name": "17", "idPart": "17" },
+    { "sessionId": "new-opencode-17", "cwd": "/w/x", "name": "x", "idPart": "17" },
+    { "sessionId": "new-bash-17", "cwd": "/w/x", "name": "x", "idPart": "17" },
+    { "sessionId": "new-zsh-17", "cwd": "/w/x", "name": "x", "idPart": "17" },
+    { "sessionId": "new-vim-17", "cwd": "/w/x", "name": "x", "idPart": "17" },
+    { "sessionId": "0f8fad5b-d9cb-469f-a165-70867728950e", "cwd": "/w/x", "name": "x", "idPart": "950e" },
+    { "sessionId": "payments-api", "cwd": "/w/x", "name": "payments-api", "idPart": "payments-api" },
+    { "sessionId": "payments-web", "cwd": "", "name": "payments-web", "idPart": "payments-web" },
+    { "sessionId": "codex-abcdef", "cwd": "/w/x", "name": "codex-abcdef", "idPart": "codex-abcdef" },
+    { "sessionId": "agy-abcdef", "cwd": "/w/x", "name": "agy-abcdef", "idPart": "agy-abcdef" },
+    { "sessionId": "bash-1", "cwd": "/w/x", "name": "bash-1", "idPart": "bash-1" },
+    { "sessionId": "cc-parser", "cwd": "/w/x", "autoSpawned": true, "name": "cc-parser", "idPart": "cc-parser" },
+    { "sessionId": "new-codex-check", "cwd": "/w/x", "autoSpawned": true, "name": "new-codex-check", "idPart": "new-codex-check" }
+  ],
+  "machines": { "": "local", "local": "local", "laptop-a.example.ts.net": "laptop-a", "workbox-05": "workbox-05", ".weird": ".weird" }
+}

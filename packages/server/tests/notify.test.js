@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const ece = require('http_ece');
+const WebSocket = require('ws');
 const { makeCert, allowLocal } = require('./helpers/local-https.mts');
 const { startTaskRelay, waitFor, sleep, S } = require('./helpers/task-relay');
 
@@ -267,6 +268,62 @@ test('解密后的通知内容：只有会话名 + 状态 + 机器，点开是�
     title: 'hare-proj 已完成', body: 'm1 · 点开查看', kind: 'done', tag: 'm1::cc-1712345678',
     url: `${ORIGIN}/m?open=${encodeURIComponent('m1::cc-1712345678')}`,
   });
+});
+
+test('会话标题不进任何通知：推送、飞书卡片、App 清单里都只有原来的名字', async () => {
+  // agent 生成的标题概括的是用户的提问。两层都查：函数自己不读这几个字段；真链路上带着标题的会话走完三种状态也不漏
+  const SECRET = '给客户报价涨三成';
+  const sid = 'new-claude-1766490001234';
+  const row = { title: SECRET, titleSource: 'auto', agentTitle: SECRET, conversationTitle: SECRET, cwd: '/home/a/hare-proj' };
+  for (const kind of ['permission', 'done', 'ask']) for (const locale of ['zh-CN', 'en']) {
+    const event = { ...row, kind, machineId: 'm1', sessionId: sid };
+    assert.match(delivery.describe(event, locale).title, /^hare-proj /);
+    assert.doesNotMatch(JSON.stringify([delivery.describe(event, locale), delivery.feishuCard({ origin: ORIGIN }, event, locale)]), new RegExp(SECRET));
+  }
+
+  const cards = [];
+  const feishu = https.createServer(push.pair, (req, res) => {
+    let raw = '';
+    req.on('data', c => { raw += c; });
+    req.on('end', () => { cards.push(raw); res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"code":0}'); });
+  });
+  await new Promise(r => feishu.listen(0, '127.0.0.1', r));
+  const restore = allowLocal({ push: [push.port], feishu: [feishu.address().port] }, cert);
+  const app = new WebSocket(`ws://127.0.0.1:${h.port}/api/notify/ws`, { headers: { authorization: `Bearer ${h.jwts.bob}` } });
+  h.sockets.push(app);
+  const snapshots = [];
+  app.on('message', d => snapshots.push(d.toString()));
+  try {
+    const dev = makeDevice('bob-titles');
+    await h.request('POST', '/api/notify/devices', { token: h.jwts.bob, body: { subscription: dev.subscription, base: `${ORIGIN}/m` } });
+    const saved = await h.request('PUT', '/api/notify/feishu', { token: h.jwts.bob,
+      body: { webhook: `https://localhost:${feishu.address().port}/open-apis/bot/v2/hook/titles-0001`, origin: ORIGIN } });
+    assert.strictEqual(saved.status, 200, JSON.stringify(saved.body));
+    h.owners.setOwner('m1', sid, 'bob');
+    push.requests.length = 0;
+    const m1 = h.sockets.find(ws => ws.machineId === 'm1');
+    const report = (phase) => m1.sessions([S(sid, { ...row, isRunning: phase === 'running', phase })]);
+    const reached = async (n, status) => {
+      await waitFor(() => push.requests.length === n && cards.length === n, `第 ${n} 条推送和卡片`);
+      await waitFor(() => snapshots.at(-1)?.includes(`hare-proj ${status}`), `App 清单：${status}`);
+    };
+    await report('running');
+    await report('idle');
+    await reached(1, '已完成');
+    await report('running');
+    await report('waiting');
+    await reached(2, '等你确认');
+    await report('running');
+    assert.ok((await m1.call(sid, 'agent_ask', { question: '用哪个方案？', options: ['A', 'B'] })).result?.question?.id);
+    await reached(3, '等你回答');
+    const sent = [...push.requests.map(r => JSON.stringify(openPush(r, dev).payload)), ...cards, ...snapshots];
+    assert.ok(h.relay.machines.get('m1').sessions[0].title === SECRET, '列表里确实带着标题');
+    for (const text of sent) assert.doesNotMatch(text, new RegExp(SECRET));
+  } finally {
+    app.close();
+    restore();
+    feishu.close();
+  }
 });
 
 test('飞书：签名按官方算法、卡片只有会话名与跳转按钮；飞书回错误码时报出来', async () => {

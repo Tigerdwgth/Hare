@@ -1,27 +1,17 @@
 import { shortMachineId, compareMachineId } from './machine-name';
+import { sessionKey } from './session-key';
 import { t, formatRelativeTime } from './i18n';
 import { describeServerMessage } from './i18n/server-errors';
+import { isAutoSessionId, stripSessionPrefix } from '../../../../lib/session-title.mts';
+
+// 自动起的会话名怎么认、怎么去前缀：开发机、relay、页面用同一份
+export { isAutoSessionId, stripSessionPrefix };
 
 /** 会话行尾那一小列：刚刚 / 5m / 3h / 2d（英文 now / 5m / 3h / 2d）。 */
 export function timeAgo(ts) {
   if (!ts) return '';
   return formatRelativeTime(new Date(ts).getTime(), { style: 'short' });
 }
-
-const SESSION_PREFIXES = [
-  'new-claude-',
-  'new-codex-',
-  'new-agy-',
-  'new-opencode-',
-  'new-bash-',
-  'new-zsh-',
-  'new-vim-',
-  'codex-',
-  'agy-',
-  'bash-',
-  'zsh-',
-  'cc-',
-];
 
 export function toolName(command) {
   if (!Array.isArray(command) || command.length === 0) return 'claude';
@@ -30,28 +20,14 @@ export function toolName(command) {
   return bin;
 }
 
-export function stripSessionPrefix(sessionId) {
-  if (!sessionId) return '';
-  for (const prefix of SESSION_PREFIXES) {
-    if (sessionId.startsWith(prefix)) return sessionId.slice(prefix.length);
-  }
-  return sessionId;
-}
-
-// 自动生成的 sessionId：dashboard 自建（cc-/new-* 前缀）或 claude 的 UUID 会话。
-// 这类名字无意义，标题用 cwd 末段更友好；其余（手动创建 / 用户重命名的会话名）
-// 本身就是有意义的名字，应直接作为标题显示。
-export function isAutoSessionId(sessionId) {
-  const sid = String(sessionId || '');
-  if (!sid) return true;
-  if (/^(cc-|new-(claude|codex|agy|opencode|bash|zsh|vim)-)/.test(sid)) return true;
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sid)) return true;
-  return false;
-}
-
+/**
+ * 列表、标签、菜单和对话框里显示的会话名。session.title 是会话里 agent 的标题，开发机只在该显示它时才带。
+ * 自动弹出来的东西（通知、提问卡片）不能用它：agent 生成的标题概括的是用户的提问，见 session-phase.js 的 runningSessionTitle。
+ */
 export function getRunningSessionTitle(session) {
   // 改名已发出、开发机还没回话：先显示新名（usePendingSessionActions.ts）
-  if (session?.pendingName) return session.pendingName;
+  const shown = session?.pendingName || session?.title;
+  if (shown) return shown;
   const sid = String(session?.sessionId || '');
   // 用户重命名 / 手动创建的会话：sessionId 即用户起的会话名 → 直接显示
   if (sid && (session.autoSpawned || !isAutoSessionId(sid))) return sid;
@@ -62,6 +38,39 @@ export function getRunningSessionTitle(session) {
     return parts[parts.length - 1] || '/';
   }
   return stripSessionPrefix(sid) || sid || '/';
+}
+
+/** 会话的地址，和 hare 命令里的写法一样。改标题不会变，改名会变。 */
+export const sessionAddress = ({ machineId, sessionId }) => `${machineId}/${sessionId}`;
+
+/**
+ * 同一台机器上两个会话显示同一个名字时靠什么分清：自动起的 id 取末四位（开头是时间戳，前几位都一样），起过的名字用整个。
+ * @param {{ sessionId: string, autoSpawned?: boolean }} session
+ */
+export const distinctIdPart = ({ sessionId, autoSpawned }) => (
+  !autoSpawned && isAutoSessionId(sessionId) ? stripSessionPrefix(sessionId).slice(-4) : sessionId);
+
+/**
+ * 几个会话放在一起时各自显示的名字：列表、标签、下拉框、消息和任务里都用它。显示着 agent 标题、又和别的会话重名的，
+ * 后面加上机器名；同一台机器上的加 id 的一段。没有标题的会话和原来一样，不加。改名框要预填的是 getRunningSessionTitle，不是这个。
+ * @param {object[]} sessions 看得见的全部会话
+ * @param {boolean} [withMachine] 写成「机器短名/名字」，用在不按机器分组的地方
+ * @returns {Map<string, string>} sessionKey → 名字
+ */
+export function distinctSessionTitles(sessions, withMachine) {
+  const seen = new Map();
+  const add = key => seen.set(key, (seen.get(key) || 0) + 1);
+  const rows = sessions.map(s => {
+    const name = getRunningSessionTitle(s), onMachine = JSON.stringify([name, s.machineId]);
+    add(name);
+    add(onMachine);
+    return { s, name, onMachine };
+  });
+  return new Map(rows.map(({ s, name, onMachine }) => {
+    const machine = shortMachineId(s.machineId), twin = seen.get(onMachine) > 1;
+    const mark = name === s.title && (twin ? distinctIdPart(s) : !withMachine && seen.get(name) > 1 && machine);
+    return [sessionKey(s.machineId || 'local', s.sessionId), (withMachine ? machine + '/' : '') + name + (mark ? ' · ' + mark : '')];
+  }));
 }
 
 export function getRunningSessionDetail(session) {
@@ -110,7 +119,8 @@ export function getRunningSessionCommand(session) {
  * @param {string} sessionId
  */
 export function stopSessionPrompt(machineId, session, sessionId) {
-  const name = session ? getRunningSessionTitle(session) : sessionId;
+  const shown = session ? getRunningSessionTitle(session) : sessionId;
+  const name = session?.title === shown ? `${shown} (${sessionId})` : shown;   // 标题可能重复：写明停的是哪一个
   const tool = session?.tool ? String(session.tool) : '';
   const target = `${machineId}:${name}`;
   return tool ? t('sessions.stopPromptTool', { target, tool }) : t('sessions.stopPrompt', { target });
@@ -145,9 +155,9 @@ export function stopErrorText(msg) {
 }
 
 /**
- * 「机器短名/会话名」：会话还在列表里就用列表里的标题，不在了用 sessionId 去前缀。
- * 会话间消息与任务看板共用（认领者、reviewer、派活目标的显示）。
- * @param {object|undefined} session 列表里找到的会话
+ * 「机器短名/会话名」，给不在列表里的会话（用 sessionId 去前缀）和单独显示的一个会话用；
+ * 列表里的会话用 distinctSessionTitles(sessions, true)，重名的才分得清。
+ * @param {object|null|undefined} session 列表里找到的会话
  * @param {{machineId:string, sessionId:string}} ref
  */
 export function sessionRefLabel(session, ref) {

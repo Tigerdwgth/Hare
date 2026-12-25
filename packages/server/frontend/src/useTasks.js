@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sessionKey } from './session-key';
-import { sessionRefLabel } from './session-list-utils';
+import { distinctSessionTitles, sessionRefLabel } from './session-list-utils';
 import { t } from './i18n';
 import {
   EMPTY_TASK_STATE, applyTaskMessage, sessionTaskIds, isTaskWorker, taskErrorText, taskStatusLabel, topCandidate,
@@ -171,7 +171,8 @@ export default function useTasks(send, wsReady, activeSessions, { onNotice } = {
     return map;
   }, [activeSessions]);
   const findSession = useCallback((ref) => (ref ? sessionsByKey.get(sessionKey(ref.machineId, ref.sessionId)) || null : null), [sessionsByKey]);
-  const sessionLabel = useCallback((ref) => sessionRefLabel(findSession(ref), ref), [findSession]);
+  const labels = useMemo(() => distinctSessionTitles(activeSessions || [], true), [activeSessions]);
+  const sessionLabel = useCallback((ref) => labels.get(sessionKey(ref.machineId, ref.sessionId)) ?? sessionRefLabel(null, ref), [labels]);
 
   const sessionTasks = useMemo(() => sessionTaskIds(list), [list]);
   const isWorker = useCallback((machineId, sessionId) => isTaskWorker(state.workers, machineId, sessionId), [state.workers]);

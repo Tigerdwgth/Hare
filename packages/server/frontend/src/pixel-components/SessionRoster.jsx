@@ -56,7 +56,7 @@ function RosterRow({ entry, onPick }) {
       type="button"
       data-testid="pixel-roster-item"
       data-phase={entry.offline ? 'offline' : entry.phase}
-      title={`${entry.label} · ${entry.machine}\n${t('pixel.clickToOpenTerminal')}`}
+      title={`${entry.label}\n${entry.address}\n${t('pixel.clickToOpenTerminal')}`}
       onClick={() => onPick(entry)}
       className="pixel-roster-row"
       style={{

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
-import { getRunningSessionTitle } from './session-list-utils';
+import { getRunningSessionTitle, sessionAddress } from './session-list-utils';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 import { Icon } from './icons';
@@ -59,7 +59,7 @@ export default function SessionSharing({ token, session, onClose }) {
           <h2 id="session-sharing-title" style={{ fontSize: '1rem', margin: 0 }}>{t('sessions.sharingTitle')}</h2>
           <button type="button" aria-label={t('sessions.sharingCloseAria')} onClick={onClose} style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center' }}><Icon name="close" size={16} /></button>
         </div>
-        <p style={{ overflowWrap: 'anywhere' }}>{getRunningSessionTitle(session)}</p>
+        <p style={{ overflowWrap: 'anywhere' }}>{getRunningSessionTitle(session)}<br /><small style={{ color: T.textMuted }}>{sessionAddress(session)}</small></p>
         <p style={{ color: T.textMuted, fontSize: '0.82rem' }}>{t('sessions.sharingHint')}</p>
         {error && <p role="alert" style={{ color: T.danger }}>{error}</p>}
         {!state && !error && <p role="status">{t('sessions.sharingLoading')}</p>}

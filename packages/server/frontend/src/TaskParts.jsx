@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTheme } from './theme';
 import { shortMachineId } from './machine-name';
 import { sessionKey } from './session-key';
+import { sessionAddress } from './session-list-utils';
 import { sessionLightStyle, sessionLightTitle } from './session-light';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import {
@@ -184,10 +185,10 @@ function CandidateRow({ candidate, label, onPick, large }) {
     <button
       type="button"
       className="task-candidate"
-      data-candidate={candidate.sessionId ? `${candidate.machineId}/${candidate.sessionId}` : candidate.machineId}
+      data-candidate={candidate.sessionId ? sessionAddress(candidate) : candidate.machineId}
       disabled={blocked || !onPick}
       onClick={onPick}
-      title={blocked ? t('tasks.cannotAssign', { reasons: blockers.join(t('tasks.reasonSeparator')) }) : undefined}
+      title={blocked ? t('tasks.cannotAssign', { reasons: blockers.join(t('tasks.reasonSeparator')) }) : candidate.sessionId && sessionAddress(candidate)}
       style={{
         display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '2px', width: '100%', textAlign: 'left',
         padding: large ? '8px 10px' : '5px 8px', background: 'none', border: 'none', borderTop: `1px solid ${T.border}`,
@@ -244,7 +245,7 @@ function AssignMenu({ task, tasks, activeSessions, onDone, large }) {
       )}
       {sessions.map(s => (
         <button
-          key={sessionKey(s.machineId, s.sessionId)} type="button" data-session={`${s.machineId}/${s.sessionId}`}
+          key={sessionKey(s.machineId, s.sessionId)} type="button" data-session={sessionAddress(s)} title={sessionAddress(s)}
           onClick={() => pick({ machineId: s.machineId, sessionId: s.sessionId })}
           style={{
             display: 'block', width: '100%', textAlign: 'left', padding: '5px 8px', background: 'none', border: 'none',

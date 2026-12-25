@@ -28,7 +28,8 @@ export function SessionName({ name }: { name: string }) {
   // No width in percent for it: on the phone that would count from the name's own width, and cut short names
   let end = chars.length, room = 8;
   while (end > chars.length * 2 / 3 && (room -= chars[end - 1] > '\u2e7f' ? 2 : 1) >= 0) end--;
-  return <span style={{ display: 'flex', maxWidth: '100%', whiteSpace: 'nowrap' }}>
+  // pre: titles contain spaces, and one at the cut would be lost at the edge of its box
+  return <span style={{ display: 'flex', maxWidth: '100%', whiteSpace: 'pre' }}>
     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{chars.slice(0, end).join('')}</span>
     <span style={{ flexShrink: 0 }}>{chars.slice(end).join('')}</span>
   </span>;

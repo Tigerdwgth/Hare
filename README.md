@@ -47,7 +47,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | daemon | `lib/`, `hooks/`, `bin/` | Runs on every dev machine:<br>• scans local sessions with zmx as the source of truth, including sessions created by hand<br>• opens PTY terminals for the browser<br>• reads agent hook events and derives the session status<br>• reports CPU, memory and GPU load<br>• offers MCP tools and a CLI to agents through a local socket<br>Sessions live in zmx, not in the daemon, so restarting the daemon does not affect them |
 | relay | `packages/server/` | Login, session ownership and sharing, pins, project folders (`project-folders.json`), the message inbox (memory only), the task board (`tasks.jsonl`), migration orchestration and notification delivery. Everything forwarded to a browser is filtered per user first |
 | front end | `packages/server/frontend/` | A React front end with two entry points: desktop `/` and mobile `/m` |
-| menu bar | `packages/menubar-macos/` | A small Swift app that shows only session status and names in the menu bar and around the notch, never any conversation content |
+| menu bar | `packages/menubar-macos/` | A small Swift app that shows the status and names of your sessions in the menu bar and around the notch, but no messages. The menu uses the same names as the session list, so a title generated from your prompt can appear there; what opens by itself around the notch never shows one |
 
 ## Features
 
@@ -67,6 +67,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Mobile `/m` | A separate interface built for phones. Settings → Phone on the desktop shows its QR code; scan it with the phone's camera to open the page. The send key sits inside the input box; below it are Esc, ^C, Tab, the arrow keys (hold one to repeat), a jump to the latest output, and "More" with the other desktop shortcuts (`/clear`, `/compact`, paste, Shift+← and others) |
 | Disconnects and reconnecting | Before the page has connected, the session list says "Connecting…" instead of claiming there is no dev machine. When the connection drops, the top banner counts down to the next retry and offers "Reconnect now". When you return to the page after the phone slept or changed networks, the page first checks that its connection still works and replaces it at once if it does not. Keystrokes typed into the terminal while disconnected (or while the dev machine is offline) are kept, up to 4 KB, and sent in order once the terminal has reopened, but not for a session that has ended; the input box at the bottom of the terminal becomes read-only but keeps focus. In the "Files" tab an offline dev machine is reported at once and a listing with no answer after 15 seconds says so; both offer "Retry" |
 | Stop and rename | Stopping a session and signing out ask in an in-page dialog. After you confirm a stop the row shows "Stopping…" and its button is disabled, so it is not sent twice; no answer within 20 seconds is reported. A renamed session shows its new name right away (spaces, dots and colons become hyphens, as on the dev machine) and goes back to the old name if the rename fails or the connection drops |
+| Session titles | A session shows the name it has inside its agent: a title that Claude Code, Codex, OpenCode or agy generated replaces automatic names like `new-claude-…`, and a `/rename` in Claude Code replaces the name in Hare. A name typed in Hare is only replaced when you type a different one in Claude Code afterwards. One entry in the session menu switches between the two names. Addresses and links stay the same, and titles never appear in notifications ([docs/session-folders.md](docs/session-folders.md#会话标题session-titles)) |
 | Tabs at the top | Open sessions can sit above the terminal like browser tabs, with the sidebar folded to its narrow rail: Settings → Appearance → Session tabs ([docs/appearance.md](docs/appearance.md#会话标签位置)) |
 | Keyboard and touch | Desktop: ⌘K (Mac) / Ctrl+K focuses the session search (Ctrl+K still goes to the terminal when the terminal has focus); in the search box Enter opens the first result and ↑↓ moves between results; Alt+Shift+↑/↓ switches sessions in sidebar order (in tab order when the tabs are at the top) and Alt+J jumps to the next session that needs you; in an AGY session Alt+M (Option+M on a Mac, the "Alt M" key in the input box on a phone) sends the text in the box without queueing it; clicking the current session's row puts focus back in its terminal. The sidebar and document-panel dividers can be focused with Tab and resized with ←/→. On touch devices without hover, session rows always show the stop button and a "⋯" menu button |
 
@@ -189,6 +190,7 @@ Note: the wizard rewrites `config.json` as a whole. If you run it on a machine t
 
 ```bash
 hare                          # setup wizard (Claude Code hooks + manual relay address)
+hare --help                   # list the commands
 hare --remove                 # remove this project's hooks and delete ~/.hare
 hare --daemon start|stop|status      # start / stop the daemon by hand (start detaches; add --foreground to stay attached)
 hare service install|uninstall|status   # manage the daemon with launchd (macOS) / a systemd user service (Linux)
@@ -385,7 +387,7 @@ The documents below are written in Chinese.
 
 | Document | Contents |
 |---|---|
-| [docs/session-folders.md](docs/session-folders.md) | Renaming sessions, cross-machine project folders, pins |
+| [docs/session-folders.md](docs/session-folders.md) | Renaming sessions, session titles, cross-machine project folders, pins |
 | [docs/git-worktree-display.md](docs/git-worktree-display.md) | Git repository / branch / worktree badges on session rows |
 | [docs/project-docs.md](docs/project-docs.md) | The project docs panel |
 | [docs/notifications.md](docs/notifications.md) | Phone system notifications (Web Push) and the Feishu group bot |
