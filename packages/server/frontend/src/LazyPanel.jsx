@@ -1,7 +1,7 @@
-import { Component, Suspense, useReducer } from 'react';
+import { Children, Component, Suspense, useReducer } from 'react';
 import { actionStyle } from './banner-style';
 import { useTheme } from './theme';
-import { ChunkLoadError } from './lazy-chunk';
+import { ChunkLoadError, forgetFailures } from './lazy-chunk';
 import { useT } from './i18n/react';
 import { BackLayer } from './back-stack';
 import { DIALOG_LAYER, OVERLAY } from './layers';
@@ -16,14 +16,17 @@ import { useDialogFocus, useEscape } from './useDialogFocus';
 // 这里只接「分块没拉到」：在面板原位置说清楚，换了版本就请人刷新，否则重试；弹窗和整页还能关掉。
 // 面板自己渲染出错不是这回事，照旧往上抛，不在这里吞掉。
 
-/** 面板的内容还没有时，在它的位置上放一句话。action 是下一步的按钮；给了 onClose 就有「关闭」，Esc 也能关。 */
+/**
+ * 面板的内容还没有时，在它的位置上放一句话。action 是下一步的按钮；给了 onClose 就有「关闭」，Esc 也能关。
+ * 排成一行，窄了才换行：终端上方的标签条只有一个按钮高。
+ */
 function Placeholder({ text, action, onAction, onClose }) {
   const T = useTheme();
   const t = useT();
   useEscape(onClose);
   const button = { ...actionStyle(T), marginLeft: 0, minHeight: T.controlSize };
   return (
-    <div role={action && 'alert'} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, color: T.textSecondary, fontSize: T.fontBody }}>
+    <div role={action && 'alert'} style={{ flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', alignContent: 'center', justifyContent: 'center', gap: '8px 12px', color: T.textSecondary, fontSize: T.fontBody }}>
       {text}
       <div style={{ display: 'flex', gap: 8 }}>
         {action && <button type="button" onClick={onAction} style={button}>{action}</button>}
@@ -38,19 +41,25 @@ function DialogCover({ onClose, ...props }) {
   return <div ref={useDialogFocus(onClose)} {...props} />;
 }
 
-/** @extends {Component<{ children: any, reloadPrompt: null | ((error: ChunkLoadError) => any) }, { error: any }>} */
+/**
+ * panels 说明里面开着哪些面板，变了就是又打开了一个。
+ * @extends {Component<{ children: any, panels?: string, reloadPrompt: null | ((error: ChunkLoadError) => any) }, { error: any, panels?: string | null }>}
+ */
 export class ChunkErrorBoundary extends Component {
   constructor(props) {
     super(props);
-    this.state = { error: null };
+    this.state = { error: null, panels: null };
   }
 
   static getDerivedStateFromError(error) {
     return { error };
   }
 
-  componentDidCatch(error) {
-    error.renew?.();
+  /** 打开面板时重新拉：以前没拉到的不算数，面板关着的时候才失败的也在内。 */
+  static getDerivedStateFromProps({ panels }, state) {
+    if (panels === state.panels) return null;
+    forgetFailures();
+    return { panels, error: null };
   }
 
   render() {
@@ -63,21 +72,21 @@ export class ChunkErrorBoundary extends Component {
 
 /**
  * 懒加载面板的外壳：加载中显示「加载中…」，分块拉不到时在原位置说明并给出下一步。
- * @param {{children: any, onReload?: () => void, onClose?: () => void, overlayZIndex?: number, dialog?: boolean}} props
+ * @param {{children: any, onReload?: () => void, onClose?: () => void, overlayZIndex?: number, dialog?: boolean, frame?: (notice: any) => any}} props
  *   overlayZIndex：弹窗加载期间的提示也要盖在主界面上。盖住了别的东西就要给 onClose，不然人出不来。
  *   dialog：外面已经有弹窗的框了，提示放在框里，同样拿走焦点。
  */
-export function LazyPanel({ children, onReload = () => window.location.reload(), onClose, overlayZIndex, dialog = overlayZIndex !== undefined }) {
+export function LazyPanel({ children, onReload = () => window.location.reload(), onClose, overlayZIndex, dialog = overlayZIndex !== undefined, frame = notice => notice }) {
   const T = useTheme();
   const t = useT();
   const [attempt, retry] = useReducer(n => n + 1, 0);
   function place(content) {
-    if (!dialog) return content;
+    if (!dialog) return frame(content);
     const style = { flex: 1, display: 'flex', ...overlayZIndex !== undefined && { position: 'fixed', inset: 0, zIndex: overlayZIndex, background: T.bgPanel } };
     return onClose ? <DialogCover onClose={onClose} style={style}>{content}</DialogCover> : <div style={style}>{content}</div>;
   }
   return (
-    <ChunkErrorBoundary key={attempt} reloadPrompt={({ updated }) => place(<Placeholder onClose={onClose}
+    <ChunkErrorBoundary key={attempt} panels={Children.toArray(children).map(child => child.key).join()} reloadPrompt={({ updated }) => place(<Placeholder onClose={onClose}
       {...updated ? { action: t('dashboard.reloadPage'), onAction: onReload } : { text: t('dashboard.loadFailed'), action: t('common.retry'), onAction: retry }} />)}>
       <Suspense fallback={place(<Placeholder text={t('common.loading')} onClose={onClose} />)}>{children}</Suspense>
     </ChunkErrorBoundary>

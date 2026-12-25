@@ -21,8 +21,16 @@ export const stripPageComments = {
   transformIndexHtml: { order: 'post', handler: html => html.replace(/<!--[\s\S]*?-->\s*|\/\*[\s\S]*?\*\/\s*/g, '') },
 };
 
+/** import() 要的文件改由 src/load-files.ts 拉（为什么见那里）。Vite 照旧算出每个分块要哪些文件，这里只换掉拉它们的那个函数。 */
+export const ownFileLoader = {
+  name: 'own-file-loader',
+  apply: 'build',
+  enforce: 'pre',
+  load: id => (id === '\0vite/preload-helper.js' ? `export { loadFiles as __vitePreload } from ${JSON.stringify(resolve(here, 'src/load-files.ts'))}` : null),
+};
+
 export default defineConfig({
-  plugins: [react(), stripPageComments],
+  plugins: [react(), stripPageComments, ownFileLoader],
   build: {
     rollupOptions: {
       // 两个独立入口：桌面版 index.html（/）与手机版 mobile.html（/m，路由见

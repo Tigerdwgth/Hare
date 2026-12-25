@@ -1,59 +1,41 @@
 // Pages that load when they are opened, while their files cannot be fetched: nobody is shut in behind the notice, half a sentence
 // in the input box stays, and once the connection is back the page opens as it should. Real relay, real build, real Chrome.
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test, type TestContext } from 'node:test';
-import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import { assignSession, createFolder, init as initFolders } from '../packages/server/session-folders.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
-import { serveFrontend } from './helpers/serve-frontend.mts';
+import { pageDriver } from './helpers/project-page.mts';
+import { drop, startWithheldFiles } from './helpers/withheld-files.mts';
 
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const { sleep } = cdp;
 const BOX = 'textarea[data-terminal-composer]';
 const NOT_CONNECTED = 'Not connected. Try again shortly', UPDATED = 'Page updated, click to reload';
 
 describe('pages that load when they are opened', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
   const cleanup = new FixtureCleanup();
-  let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>;
   let browser: Awaited<ReturnType<typeof cdp.launch>>;
-  let machine: Awaited<ReturnType<typeof relay.machine>>;
-  let assets: string;
-  /** What happens to requests for these paths instead of an answer from the relay */
-  const instead = new Map<string, (req: IncomingMessage, res: ServerResponse) => void>();
-  const drop = (req: IncomingMessage) => { req.socket.destroy(); };
+  let f: Awaited<ReturnType<typeof startWithheldFiles>>;
 
   before(async () => {
-    relay = await taskRelay.startTaskRelay({ users: [['alice', 'password']], machines: ['workbox'] });
-    cleanup.defer(() => relay.stop());
-    assets = path.join(await serveFrontend(relay.server, relay.dataDir), 'assets');
-    const [serve] = relay.server.listeners('request') as RequestListener[];
-    relay.server.removeListener('request', serve);
-    relay.server.on('request', (req, res) => (instead.get(req.url!) ?? serve)(req, res));
-    machine = await relay.machine('workbox', [taskRelay.S('notes', { agent: 'claude', conversationId: 'conversation-1' })], { capabilities: ['migrate/2'] });
-    relay.owners.setOwner('workbox', 'notes', 'alice');
-    browser = await cdp.launch(['--no-proxy-server']);
+    f = await startWithheldFiles(cleanup);
+    // Pages left behind are kept out of memory, so going back shows them as the disk cache has them
+    browser = await cdp.launch(['--no-proxy-server', '--disable-features=BackForwardCache']);
     cleanup.defer(() => browser.close());
   });
   after(() => cleanup.close());
 
-  /** The path of the one built file that contains this text. */
-  function fileWith(text: string, extension: string) {
-    const files = readdirSync(assets).filter(file => file.endsWith(extension) && readFileSync(path.join(assets, file), 'utf8').includes(text));
-    assert.equal(files.length, 1, `files with ${text}: ${files}`);
-    return `/assets/${files[0]}`;
-  }
-
-  async function open(t: TestContext, { mobile = false } = {}) {
-    t.after(() => instead.clear());
+  async function open(t: TestContext, { mobile = false, empty = false, storage = {} } = {}) {
+    t.after(() => f.instead.clear());
     const page = await browser.newPage({ width: mobile ? 390 : 1300, height: 844, mobile, scale: 1, isolated: true, signal: t.signal });
     t.after(() => page.close());
-    const origin = `http://127.0.0.1:${relay.port}`;
-    await page.goto(origin + '/favicon-32.png', 0);
-    await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: relay.jwts.alice, 'hare:locale': 'en' })}); true`);
-    await page.goto(origin + (mobile ? '/m' : '/?open=workbox%3A%3Anotes'), 0);
-    if (!mobile) {
+    await page.goto(f.origin + '/favicon-32.png', 0);
+    await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: f.relay.jwts.alice, 'hare:locale': 'en', ...storage })}); true`);
+    await page.goto(f.origin + (mobile ? '/m' : empty ? '/' : '/?open=workbox%3A%3Anotes'), 0);
+    if (!mobile && !empty) {
       await page.waitForEl(BOX);
       await page.evaluate(`document.querySelector('${BOX}').focus()`);
       await page.s('Input.insertText', { text: 'half a sentence' });
@@ -68,13 +50,19 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
       gone: (wanted: string) => wait(async () => assert.doesNotMatch(await page.evaluate('document.body.innerText') as string, new RegExp(wanted))),
       box: () => page.evaluate(`document.querySelector('${BOX}').value`),
       press: async (key: string) => { for (const type of ['keyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: 27 }); },
+      /** On the phone */
+      openUsage: async () => {
+        await page.waitForEl('.mobile-header-more');
+        await page.clickEl('.mobile-header-more');
+        await wait(() => page.clickEl('[role="dialog"] button', 'Usage'));
+      },
       openSettings: () => page.clickEl('button[aria-label="Settings"]'),
     };
   }
 
   test('settings opened without a connection can be closed, and open once it is back', async t => {
-    const settings = fileWith('settings.tabAccount', '.js');
-    instead.set(settings, drop);   // from the start: the idle page fetches this file ahead
+    const settings = f.fileWith('settings.tabAccount', '.js');
+    f.instead.set(settings, drop);   // from the start: the idle page fetches this file ahead
     const p = await open(t);
     for (const leave of [() => p.press('Escape'), () => p.page.clickEl('[role="alert"] button', 'Close')]) {
       await p.openSettings();
@@ -85,7 +73,7 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     assert.equal(await p.box(), 'half a sentence');
     await p.openSettings();
     await p.says(NOT_CONNECTED);
-    instead.clear();
+    f.instead.clear();
     await p.page.clickEl('[role="alert"] button', 'Retry');
     await p.page.waitForEl('[role="dialog"][aria-label="Settings"] #profile-nickname');
     await p.press('Escape');
@@ -95,7 +83,7 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
   });
 
   test('Escape leaves the migration dialog that did not load, and the program in the terminal does not get it', async t => {
-    instead.set(fileWith('migrate-candidate', '.js'), drop);
+    f.instead.set(f.fileWith('migrate-candidate', '.js'), drop);
     const p = await open(t);
     await p.page.waitForEl('button[aria-label="Migrate session"]');
     await p.page.evaluate(`document.querySelector('.xterm-helper-textarea').focus()`);
@@ -103,56 +91,158 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     await p.says(NOT_CONNECTED);
     await p.press('Escape');
     await p.gone(NOT_CONNECTED);
-    assert.deepEqual(machine.msgs.filter(m => m.type === 'pty_input' || m.type === 'terminal_input'), []);
+    assert.deepEqual(f.machine.msgs.filter(m => m.type === 'pty_input' || m.type === 'terminal_input'), []);
   });
 
-  test('settings that take long to load can be left', async t => {
-    const waiting: (() => void)[] = [];
-    const settings = fileWith('settings.tabAccount', '.js');
-    instead.set(settings, (_req, res) => { waiting.push(() => { res.setHeader('Content-Type', 'text/javascript'); res.end(readFileSync(path.join(assets, path.basename(settings)))); }); });
-    const p = await open(t);
-    await p.openSettings();
-    await p.covered('Loading…');
-    await p.press('Escape');
-    await p.gone('Loading…');
-    assert.equal(await p.box(), 'half a sentence');
-    for (const answer of waiting) answer();
-    await p.openSettings();
-    await p.page.waitForEl('[role="dialog"][aria-label="Settings"] #profile-nickname');
-  });
+  for (const [end, late] of [
+    ['arrive after all', (req, res) => { res.setHeader('Content-Type', 'text/javascript'); res.end(readFileSync(path.join(f.dist, req.url!))); }],
+    ['fail in the end', (_req, res) => { res.statusCode = 503; res.end(); }],   // Chrome would send a dropped request again by itself
+  ] as [string, typeof drop][]) {
+    test(`settings that take long to load can be left; when they ${end}, the next click opens them`, async t => {
+      const waiting: (() => void)[] = [];
+      const settings = f.fileWith('settings.tabAccount', '.js');
+      f.instead.set(settings, (req, res) => { waiting.push(() => late(req, res)); });
+      const p = await open(t);
+      await p.openSettings();
+      await p.covered('Loading…');
+      await p.press('Escape');
+      await p.gone('Loading…');
+      assert.equal(await p.box(), 'half a sentence');
+      assert.ok(waiting.length);
+      f.instead.clear();
+      for (const answer of waiting) answer();
+      await sleep(500);
+      await p.page.evaluate(`window.alerts = 0; new MutationObserver(() => { if (document.querySelector('[role="alert"]')) window.alerts += 1; }).observe(document.body, { childList: true, subtree: true }); true`);
+      await p.openSettings();
+      await p.page.waitForEl('[role="dialog"][aria-label="Settings"] #profile-nickname');
+      assert.equal(await p.page.evaluate('window.alerts'), 0);
+    });
+  }
 
   test('a page whose style sheet was missed has it when it opens the next time', async t => {
     const p = await open(t);
-    instead.set(fileWith('.usage-toolbar', '.css'), drop);
+    f.instead.set(f.fileWith('.usage-toolbar', '.css'), drop);
     await p.page.clickEl('button[aria-label="Usage"]');
     await p.says(NOT_CONNECTED);
-    instead.clear();
+    f.instead.clear();
     await p.page.clickEl('[role="alert"] button', 'Retry');
     await p.page.waitForEl('.usage-panel');
     assert.equal(await p.page.evaluate(`getComputedStyle(document.querySelector('.usage-panel')).padding`), '24px');
   });
 
-  test('a page that is really out of date asks to be reloaded', async t => {
+  /** The relay has another build now: its page names another main file, and the files of this one are gone */
+  function publish(entry: '/' | '/m') {
+    const page = readFileSync(path.join(f.dist, entry === '/' ? 'index.html' : 'mobile.html'), 'utf8').replace(/(assets\/(?:main|mobile)-)[\w-]+\.js/, '$1Newer123.js');
+    f.instead.set(entry, (_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(page); });
+    f.instead.set(f.fileWith('.usage-toolbar', '.css'), (_req, res) => { res.statusCode = 404; res.end(); });
+  }
+
+  test('a page that is out of date asks to be reloaded', async t => {
     const p = await open(t);
-    await p.wait(async () => assert.ok(await p.page.evaluate(`performance.getEntriesByName(location.origin + '/api/build').length`)));
-    instead.set('/api/build', (_req, res) => { res.setHeader('Content-Type', 'application/json'); res.end('{"buildId":"newer"}'); });
-    instead.set(fileWith('.usage-toolbar', '.css'), (_req, res) => { res.statusCode = 404; res.end(); });
+    publish('/');
     await p.page.clickEl('button[aria-label="Usage"]');
     await p.says(UPDATED);
+    f.instead.clear();
     await p.page.evaluate('window.old = true');
     await p.page.clickEl('[role="alert"] button', UPDATED);
     await p.wait(async () => assert.equal(await p.page.evaluate('document.readyState === "complete" && !window.old'), true));
   });
 
+  test('a page that was already out of date when it came back from the cache asks to be reloaded', async t => {
+    const p = await open(t);
+    for (const path of ['/', '/favicon-32.png']) await p.page.goto(f.origin + path, 300);
+    publish('/');
+    await p.page.evaluate('history.back()');
+    await p.page.waitForEl(BOX);   // the old page: the main file of the new one is not there
+    await p.page.clickEl('button[aria-label="Usage"]');
+    await p.says(UPDATED);
+  });
+
+  test('phone: a page that is out of date asks to be reloaded; a sign-in page of a public network does not make it so', async t => {
+    const p = await open(t, { mobile: true });
+    publish('/m');
+    const newer = f.instead.get('/m')!;
+    f.instead.set('/m', (_req, res) => { res.end('<title>Sign in to Wi-Fi</title>'); });
+    await p.openUsage();
+    await p.says(NOT_CONNECTED);
+    f.instead.set('/m', newer);
+    await p.page.clickEl('[role="alert"] button', 'Retry');
+    await p.says(UPDATED);
+  });
+
+  test('session tabs at the top that did not load: the notice fits into their bar', async t => {
+    const strip = f.fileWith('session-tabs-dot', '.js');
+    f.instead.set(strip, drop);
+    const p = await open(t, { storage: { sessionTabsPosition: 'top' } });
+    await p.says(NOT_CONNECTED);
+    const inside = await p.page.evaluate(`(() => {
+      const notice = document.querySelector('[role="alert"]'), bar = notice.parentElement.getBoundingClientRect(), text = document.createRange();
+      text.selectNode(notice.firstChild);
+      return [text, notice.querySelector('button')].map(part => part.getBoundingClientRect()).map(part => part.height > 0 && part.top >= bar.top && part.bottom <= bar.bottom);
+    })()`);
+    assert.deepEqual(inside, [true, true]);
+    f.instead.clear();
+    await p.page.clickEl('[role="alert"] button', 'Retry');
+    await p.page.waitForEl('[role="tab"]');
+  });
+
+  test('a terminal that did not load loads when another session is opened', async t => {
+    f.instead.set(f.fileWith('terminal-toolbar', '.js'), drop);
+    const p = await open(t, { empty: true });
+    await p.page.clickEl('.sess-name', 'notes');
+    await p.says(NOT_CONNECTED);
+    f.instead.clear();
+    await p.page.clickEl('.sess-name', 'plans');
+    await p.page.waitForEl(BOX);
+  });
+
+  describe('details of a task on a project page', () => {
+    before(async () => {
+      initFolders(f.relay.dataDir);
+      const folder = createFolder('bob', '官网改版')!;
+      assignSession('bob', 'workbox', 'site', folder.id);
+      await (await f.relay.browser('bob')).req('create_task', { title: '画定价页', folderId: folder.id });
+    });
+
+    for (const phone of [false, true]) {
+      test(`${phone ? 'phone' : 'desktop'}: details that did not load can be left by the arrow and by Escape`, async t => {
+        t.after(() => f.instead.clear());
+        const on = await pageDriver(t, browser, { origin: f.origin, token: f.relay.jwts.bob, phone, folder: '官网改版' });
+        t.after(() => on.page.close());
+        await on.openPage();
+        if (phone) await on.click('.pp-fold > button', '待办 1');
+        await on.reads('.project-page', /画定价页/);
+        await on.click('.pp-more', null, `[[...document.querySelectorAll('.project-page article')].find(el => el.innerText.includes('画定价页'))]`);   // loads the menu itself
+        await on.reads('body', /看详情/);
+        await on.key('Escape', 27);
+        f.instead.set(/^\/assets\//, drop);
+        for (const leave of [() => on.click('.pp-layer > header button', null), () => on.key('Escape', 27)]) {
+          await on.menu('画定价页', '看详情');
+          await on.reads('.pp-layer', /^画定价页\n+没连上，稍后再试\n+重试$/);
+          assert.deepEqual(await on.page.evaluate(`(({ x, y, width, height }) => [x, y, width, height])(document.querySelector('.pp-layer').getBoundingClientRect())`),
+            await on.page.evaluate(`(({ x, y, width, height }) => [x, y, width, height])(document.querySelector('.project-page').getBoundingClientRect())`));
+          await on.shot(`detail-${phone ? 'phone' : 'desktop'}`);
+          await leave();
+          await on.page.waitForEl('.pp-head:not([inert])');
+          assert.equal(await on.page.evaluate(`!!document.querySelector('.pp-layer')`), false);
+        }
+        f.instead.clear();
+        await on.menu('画定价页', '看详情');
+        await on.reads('body', /创建/);
+        assert.deepEqual(on.page.logs.filter((entry: { type: string }) => entry.type === 'exception'), []);
+      });
+    }
+  });
+
   test('phone: a menu that has not loaded yet moves nothing on the page, and can be left', async t => {
-    const sheet = fileWith('hare-sheet-up', '.js');
-    instead.set(sheet, () => {});   // no answer
+    const sheet = f.fileWith('hare-sheet-up', '.js');
+    f.instead.set(sheet, () => {});   // no answer
     const p = await open(t, { mobile: true });
     await p.page.waitForEl('.mobile-session-row');
     const layout = () => p.page.evaluate(`JSON.stringify([...document.querySelectorAll('.mobile-session-row, .mobile-header-more')].map(el => { const { x, y, width, height } = el.getBoundingClientRect(); return [x, y, width, height]; }))`);
     const before = await layout();
     for (const [answer, text] of [['late', 'Loading…'], ['missing', NOT_CONNECTED]] as const) {
-      if (answer === 'missing') { instead.set(sheet, drop); await p.page.goto(`http://127.0.0.1:${relay.port}/m`, 0); await p.page.waitForEl('.mobile-session-row'); }
+      if (answer === 'missing') { f.instead.set(sheet, drop); await p.page.goto(f.origin + '/m', 0); await p.page.waitForEl('.mobile-session-row'); }
       await p.page.clickEl('.mobile-header-more');
       await p.covered(text);
       assert.equal(await layout(), before);
@@ -163,21 +253,16 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
 
   test('phone: a full page opened without a connection can be closed, and opens once it is back', async t => {
     const p = await open(t, { mobile: true });
-    const usage = fileWith('.usage-toolbar', '.css');
-    instead.set(usage, drop);
-    const openUsage = async () => {
-      await p.page.waitForEl('.mobile-header-more');
-      await p.page.clickEl('.mobile-header-more');
-      await p.wait(() => p.page.clickEl('[role="dialog"] button', 'Usage'));
-    };
-    await openUsage();
+    const usage = f.fileWith('.usage-toolbar', '.css');
+    f.instead.set(usage, drop);
+    await p.openUsage();
     await p.says(NOT_CONNECTED);
     const heights = await p.page.evaluate(`[...document.querySelectorAll('[role="alert"] button')].map(b => b.getBoundingClientRect().height)`) as number[];
     assert.deepEqual(heights, [44, 44]);
     await p.page.clickEl('[role="alert"] button', 'Close');
     await p.gone(NOT_CONNECTED);
-    instead.clear();
-    await openUsage();
+    f.instead.clear();
+    await p.openUsage();
     await p.page.waitForEl('.usage-panel');
   });
 });

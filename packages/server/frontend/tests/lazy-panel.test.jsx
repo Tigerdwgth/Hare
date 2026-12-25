@@ -3,7 +3,8 @@
 // 线上复现（2026-11-19 走查 d33）：rsync 一份新 dist（--delete）后，旧页面点「用量」，
 // 旧文件名的分块 404，React.lazy 把失败当渲染错误抛出，没人接 → 根节点被清空。
 // 断网时也一样拉不到（2026-12-25）：那时说「页面已更新」是错的，连回来之后重新打开就该有。
-// 这里的失败是真的：import() 一个不存在的模块，由 vitest 的模块加载器真实拒绝；替身只有 fetch（relay 的 /api/build）。
+// 这里的失败是真的：import() 一个不存在的模块，由 vitest 的模块加载器真实拒绝；替身只有 fetch（relay 给的页面）。
+// 分块的文件怎么拉见 load-files.test.ts。
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
@@ -11,22 +12,22 @@ import { createRoot } from 'react-dom/client';
 import { lazyPanel, prefetchChunk } from '../src/lazy-chunk.js';
 import { LazyDialog, LazyPage, LazyPanel } from '../src/LazyPanel.jsx';
 import { closeTop } from '../src/back-stack';
-import { newBuild } from '../src/useBuildWatch.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let host;
 let root;
 let seq = 0;
-let build;   // relay 现在给的前端版本；null = 断网
+let build;   // relay 现在给的页面的主文件；null = 断网
 
-beforeEach(async () => {
+beforeEach(() => {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  build = '100';
-  vi.stubGlobal('fetch', async () => { if (!build) throw new TypeError('Failed to fetch'); return Response.json({ buildId: build }); });
-  await newBuild();   // 页面打开时记下的版本
+  build = 'main-OldBuild';
+  vi.stubGlobal('fetch', async () => { if (!build) throw new TypeError('Failed to fetch'); return new Response(`<script type="module" src="/assets/${build}.js"></script>`); });
+  // 这个页面自己的主文件（type 之外的写法会让 jsdom 真去拉它）
+  document.head.append(Object.assign(document.createElement('script'), { type: 'module', src: '/assets/main-OldBuild.js' }));
   // React 会把边界接住的错误打到 console.error，属预期，别刷屏
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -34,6 +35,7 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  document.head.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -63,7 +65,7 @@ describe('懒加载分块拉不到', () => {
   test('线上换了版本：面板原位置显示「页面已更新，点此刷新」，页面其余部分照常（不白屏）', async () => {
     const Usage = lazyPanel(missingChunk());
     const reloads = [];
-    build = '200';
+    build = 'main-NewBuild';
     await render(
       <div>
         <aside data-testid="sidebar">会话列表</aside>
@@ -85,7 +87,7 @@ describe('懒加载分块拉不到', () => {
     expect(button('关闭')).toBeUndefined();   // 不盖住别的东西，没什么可关
     await press('重试');
     await until('没连上，稍后再试');
-    build = '100';
+    build = 'main-OldBuild';
     await press('重试');
     await until('内容');
     expect(chunk.tries).toBe(3);   // 一次失败只拉一次，不自己反复拉
@@ -102,7 +104,7 @@ describe('懒加载分块拉不到', () => {
       expect(closed).toBe(1);
       await render(null);
     }
-    build = '100';
+    build = 'main-OldBuild';
     await render(<LazyDialog dialog={Settings} onClose={() => {}} />);
     await until('内容');
     expect(chunk.tries).toBe(3);
@@ -123,17 +125,51 @@ describe('懒加载分块拉不到', () => {
     expect(closed).toBe(5);
   });
 
-  test('没拉到的样式表，下次打开时补上再显示（Vite 只拉一次）', async () => {
-    const broken = document.head.appendChild(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/assets/usage.css' }));
-    broken.dispatchEvent(new Event('error'));
-    const Usage = lazyPanel(() => Promise.resolve({ default: () => <p>用量图表</p> }));
-    await render(<LazyPanel><Usage /></LazyPanel>);
-    const again = [...document.head.querySelectorAll('link[href="/assets/usage.css"]')].filter(link => link !== broken);
-    expect(again).toHaveLength(1);
-    expect(host.textContent).toBe('加载中…');
-    again[0].dispatchEvent(new Event('load'));
-    await until('用量图表');
-    broken.remove(); again[0].remove();
+  test('加载中就关掉、之后才失败的：再打开时直接重新拉，不拿上次的失败出来说', async () => {
+    let lose;
+    const load = vi.fn(() => new Promise((_, reject) => { lose = reject; })), Settings = lazyPanel(load);
+    await render(<LazyDialog dialog={Settings} onClose={() => {}} />);
+    await render(null);
+    lose(new Error('断了'));
+    await vi.waitFor(async () => { await act(async () => {}); });
+    load.mockImplementation(async () => ({ default: () => <p>设置</p> }));
+    const said = [];
+    const watch = new MutationObserver(() => said.push(host.textContent));
+    watch.observe(host, { childList: true, subtree: true });
+    await render(<LazyDialog dialog={Settings} onClose={() => {}} />);
+    await until('设置');
+    watch.disconnect();
+    expect(said.filter(text => text.includes('没连上'))).toEqual([]);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  test('外壳一直在（终端）：再打开一个就重新拉；别的更新不拉', async () => {
+    const chunk = chunkBehindNetwork(), Terminal = lazyPanel(chunk);
+    const show = (...sessions) => render(<LazyPanel>{sessions.map(name => <Terminal key={name} />)}</LazyPanel>);
+    build = null;
+    await show('甲');
+    await until('没连上，稍后再试');
+    await show('甲');
+    await until('没连上，稍后再试');
+    expect(chunk.tries).toBe(1);
+    build = 'main-OldBuild';
+    await show('甲', '乙');
+    await until('内容内容');
+    expect(chunk.tries).toBe(2);
+  });
+
+  test('面板自己带框：加载中和没拉到都放在框里', async () => {
+    build = null;
+    const Detail = lazyPanel(chunkBehindNetwork());
+    const Framed = () => <LazyPanel frame={notice => <section>{notice}</section>}><Detail /></LazyPanel>;
+    await act(async () => { root.render(<Framed />); });
+    expect(host.querySelector('section').textContent).toBe('加载中…');
+    await until('没连上，稍后再试');
+    expect(host.querySelector('section [role=alert]')).not.toBeNull();
+    build = 'main-OldBuild';
+    await press('重试');
+    await until('内容');
+    expect(host.querySelector('section')).toBeNull();
   });
 });
 

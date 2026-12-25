@@ -7,7 +7,6 @@ import { AccentStyle, useAccentState } from '../accent/react';
 import { useSignedInSession } from '../signed-in-session';
 import MobileShell from './MobileShell';
 import { nativeApp } from '../native/app';
-import { newBuild } from '../useBuildWatch';
 
 // 手机版的根组件。登录态与主题**沿用桌面版的同一份 localStorage 键**
 // （'token' / 'theme'）：同一个浏览器里在桌面版登录过，打开 /m 就不必再登一次，
@@ -27,9 +26,6 @@ export default function MobileApp() {
     setIsDark(next);
     localStorage.setItem('theme', next ? 'dark' : 'light');
   }
-
-  // 记下这个页面的版本：以后有分块拉不到时，才分得清是断网还是线上换了版本
-  useEffect(() => { newBuild(); }, []);
 
   const theme = getTheme(isDark, useAccentState().value);
   // 软键盘推动页面时露出来的是 html 的底色（同 App.jsx）
