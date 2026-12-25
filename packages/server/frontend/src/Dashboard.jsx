@@ -61,6 +61,8 @@ import { SessionShowProvider, ShowBanner } from './docs/ShowIndicators';
 import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-io';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
+import { useProjectPage } from './project/page-source';
+import { UNFILED, UNFILED_FOLDER } from './project/waiting';
 import RebalanceSuggestions from './RebalanceSuggestions';
 import { createMachineLoadStore } from './machine-load-store';
 import { AccountLanguageSync } from './LanguagePicker';
@@ -532,9 +534,19 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (looseTabsShown.current && !docsExpanded) docsPanel.present();
   });
   useEffect(() => { adoptTabs(); }, [adoptTabs, panelScope]);
+  // 从项目页去一个会话：终端打开，这一页留在它旁边；窄窗口放不下两样，只看终端
+  const { page, waiting } = useProjectPage(relayFeatures, {
+    username, tasks, messaging, reported: reportedMachines, openFolder: openProject,
+    openSession: (ref, folderId) => {
+      docTabs.openProject(sessionKey(ref.machineId, ref.sessionId), folderId);
+      docsPanel.setOpenOf(docsScope(ref), !isMobile);
+      if (docsPanel.expanded) docsPanel.toggleExpanded();
+      openSessionFromTask(ref);
+    },
+  }, activeSessions, projectFolders.folders);
   const renderProject = (folderId, visible, onClose) => {
-    const folder = projectFolders.folders?.find(f => f.id === folderId && f.panel);
-    return folder && <FolderProjectPanel panelHistories={panelHistories} visible={visible} folder={folder} token={token} onLaunch={setLaunchFolder} onClose={onClose}
+    const folder = folderId === UNFILED ? page && UNFILED_FOLDER : projectFolders.folders?.find(f => f.id === folderId && f.panel);
+    return folder && <FolderProjectPanel page={page} panelHistories={panelHistories} visible={visible} folder={folder} token={token} onLaunch={setLaunchFolder} onClose={onClose}
       initialDocumentId={folderId === projectId ? initialDocumentId : undefined} initialUrl={folderId === projectId ? initialUrl : undefined} />;
   };
 
@@ -860,6 +872,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onPinFolder={projectFolders.pinFolder}
                 onOpenProject={openProject}
                 onLaunchFolder={setLaunchFolder}
+                waiting={waiting}
                 ws={wsRef.current}
                 machines={onlineMachines}
                 loading={machineSnapshot === null}

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { DndContext, MouseSensor, TouchSensor, useDraggable, useSensor, useSensors, type DragMoveEvent } from '@dnd-kit/core';
-import ContextMenu from './ContextMenu';
+import ContextMenu from './LazyMenu';
 import SessionHarnessBadge from './SessionHarnessBadge';
 import { EditableText } from './SessionTabs';
 import { SessionLight } from './SessionListParts';

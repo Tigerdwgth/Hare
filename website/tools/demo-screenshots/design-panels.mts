@@ -14,20 +14,23 @@ async function projects(ctx: DesignContext) {
   } else {
     await click('.folder-row[aria-label="文件夹 Project"] button[aria-label="项目面板"]');
   }
-  await wait('document.querySelector("[data-folder-project-panel] header strong")?.textContent === "Project"');
+  await wait('document.querySelector(".project-page .pp-head h2")?.textContent === "Project"');
   await shot('project');
-  const todos = project + ' section[aria-label="待办"]';
-  const newTodo = todos + ' input[placeholder]';
-  await click(newTodo);
+  if (ctx.mobile) await click('.pp-foot button', '添加');
+  await click('.pp-add textarea');
   await page.s('Input.insertText', {text: 'Check layout'});
-  await click(todos + ' form button', '添加');
-  const checkbox = todos + ' input[aria-label="Check layout"]';
-  await wait('document.querySelector(' + JSON.stringify(checkbox) + ')');
+  await click('.pp-add button', '添加');
+  // The phone keeps todos and documents folded; finished todos are folded everywhere
+  const unfold = (title: string) => click('.pp-fold[aria-label^="' + title + '"] > button');
+  if (ctx.mobile) { await unfold('待办'); await unfold('文档'); }
+  const checkbox = project + ' input[aria-label="做完了: Check layout"]';
   await click(checkbox);
-  await wait('document.querySelector(' + JSON.stringify(checkbox) + ').checked');
-  await click(todos + ' article:has(input[aria-label="Check layout"]) button[aria-label="删除条目"]');
+  await unfold('做完的');
+  await wait('document.querySelector(' + JSON.stringify(checkbox) + ')?.checked');
+  await click(project + ' .pp-more[aria-label*="Check layout"]');
+  await click(ctx.mobile ? '.hare-sheet-up button' : '[role=menuitem]', '删除');
   await wait('!document.querySelector(' + JSON.stringify(checkbox) + ')');
-  await click(project + ' article button', 'README.md');
+  await click(project + ' article .pp-doc', 'README.md');
   await wait('document.querySelector(".md-body p")');
   await shot('local-document');
   await page.evaluate(`(() => {
@@ -48,7 +51,7 @@ async function projects(ctx: DesignContext) {
   await wait('document.querySelector("[data-feishu-embed] [role=alert]")?.textContent.includes("尚未配置飞书应用")');
   await shot('feishu-unconfigured');
   await click('.folder-document-header button[aria-label="返回列表"]');
-  await click(project + ' button[aria-label="关闭项目面板"]');
+  await click(ctx.mobile ? '.pp-head button[aria-label="返回"]' : '.doc-tab-close');
   await wait('!document.querySelector("[data-folder-project-panel]")');
 }
 

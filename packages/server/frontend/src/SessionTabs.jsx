@@ -3,7 +3,8 @@ import SessionSearch from './SessionSearch';
 import { handleSearchKey } from './session-shortcuts';
 import { useMediaQuery } from './useMediaQuery';
 import { searchSessionsAndFolders } from './session-search';
-import { TodoBadge } from './TodoBadge';
+import { FolderNumbers, UnfiledHeading } from './FolderNumbers';
+import { UNFILED } from './project/waiting';
 import { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useState, useRef, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useCommittedCallback } from './useCommittedCallback';
@@ -21,7 +22,7 @@ import FolderSearchResults, { SearchHeading } from './FolderSearchResults';
 import { RevealContext, useFolderReveal } from './folder-reveal';
 import { SessionAge } from './SessionAge';
 import { splitPinned, isPinned } from './session-pins';
-import ContextMenu from './ContextMenu';
+import ContextMenu from './LazyMenu';
 import { useConfirm } from './useConfirm';
 import ErrorText from './ErrorText';
 import { DIALOG_LAYER } from './layers';
@@ -487,7 +488,7 @@ function PinnedGroup({ sessions, folders, collapse, pinnedCollapse, active, open
 // 递归文件夹节点：可拖拽（改父级）、可作为放置目标、折叠/展开、右键菜单、inline 重命名。
 // 文件夹不属于哪台开发机，里面的会话各带各的 machineId，行上标出机器名。
 // list：所在分组的状态（active / openSessionKeys / callbacks / openMenu / editingKey / setEditingKey），原样透传给会话行
-const FolderRow = memo(function FolderRow({ node, total, permission, question, done, working, idle, depth, collapsed, toggle, editing, setEditingKey, openMenu, onLaunchFolder, onStartCreateFolder, onOpenProject, onRenameFolder, setDropRef, T }) {
+const FolderRow = memo(function FolderRow({ node, total, permission, question, done, working, idle, waiting, depth, collapsed, toggle, editing, setEditingKey, openMenu, onLaunchFolder, onStartCreateFolder, onOpenProject, onRenameFolder, setDropRef, T }) {
   const drag = useDraggable({ id: `f:${node.id}`, data: { kind: 'folder', id: node.id, pinned: node.pinnedOrder !== undefined } });
   const t = useT();
   // 搜索里点了这个文件夹：定位过来后亮一下
@@ -538,9 +539,7 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
           <button type="button" className="folder-name" title={node.name}
             onClick={e => { e.stopPropagation(); if (node.panel) onOpenProject(node.id); else toggle(node.id); }} style={{ background: 'none', padding: 0, border: 0, textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>{node.name}</button>
         )}
-        <TodoBadge panel={node.panel} />
-        <FolderStatus counts={{ permission, question, done, working, idle }} />
-        <span className="folder-count" title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 3 }}><Icon name="terminal" size={12} />{total}</span>
+        <FolderNumbers panel={node.panel} counts={{ permission, question, done, working, idle }} total={total} waiting={waiting} />
         {/* 平时不占位置，名字用满这一行；指到这一行或用键盘走到时盖在右边（sidebar.css） */}
         {!editing && <div className="folder-actions" onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
           onKeyDown={e => e.stopPropagation()} style={{ background: T.bgCard, borderRadius: T.radiusSm }}>
@@ -592,7 +591,7 @@ function FolderNode({ node, depth, collapse, list, T }) {
   return (
     // 放进去才整块高亮；排到前后只画插入线（插入线画在整个文件夹块的上下沿：排到后面是排在它整棵子树后面）
     <div className="folder-node" data-drop-hint={hinted || undefined} style={{ background: hinted === 'inside' ? T.accentDim : 'transparent', borderRadius: T.radiusSm, ...insertionLine(hinted, T) }}>
-      <FolderRow node={node.folder} total={node.total} {...node.counts}
+      <FolderRow node={node.folder} total={node.total} {...node.counts} waiting={callbacks.waiting && (callbacks.waiting.get(node.id) ?? 0)}
         depth={depth} collapsed={collapsed} toggle={collapse.toggle} T={T}
         editing={editingKey === `folder:${node.id}`} setEditingKey={setEditingKey} openMenu={openMenu}
         setDropRef={drop.setNodeRef} onLaunchFolder={callbacks.onLaunchFolder} onStartCreateFolder={callbacks.onStartCreateFolder}
@@ -674,13 +673,13 @@ function ProjectFolders({ tree, collapse, draggingFiled, draggingNested, active,
 }
 
 // 未归类列表及其标题都是移出文件夹的放置目标。
-function UnfiledList({ children, sessions }) {
+function UnfiledList({ children, sessions, callbacks: { waiting, onOpenProject } }) {
   const T = useTheme();
   const t = useT();
   const drop = useDroppable({ id: 'drop-unfiled', data: { kind: 'unfile' } });
   return <section ref={drop.setNodeRef} className="unfiled-list" aria-label={t('sessions.unfiled')}
     style={{ background: drop.isOver ? T.bgHover : 'transparent', borderRadius: T.radiusSm, minHeight: '40px' }}>
-    <div className="unfiled-title" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, padding: '6px', color: T.textMuted, fontSize: '0.75rem', fontWeight: 600 }}>{t('sessions.unfiled')}<FolderStatus counts={countSessionPhases(sessions)} /></div>
+    <div className="unfiled-title" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, padding: '6px', color: T.textMuted, fontSize: '0.75rem', fontWeight: 600 }}><UnfiledHeading counts={countSessionPhases(sessions)} waiting={waiting && (waiting.get(null) ?? 0)} onOpen={() => onOpenProject(UNFILED)} /></div>
     {children}
   </section>;
 }
@@ -740,7 +739,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
 
 // 「会话」页签。从上到下：置顶组 → 项目文件夹 → （管理员看全部时按人）→ 未归类平铺。
 // projectFolders：这个人的文件夹树 [{ id, name, parentId }]；null = relay 不支持（旧版本），这一层与菜单里的文件夹项都不出现。
-function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch, compact, onShare, onTransfer, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onTitleSource, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft = null, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
+function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch, compact, onShare, onTransfer, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onTitleSource, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft = null, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, waiting, messageBadges, onViewMessages, taskActions, migrationActions }) {
   // 触屏（没有悬停）：行上常驻停止按钮和「⋯」（SessionItem）
   const touchUi = useMediaQuery('(hover: none)');
   const T = useTheme();
@@ -834,7 +833,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
     names: useMemo(() => distinctSessionTitles(activeSessions), [activeSessions]),
     folders: projectFolders,
     folderPaths: useMemo(() => projectFolders ? flattenFolderPaths(projectFolders) : null, [projectFolders]),
-    messageBadges, onViewMessages, ...taskActions, ...migrationActions,
+    waiting, messageBadges, onViewMessages, ...taskActions, ...migrationActions,
   };
 
   if (query.trim()) {
@@ -881,7 +880,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
               active={active} openSessionKeys={openSessionKeys} callbacks={callbacks}
             />
           )}
-          {activeSessions.length > 0 && <UnfiledList sessions={tree.unfiled}>
+          {activeSessions.length > 0 && <UnfiledList sessions={tree.unfiled} callbacks={callbacks}>
             {ownerGroups ? ownerGroups.map(g => (
               <OwnerGroup key={g.owner} owner={g.owner} isSelf={g.owner === selfUsername}
                 sessions={g.sessions} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
@@ -905,7 +904,7 @@ function EmptyState({ text }) {
 }
 
 // ── 主组件 ────────────────────────────────────────────────────
-export default function SessionTabs({ compact = false, tab = 'running', onTabChange, token, isAdmin, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), openTerminals, active, onOpen, onClose, onStop, onRenameSession, onTitleSource, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, ws, machines, loading = false, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
+export default function SessionTabs({ compact = false, tab = 'running', onTabChange, token, isAdmin, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), openTerminals, active, onOpen, onClose, onStop, onRenameSession, onTitleSource, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, waiting, ws, machines, loading = false, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
   const T = useTheme();
   const t = useT();
   const [sharingSession, setSharingSession] = useState(null);
@@ -961,7 +960,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
       {/* 窄窗口里侧栏带 transform：留在里面的 position: fixed 会被关在 280px 的抽屉里，所以挂到 body 上 */}
       {sharingSession && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} /></LazyPanel>, document.body)}
       {transferSession && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionTransfer token={token} session={transferSession} onClose={() => setTransferSession(null)} /></LazyPanel>, document.body)}
-      {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} hasMachines={Boolean(machines?.length)} loading={loading} query={query} onClearSearch={() => setQuery('')} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onTitleSource={onTitleSource} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
+      {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} hasMachines={Boolean(machines?.length)} loading={loading} query={query} onClearSearch={() => setQuery('')} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onTitleSource={onTitleSource} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} waiting={waiting} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
       {tab === 'files'   && <LazyPanel><FileBrowser ws={ws} machines={machines} activeSessions={activeSessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} /></LazyPanel>}
     </div>
   );

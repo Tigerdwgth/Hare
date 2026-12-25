@@ -81,18 +81,21 @@ export default async function mobile(ctx: DesignContext) {
   await tap(menu + ' button span', '项目面板');
   const project = '[data-folder-project-panel]';
   await shotStage('mobile-project', project);
-  const check = project + ' input[aria-label="Review the release notes"]';
-  await tap(check); await wait(`document.querySelector(${JSON.stringify(check)}).checked`);
+  const check = project + ' input[aria-label="做完了: Review the release notes"]';
+  // The phone keeps todos and documents folded; a finished todo moves to the last fold
+  const unfold = (title: string) => tap('.pp-fold[aria-label^="' + title + '"] > button');
+  await unfold('待办'); await unfold('文档');
+  await tap(check); await unfold('做完的'); await wait(`document.querySelector(${JSON.stringify(check)}).checked`);
   await tap(project + ' article button', 'README.md');
   await shotStage('mobile-document', '.annotation-body h1');
   await appears('.annotation-list');
   await tap(label('返回列表'));
-  await appears(check);
+  await appears('.project-page'); await unfold('文档');
   await tap(project + ' article a', 'Release notes');
   await shotStage('mobile-feishu-error', '[data-feishu-embed] [role=alert]');
   await tap(label('返回列表'));
-  await appears(check);
-  await tap(label('关闭项目面板'));
+  await appears('.project-page');
+  await tap('.pp-head ' + label('返回'));
   await disappears(project);
   await tap('button[title="会话间消息"]');
   await shotStage('mobile-messages', '[data-thread-id]');

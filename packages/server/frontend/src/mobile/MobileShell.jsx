@@ -46,6 +46,7 @@ import { useT } from '../i18n/react';
 import { BackLayer } from '../back-stack';
 import { nativeApp } from '../native/app';
 import { DIRECT_FEATURE, directUrlsOf } from '../direct-urls';
+import { useProjectPage } from '../project/page-source';
 
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
 const loadMobileTerminal = () => import('./MobileTerminal');
@@ -296,7 +297,12 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   useAttentionFavicon(waitingCount > 0);
 
   const rebalance = migrations.available && <RebalanceSuggestions loads={machineLoad} onPick={setMigrateTarget} />;
+  const { page, waiting } = useProjectPage(relayFeatures, {
+    username, tasks, messaging, reported: reportedMachines, openSession: openSessionFromMessage,
+  }, activeSessions, projectFolders.folders);
   const sessionListProps = {
+    page,
+    waiting,
     onRecentShow: sessionShow.enabled ? session => { setDrawerOpen(false); docTabs.select(sessionKey(session.machineId, session.sessionId), null); setDocsSession({...session,recent:true}); } : undefined,
     isAdmin,
     rebalance,

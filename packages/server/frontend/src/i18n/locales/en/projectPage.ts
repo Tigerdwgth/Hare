@@ -111,7 +111,7 @@ export default {
   restore: 'Bring back',
 
   exchangeTitle: 'Messages of {name}',
-  exchangeNote: 'Only messages that have not been collected yet; answered ones are kept for a short time.',
+  exchangeNote: 'Only recent messages: answered ones are cleared after a short while.',
   exchangeEmpty: 'No messages are kept at the moment.',
   exchangeTask: 'Reports on the task are under “Details”.',
   fullText: 'Show all',

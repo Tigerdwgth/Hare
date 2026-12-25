@@ -25,9 +25,9 @@ afterEach(async () => {
 
 const tab = JSON.stringify([{ machineId: 'workbox', sessionId: 'main', cwd: '/w', command: ['bash'] }]);
 
-// resting：除了终端，还有几块也等空闲（手机的底部面板）
+// resting：除了终端，还有几块也等空闲（桌面的右键菜单、手机的底部面板）
 describe.each([
-  ['desktop', '../src/Dashboard.jsx', 'openTerminals', 0],
+  ['desktop', '../src/Dashboard.jsx', 'openTerminals', 1],
   ['mobile', '../src/mobile/MobileShell.jsx', 'mobileOpenTerminals', 1],
 ])('%s', (name, entry, key, resting) => {
   test('上次有开着的终端：模块一加载就拉终端分块，不等渲染', async () => {

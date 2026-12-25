@@ -43,9 +43,9 @@ if (typeof window !== 'undefined') {
   bootLocale();
   window.localStorage.removeItem(LOCALE_STORAGE_KEY);
 
-  // 线上列表画完后就预取好手机的底部面板；用例里点 ⋯ 是同步断言的，先拉好它
-  const { loadMobileSheet, preloadChunk } = await import('../src/lazy-chunk');
-  await preloadChunk(loadMobileSheet);
+  // 线上列表画完后就预取好底部面板和右键菜单；用例里点开它们是同步断言的，先拉好
+  const { loadContextMenu, loadMobileSheet, preloadChunk } = await import('../src/lazy-chunk');
+  await Promise.all([loadContextMenu, loadMobileSheet].map(preloadChunk));
 
   if (!window.ResizeObserver) {
     window.ResizeObserver = class {

@@ -4,7 +4,8 @@ import type { AgentPhase } from './pixel-office/types';
 import { sessionLightStyle, sessionLightTitle } from './session-light';
 import { useTheme } from './theme';
 
-export function FolderStatus({ counts }: { counts: Record<AgentPhase, number> }) {
+/** plain: only the light, its words in the tooltip. */
+export function FolderStatus({ counts, plain }: { counts: Record<AgentPhase, number>; plain?: boolean }) {
   const T = useTheme();
   const t = useT();
   const phase = phasesByAttention.find(p => counts[p] > 0);
@@ -17,10 +18,10 @@ export function FolderStatus({ counts }: { counts: Record<AgentPhase, number> })
       style={{
         display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, color: T.textSecondary,
         fontSize: '12px', lineHeight: 1.4, whiteSpace: 'normal',
-        ...(text ? { order: 1, flexBasis: '100%', paddingInlineStart: 17 } : {}),
+        ...(text && !plain ? { order: 1, flexBasis: '100%', paddingInlineStart: 17 } : {}),
       }}>
       <span aria-hidden="true" style={{ width: 7, height: 7, flexShrink: 0, borderRadius: '50%', ...sessionLightStyle(T, phase, 3) }} />
-      {text}
+      {!plain && text}
     </span>
   );
 }

@@ -17,6 +17,9 @@ const loaded = new WeakMap();
 /** 手机会话列表的底部面板（⋯ 菜单、选文件夹、改名）：列表画完、浏览器空闲时先拉好，点开时不用等。 */
 export const loadMobileSheet = () => import('./mobile/MobileSheet');
 
+/** 桌面侧栏和标签的右键菜单（LazyMenu.tsx）。 */
+export const loadContextMenu = () => import('./ContextMenu');
+
 /** 右侧文档面板。桌面、手机、终端（预取）用同一个加载器，预取好的才认得出来。 */
 export const loadSessionDocuments = () => import('./docs/SessionDocuments');
 

@@ -201,7 +201,7 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     }
   });
 
-  test('desktop: a folder row shows its whole name and keeps its buttons on the first line', async t => {
+  test('desktop: a folder row shows its whole name, and its buttons stand where the light was', async t => {
     for (const width of ['240', '200']) {
       const page = await open('/', 1300, 900, t.signal, { 'sidebar-width': width });
       const row = '.folder-row', name = row + ' .folder-name';
@@ -216,9 +216,8 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
         ['New session here', 'Project panel', 'New subfolder'], 'in the order of the Tab key');
       await reachable(t, page, [1, 2, 3].map(n => `${actions}:nth-child(${n})`));
       assert.equal(await page.evaluate(`document.querySelector('${row}').offsetHeight`), height);
-      const [status, count, last] = [await rect(page, row + ' .folder-status'), await rect(page, row + ' .folder-count'), await rect(page, actions + ':last-child')];
-      assert.ok(last.bottom <= status.top + 1, `the buttons cover the status: ${JSON.stringify({ last, status })}`);
-      assert.ok(count.bottom - count.top < 24, 'the count takes one line');
+      const [status, over] = [await rect(page, row + ' .folder-status'), await rect(page, row + ' .folder-actions')];
+      assert.ok(over.left <= status.left && over.right >= status.right, `the buttons cover half of the light: ${JSON.stringify({ over, status })}`);
       const outside = await page.evaluate(`[...document.querySelectorAll('.sess-machine')].filter(e => {
         const row = e.closest('.sess-item').getBoundingClientRect(), r = e.getBoundingClientRect();
         return r.right > row.right || getComputedStyle(e).textOverflow !== 'ellipsis'; }).map(e => e.textContent)`);
