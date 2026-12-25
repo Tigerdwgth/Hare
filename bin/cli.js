@@ -10,6 +10,11 @@
   }
 }
 const args = process.argv.slice(2);
+// 只认第一个参数：`hare msg --help` 之类由各命令自己回答
+if (['--help', '-h', 'help'].includes(args[0])) {
+  process.stdout.write(require('../lib/cli-help.mts').CLI_HELP);
+  process.exit(0);
+}
 if (args[0] === 'sessions' || args[0] === '--remove-agent-restore') {
   console.error(`hare ${args[0]} 命令已移除。`);
   process.exit(1);

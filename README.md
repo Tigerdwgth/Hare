@@ -190,6 +190,7 @@ Note: the wizard rewrites `config.json` as a whole. If you run it on a machine t
 
 ```bash
 hare                          # setup wizard (Claude Code hooks + manual relay address)
+hare --help                   # list the commands
 hare --remove                 # remove this project's hooks and delete ~/.hare
 hare --daemon start|stop|status      # start / stop the daemon by hand (start detaches; add --foreground to stay attached)
 hare service install|uninstall|status   # manage the daemon with launchd (macOS) / a systemd user service (Linux)

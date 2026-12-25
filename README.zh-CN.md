@@ -189,6 +189,7 @@ hare        # 交互式向导
 
 ```bash
 hare                          # 安装向导（Claude Code hook + 手填中央服务器地址）
+hare --help                   # 列出全部命令
 hare --remove                 # 摘掉本项目的 hook，删除 ~/.hare
 hare --daemon start|stop|status      # 手动起停 daemon（start 默认脱离到后台；加 --foreground 留在前台）
 hare service install|uninstall|status   # daemon 交给 launchd（macOS）/ systemd 用户级服务（Linux）托管
