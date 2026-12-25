@@ -1194,7 +1194,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`, borderRadius: T.radiusLg,
             boxShadow: T.shadow, overflow: 'hidden',
           }}>
-            <LazyPanel onClose={closeMigrate}>
+            <LazyPanel dialog onClose={closeMigrate}>
               <MigrateDialog
                 key={`${sessionKey(migrateTarget.machineId, migrateTarget.sessionId)}:${migrateTarget.migrationId || ''}`}
                 session={migrateDialogSession(migrateTarget)}

@@ -44,10 +44,11 @@ describe('a direct address that does not answer', { skip: typingSkipReason() }, 
       await sleep(500);
       const reading = await lines();
       assert.doesNotMatch(reading, /line 120;/);
-      await sleep(1500);   // the attempt in the background has given up
       f.directProxy.accept();
-      await p.evaluate(`window.dispatchEvent(new Event('online')); true`);
-      await p.wait(() => assert.deepEqual(p.frames.filter(frame => frame.type === 'open_terminal').map(frame => 'direct' in frame), [true]), 5000);
+      await p.wait(async () => {
+        await p.evaluate(`window.dispatchEvent(new Event('online')); true`);   // passes without effect while the last attempt is still waiting
+        assert.deepEqual(p.frames.filter(frame => frame.type === 'open_terminal').map(frame => 'direct' in frame), [true]);
+      }, 6000);
       await sleep(800);
       assert.equal(await lines(), reading);
       assert.equal(await p.evaluate(`localStorage.getItem('directFailed')`), '[]');

@@ -18,6 +18,7 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
   const cleanup = new FixtureCleanup();
   let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>;
   let browser: Awaited<ReturnType<typeof cdp.launch>>;
+  let machine: Awaited<ReturnType<typeof relay.machine>>;
   let assets: string;
   /** What happens to requests for these paths instead of an answer from the relay */
   const instead = new Map<string, (req: IncomingMessage, res: ServerResponse) => void>();
@@ -30,7 +31,7 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     const [serve] = relay.server.listeners('request') as RequestListener[];
     relay.server.removeListener('request', serve);
     relay.server.on('request', (req, res) => (instead.get(req.url!) ?? serve)(req, res));
-    await relay.machine('workbox', [taskRelay.S('notes')]);
+    machine = await relay.machine('workbox', [taskRelay.S('notes', { agent: 'claude', conversationId: 'conversation-1' })], { capabilities: ['migrate/2'] });
     relay.owners.setOwner('workbox', 'notes', 'alice');
     browser = await cdp.launch(['--no-proxy-server']);
     cleanup.defer(() => browser.close());
@@ -93,6 +94,18 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     assert.equal(await p.box(), 'half a sentence');
   });
 
+  test('Escape leaves the migration dialog that did not load, and the program in the terminal does not get it', async t => {
+    instead.set(fileWith('migrate-candidate', '.js'), drop);
+    const p = await open(t);
+    await p.page.waitForEl('button[aria-label="Migrate session"]');
+    await p.page.evaluate(`document.querySelector('.xterm-helper-textarea').focus()`);
+    await p.page.clickEl('button[aria-label="Migrate session"]');
+    await p.says(NOT_CONNECTED);
+    await p.press('Escape');
+    await p.gone(NOT_CONNECTED);
+    assert.deepEqual(machine.msgs.filter(m => m.type === 'pty_input' || m.type === 'terminal_input'), []);
+  });
+
   test('settings that take long to load can be left', async t => {
     const waiting: (() => void)[] = [];
     const settings = fileWith('settings.tabAccount', '.js');
@@ -129,6 +142,23 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     await p.page.evaluate('window.old = true');
     await p.page.clickEl('[role="alert"] button', UPDATED);
     await p.wait(async () => assert.equal(await p.page.evaluate('document.readyState === "complete" && !window.old'), true));
+  });
+
+  test('phone: a menu that has not loaded yet moves nothing on the page, and can be left', async t => {
+    const sheet = fileWith('hare-sheet-up', '.js');
+    instead.set(sheet, () => {});   // no answer
+    const p = await open(t, { mobile: true });
+    await p.page.waitForEl('.mobile-session-row');
+    const layout = () => p.page.evaluate(`JSON.stringify([...document.querySelectorAll('.mobile-session-row, .mobile-header-more')].map(el => { const { x, y, width, height } = el.getBoundingClientRect(); return [x, y, width, height]; }))`);
+    const before = await layout();
+    for (const [answer, text] of [['late', 'Loading…'], ['missing', NOT_CONNECTED]] as const) {
+      if (answer === 'missing') { instead.set(sheet, drop); await p.page.goto(`http://127.0.0.1:${relay.port}/m`, 0); await p.page.waitForEl('.mobile-session-row'); }
+      await p.page.clickEl('.mobile-header-more');
+      await p.covered(text);
+      assert.equal(await layout(), before);
+      await p.page.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Close').click()`);
+      await p.gone(text);
+    }
   });
 
   test('phone: a full page opened without a connection can be closed, and opens once it is back', async t => {

@@ -63,16 +63,17 @@ export class ChunkErrorBoundary extends Component {
 
 /**
  * 懒加载面板的外壳：加载中显示「加载中…」，分块拉不到时在原位置说明并给出下一步。
- * @param {{children: any, onReload?: () => void, onClose?: () => void, overlayZIndex?: number}} props
+ * @param {{children: any, onReload?: () => void, onClose?: () => void, overlayZIndex?: number, dialog?: boolean}} props
  *   overlayZIndex：弹窗加载期间的提示也要盖在主界面上。盖住了别的东西就要给 onClose，不然人出不来。
+ *   dialog：外面已经有弹窗的框了，提示放在框里，同样拿走焦点。
  */
-export function LazyPanel({ children, onReload = () => window.location.reload(), onClose, overlayZIndex }) {
+export function LazyPanel({ children, onReload = () => window.location.reload(), onClose, overlayZIndex, dialog = overlayZIndex !== undefined }) {
   const T = useTheme();
   const t = useT();
   const [attempt, retry] = useReducer(n => n + 1, 0);
   function place(content) {
-    if (overlayZIndex === undefined) return content;
-    const style = { position: 'fixed', inset: 0, zIndex: overlayZIndex, background: T.bgPanel, display: 'flex' };
+    if (!dialog) return content;
+    const style = { flex: 1, display: 'flex', ...overlayZIndex !== undefined && { position: 'fixed', inset: 0, zIndex: overlayZIndex, background: T.bgPanel } };
     return onClose ? <DialogCover onClose={onClose} style={style}>{content}</DialogCover> : <div style={style}>{content}</div>;
   }
   return (
