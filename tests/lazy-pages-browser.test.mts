@@ -112,6 +112,8 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
       assert.ok(waiting.length);
       f.instead.clear();
       for (const answer of waiting) answer();
+      // The page has heard of the end; an entry is made for a file that failed as well
+      await p.wait(async () => assert.ok(await p.page.evaluate(`performance.getEntriesByName(${JSON.stringify(f.origin + settings)}).length`) >= waiting.length));
       await sleep(500);
       await p.page.evaluate(`window.alerts = 0; new MutationObserver(() => { if (document.querySelector('[role="alert"]')) window.alerts += 1; }).observe(document.body, { childList: true, subtree: true }); true`);
       await p.openSettings();
@@ -153,7 +155,8 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     const p = await open(t);
     for (const path of ['/', '/favicon-32.png']) await p.page.goto(f.origin + path, 300);
     publish('/');
-    await p.page.evaluate('history.back()');
+    const { entries } = await p.page.s('Page.getNavigationHistory');   // the back button of the browser: a script would be cut off by it
+    await p.page.s('Page.navigateToHistoryEntry', { entryId: entries.at(-2).id });
     await p.page.waitForEl(BOX);   // the old page: the main file of the new one is not there
     await p.page.clickEl('button[aria-label="Usage"]');
     await p.says(UPDATED);

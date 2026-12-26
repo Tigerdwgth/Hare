@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { eventually } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 
@@ -53,7 +54,7 @@ test('folders nest from the sidebar row, stay indented at every width and move b
     const parent = row(NAMES[i]);
     const before = await height(parent);
     await hover(parent);
-    await t.waitFor(async () => assert.equal(await page.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(parent + ' .folder-add')})).opacity`), '1'));
+    await eventually(t, async () => assert.equal(await page.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(parent + ' .folder-add')})).opacity`), '1'));
     assert.equal(await height(parent), before, 'pointing at a row does not move the rows below it');
     await page.clickEl(parent + ' .folder-add');
     await nameDraft(name);
@@ -76,8 +77,8 @@ test('folders nest from the sidebar row, stay indented at every width and move b
   await page.clickEl('.hare-pop > [role=menuitem]', 'Move to folder');
   if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, 'folders-menu.png'));
   await page.clickEl('.hare-submenu [role=menuitem]', 'robots');
-  await t.waitFor(async () => { const [training, night] = await indents(['training', 'night']); assert.equal(night, training); });
+  await eventually(t, async () => { const [training, night] = await indents(['training', 'night']); assert.equal(night, training); });
   await menu('night');
   await page.clickEl('.hare-pop > [role=menuitem]', 'Move to top level');
-  await t.waitFor(async () => { const [robots, night] = await indents(['robots', 'night']); assert.equal(night, robots); });
+  await eventually(t, async () => { const [robots, night] = await indents(['robots', 'night']); assert.equal(night, robots); });
 });

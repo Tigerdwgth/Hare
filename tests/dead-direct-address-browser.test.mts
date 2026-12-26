@@ -17,9 +17,13 @@ describe('a direct address that does not answer', { skip: typingSkipReason() }, 
    * Waits until the page has asked the relay for exactly this: tickets for the direct connection, and terminals with or without it.
    * Less than the 10 seconds after which a terminal on the relay tries again in any case.
    */
-  async function asks(p: Page, ...expected: string[]) {
-    await p.wait(() => assert.deepEqual(p.frames.filter(({ type }) => type === 'direct_ticket' || type === 'open_terminal')
-      .map(frame => frame.type === 'direct_ticket' ? 'ticket' : 'direct' in frame ? 'direct' : 'relay'), expected), 8000);
+  const asks = (p: Page, ...expected: string[]) => asksOne(p, [expected]);
+  async function asksOne(p: Page, ways: string[][]) {
+    await p.wait(() => {
+      const asked = p.frames.filter(({ type }) => type === 'direct_ticket' || type === 'open_terminal')
+        .map(frame => frame.type === 'direct_ticket' ? 'ticket' : 'direct' in frame ? 'direct' : 'relay').join();
+      assert.ok(ways.some(way => way.join() === asked), `asked: ${asked}`);
+    }, 8000);
     await p.ready();
     p.frames.length = 0;
   }
@@ -31,9 +35,10 @@ describe('a direct address that does not answer', { skip: typingSkipReason() }, 
       await asks(p, 'ticket', 'direct');
       f.directProxy.cut({ then: 'ignore' });
       await asks(p, 'relay');
-      const phone = device === 'phone';   // opens its terminal before it knows the addresses, and then tries them in the background
+      const phone = device === 'phone';
       await p.reload({ ready: false });
-      await asks(p, ...phone ? ['relay', 'ticket'] : ['ticket', 'relay']);
+      // The phone does not wait for the addresses: it opens its terminal and tries them in the background, unless they are there first
+      await asksOne(p, [['ticket', 'relay'], ...phone ? [['relay', 'ticket']] : []]);
       await p.wait(async () => assert.match(await p.evaluate(`localStorage.getItem('directFailed') ?? ''`) as string, /^\["ws:[^,]*"\]$/));
       await p.reload({ ready: false });
       await asks(p, 'relay', 'ticket');   // skipped, and tried in the background
@@ -55,7 +60,7 @@ describe('a direct address that does not answer', { skip: typingSkipReason() }, 
         assert.deepEqual(p.frames.filter(frame => frame.type === 'open_terminal').map(frame => 'direct' in frame), [true]);
       }, 6000);
       await sleep(800);
-      assert.equal(await lines(), reading);
+      await p.wait(async () => assert.equal(await lines(), reading));   // a busy machine needs longer for the history
       assert.equal(await p.evaluate(`localStorage.getItem('directFailed')`), '[]');
     });
 

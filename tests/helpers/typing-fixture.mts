@@ -2,13 +2,12 @@
 // What the program in the terminal received is read from the file it writes.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
-import { once } from 'node:events';
 import type { TestContext } from 'node:test';
 import cdp from '../../website/tools/demo-screenshots/cdp.js';
 import { startProxy } from './connection-proxy.mts';
 import { createDaemonRig } from './daemon-rig.mts';
+import { IN_ITS_FONT } from './eventually.mts';
 import type { FixtureCleanup } from './fixture-cleanup.mts';
 import { createIsolatedZmx, zmxSkipReason } from './isolated-zmx.mts';
 import { serveFrontend } from './serve-frontend.mts';
@@ -36,25 +35,16 @@ const receiver = `
   process.stdin.on('data', bytes => { fs.appendFileSync(process.argv[1] + '.in', bytes); });
 `;
 
-async function freePort() {
-  const server = net.createServer().listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const { port } = server.address() as net.AddressInfo;
-  server.close();
-  await once(server, 'close');
-  return port;
-}
-
 /** @param sessions each runs the program above; `history` is how many lines of noise come before the 120, by session */
 export async function startTypingFixture(cleanup: FixtureCleanup, sessions: string[], history: Record<string, number> = {}) {
   const zmx = createIsolatedZmx()!;
   cleanup.defer(() => zmx.kill());
   const rig = await createDaemonRig({ machine: 'workbox', prefix: 'hare-drops-', zmx, owned: sessions });
   cleanup.defer(() => rig.close());
-  const directPort = await freePort();
-  const directProxy = await startProxy(directPort);
+  // The daemon takes any free port, another one after each start, and says in its log which
+  const directProxy = await startProxy(() => Number([...rig.logSince().matchAll(/终端直连监听 .*端口 (\d+)/g)].at(-1)![1]));
   cleanup.defer(() => directProxy.close());
-  rig.writeConfig({ directTerminal: { host: '127.0.0.1', port: directPort, advertise: [`ws://127.0.0.1:${directProxy.port}/`] } });
+  rig.writeConfig({ directTerminal: { host: '127.0.0.1', advertise: [`ws://127.0.0.1:${directProxy.port}/`] } });
   fs.writeFileSync(path.join(rig.data, 'plan.md'), '# Plan\n\n' + 'Some text about the release.\n\n'.repeat(60));
   for (const name of sessions) zmx.start('cc-' + name, [process.execPath, '-e', receiver, path.join(rig.data, name), String(history[name] ?? 0)], { cwd: rig.data, env: rig.env() });
   await serveFrontend(rig.relay.server, rig.data);
@@ -74,18 +64,18 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
     const page = await browser.newPage({ width: mobile ? 390 : 1300, height: 844, mobile, scale: 1, isolated: true, signal: t.signal });
     t.after(() => page.close());
     let connections = 0;
-    let unanswered = 0, pings = 0;
+    let unanswered = 0, unansweredDirect = 0;
     const frames: { type: string; sessionId?: string }[] = [];
-    page.on('Network.webSocketCreated', ({ url }: { url: string }) => { if (url.includes(`:${proxy.port}/`)) { connections += 1; unanswered = 0; } });
+    page.on('Network.webSocketCreated', ({ url }: { url: string }) => { if (url.includes(`:${proxy.port}/`)) { connections += 1; unanswered = 0; } else unansweredDirect = 0; });
     page.on('Network.webSocketFrameSent', ({ response }: { response: { payloadData: string } }) => {
       const frame = JSON.parse(response.payloadData);
       frames.push(frame);
       if (frame.type === 'list_session_questions') unanswered += 1;
-      if (frame.type === 'ping') pings += 1;   // the same over the direct connection
+      if (frame.type === 'ping') unansweredDirect += 1;
     });
     page.on('Network.webSocketFrameReceived', ({ response }: { response: { payloadData: string } }) => {
       if (response.payloadData.startsWith('{"type":"session_questions"')) unanswered -= 1;
-      if (response.payloadData === '{"type":"pong"}') pings -= 1;
+      if (response.payloadData.startsWith('{"type":"pong"')) unansweredDirect -= 1;
     });
     const origin = `http://127.0.0.1:${proxy.port}`;
     await page.goto(origin + '/favicon-32.png', 0);
@@ -98,7 +88,7 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
       page, wait, evaluate, frames,
       connections: () => connections,
       /** Every line sent so far is known to have arrived */
-      answered: () => wait(() => assert.ok(unanswered <= 0 && pings <= 0)),
+      answered: () => wait(() => assert.ok(unanswered <= 0 && unansweredDirect <= 0)),
       value: () => evaluate(`document.querySelector('${BOX}').value`) as Promise<string>,
       notice: () => evaluate(`document.querySelector('[data-composer-notice]')?.textContent ?? ''`) as Promise<string>,
       /** What the line above the terminal reads. A bar of its own would take height from the terminal, so there must be none */
@@ -114,11 +104,12 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
       enter: async () => {
         for (const type of ['keyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...type === 'keyDown' && { text: '\r' } });
       },
-      /** The terminal shows the end of the program's output, has taken the focus as it does once on the desktop, and a line sent now would be followed up */
+      /** The terminal shows the end of the program's output in its own font, has taken the focus as it does once on the desktop, and a line sent now would be followed up */
       ready: () => wait(async () => {
         assert.match(await evaluate(`${shown('.xterm-rows')}?.textContent ?? ''`), /2\. No/);
         assert.equal(await evaluate(`!!${shown('.mobile-key-scroll-wrap:enabled, .terminal-toolbar:enabled')}`), true);
         assert.equal(mobile || await evaluate(`document.activeElement.matches('textarea')`), true);
+        assert.equal(await evaluate(IN_ITS_FONT), true);
       }),
       /** A new page in the same tab, at the session again */
       reload: async ({ ready = true } = {}) => {

@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { after, before, describe, test, type TestContext } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { eventually, terminalInItsFont } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 
@@ -170,12 +171,12 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await page.clickEl('button.sidebar-btn[aria-label="Settings"]');
     const settings = '[role=dialog][aria-label="Settings"]';
     await page.waitForEl(settings + ' [role=tab]');
-    await t.waitFor(async () => assert.ok(await covers(page, settings)));
+    await eventually(t, async () => assert.ok(await covers(page, settings)));
     await page.clickEl(settings + ' [role=tab]', 'Admin');
     await page.clickEl(settings + ' button', 'Manage machines');
     const machines = '[role=dialog][aria-label="Dev machines"]';
     await page.waitForEl(machines);
-    await t.waitFor(async () => assert.ok(await covers(page, machines)));
+    await eventually(t, async () => assert.ok(await covers(page, machines)));
   });
 
   test('full-screen phone pages keep clear of the notch, and the status bar stays dark in the light theme', async t => {
@@ -308,7 +309,8 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
   const lastSize = () => machine.msgs.findLast(m => m.type === 'pty_resize' || m.type === 'pty_open');
   const columns = () => lastSize()?.cols, lastRows = () => lastSize()?.rows;
   /** Rows once the terminal has settled: it reports its size again shortly after opening, and when its web font arrives */
-  async function settledRows(): Promise<number> {
+  async function settledRows(t: TestContext, page: Page): Promise<number> {
+    await terminalInItsFont(t, page);
     await new Promise(resolve => setTimeout(resolve, 600));
     return lastRows();
   }
@@ -336,7 +338,7 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
   test('phone: a held finger selects text, scrolls at the edge and leaves the program alone', async t => {
     const page = await open('/m?open=workbox%3A%3Anotes', PHONE, t);
     await page.waitForEl(TERMINAL);
-    await settledRows();
+    await settledRows(t, page);
     const output = async (text: string, shown: string) => {
       machine.send(JSON.stringify({ type: 'pty_data', sessionId: 'notes', data: Buffer.from(text).toString('base64') }));
       await t.waitFor(async () => assert.ok((await page.evaluate(`document.querySelector('${TERMINAL}').textContent`)).includes(shown)), { timeout: 5000 });
@@ -378,7 +380,7 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await touch('touchStart', [{ x: 60, y: screen[3].y }]);
     await touch('touchMove', [{ x: 60, y: screen[0].y }]);
     await touch('touchEnd', []);
-    await t.waitFor(() => assert.match(typed(), /^(\x1b\[B)+$/));
+    await eventually(t, () => assert.match(typed(), /^(\x1b\[B)+$/));
     // The same swipe on a page so busy that its events arrive after the long-press timer
     const before = typed().length, pressed = Date.now() / 1000;
     await page.evaluate('window.copiedText = ""; true');
@@ -386,7 +388,7 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await wait(650);
     await touch('touchMove', [{ x: 60, y: screen[0].y }], pressed + 0.05);
     await touch('touchEnd', [], pressed + 0.1);
-    await t.waitFor(() => assert.match(typed().slice(before), /^(\x1b\[B)+$/));
+    await eventually(t, () => assert.match(typed().slice(before), /^(\x1b\[B)+$/));
     assert.equal(await page.evaluate('window.copiedText'), '');
   });
 
@@ -397,7 +399,7 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
       const page = await open(pathname + '?open=workbox%3A%3Anotes', viewport, t);
       await page.waitForEl(TERMINAL);
       await t.waitFor(() => assert.equal(opened().length, 1), { timeout: 5000 });
-      const full = await settledRows();
+      const full = await settledRows(t, page);
       await page.setViewport(viewport.width, 190);
       // Shrink the window until the terminal itself is 60px high: four rows at most
       await t.waitFor(async () => {
@@ -426,7 +428,7 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
       document.dispatchEvent(new Event('visibilitychange')); true`);
     await page.waitForEl(TERMINAL);
     await t.waitFor(() => assert.ok(lastRows() > 20), { timeout: 5000 });
-    const full = await settledRows();
+    const full = await settledRows(t, page);
     await page.setViewport(PHONE.width, 500);   // keyboard open
     await t.waitFor(() => assert.ok(lastRows() < full), { timeout: 5000 });
     const short = lastRows();

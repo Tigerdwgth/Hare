@@ -41,8 +41,9 @@ export function useSidebarFollowsTabs(position: TabsPosition, sidebar: { collaps
   }, [position, sidebar]);
   const [settled, setSettled] = useState(position);
   useEffect(() => {
-    const timer = setTimeout(() => setSettled(position), 200);   // 等新宽度画出来，再把过渡动画放回去
-    return () => clearTimeout(timer);
+    // 等新宽度画出来，再把过渡动画放回去：第一帧画它，第二帧到了才算画过。按时间等不行：画面跟不上时还没画就放回去了，照样走动画
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => setSettled(position)); });
+    return () => cancelAnimationFrame(frame);
   }, [position]);
   return settled !== position;
 }

@@ -113,6 +113,8 @@ export class DirectTerminalServer {
   /** 还没订阅成功过的连接 → 到点断开它的定时器。订阅过一次就摘掉：页面退订后会留着连接 30 秒等下一个终端 */
   readonly #unproven = new Map<WebSocket, NodeJS.Timeout>();
   urls: string[] = [];
+  /** 实际监听的端口（配置里可以不写，由系统分配） */
+  port = 0;
 
   constructor({ machineId, write, now = Date.now, firstSubscribeMs = FIRST_SUBSCRIBE_MS, heartbeatMs = HEARTBEAT_MS }: ServerOptions) {
     this.#machineId = machineId;
@@ -130,15 +132,17 @@ export class DirectTerminalServer {
       ? https.createServer({ cert: fs.readFileSync(cfg.tls.cert), key: fs.readFileSync(cfg.tls.key) })
       : http.createServer();
     server.on('request', (_req, res) => { res.writeHead(426, { 'content-type': 'text/plain' }).end('websocket only'); });
-    const wss = new WebSocketServer({ server, maxPayload: MAX_PAYLOAD, perMessageDeflate: false });
-    wss.on('connection', (socket, req) => this.#accept(socket, req.socket));
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
       server.listen(cfg.port ?? 0, host, () => { server.off('error', reject); resolve(); });
     });
+    // 听上了才建：WebSocketServer 会把 server 的 error 再发一遍，那一份没人接，端口被占就会带走整个 daemon
+    const wss = new WebSocketServer({ server, maxPayload: MAX_PAYLOAD, perMessageDeflate: false });
+    wss.on('connection', (socket, req) => this.#accept(socket, req.socket));
     this.#server = server;
     this.#wss = wss;
     const { port } = server.address() as AddressInfo;
+    this.port = port;
     const urlHost = cfg.tls ? cfg.tls.hostname : (host.includes(':') ? `[${host}]` : host);
     const urls = cfg.advertise?.length ? cfg.advertise : [`${cfg.tls ? 'wss' : 'ws'}://${urlHost}:${port}/`];
     this.urls = urls.filter(isDirectUrl);

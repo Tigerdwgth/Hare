@@ -31,6 +31,7 @@ async function renameOnDesktop(page: Page, name: string) {
   await page.evaluate("document.querySelector('.sess-item').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))");
   await page.waitForEl('[role=menuitem]');
   await page.clickEl('[role=menuitem]', 'Rename');
+  await page.waitForEl('.sess-item input:focus');
   await page.s('Input.insertText', { text: name });
   await page.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await page.s('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
