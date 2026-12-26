@@ -44,6 +44,7 @@ export function useQuestionDock<Q extends Question>(questions: Q[], current: Ref
     if (read.length) setSeen(before => new Set([...before, ...read.map(q => q.id)]));
   }
   useSyncExternalStore(subscribe, depth);   // a page over the area has gone: look again
+  // After every render: the page renders too when it comes back to the foreground (useSessionShow)
   useEffect(() => {
     if (!shown.some(isNew)) return undefined;
     look();

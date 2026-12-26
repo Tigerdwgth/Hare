@@ -302,6 +302,20 @@ describe('手机版', () => {
     expect(field().value).toBe('先跑基线');
   });
 
+  test('手机放在口袋里时来的问题：拿出来看见了才不红', async () => {
+    await bootPhone();
+    const phoneIs = visibility => act(async () => {
+      Object.defineProperty(document, 'visibilityState', { value: visibility, configurable: true });
+      document.dispatchEvent(new window.Event('visibilitychange'));
+    });
+    await phoneIs('hidden');
+    await emit({ type: 'session_question', question: question() });
+    expect(badge().getAttribute('aria-label')).toBe('1 个问题等你回答，有新的');
+    await phoneIs('visible');
+    delete document.visibilityState;
+    expect(badge().getAttribute('aria-label')).toBe('1 个问题等你回答');
+  });
+
   test('列表页上新来的照旧摊开，收起过的留着', async () => {
     await bootPhone([question()]);
     await click(badge());
