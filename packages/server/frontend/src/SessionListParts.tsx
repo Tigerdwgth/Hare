@@ -48,6 +48,15 @@ export function NeedsYou({ count, children }: { count: number; children: ReactNo
   </section>;
 }
 
+/** 不在线的开发机：它的会话不在列表里，说一声，免得像是没了。排在最后，搜不到东西时也说 */
+export function AwayMachines({ machines }: { machines: readonly string[] }) {
+  const T = useTheme();
+  const t = useT();
+  return machines.map(machine => <p key={machine} className="away-machine" style={{ margin: 0, padding: '8px 12px', color: T.textMuted, fontSize: T.fontCaption }}>
+    {t('sessions.machineAway', { machine })}
+  </p>);
+}
+
 /** 还没收到第一份开发机列表（首屏握手中）：先说「连接中」，不能当成没有开发机、没有会话。 */
 export function SessionsLoading() {
   const T = useTheme();

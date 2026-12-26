@@ -180,7 +180,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   }, []);
 
   const {
-    ws, wsReady, disconnected, retryAt, reconnectNow, isStopping, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, hasReported, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected, retryAt, reconnectNow, isStopping, send, machineSnapshot, machines: onlineMachines, activeSessions, awayMachines, reportedMachines, hasReported, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
     renameSession, setTitleSource, pinSession, setNeedsYouHidden,
   } = useRelay(token, {
@@ -340,6 +340,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     selfUsername: username,
     machines: onlineMachines,
     loading: machineSnapshot === null,
+    awayMachines,
     machineLoad,
     sessions: projectTree.unfiled,
     pinnedSessions,

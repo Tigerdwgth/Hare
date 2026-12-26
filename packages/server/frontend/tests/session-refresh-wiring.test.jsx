@@ -258,6 +258,12 @@ describe.each([
 
   describe('重连之后的会话列表', () => {
     const rows = () => [...host.querySelectorAll('.sess-item, .mobile-session-row')].map(row => /(main|notes)/.exec(row.textContent)[1]).sort();
+    const away = () => [...host.querySelectorAll('.away-machine')].map(line => line.textContent);
+    const search = text => act(async () => {
+      const box = host.querySelector('input[type=search], input[role=searchbox], [data-session-search]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, text);
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     const say = msg => act(async () => { FakeWebSocket.instances.at(-1).onmessage({ data: JSON.stringify(msg) }); });
     const online = (...ids) => say({ type: 'machine_list', machines: ids.map(machineId => ({ machineId, defaultWorkDir: '/w' })) });
     const report = (machineId, sessionId) => say({ type: 'active_sessions', machineId, sessions: [{ sessionId, cwd: '/w/' + sessionId, tool: 'bash' }] });
@@ -297,13 +303,23 @@ describe.each([
       await report('laptop-a', 'notes');
       await advance(1900);
       expect(rows()).toEqual(['main', 'notes']);
+      expect(away()).toEqual([]);
       await advance(100);
       expect(rows()).toEqual(['notes']);
+      expect(away()).toEqual(['workbox 不在线，它的会话暂时看不到']);
+      await search('notes');
+      expect([rows(), away()]).toEqual([['notes'], []]);
+      await search('main');
+      expect([rows(), away()]).toEqual([[], ['workbox 不在线，它的会话暂时看不到']]);
+      await search('');
       await online();                              // 另一台这时才离开
       await advance(4900);
       expect(rows()).toEqual(['notes']);
       await advance(100);
       expect(rows()).toEqual([]);
+      expect(away()).toHaveLength(2);
+      await online('workbox');                     // 回来了，会话马上就到
+      expect(away()).toEqual(['laptop-a 不在线，它的会话暂时看不到']);
     });
   });
 });

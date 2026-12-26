@@ -44,7 +44,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const wsReady = relayState === 'open';
   const [machineSnapshot, setMachines] = useState(null);
   const machines = machineSnapshot ?? EMPTY_MACHINES;
-  const { sessions: activeSessions, setSessions: setActiveSessions, reportedMachines, hasReported, recordReport } = useSessionList();
+  const { sessions: activeSessions, setSessions: setActiveSessions, awayMachines, reportedMachines, hasReported, recordReport } = useSessionList();
   const { notices, notify, dismiss } = useNotices();
   const showActionError = useCallback(message => notify(message, 'error'), [notify]);
   // 停止 / 改名发出后到开发机回话之间：行上的「停止中…」、先显示的新名（与桌面版共用）
@@ -189,7 +189,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
 
   return {
     ws, wsReady, disconnected: relayState === 'disconnected', retryAt, reconnectNow, machineSnapshot, machines,
-    activeSessions: pendingActions.sessions, isStopping: pendingActions.isStopping, reportedMachines, hasReported, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
+    activeSessions: pendingActions.sessions, isStopping: pendingActions.isStopping, awayMachines, reportedMachines, hasReported, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
     renameSession, setTitleSource, pinSession, setNeedsYouHidden,
   };

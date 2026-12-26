@@ -79,12 +79,13 @@ export const AWAY_AFTER_MS = 5000;
 /**
  * 页面看到的会话列表。
  * @typedef {{ machineId: string, sessionId: string }} Row
- * @typedef {{ sessions: any[], reported: ReadonlySet<string> }} SessionList
+ * @typedef {{ sessions: any[], reported: ReadonlySet<string>, away: readonly string[] }} SessionList
  *   reported：在这条连接上报过会话、之后也没有离线的开发机。断线时清空，列表留着给人看
+ *   away：不在线的开发机里，页面打开以来列过它的会话、现在摘掉了的那几台
  */
 
 /** @type {SessionList} */
-export const EMPTY_LIST = { sessions: [], reported: new Set() };
+export const EMPTY_LIST = { sessions: [], reported: new Set(), away: [] };
 
 /** 开发机报来了它的全部会话 */
 export function withReport(list, machineId, sessions) {
@@ -97,11 +98,12 @@ export function withReport(list, machineId, sessions) {
 export function withOnline(list, machines) {
   const online = new Set(machines.map(m => m.machineId));
   const reported = [...list.reported].filter(id => online.has(id));
-  return reported.length === list.reported.size ? list : { ...list, reported: new Set(reported) };
+  const away = list.away.filter(id => !online.has(id));
+  return reported.length === list.reported.size && away.length === list.away.length ? list : { ...list, reported: new Set(reported), away };
 }
 
 /** 等了 AWAY_AFTER_MS 还没回来，这才算不在线。relay 不会替它发一条空的 active_sessions，会话要在这里摘掉 */
 export function withoutMachine(list, machineId) {
   const sessions = list.sessions.filter(s => s.machineId !== machineId);
-  return sessions.length === list.sessions.length ? list : { ...list, sessions };
+  return sessions.length === list.sessions.length ? list : { ...list, sessions, away: [...list.away, machineId] };
 }

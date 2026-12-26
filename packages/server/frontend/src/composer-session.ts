@@ -52,7 +52,7 @@ export function useSessionList() {
     return sessions === prev.sessions ? prev : { ...prev, sessions };
   }), []);
   const hasReported = useCallback((machineId: string) => latest.current.reported.has(machineId), []);
-  return { sessions: list.sessions, setSessions, reportedMachines: list.reported, hasReported, recordReport };
+  return { sessions: list.sessions, setSessions, awayMachines: list.away, reportedMachines: list.reported, hasReported, recordReport };
 }
 
 /** Pass only primitive props into memoized terminal panels as active_sessions streams in. */

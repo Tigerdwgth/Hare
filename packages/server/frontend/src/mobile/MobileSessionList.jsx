@@ -32,7 +32,7 @@ import { ShowBadge } from '../docs/ShowIndicators';
 import MigrationBadge from '../MigrationBadge';
 import SessionGitChip from '../SessionGitChip';
 import { useMachineLoad } from '../machine-load-store';
-import { SessionLight, SessionName, NeedsYou, EmptySessions, SessionsLoading } from '../SessionListParts';
+import { AwayMachines, SessionLight, SessionName, NeedsYou, EmptySessions, SessionsLoading } from '../SessionListParts';
 import { sessionLightTitle } from '../session-light';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { FolderStatus } from '../FolderStatus';
@@ -209,6 +209,8 @@ export default function MobileSessionList({
   machines, machineLoad,
   // 还没收到第一份开发机列表（首屏握手中）：显示「连接中」而不是空态
   loading = false,
+  // 列过会话、现在不在线的开发机
+  awayMachines = [],
   sessions, openSessionKeys, activeSessionKey,
   // 置顶的会话（来自所有开发机，已按置顶先后排好）；sessions 里不含它们
   pinnedSessions = [], onPinSession, onNeedsYouHidden,
@@ -451,6 +453,7 @@ export default function MobileSessionList({
         {folderHits.length > 0 && matches.length > 0 && <SearchHeading>{t('sessions.searchSessionResults')}</SearchHeading>}
         {matches.map(s => renderSession(s, 0, shortMachineId(s.machineId)))}
         {matches.length === 0 && folderHits.length === 0 && <p role="status" style={{ textAlign: 'center', color: T.textSecondary }}>{t('sessions.noMatches')}</p>}
+        {matches.length === 0 && folderHits.length === 0 && <AwayMachines machines={awayMachines} />}
       </> : <>
         <NeedsYou count={attention.length}>
           {attention.map(s => renderSession(s, 0, undefined, false, true))}
@@ -515,6 +518,7 @@ export default function MobileSessionList({
           </div>,
           ...sec.sessions.map(s => renderSession(s, 0, shortMachineId(s.machineId))),
         ]) : sortedSessions.map(s => renderSession(s, 0, shortMachineId(s.machineId)))}
+        <AwayMachines machines={awayMachines} />
       </>}
       </RevealContext.Provider>
       </div>

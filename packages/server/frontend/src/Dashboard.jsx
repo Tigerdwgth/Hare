@@ -124,7 +124,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const { panelHistories, projectId, initialDocumentId, initialUrl } = useFeishuProjectSelection();
   const [machineSnapshot, setOnlineMachines] = useState(null);
   const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
-  const { sessions: activeSessions, setSessions: setActiveSessions, reportedMachines, hasReported, recordReport } = useSessionList();
+  const { sessions: activeSessions, setSessions: setActiveSessions, awayMachines, reportedMachines, hasReported, recordReport } = useSessionList();
   const [relayState, setRelayState] = useState('connecting');
   const wsReady = relayState === 'open';
   const [showAddUser, setShowAddUser]       = useState(false);
@@ -879,6 +879,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               <SessionTabs {...rowActions} compact={compact}
                 tab={sidebarTab} onTabChange={setSidebarTab}
                 activeSessions={shownSessions}
+                awayMachines={awayMachines}
                 openTerminals={openTerminals}
                 active={active}
                 onOpen={openTerminal}

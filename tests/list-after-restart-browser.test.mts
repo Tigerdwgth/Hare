@@ -68,6 +68,7 @@ describe('the session list after a restart of the relay', { skip: !existsSync(ch
       page, wait,
       seen: async () => (JSON.parse(await read('JSON.stringify(seen)')) as string[]).map(state => JSON.parse(state) as { rows: number; list: number; terminal: number[] }),
       title: () => read(`[...document.querySelectorAll('[data-terminal-heading], .mobile-header')].find(el => el.checkVisibility()).innerText`),
+      text: () => read('document.body.innerText'),
       /** Everything goes down; the page is back first and has been told that no machine is there */
       restart: async () => {
         for (const socket of machines.values()) socket.close();
@@ -107,10 +108,11 @@ describe('the session list after a restart of the relay', { skip: !existsSync(ch
       await p.wait(async () => assert.match(await p.title(), /workbox is offline/));
       const seen = await p.seen();
       assert.deepEqual([...new Set(seen.map(state => String(state.terminal)))], [String(seen[0].terminal)]);
+      assert.deepEqual(await p.page.evaluate(`[...document.querySelectorAll('.away-machine')].map(el => el.textContent)`), ['workbox is offline; its sessions are hidden for now']);
       await start('workbox');
       await p.wait(async () => assert.equal((await p.seen()).at(-1)!.rows, 25));
       await p.page.waitForEl('.terminal-toolbar:enabled, .mobile-key-scroll-wrap:enabled');
-      assert.doesNotMatch(await p.title(), /is offline/);
+      assert.doesNotMatch(await p.text(), /is offline/);
     });
   }
 });

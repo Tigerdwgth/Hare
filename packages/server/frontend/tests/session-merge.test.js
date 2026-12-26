@@ -78,12 +78,14 @@ describe('开发机离线（withReport / withOnline / withoutMachine）', () => 
     expect(waiting.sessions).toBe(both.sessions);
     const gone = withoutMachine(waiting, 'mB');
     expect(gone.sessions).toEqual([sess('a1', 'mA'), sess('a2', 'mA')]);
+    expect([waiting.away, gone.away]).toEqual([[], ['mB']]);
+    expect(withOnline(gone, [{ machineId: 'mA' }, { machineId: 'mB' }]).away).toEqual([]);
     expect(withReport(gone, 'mB', [{ sessionId: 'b2' }]).sessions.map(s => s.sessionId)).toEqual(['a1', 'a2', 'b2']);
   });
 
   test('没有变化就返回原来那份（setState 不触发重渲染）', () => {
     expect(withOnline(both, [{ machineId: 'mA' }, { machineId: 'mB' }])).toBe(both);
-    expect(withoutMachine(both, 'mC')).toBe(both);
+    expect(withoutMachine(both, 'mC')).toBe(both);   // 没列过它的会话，也就没有什么看不到
     expect(withReport(both, 'mB', [{ sessionId: 'b1' }])).toBe(both);
   });
 });
