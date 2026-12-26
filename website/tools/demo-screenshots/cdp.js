@@ -85,7 +85,13 @@ async function launch(extraArgs = []) {
     }
     const context = isolated ? await send('Target.createBrowserContext', { disposeOnDetach:true }) : {};
     let targetId, pageSession, receive;
+    // A page that a failed test left open would take part in the tests after it
+    const leftOpen = () => {
+      listeners.delete(receive);
+      if (!disconnected) input.write(JSON.stringify({ id: ++seq, method: 'Target.closeTarget', params: { targetId } }) + '\0');
+    };
     async function close() {
+      signal?.removeEventListener('abort', leftOpen);
       listeners.delete(receive);
       if (isolated) await send('Target.disposeBrowserContext', context);
       else if (targetId) await send('Target.closeTarget', { targetId });
@@ -146,13 +152,19 @@ async function launch(extraArgs = []) {
       const waitForEl = async (selector) => {
         const end = Date.now() + 15000;
         while (Date.now() < end) {
-          if (await evaluate(`!!document.querySelector(${JSON.stringify(selector)})`)) return;
+          // Asked while the page makes way for another one, Chrome refuses: the element may be on the next page
+          const there = await evaluate(`!!document.querySelector(${JSON.stringify(selector)})`)
+            .catch(error => { if (!/navigated|context/.test(error.message)) throw error; });
+          if (there) return;
           await sleep(50);
         }
         throw new Error(`Element did not appear: ${selector}`);
       };
       const goto = async (url, wait = 1200) => {
-        await s('Page.navigate', { url });
+        // Chrome waits for the first byte without a limit. Longer than any wait for something on a page, so that a hang is reported with its address
+        let limit;
+        const late = new Promise((_, reject) => { limit = setTimeout(() => reject(new Error(`No answer from ${url}`)), 60_000); });
+        try { await Promise.race([s('Page.navigate', { url }), late]); } finally { clearTimeout(limit); }
         for (let i = 0; i < 100; i++) { if (await evaluate('document.readyState').catch(() => '') === 'complete') break; await sleep(100); }
         await sleep(wait);
       };
@@ -183,6 +195,7 @@ async function launch(extraArgs = []) {
         allEvents.add(callback);
         return () => allEvents.delete(callback);
       };
+      signal?.addEventListener('abort', leftOpen, { once: true });
       return { s, on, onEvent, evaluate, goto, shot, clickEl, waitForEl, setViewport, setScheme, logs, close };
     }
   }

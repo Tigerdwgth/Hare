@@ -26,7 +26,7 @@ test('closing Chromium settles outstanding and subsequent DevTools commands', {
 
 test('only cancellation during an outstanding command disconnects the shared browser', {
   skip: !existsSync(chrome) && 'Chrome unavailable',
-}, async () => {
+}, async t => {
   const browser = await cdp.launch();
   try {
     const finished = new AbortController();
@@ -45,6 +45,15 @@ test('only cancellation during an outstanding command disconnects the shared bro
     await first.close();
     finished.abort();
     await unanswered;
+    // The page of a test that ended without closing it does not stay for the tests after it
+    const failed = new AbortController(), observer = await browser.newPage();
+    const open = async () => (await observer.s('Target.getTargets', {})).targetInfos.filter((target: { type: string }) => target.type === 'page').length;
+    const before = await open();
+    for (const isolated of [false, true]) await browser.newPage({ isolated, signal: failed.signal });
+    assert.equal(await open(), before + 2);
+    failed.abort();
+    await t.waitFor(async () => assert.equal(await open(), before), { timeout: 10_000 });
+    await observer.close();
 
     const pending = new AbortController();
     const next = await browser.newPage({ signal: pending.signal });

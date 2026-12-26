@@ -6,6 +6,7 @@ import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { createDaemonRig } from './helpers/daemon-rig.mts';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
+import { terminalInItsFont } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { ROWS } from './fixtures/image-tui.mts';
 
@@ -83,6 +84,7 @@ test('pictures from a full-screen program show up, move, survive a page reload a
   await shows(desktop, 11, 'on the desktop once the phone joined');
 
   await phone.s('Page.bringToFront', {});
+  await terminalInItsFont(t, phone);
   // One finger moves the program's view once: xterm.js and Hare must not both turn the swipe into wheel reports
   fs.writeFileSync(log, '');
   const { x, y, height } = await phone.evaluate(`(() => {

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { createDaemonRig } from './helpers/daemon-rig.mts';
+import { eventually } from './helpers/eventually.mts';
 import { sessionOwners } from './helpers/legacy.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
@@ -48,7 +49,7 @@ test('Chromium shows the launch deadline, lists late zmx sessions and names a di
   try {
     const started = Date.now();
     await page.clickEl('[role=dialog] button', 'Launch here');
-    await t.waitFor(async () => assert.ok(await hasButton('Starting…', true)));
+    await eventually(t, async () => assert.ok(await hasButton('Starting…', true)));
     await t.waitFor(async () => assert.match(String(await alert()), /workbox did not respond/), { timeout: 22_000 });
     assert.ok(Date.now() - started >= 15_000);
     assert.ok(await hasButton('Launch here', false));
@@ -64,6 +65,7 @@ test('Chromium shows the launch deadline, lists late zmx sessions and names a di
     await page.evaluate("document.querySelector('.sess-item').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))");
     await page.waitForEl('[role=menuitem]');
     await page.clickEl('[role=menuitem]', 'Rename');
+    await page.waitForEl('.sess-item input:focus');
     await page.s('Input.insertText', { text: name });
     await page.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await page.s('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
@@ -71,16 +73,16 @@ test('Chromium shows the launch deadline, lists late zmx sessions and names a di
   const notices = () => page.evaluate("Array.from(document.querySelectorAll('[role=status]'), el => el.textContent).join(' ')");
   await rename('cc-reserved');
   const row = () => page.evaluate("document.querySelector('.sess-item').innerText + ' | focus: ' + document.activeElement.tagName");
-  await t.waitFor(async () => assert.match(String(await notices()), /Rename failed: Names starting with "cc-" are reserved/, String(await row())));
+  await eventually(t, async () => assert.match(String(await notices()), /Rename failed: Names starting with "cc-" are reserved/, String(await row())));
   await rename('work-notes');
-  await t.waitFor(async () => assert.match(String(await notices()), /Session renamed/));
-  await t.waitFor(async () => assert.equal(await page.evaluate("document.querySelector('.sess-name').textContent"), 'work-notes'));
+  await eventually(t, async () => assert.match(String(await notices()), /Session renamed/));
+  await eventually(t, async () => assert.equal(await page.evaluate("document.querySelector('.sess-name').textContent"), 'work-notes'));
   await page.clickEl('.sess-name', 'work-notes');
   const stop = '[data-terminal-heading] button[aria-label="Stop session"]';
   await page.waitForEl(stop);
   await page.clickEl(stop);
   await page.clickEl('[role=alertdialog] button', 'Stop');
-  await t.waitFor(async () => assert.match(String(await notices()), /Session stopped/));
+  await eventually(t, async () => assert.match(String(await notices()), /Session stopped/));
 
   // An offline, pinned recipient accepts a message into the real relay's delivery queue.
   sessionOwners().setOwner('laptop-a', 'notes', 'admin');
@@ -94,13 +96,13 @@ test('Chromium shows the launch deadline, lists late zmx sessions and names a di
   const unsubscribe = page.on('Fetch.requestPaused', (event: { requestId: string }) => { responseId = event.requestId; });
   await page.s('Fetch.enable', { patterns: [{ urlPattern: '*/api/messages/send', requestStage: 'Response' }] });
   await page.clickEl('button[type=submit]', 'Send');
-  await t.waitFor(() => assert.ok(responseId));
+  await eventually(t, () => assert.ok(responseId));
   await page.evaluate(`document.querySelector('${editor}').select()`);
   await page.s('Input.insertText', { text: 'Next draft' });
   await page.s('Fetch.continueResponse', { requestId: responseId });
   await page.s('Fetch.disable');
   unsubscribe();
-  await t.waitFor(async () => assert.match(String(await notices()), /Queued for 1 recipient/));
+  await eventually(t, async () => assert.match(String(await notices()), /Queued for 1 recipient/));
   assert.equal(await page.evaluate(`document.querySelector('${editor}').value`), 'Next draft');
   await page.clickEl('button[aria-label="Messages"]');
 
@@ -111,11 +113,11 @@ test('Chromium shows the launch deadline, lists late zmx sessions and names a di
   assert.ok(daemon.kill('SIGSTOP'));
   try {
     await page.clickEl('[role=dialog] button', 'Launch here');
-    await t.waitFor(async () => assert.ok(await hasButton('Starting…', true)));
+    await eventually(t, async () => assert.ok(await hasButton('Starting…', true)));
     // Close this private machine connection, keeping the browser connected to the same relay.
     const connection = rig.relay.relay.machines.get('workbox') as unknown as { ws: { terminate(): void } };
     connection.ws.terminate();
-    await t.waitFor(async () => assert.match(String(await alert()), /Dev machine workbox is offline/));
+    await eventually(t, async () => assert.match(String(await alert()), /Dev machine workbox is offline/));
   } finally {
     assert.ok(daemon.kill('SIGCONT'));
   }

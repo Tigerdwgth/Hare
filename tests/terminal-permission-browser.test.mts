@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { createDaemonRig } from './helpers/daemon-rig.mts';
+import { eventually } from './helpers/eventually.mts';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
@@ -60,7 +61,7 @@ test('360px mobile permission shortcuts deliver exactly one byte to zmx and clos
       })()`);
       // The choices resize the terminal, which moves them once more. Tap after they stop moving.
       let point = await locate();
-      await t.waitFor(async () => {
+      await eventually(t, async () => {
         const previous = point;
         point = await locate();
         assert.deepEqual(point, previous);
@@ -69,7 +70,7 @@ test('360px mobile permission shortcuts deliver exactly one byte to zmx and clos
       await page.s('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
       await page.s('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       received += label[0];
-      await t.waitFor(() => assert.deepEqual(fs.readFileSync(path.join(rig.data, name + '.bin')), Buffer.from(received)));
+      await eventually(t, () => assert.deepEqual(fs.readFileSync(path.join(rig.data, name + '.bin')), Buffer.from(received)));
     }
     rig.hookFrom(identity, { hook_event_name: 'UserPromptSubmit', session_id: name, prompt: 'continue' });
     await t.waitFor(async () => assert.deepEqual(await page.evaluate(labels), []), { timeout: 15000 });

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { terminalInItsFont } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -34,6 +35,7 @@ test('input method text reaches the terminal whole, whatever was left in the hid
   await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(h.jwts.alice)}); localStorage.setItem('hare:locale', 'en')`);
   await page.goto(origin + '/?open=workbox%3A%3Anotes', 0);
   await t.waitFor(async () => assert.ok(await page.evaluate("document.querySelector('.xterm-rows')?.textContent.includes('READY')")), { timeout: 15000 });
+  await terminalInItsFont(t, page);
   const field = "document.querySelector('.xterm-helper-textarea')";
   const wait = (ms = 80) => new Promise(r => setTimeout(r, ms));
   const comp = (text: string, extra = {}) => page.s('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length, ...extra });

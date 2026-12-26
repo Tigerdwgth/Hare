@@ -8,6 +8,7 @@ import { after, before, describe, test, type TestContext } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import { assignSession, createFolder, init as initFolders, listFolders, updatePanel } from '../packages/server/session-folders.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { eventually } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { pageDriver, record } from './helpers/project-page.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
@@ -131,15 +132,12 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     // Two clicks in one go ask once: the second would come back as a failure, or approve the row that has moved up
     await on.reads(WAITING, /帮助页[\s\S]*?通过[\s\S]*?搭定价页/);
     await cdp.sleep(600);   // the press before this one was not part of the double click
-    assert.equal(await on.page.evaluate(`(async () => {
+    // The next row is pressed at once too: how soon it moves up depends on the machine, and a double click does not wait
+    await on.page.evaluate(`(() => {
       const row = title => [...document.querySelectorAll('${WAITING} article')].find(el => el.querySelector('.pp-title').innerText === title);
       const approve = title => [...row(title).querySelectorAll('button')].find(el => el.innerText === '通过').click();
-      const start = performance.now();
-      approve('帮助页'); approve('帮助页');
-      while (row('帮助页') && performance.now() - start < 5000) await new Promise(done => setTimeout(done, 5));
-      approve('搭定价页');
-      return performance.now() - start < 400;
-    })()`), true, 'both clicks came within one double click');
+      approve('帮助页'); approve('帮助页'); approve('搭定价页');
+    })()`);
     await waitFor(() => stored('帮助页')[0].status === 'done', 'approved');
     await cdp.sleep(300);
     assert.doesNotMatch(await on.page.evaluate('document.body.innerText'), /通过失败/);
@@ -245,12 +243,12 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     }
     await on.page.evaluate("document.querySelector('.pp-layer').focus()");
     await on.key('Escape', 27);
-    await t.waitFor(async () => assert.equal(await focus(), 'pp-said'));
+    await eventually(t, async () => assert.equal(await focus(), 'pp-said'));
     await on.menu('没写谁来审', '来往');
     await on.page.waitForEl('.pp-layer');
     assert.equal(await focus(), 'layer');
     await on.key('Escape', 27);
-    await t.waitFor(async () => assert.equal(await focus(), 'pp-more'));
+    await eventually(t, async () => assert.equal(await focus(), 'pp-more'));
     await on.finish();
   });
 
@@ -260,7 +258,7 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     const [own, below] = [await count(site), await count(mobile)];
     assert.equal(below, 1);
     await on.click('button', '', `[document.querySelector('[data-folder-id="${site}"]')].map(el => ({ querySelectorAll: () => [el.querySelector('button')] }))`);
-    await t.waitFor(async () => assert.equal(await count(site), own + below));
+    await eventually(t, async () => assert.equal(await count(site), own + below));
     await on.shot('cases-phone-folded');
 
     // Every session is in a folder; only a finished task is not
@@ -290,17 +288,13 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     await on.reads(WAITING, /现在就把旧首页删掉？[\s\S]*旧链接都跳到首页？/);
     // Neither answer is the one to press: both are outlined
     assert.equal(await on.page.evaluate(`[...document.querySelectorAll('${WAITING} .pp-ask button')].filter(el => ['是', '否'].includes(el.innerText)).every(el => getComputedStyle(el).backgroundColor !== getComputedStyle(document.querySelector('.pp-act[data-main=true]')).backgroundColor)`), true);
-    assert.equal(await on.page.evaluate(`(async () => {
-      const ask = question => [...document.querySelectorAll('${WAITING} .pp-ask')].find(el => el.innerText.includes(question));
-      const yes = question => [...ask(question).querySelectorAll('button')].find(el => el.innerText === '是').click();
-      const start = performance.now();
-      yes('现在就把旧首页删掉？');
-      while (ask('现在就把旧首页删掉？') && performance.now() - start < 5000) await new Promise(done => setTimeout(done, 5));
-      yes('旧链接都跳到首页？');
-      return performance.now() - start < 400;
-    })()`), true, 'both clicks came within one double click');
+    // The second press comes at once: how soon the next question moves up depends on the machine, and a double click does not wait
+    await on.page.evaluate(`for (const question of ['现在就把旧首页删掉？', '旧链接都跳到首页？'])
+      [...[...document.querySelectorAll('${WAITING} .pp-ask')].find(el => el.innerText.includes(question)).querySelectorAll('button')].find(el => el.innerText === '是').click()`);
+    const waiting = () => on.page.evaluate(`document.querySelector('${WAITING}').innerText`);
+    await eventually(t, async () => assert.doesNotMatch(await waiting(), /现在就把旧首页删掉？/));
     await cdp.sleep(500);
-    assert.match(await on.page.evaluate(`document.querySelector('${WAITING}').innerText`), /旧链接都跳到首页？/, 'the second question is still open');
+    assert.match(await waiting(), /旧链接都跳到首页？/, 'the second question is still open');
     await on.finish();
   });
 

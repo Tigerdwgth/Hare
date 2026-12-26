@@ -5,12 +5,14 @@ import { once } from 'node:events';
 const TICK_MS = 50;
 
 /**
- * Forwards to a relay or a daemon. freeze() leaves the open connections standing but carries nothing more on them;
- * mute() still carries what browsers send, only not the replies; holdReplies() keeps the replies until its result is called; cut() ends all connections, and until accept() new ones are
+ * Forwards to a port of this computer, asked for at each connection when it can change. freeze() leaves the open WebSockets
+ * standing but carries nothing more on them, and ends the other connections: Chrome opens six at most, and a reload would wait
+ * for ever while requests of the page before it hold them all; mute() still carries what browsers send, only not the replies;
+ * holdReplies() keeps the replies until its result is called; cut() ends all connections, and until accept() new ones are
  * carried, refused or left without a word, as `then` says. The rates slow what browsers send and receive.
  */
-export async function startProxy(targetPort: number) {
-  const pairs = new Set<{ browser: net.Socket; relay: net.Socket }>();
+export async function startProxy(target: number | (() => number)) {
+  const pairs = new Set<{ browser: net.Socket; relay: net.Socket; webSocket: boolean }>();
   let uploadRate = Infinity, downloadRate = Infinity;   // bytes per second and connection
   let fromBrowsers = 0, toBrowsers = 0, newcomers: 'carry' | 'refuse' | 'ignore' = 'carry';
   /** One direction of a pair; the source rests after each chunk for as long as the chunk takes at that rate */
@@ -23,8 +25,9 @@ export async function startProxy(targetPort: number) {
   });
   const server = net.createServer({ highWaterMark: 16 * 1024 }, browser => {
     if (newcomers === 'refuse') { browser.destroy(); return; }
-    const pair = { browser, relay: net.connect(targetPort, '127.0.0.1') };
+    const pair = { browser, relay: net.connect(typeof target === 'number' ? target : target(), '127.0.0.1'), webSocket: false };
     pairs.add(pair);
+    browser.once('data', chunk => { pair.webSocket = /^upgrade: websocket/im.test(chunk.toString('latin1')); });
     if (newcomers === 'ignore') silence(browser);
     else forward(pair.relay, browser, () => downloadRate, bytes => { toBrowsers += bytes; });
     if (newcomers === 'carry') forward(browser, pair.relay, () => uploadRate, bytes => { fromBrowsers += bytes; });
@@ -42,7 +45,10 @@ export async function startProxy(targetPort: number) {
     toBrowsers: () => toBrowsers,
     setRates({ upload = Infinity, download = Infinity } = {}) { uploadRate = upload; downloadRate = download; },
     freeze() {
-      for (const { browser, relay } of pairs) for (const socket of [browser, relay]) silence(socket);
+      for (const { webSocket, browser, relay } of pairs) {
+        if (webSocket) for (const socket of [browser, relay]) silence(socket);
+        else browser.destroy();
+      }
     },
     mute() { for (const { relay } of pairs) silence(relay); },
     holdReplies() {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { createDaemonRig } from './helpers/daemon-rig.mts';
+import { eventually } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
@@ -51,6 +52,7 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
   await desktop.evaluate("localStorage.setItem('mobileOpenTerminals', JSON.stringify([{ machineId: 'workbox', sessionId: 'tasks' }]))");
   await desktop.goto(httpBase + '/?open=workbox%3A%3Anotes', 0);
   await desktop.waitForEl('.terminal-toolbar:enabled');
+  await desktop.waitForEl('.xterm-helper-textarea:focus');   // the terminal takes the focus once when it opens
   await desktop.evaluate(box + '.focus()');
   await desktop.s('Input.insertText', { text: 'saved draft' });
   /** The Copy button without a selection copies everything the terminal holds, scrolled-off history included. */
@@ -58,7 +60,7 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
     await desktop.evaluate("navigator.clipboard.writeText = async text => { window.copiedText = text; }; [...document.querySelectorAll('button')].find(b => b.textContent === 'Copy').click()");
     return (await desktop.evaluate("window.copiedText || ''")).split('history-1;').length - 1;
   }
-  await t.waitFor(async () => assert.equal(await historyCopies(), 1));
+  await eventually(t, async () => assert.equal(await historyCopies(), 1));
   await rig.stopDaemon();
   // The mobile shell reopens its stored tab on a fresh browser connection.
   let offlineOpen = false;
@@ -68,10 +70,10 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
   });
   await mobile.s('Page.bringToFront');
   await mobile.goto(httpBase + '/m', 0);
-  await t.waitFor(() => assert.ok(offlineOpen));
+  await eventually(t, () => assert.ok(offlineOpen));
   for (const page of [desktop, mobile]) {
     await page.waitForEl(editor);
-    await t.waitFor(async () => assert.equal(await page.evaluate("!!document.querySelector('.terminal-toolbar:disabled, .mobile-key-scroll-wrap:disabled')"), true, 'machine offline, browser still connected'));
+    await eventually(t, async () => assert.equal(await page.evaluate("!!document.querySelector('.terminal-toolbar:disabled, .mobile-key-scroll-wrap:disabled')"), true, 'machine offline, browser still connected'));
     assert.match(await page.evaluate("document.querySelector('.reconnect-banner').textContent"), /workbox.*offline/i);
   }
   assert.equal(await desktop.evaluate(box + '.value'), 'saved draft');
@@ -86,8 +88,8 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
     assert.equal(await page.evaluate(box + '.value'), line);
     await page.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await page.s('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    await t.waitFor(() => assert.equal(fs.readFileSync(path.join(rig.data, session), 'utf8'), line + '\r'));
-    await t.waitFor(async () => assert.match(await page.evaluate("document.querySelector('.xterm-rows').textContent"), new RegExp('received ' + session)));
+    await eventually(t, () => assert.equal(fs.readFileSync(path.join(rig.data, session), 'utf8'), line + '\r'));
+    await eventually(t, async () => assert.match(await page.evaluate("document.querySelector('.xterm-rows').textContent"), new RegExp('received ' + session)));
     assert.equal(await page.evaluate(box + '.value'), '');
     assert.equal(await page.evaluate("document.querySelector('.reconnect-banner') === null"), true);
   }

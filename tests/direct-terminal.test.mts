@@ -94,6 +94,14 @@ async function start(options: { firstSubscribeMs?: number; heartbeatMs?: number 
   return { url: urls[0] as string, urls, written, ticket, key };
 }
 
+test('端口被占：listen 报错，不带走进程；不写端口就由系统分配', async () => {
+  server = new DirectTerminalServer({ machineId: MACHINE, write: () => {} });
+  const [url] = await server.listen({ host: '127.0.0.1' });
+  assert.equal(new URL(url!).port, String(server.port));
+  const second = new DirectTerminalServer({ machineId: MACHINE, write: () => {} });
+  await assert.rejects(second.listen({ host: '127.0.0.1', port: server.port }), { code: 'EADDRINUSE' });
+});
+
 test('监听：报出的地址就是实际端口；普通 HTTP 请求回 426', async () => {
   const { urls } = await start();
   assert.equal(urls.length, 1);

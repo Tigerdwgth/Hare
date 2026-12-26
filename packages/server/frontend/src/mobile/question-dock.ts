@@ -48,7 +48,8 @@ export function useQuestionDock<Q extends Question>(questions: Q[], current: Ref
   useEffect(() => {
     if (!shown.some(isNew)) return undefined;
     look();
-    const size = new ResizeObserver(look);
+    // Told once more when the area goes with its last question, before the clean-up below
+    const size = new ResizeObserver(() => { if (area.current) look(); });
     size.observe(area.current!);
     return () => size.disconnect();
   });

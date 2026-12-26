@@ -94,7 +94,7 @@ tailscale serve --bg --https=7443 http://127.0.0.1:7384
 { "directTerminal": { "host": "127.0.0.1", "port": 7384, "advertise": ["wss://workbox.example.ts.net:7443/"] } }
 ```
 
-daemon 启动时日志里有一行「终端直连监听 ws://…」。
+daemon 启动时日志里有一行「终端直连监听 ws://…（端口 …）」。端口被别的程序占着时日志写「终端直连没开」，终端照常经 relay。
 
 ## 3.2 没人经 relay 看就不往 relay 发
 

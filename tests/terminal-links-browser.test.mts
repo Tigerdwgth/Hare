@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { terminalInItsFont } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 
@@ -56,6 +57,7 @@ test('terminal links open on the first click and copied code runs as written', {
   await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(h.jwts.alice)}); localStorage.setItem('hare:locale', 'en')`);
   await page.goto(origin + '/?open=workbox%3A%3Anotes', 0);
   await t.waitFor(async () => assert.ok(await page.evaluate("document.querySelector('.xterm-rows')?.textContent.includes('READY')")), { timeout: 15000 });
+  await terminalInItsFont(t, page);
   await page.evaluate('window.opened = []; window.open = url => { window.opened.push(url); return null; }');
 
   /** The middle of a terminal cell. Both are 0-based. */
