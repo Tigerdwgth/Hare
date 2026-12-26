@@ -3,13 +3,31 @@
 // until they are drawn. So the place is the first row in sight and how far it reaches above the edge.
 
 export interface Spot { row: string; above: number }
-/** `needed`: the sessions that needed the user when the list went away. */
-interface ListPlace { spot?: Spot; query: string; needed: string[] }
+interface LastPlace {
+  query: string;
+  /** Where the results stood, and where the whole list stands without the search */
+  results?: Spot; list?: Spot;
+  /** The sessions that needed the user when the list went away */
+  needed: string[];
+}
 
 /** What is kept while the list is not on the page. */
 export function createListPlace() {
-  let place: ListPlace = { query: '', needed: [] };
-  return { load: () => place, save(next: ListPlace) { place = next; } };
+  let last: LastPlace = { query: '', needed: [] };
+  let opened = false;
+  return {
+    /**
+     * What the list comes up with. The search stays only until a session is opened, here or from anywhere else: the list must not
+     * hide the others. Once another session needs the user it starts at the top.
+     */
+    start(needed: string[]): { query: string; spot?: Spot; list?: Spot } {
+      if (needed.some(session => !last.needed.includes(session))) return { query: '' };
+      return last.query && !opened ? { query: last.query, spot: last.results, list: last.list } : { query: '', spot: last.list };
+    },
+    shown() { opened = false; },
+    sessionOpened() { opened = true; },
+    leave(place: LastPlace) { last = place; },
+  };
 }
 
 const rowsOf = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>('[data-row]')];
@@ -22,7 +40,7 @@ export function spotOf(box: HTMLElement): Spot | undefined {
 }
 
 /** Without a spot, or when its row is gone, the top. */
-export function goTo(box: HTMLElement, spot?: Spot) {
+function goTo(box: HTMLElement, spot?: Spot) {
   const row = spot && rowsOf(box).find(other => other.dataset.row === spot.row);
   box.scrollTop = row ? box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top + spot.above : 0;
 }
@@ -31,7 +49,7 @@ export function goTo(box: HTMLElement, spot?: Spot) {
  * The same for a list that has just been built: rows near the place get their real height only with the first frame. The
  * observer is told in that same frame, before it is painted, so nothing is seen to move.
  */
-export function comeBackTo(box: HTMLElement, spot: Spot) {
+export function comeBackTo(box: HTMLElement, spot?: Spot) {
   goTo(box, spot);
   const sizes = new ResizeObserver(() => goTo(box, spot));
   rowsOf(box).forEach(row => sizes.observe(row));

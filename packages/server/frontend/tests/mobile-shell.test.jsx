@@ -369,6 +369,41 @@ describe('会话抽屉关了再开', () => {
     expect(search().value).toBe('');
     expect(host.textContent).toContain('/work/alpha');
   });
+
+  test('搜着的时候从「新建」开了一个会话，或从通知打开了一个：下次的列表是完整的', async () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    drawer();
+    type('beta');
+    click(byText('新建'));
+    click(byText('bash'));
+    click(byText('在这里启动'));
+    const requested = ws().sent.find(m => m.type === 'open_terminal' && m.command?.[0] === 'bash');
+    await act(async () => ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [...SESSIONS, { sessionId: requested.sessionId, cwd: requested.cwd }] }));
+    expect(host.querySelector('.mobile-session-list')).toBeNull();
+    drawer();
+    expect(search().value).toBe('');
+    expect(host.textContent).toContain('/work/alpha');
+
+    type('beta');
+    await act(async () => { location.hash = 'open=workbox%3A%3Acc-two'; window.dispatchEvent(new window.HashChangeEvent('hashchange')); });
+    drawer();
+    expect(search().value).toBe('');
+  });
+
+  test('搜了一半收起来，之后有会话开始等你：再打开是完整的列表，「需要你」在最上面', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    drawer();
+    type('beta');
+    drawer();
+    feedSessions(SESSIONS.map(s => (s.sessionId === 'cc-one' ? { ...s, statusPhase: 'permission', statusAt: 5 } : s)));
+    drawer();
+    expect(search().value).toBe('');
+    expect(host.querySelector('.needs-you').textContent).toContain('alpha');
+  });
 });
 
 describe('关闭会话', () => {

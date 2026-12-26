@@ -26,7 +26,7 @@ import { shortMachineId } from '../machine-name';
 import { sessionActions } from '../session-menu';
 import { sessionKey } from '../session-key';
 import { LazyListSheet } from './LazySheet';
-import { comeBackTo, goTo, spotOf } from './list-place';
+import { comeBackTo, spotOf } from './list-place';
 import SessionMessageBadge from '../SessionMessageBadge';
 import { ShowBadge } from '../docs/ShowIndicators';
 import MigrationBadge from '../MigrationBadge';
@@ -234,7 +234,10 @@ export default function MobileSessionList({
   const allSessions = useMemo(() => [...pinnedSessions, ...folderSessions, ...sessions], [sessions, pinnedSessions, folderSessions]);
   const names = useMemo(() => distinctSessionTitles(allSessions), [allSessions]);
   const marks = useMemo(() => sameNameMarks(allSessions), [allSessions]);
-  const [query, setQuery] = useState(() => place.load().query);
+  const attention = useMemo(() => needsYouSessions(allSessions, selfUsername), [allSessions, selfUsername]);
+  const needed = attention.map(s => `${sessionKey(s.machineId, s.sessionId)} ${s.statusAt}`);
+  const [start] = useState(() => place.start(needed));
+  const [query, setQuery] = useState(start.query);
   const searching = Boolean(query.trim());
   const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection(returnTo);
   const project = projectId === UNFILED ? page && UNFILED_FOLDER : folders && folders.find(f => f.id === projectId && f.panel);
@@ -258,10 +261,8 @@ export default function MobileSessionList({
     [folders, folderSessions, pinnedSessions]
   );
 
-  const attention = useMemo(() => needsYouSessions(allSessions, selfUsername), [allSessions, selfUsername]);
   // 新建、负载或搜索占用列表之前停在哪儿
-  const before = useRef(undefined);
-  const opened = useRef(false);
+  const before = useRef(start.list);
   function togglePanel(next) {
     if (!panel && !searching) before.current = spotOf(scrollerRef.current);
     setPanel(panel === next ? null : next);
@@ -270,21 +271,21 @@ export default function MobileSessionList({
     if (!panel && !searching) before.current = spotOf(scrollerRef.current);
     setQuery(text);
   }
-  const wasPanel = useRef(null);
+  // 表单、负载和搜索结果都从头看起；收起或清空后回到原处。点了结果里的文件夹时，useFolderReveal 会滚到那个文件夹
+  const wasTaken = useRef(false);
   useLayoutEffect(() => {
-    if (panel) scrollerRef.current.scrollTop = 0;
-    else if (wasPanel.current) goTo(scrollerRef.current, searching ? undefined : before.current);
-    wasPanel.current = panel;
-  }, [panel]); // eslint-disable-line react-hooks/exhaustive-deps
-  const needed = attention.map(s => `${sessionKey(s.machineId, s.sessionId)} ${s.statusAt}`);
+    const taken = Boolean(panel) || searching;
+    if (taken) scrollerRef.current.scrollTop = 0;
+    else if (wasTaken.current && !revealed) comeBackTo(scrollerRef.current, before.current);
+    wasTaken.current = taken;
+  }, [panel, query]); // eslint-disable-line react-hooks/exhaustive-deps
   const leave = useCommittedCallback(() => {
-    // 从搜索结果里打开了会话，搜的字就用完了：留着会让下次的列表看不见别的会话
-    const found = searching && !opened.current;
-    place.save({ query: found ? query : '', needed, spot: found || !(searching || panel) ? spotOf(scrollerRef.current) : before.current });
+    const here = spotOf(scrollerRef.current);
+    place.leave({ query: searching ? query : '', results: here, list: panel || searching ? before.current : here, needed });
   });
   useLayoutEffect(() => {
-    const last = place.load();
-    if (last.spot && needed.every(s => last.needed.includes(s))) comeBackTo(scrollerRef.current, last.spot);
+    place.shown();
+    if (start.spot) comeBackTo(scrollerRef.current, start.spot);
     return leave;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const filed = [...folderSessions, ...pinnedSessions];
@@ -298,7 +299,7 @@ export default function MobileSessionList({
     setSheet({ kind: 'session', session });
   }, []);
   const openFolderMenu = useCallback((node, total) => setSheet({ kind: 'folder', node, total }), []);
-  const openRow = useCommittedCallback((...session) => { opened.current = true; onOpen(...session); });
+  const openRow = useCommittedCallback(onOpen);
   // 会话的 ⋯：与桌面右键菜单共用的那一段（session-menu.ts），只有手机版有的在 ListSheet.jsx 里接上
   const sharedItems = session => sessionActions(session, {
     filed: Boolean(folders?.some(f => f.id === session.folderId)), onTitleSource, onPinSession, onNeedsYouHidden, onPinInFolder, onViewMessages,

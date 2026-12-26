@@ -247,6 +247,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   }
 
   function selectTerminal(machineId, sessionId, command, cwd, folderId) {
+    listPlace.sessionOpened();
     const launchCommand = getLaunchCommand(command);
     if (folderId) launchFolders.current.set(sessionKey(machineId, sessionId), folderId);
     setOpenTerminals(prev => (

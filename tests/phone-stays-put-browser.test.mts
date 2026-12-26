@@ -330,6 +330,50 @@ describe('the phone page keeps its place', { skip: !existsSync(chrome) && 'Chrom
     await p.page.close();
   });
 
+  test('typing a search shows its first results, wherever the list stood; clearing it leads back', async t => {
+    const folder = createFolder('alice', 'job archive')!.id;
+    t.after(() => { deleteFolder('alice', folder); });
+    const p = await open(t);
+    const field = `${LIST}.querySelector('input[type=search]')`;
+    const type = async (text: string) => {
+      await p.page.evaluate(`${field}.focus(); ${field}.select()`);
+      if (text) await p.page.s('Input.insertText', { text });
+      else for (const type of ['keyDown', 'keyUp']) await p.page.s('Input.dispatchKeyEvent', { type, key: 'Backspace', windowsVirtualKeyCode: 8 });
+      await p.page.evaluate(FRAMES);
+    };
+    const resultsAtTop = async () => {
+      const [first, box, scrolled] = await p.page.evaluate(`[${BOX}.querySelector('button, .mobile-session-row').getBoundingClientRect().top, ${BOX}.getBoundingClientRect().top, ${BOX}.scrollTop]`) as number[];
+      assert.ok(scrolled === 0 && first >= box, `the results start at ${first}, the list at ${box}, scrolled by ${scrolled}`);
+    };
+    const searches = async () => {
+      const before = await p.place();
+      await type('job');
+      await resultsAtTop();
+      await p.scroll(700);
+      await type('job1');
+      await resultsAtTop();
+      await type('');
+      near(await p.place(), before);
+    };
+    for (let y = 0; y <= 1200; y += 100) await p.scroll(y);
+    await searches();
+    // A folder among the results still leads to its place in the list
+    await type('archive');
+    await p.page.evaluate(`[...document.querySelectorAll('.mobile-session-list button')].find(b => b.textContent.includes('job archive')).click()`);
+    await p.page.evaluate(FRAMES);
+    assert.ok(await p.page.evaluate(`(() => { const { top, bottom } = document.querySelector('[data-folder-id="${folder}"]').getBoundingClientRect(); return top >= 0 && bottom <= 844; })()`));
+
+    await p.row('job39');
+    await p.page.waitForEl('.mobile-terminal-screen');
+    await p.drawer();
+    for (let y = 0; y <= 1500; y += 100) await p.scroll(y);
+    await p.drawer();
+    await p.drawer();
+    await p.page.evaluate(FRAMES);
+    await searches();
+    await p.page.close();
+  });
+
   test('what the page has to say appears under the header and stacks downwards, away from the keys', async t => {
     const p = await open(t);
     await p.row('job39');
