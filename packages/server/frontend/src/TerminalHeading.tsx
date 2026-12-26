@@ -1,6 +1,8 @@
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 import { SessionLight } from './SessionListParts';
+import { OfflineText } from './ReconnectBanner';
+import type { TerminalLink } from './composer-session';
 import { sessionLightTitle } from './session-light';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { sessionHarness, type HarnessSession } from './session-harness';
@@ -13,28 +15,41 @@ type Session = HarnessSession & Parameters<typeof effectiveSessionPhase>[0] & {
   stopping?: boolean;
 };
 
-export function TerminalStatus({ session, connected, ended = false, compact = false }: {
-  session?: Session; connected: boolean; ended?: boolean; compact?: boolean;
+/** 灯只在连着的时候有颜色。短暂断线时字不变，免得一两秒里变来变去 */
+export function TerminalStatus({ machineId, session, link, compact = false }: {
+  machineId: string; session?: Session; link: TerminalLink; compact?: boolean;
 }) {
   const T = useTheme(), t = useT();
-  const phase = connected && session ? effectiveSessionPhase(session) : null;
-  const label = phase ? sessionLightTitle(phase)
-    : t(ended ? 'sessions.tabEnded' : connected ? 'dashboard.awaitingSession' : 'pixel.phaseOffline');
+  const { connected, ended, away, longDrop, offline } = link;
+  const phase = session && !longDrop ? effectiveSessionPhase(session) : null;
+  const label = offline ? t('common.offline') : phase ? sessionLightTitle(phase)
+    : away ? t('dashboard.machineAway', { machine: machineId }) : t(ended ? 'sessions.tabEnded' : 'dashboard.awaitingSession');
   return <span style={{
     display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap', color: T.textSecondary, fontSize: T.fontCaption,
+    // 长的那两句不能把标题挤没：倒数让出一点，机器名最多占七成
+    minWidth: 0, maxWidth: away ? '70%' : undefined, flexShrink: !compact && offline ? 0.3 : 0,
   }}>
-    {phase ? <SessionLight phase={phase} /> : <span role="img" aria-label={label} title={label} style={{
+    {phase && connected ? <SessionLight phase={phase} /> : <span role="img" aria-label={label} title={label} style={{
       width: 12, height: 12, borderRadius: '50%', flexShrink: 0, background: T.textMuted,
     }} />}
-    {!compact && <span aria-hidden="true">{label}</span>}
+    {!compact && <span aria-hidden="true" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{offline ? <OfflineText retryAt={offline.retryAt} /> : label}</span>}
   </span>;
 }
 
-export function TerminalHeading({ terminal, session, connected, ended, onModel, onStop, onMigrate }: {
-  terminal: Session; session?: Session; connected: boolean; ended: boolean;
+/** 念给读屏的：断线、开发机不在线各说一次，不念倒数。一直挂着，里面的字变了才会念 */
+export function LinkNews({ machineId, link: { offline, away } }: { machineId: string; link: TerminalLink }) {
+  const t = useT();
+  return <span role="status" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>
+    {offline ? t('common.offline') : away && t('dashboard.machineAway', { machine: machineId })}
+  </span>;
+}
+
+export function TerminalHeading({ terminal, session, link, onModel, onStop, onMigrate }: {
+  terminal: Session; session?: Session; link: TerminalLink;
   onModel: (model: string) => void; onStop: () => void; onMigrate?: () => void;
 }) {
   const T = useTheme(), t = useT();
+  const { connected, offline } = link;
   const shown = session ?? terminal;
   const harness = session && sessionHarness(session);
   const git = getSessionGitLabel(session);
@@ -46,15 +61,21 @@ export function TerminalHeading({ terminal, session, connected, ended, onModel, 
   };
   return <header data-terminal-heading style={{
     display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', columnGap: 8, rowGap: 2,
-    padding: '6px 10px', borderBottom: `1px solid ${T.border}`, flexShrink: 0, background: T.bgPanel,
+    padding: '6px 10px', borderBottom: `1px solid ${T.border}`, flexShrink: 0, background: T.bgPanel, containerType: 'inline-size',
   }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+      {/* 和右边的按钮一样高：断线、会话结束时按钮会来会去，这一行变高矮，终端就跟着变 */}
+      <div className="terminal-title" style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, minHeight: 28 }}>
         <strong title={sessionAddress(shown)} style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: T.fontBody }}>
           {getRunningSessionTitle(shown)}
         </strong>
-        <TerminalStatus session={session} connected={connected} ended={ended} />
+        <TerminalStatus machineId={terminal.machineId} session={session} link={link} />
+        <LinkNews machineId={terminal.machineId} link={link} />
+        {offline && <button type="button" className="terminal-reconnect" disabled={offline.retryAt === null} onClick={offline.onRetry} style={{
+          ...button, flexShrink: 0, background: T.accentDim, borderColor: T.borderAccent, color: T.accent, fontSize: T.fontCaption, cursor: 'pointer', opacity: offline.retryAt === null ? 0.6 : 1,
+        }}>{t('common.reconnectNow')}</button>}
       </div>
-    <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: T.fontCaption, opacity: connected ? 1 : 0.6 }}>
+    {/* 窄了放不下两组按钮：断线时让开的是这几个，它们这时本来就按不了（Dashboard.jsx 的样式） */}
+    <div className="terminal-actions" style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: T.fontCaption, opacity: connected ? 1 : 0.6 }}>
       {harness?.id === 'claude' && ['Opus', 'Fable'].map(label => <button key={label} type="button" className="model-pill"
         disabled={!connected} title={t('dashboard.modelSwitch', { model: label })}
         style={button} onClick={() => onModel(label)}>{label}</button>)}

@@ -99,6 +99,61 @@ describe('重连横幅', () => {
   });
 });
 
+describe('终端在屏幕上时的断线提示', () => {
+  const header = () => host.querySelector('.mobile-header');
+  const details = () => header().querySelector('.mobile-header-details');
+  const announced = () => header().querySelector('[role=status]').textContent;
+
+  test('两秒之内只有灯变灰；之后写在标题下面那一行，点一下马上重连；没有横幅', async () => {
+    await openSession();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    const shown = details().textContent, light = details().querySelector('[role=img]').outerHTML;
+    expect(shown).toContain('workbox');
+    FakeWebSocket.startConnecting = true;
+    await act(async () => { ws().close(); });
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    await act(async () => { ws().close(); });
+    expect(details().textContent).toBe(shown);
+    expect(details().querySelector('[role=img]').outerHTML).not.toBe(light);
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(details().textContent).toContain('没连上，1 秒后重试· 点这里重连');
+    expect(details().textContent).not.toContain('workbox');
+    expect(announced()).toBe('没连上');   // 倒数不念
+    expect(host.querySelector('.reconnect-banner')).toBeNull();
+    const before = FakeWebSocket.instances.length;
+    click([...details().querySelectorAll('button')].find(b => b.textContent.includes('点这里重连')));
+    expect(FakeWebSocket.instances.length).toBe(before + 1);
+    expect(details().textContent).toContain('正在重连…');
+    expect(details().textContent).not.toContain('点这里重连');
+    await act(async () => { ws().open(); });
+    await feed();
+    expect(details().textContent).toBe(shown);
+    expect(announced()).toBe('');
+  });
+
+  test('开发机离线：五秒之后写在同一行里，终端上面没有横幅；这之前停止、改名都不发', async () => {
+    await openSession();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    const shown = details().textContent;
+    await feed([]);
+    click(host.querySelector('button[aria-label="会话列表"]'));
+    click(host.querySelector('.mobile-session-row button[aria-label="会话操作"]'));
+    await act(() => vi.dynamicImportSettled());
+    click([...document.querySelectorAll('.hare-sheet-up button')].find(b => b.textContent.includes('停止会话')));
+    expect(confirmDialog()).toBeNull();
+    expect(host.textContent).toContain('还没连上服务器，稍后再试');
+    expect(sent('stop_terminal')).toEqual([]);
+    await act(async () => { vi.advanceTimersByTime(4900); });
+    expect(details().textContent).toBe(shown);
+    await act(async () => { vi.advanceTimersByTime(100); });
+    expect(details().textContent).toContain('workbox 不在线');
+    expect(announced()).toBe('workbox 不在线');
+    expect(host.querySelector('.reconnect-banner')).toBeNull();
+    expect(host.querySelector('.mobile-session-row')).toBeNull();
+  });
+
+});
+
 describe('断线期间的输入', () => {
   test('⌨ 直连时开发机掉线：按键先暂存并提示，键盘不收起；回来后按原顺序只发一次', async () => {
     await openSession();

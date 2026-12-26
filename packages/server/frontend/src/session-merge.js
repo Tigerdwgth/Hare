@@ -71,15 +71,37 @@ export function mergeTownSessions(activeSessions, openTerminals) {
 }
 
 /**
- * 按 machine_list 剔除已离线机器的会话。
- * 开发机下线时 relay 只重推 machine_list，不会再为它发一条空的 active_sessions ——
- * 只靠 mergeActiveSessions 的话，它的会话会一直挂在列表里，点开就是对离线机器发 open_terminal。
- * @param {object[]} list     现有会话列表
- * @param {object[]} machines machine_list 里的在线机器 [{ machineId }]
- * @returns {object[]} 没有可剔除的就原样返回（不触发重渲染）
+ * 开发机从 machine_list 里消失后，它的会话还在列表里留这么久。relay 或开发机重启时，页面先连上、开发机晚一两秒才回来：
+ * 当场摘掉的话整个列表清空又回来，滚动位置也没了。这段时间里发不了东西（没有报过会话，见 composer-session.ts）。
  */
-export function dropOfflineMachines(list, machines) {
-  const online = new Set((machines || []).map(m => m.machineId));
-  const kept = (list || []).filter(s => online.has(s.machineId));
-  return kept.length === (list || []).length ? list : kept;
+export const AWAY_AFTER_MS = 5000;
+
+/**
+ * 页面看到的会话列表。
+ * @typedef {{ machineId: string, sessionId: string }} Row
+ * @typedef {{ sessions: any[], reported: ReadonlySet<string> }} SessionList
+ *   reported：在这条连接上报过会话、之后也没有离线的开发机。断线时清空，列表留着给人看
+ */
+
+/** @type {SessionList} */
+export const EMPTY_LIST = { sessions: [], reported: new Set() };
+
+/** 开发机报来了它的全部会话 */
+export function withReport(list, machineId, sessions) {
+  const merged = mergeActiveSessions(list.sessions, sessions, machineId);
+  const reported = list.reported.has(machineId) ? list.reported : new Set(list.reported).add(machineId);
+  return merged === list.sessions && reported === list.reported ? list : { ...list, sessions: merged, reported };
+}
+
+/** 来了新的 machine_list：不在里面的要重新报过才算数，它的会话先留着 */
+export function withOnline(list, machines) {
+  const online = new Set(machines.map(m => m.machineId));
+  const reported = [...list.reported].filter(id => online.has(id));
+  return reported.length === list.reported.size ? list : { ...list, reported: new Set(reported) };
+}
+
+/** 等了 AWAY_AFTER_MS 还没回来，这才算不在线。relay 不会替它发一条空的 active_sessions，会话要在这里摘掉 */
+export function withoutMachine(list, machineId) {
+  const sessions = list.sessions.filter(s => s.machineId !== machineId);
+  return sessions.length === list.sessions.length ? list : { ...list, sessions };
 }

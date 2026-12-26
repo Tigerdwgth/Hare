@@ -8,7 +8,7 @@
 //  · file_content / dir_entries 不核对是不是本页请求的那台机器、那个路径；
 //  · 机器下线后它的会话一直挂在列表里；
 
-import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
@@ -408,12 +408,16 @@ describe('文件预览与目录树只认本页的请求', () => {
 });
 
 describe('机器下线', () => {
-  test('machine_list 里没有了的机器，它的会话从列表摘掉', async () => {
+  test('machine_list 里没有了的机器，等了五秒它的会话从列表摘掉', async () => {
     await boot();
     await feedTwoMachines();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => { vi.useRealTimers(); });
     await act(async () => {
       ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }] });
     });
+    expect(item('/b')).toBeTruthy();
+    await act(async () => { vi.advanceTimersByTime(5000); });
     expect(item('/a')).toBeTruthy();
     expect(() => item('/b')).toThrow();
   });

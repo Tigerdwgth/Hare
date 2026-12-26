@@ -255,4 +255,55 @@ describe.each([
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     expect(FakeWebSocket.instances).toHaveLength(5);
   });
+
+  describe('重连之后的会话列表', () => {
+    const rows = () => [...host.querySelectorAll('.sess-item, .mobile-session-row')].map(row => /(main|notes)/.exec(row.textContent)[1]).sort();
+    const say = msg => act(async () => { FakeWebSocket.instances.at(-1).onmessage({ data: JSON.stringify(msg) }); });
+    const online = (...ids) => say({ type: 'machine_list', machines: ids.map(machineId => ({ machineId, defaultWorkDir: '/w' })) });
+    const report = (machineId, sessionId) => say({ type: 'active_sessions', machineId, sessions: [{ sessionId, cwd: '/w/' + sessionId, tool: 'bash' }] });
+    /** 两台开发机各有一个会话；断开，再连上，machine_list 里一台都还没有（relay 刚重启） */
+    async function restartedRelay() {
+      installFetch(['tok1']);
+      await mount();
+      await act(async () => { FakeWebSocket.instances[0].onopen(); });
+      await online('workbox', 'laptop-a');
+      await report('workbox', 'main');
+      await report('laptop-a', 'notes');
+      expect(rows()).toEqual(['main', 'notes']);
+      act(() => { FakeWebSocket.instances[0].onclose({ code: 1012, reason: 'service restart' }); });
+      await advance(60_000);
+      expect(rows()).toEqual(['main', 'notes']);   // 断着的时候列表一直留着
+      await act(async () => { window.dispatchEvent(new Event('online')); });   // 不等退避
+      await act(async () => { FakeWebSocket.instances.at(-1).onopen(); });
+      await online();
+    }
+
+    test('开发机还没回来时原来的行留着，回来报过之后照它说的', async () => {
+      await restartedRelay();
+      expect(rows()).toEqual(['main', 'notes']);
+      await advance(3000);
+      await online('workbox', 'laptop-a');
+      expect(rows()).toEqual(['main', 'notes']);
+      await say({ type: 'active_sessions', machineId: 'workbox', sessions: [] });
+      expect(rows()).toEqual(['notes']);
+      await advance(60_000);                       // 在线、只是还没报的那台不算离开
+      expect(rows()).toEqual(['notes']);
+    });
+
+    test('五秒还没回来才摘掉；每台各算各的', async () => {
+      await restartedRelay();
+      await advance(3000);
+      await online('laptop-a');
+      await report('laptop-a', 'notes');
+      await advance(1900);
+      expect(rows()).toEqual(['main', 'notes']);
+      await advance(100);
+      expect(rows()).toEqual(['notes']);
+      await online();                              // 另一台这时才离开
+      await advance(4900);
+      expect(rows()).toEqual(['notes']);
+      await advance(100);
+      expect(rows()).toEqual([]);
+    });
+  });
 });

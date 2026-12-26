@@ -51,6 +51,7 @@ export default {
   openSidebar: '打开侧栏',
 
   // ── 顶栏 ──
+  machineAway: '{machine} 不在线',
   awaitingSession: '正在连接会话',
   modelSwitch: '切换到 {model}（先 Ctrl+C 打断）',
   modelInterruptTitle: '先打断它？',

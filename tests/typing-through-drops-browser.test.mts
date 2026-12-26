@@ -67,16 +67,13 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
       p.frames.length = 0;
       f.proxy.cut();
       await sleep(600);
-      assert.deepEqual([await p.evaluate(selected), await p.banner(), p.connections()], [device === 'desktop', false, 1]);
+      assert.doesNotMatch(await p.title(), /Offline|Reconnecting/);
+      assert.deepEqual([await p.evaluate(selected), p.connections()], [device === 'desktop', 1]);
       await p.wait(() => assert.equal(p.connections(), 2));
       await p.ready();
       await sleep(600);
       assert.deepEqual(await p.evaluate('[...heights]'), [before]);
       assert.deepEqual(p.frames.filter(f => f.type === 'terminal_resize'), []);
-
-      f.proxy.cut({ then: 'refuse' });
-      await p.wait(async () => assert.equal(await p.banner(), true), 5000);
-      f.proxy.accept();
     });
   }
 

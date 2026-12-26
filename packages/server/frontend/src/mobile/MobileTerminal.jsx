@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { MachineOfflineBanner, SessionEndedBanner } from '../TerminalBanners';
+import SessionEndedBanner from '../SessionEndedBanner';
 import { useCommittedCallback } from '../useCommittedCallback';
 import MountWhenShown from '../MountWhenShown';
 import { Terminal } from '@xterm/xterm';
@@ -498,7 +498,6 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none',
       flexDirection: 'column', background: T.termBase, overflow: 'hidden',
     }}>
-      {machineOffline && <MachineOfflineBanner machineId={machineId} />}
       {ended && <SessionEndedBanner onClose={() => onClose(machineId, sessionId)} />}
       <div className="mobile-terminal-screen">
         <PendingInputNotice state={connected && pendingInput.state === 'queued' ? 'empty' : pendingInput.state} count={pendingInput.count} />

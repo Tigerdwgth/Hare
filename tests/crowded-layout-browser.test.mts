@@ -77,10 +77,10 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })()`) as Promise<Rect>;
   const button = (name: string) => `button[aria-label=${JSON.stringify(name)}]`;
-  /** Cuts the page off its relay: the banner with "Reconnect now" shows, and no new connection gets through */
-  async function disconnect(page: Page) {
+  /** Cuts the page off its relay: it offers to reconnect, in a banner or in the title line of a terminal, and no new connection gets through */
+  async function disconnect(page: Page, offer = '.reconnect-banner button') {
     await cutOff(page, relay.relay.browsers);
-    await page.waitForEl('.reconnect-banner button');
+    await page.waitForEl(offer);
   }
 
   test('phone: the quota bar has its own row, and nothing below or above it is covered', async t => {
@@ -645,7 +645,8 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     const terminal = await open('/m?open=workbox%3A%3Ashop-api', 320, 568, t.signal);
     await terminal.waitForEl('[data-terminal-composer]');
     assert.deepEqual(await cut(terminal, '[data-terminal-composer]'), []);
-    await disconnect(terminal);
+    await disconnect(terminal, '.terminal-reconnect');
+    await reachable(t, terminal, ['.mobile-header-details .terminal-reconnect', '.mobile-header-details .terminal-reconnect span:last-child', button('Sessions'), '.mobile-question-count', '.mobile-header-more'], 'disconnected with a terminal');
     await terminal.evaluate(`document.querySelector('[data-terminal-composer]').focus()`);
     await terminal.s('Input.insertText', { text: 'make test' });
     await terminal.clickEl('.mobile-send');

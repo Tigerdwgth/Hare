@@ -20,7 +20,7 @@ import { useDocumentTitle } from './useDocumentTitle';
 import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './feishu';
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { composerSession, useReportedMachines } from './composer-session';
+import { composerSession, useSessionList, useTerminalLink } from './composer-session';
 import { createDraftStore } from './composer-drafts';
 import NoticeStack from './NoticeStack';
 import { TerminalHeading } from './TerminalHeading';
@@ -42,7 +42,7 @@ import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { loadActiveSession, loadHideOthers, loadTabsPosition, saveActiveSession, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
 import { compareMachineId } from './machine-name';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
-import { mergeActiveSessions, renameListedSession, dropOfflineMachines, mergeTownSessions } from './session-merge';
+import { renameListedSession, mergeTownSessions } from './session-merge';
 import useProjectFolders from './useProjectFolders';
 import { foldersByMachine, launchDefaultFolder, needsYouSessions } from './folder-tree';
 import { useAttentionFavicon } from './useAttentionFavicon';
@@ -124,8 +124,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const { panelHistories, projectId, initialDocumentId, initialUrl } = useFeishuProjectSelection();
   const [machineSnapshot, setOnlineMachines] = useState(null);
   const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
-  const [activeSessions, setActiveSessions] = useState([]);
-  const [reportedMachines, recordReport] = useReportedMachines();
+  const { sessions: activeSessions, setSessions: setActiveSessions, reportedMachines, hasReported, recordReport } = useSessionList();
   const [relayState, setRelayState] = useState('connecting');
   const wsReady = relayState === 'open';
   const [showAddUser, setShowAddUser]       = useState(false);
@@ -319,14 +318,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       if (msg.type === 'machine_list') {
         setOnlineMachines(msg.machines);
         recordReport({ online: msg.machines });
-        // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
-        setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
       }
-      if (msg.type === 'active_sessions') {
-        recordReport({ reported: msg.machineId });
-        // 按 machineId 分区合并（规则与手机版共用，见 session-merge.js）
-        setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
-      }
+      if (msg.type === 'active_sessions') recordReport(msg);
       if (msg.type === 'session_renamed') {
         // 改名成功，开着的标签必须跟着换（与手机版同一份规则，见 session-key.js）。
         // 这是建连时的闭包，只能用函数式更新，不读 state。
@@ -374,7 +367,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     });
     relayRef.current = relay;
     return () => relay.dispose();
-  }, [handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, notify]);
+  }, [handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, recordReport, setActiveSessions, notify]);
 
   // 管理员切换「隐藏他人会话」。服务端才是权威：relay 收到后会摘掉他人会话的订阅、
   // 回 pty_error 关掉已打开的他人窗口，并按新范围重推列表（按机器分区合并，见 session-merge.js）。
@@ -475,6 +468,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 下一轮 active_sessions 又冒出来），更不能把还在握手的连接拿去 send —— 那会抛异常
   const notConnected = () => notify(t('dashboard.notConnected'), 'error');
   const request = (msg) => sendOrNotify(sendWs, notify, msg);
+  // 停止、改名要开发机来做：它还没报过会话时行上的可能是断线之前的，不发
+  const requestMachine = (msg) => sendOrNotify(m => hasReported(m.machineId) && sendWs(m), notify, msg);
 
   // ── 右侧面板（docs/project-docs.md 第 1 节）─────────────────
   // 每个会话一组标签，跟着当前会话走；没有打开会话时另有一组。
@@ -508,10 +503,16 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     const listed = activeSessions.find(s => isSameSession(s, terminal.machineId, terminal.sessionId));
     return listed?.git?.root || listed?.cwd || terminal.cwd || '';
   }
-  const readingTerminal = viewMode === 'terminal' && !(docsExpanded && docsShown)
+  // 断线说在哪里：屏幕上有终端就写在它的标题行里，终端不变高矮；文档铺满时盖住了标题，写在文档上面；其余视图用横幅
+  const docsCover = docsShown && docsExpanded;
+  const reconnectNow = useCallback(() => relayRef.current?.now(), []);
+  const link = useTerminalLink(activeTerminal, activeSessions, machineSnapshot,
+    { wsReady, disconnected: relayState === 'disconnected', retryAt, onRetry: reconnectNow }, reportedMachines);
+  const offlineBar = link.offline && <ReconnectBanner {...link.offline} />;
+  const readingTerminal = viewMode === 'terminal' && !docsCover
     && !(isMobile && mobileMenuOpen) && !messagesOpen && !migrateTarget && !launchFolder && !newSession
     && !showSettings && !(isAdmin && showMachines) && !showAddUser && !showPasswordModal;
-  useReadSessionCompletion(listedSession, readingTerminal && wsReady, sendWs);
+  useReadSessionCompletion(listedSession, readingTerminal && link.connected, sendWs);
 
   function toggleDocsPanel() {
     // 在别的视图（像素 / 用量 / 看板）里点「文档」：回到终端视图并把面板打开，而不是把看不见的面板关掉
@@ -582,7 +583,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   function stopSession(machineId, sessionId) {
     // 已经在停了（右键菜单还能点到）：不再问、不再发第二次
     if (pendingActions.isStopping(machineId, sessionId)) return;
-    if (!wsReady) { notConnected(); return; }
+    if (!hasReported(machineId)) { notConnected(); return; }
     // 确认语写清楚是哪台机器的哪个会话、在跑什么（原来固定写「claude 进程」，bash 会话也这么说）
     const session = activeSessions.find(s => isSameSession(s, machineId, sessionId));
     setConfirming({
@@ -590,7 +591,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       message: stopSessionPrompt(machineId, session, sessionId),
       confirmLabel: t('sessions.stopConfirmButton'),
       onConfirm: () => {
-        if (request({ type: 'stop_terminal', machineId, sessionId })) pendingActions.markStopping(machineId, sessionId);
+        if (requestMachine({ type: 'stop_terminal', machineId, sessionId })) pendingActions.markStopping(machineId, sessionId);
       },
     });
   }
@@ -662,7 +663,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     const name = String(newName || '').trim();
     if (!name) return;
     // 真改会话名 → sessionId 会变：本地不改 sessionId，只在行上先显示新名，失败 / 断线 / 超时就显示回原名
-    if (request({ type: 'rename_session', machineId, sessionId, newName: name })) pendingActions.markRenaming(machineId, sessionId, name);
+    if (requestMachine({ type: 'rename_session', machineId, sessionId, newName: name })) pendingActions.markRenaming(machineId, sessionId, name);
   }
   const setTitleSource = (machineId, sessionId, source) => sendTitleSource(request, machineId, sessionId, source);
   function setNeedsYouHidden(machineId, sessionId, hidden) {
@@ -688,7 +689,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 先 Ctrl+C 打断当前输出回到输入框（和 /clear、/compact 按钮同一套路），再发命令。
   function sendModelCommand(term, model) {
     const socket = wsRef.current;
-    if (socket?.readyState !== WebSocket.OPEN) { notConnected(); return; }
+    if (socket?.readyState !== WebSocket.OPEN || !hasReported(term.machineId)) { notConnected(); return; }
     sendSlashCommand(text => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({
         type: 'terminal_input', machineId: term.machineId, sessionId: term.sessionId, data: encodeInput(text),
@@ -760,9 +761,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         .view-pill:not(:disabled):hover { background: ${T.bgHover} !important; }
         .sidebar-btn:not(:disabled):active, .view-pill:not(:disabled):active { background: ${T.border} !important; }
         .sidebar-btn:focus-visible, .view-pill:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 1px; }
+        @container (max-width: 560px) { .terminal-title:has(.terminal-reconnect) + .terminal-actions { display: none !important; } }
         @media (max-width: 768px) {
           button:not(:where(.sidebar-compact *)), [role="button"]:not(:where(.sidebar-compact *)), a:not(:where(.sidebar-compact *)) { min-height: 44px; min-width: 44px; }
           .sess-item button { min-width: 0; min-height: 0; }
+          .terminal-title { min-height: 44px !important; }
           .sess-item { padding: 0.5rem 0.6rem !important; }
         }
       `}</style>
@@ -948,7 +951,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
         {/* ── 右侧主区域 ── */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          {relayState === 'disconnected' && <ReconnectBanner retryAt={retryAt} onRetry={() => relayRef.current?.now()} />}
+          {!(viewMode === 'terminal' && activeTerminal) && !docsCover && offlineBar}
           {tabError && <ErrorText>{tabError}</ErrorText>}
           {profileError && <ErrorText>{t('common.profileLoadFailed', { error: profileError })}</ErrorText>}
           {topBar && <div className="dashboard-topbar" style={{
@@ -982,8 +985,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             {/* 终端层（始终挂载，仅在非终端视图时隐藏）。minWidth:0：文档面板并排时终端要能让出宽度 */}
             <div {...(tabStrip && activeTerminal && { role: 'tabpanel', 'aria-labelledby': 'session-tab-current' })}
               style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden' }}>
-              {activeTerminal && <TerminalHeading terminal={activeTerminal} session={listedSession} connected={wsReady}
-                ended={composerSession(activeTerminal, activeSessions, machineSnapshot, wsReady, reportedMachines).ended}
+              {activeTerminal && <TerminalHeading terminal={activeTerminal} session={listedSession} link={link}
                 onModel={switchModel} onStop={() => stopSession(activeTerminal.machineId, activeTerminal.sessionId)}
                 onMigrate={migrations.available && (openMigration || canMigrate(listedSession))
                   ? () => setMigrateTarget({ ...active, migrationId: openMigration?.id }) : undefined}
@@ -1032,8 +1034,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             {panels.length > 0 && (
               <div
                 data-docs-shell={docsShown ? (docsExpanded ? 'expanded' : 'side') : undefined}
-                style={docsShown && docsExpanded
-                  ? { position: 'absolute', inset: 0, zIndex: 20, display: 'flex', background: T.bgBase }
+                style={docsCover
+                  ? { position: 'absolute', inset: 0, zIndex: 20, display: 'flex', flexDirection: 'column', background: T.bgBase }
                   : {
                     display: 'flex',
                     width: panelWidthCss(docsPanel.width), minWidth: `${MIN_PANEL_WIDTH}px`,
@@ -1057,7 +1059,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     }}
                   />
                 )}
-                <LazyPanel>
+                {docsCover && offlineBar}
+                <div style={{ position: 'relative', flex: 1, minWidth: 0, minHeight: 0, display: 'flex' }}><LazyPanel>
                   {panels.map(({ scope, terminal }) => {
                     const shown = docsShown && scope === panelScope;
                     return <div key={scope} className="docs-panel" data-active={shown}>
@@ -1069,7 +1072,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                       />
                     </div>;
                   })}
-                </LazyPanel>
+                </LazyPanel></div>
               </div>
             )}
             {/* 拖动面板宽度时盖一层透明罩子：指针划过终端、HTML 文档的 iframe 时事件不会被它们吞掉 */}

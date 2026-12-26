@@ -28,7 +28,7 @@ import { buildProjectTree, needsYouSessions } from '../folder-tree';
 import { useAttentionFavicon } from '../useAttentionFavicon';
 import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
-import { composerSession } from '../composer-session';
+import { composerSession, useTerminalLink } from '../composer-session';
 import { createDraftStore } from '../composer-drafts';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../account-language-sync';
@@ -180,7 +180,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   }, []);
 
   const {
-    ws, wsReady, disconnected, retryAt, reconnectNow, isStopping, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected, retryAt, reconnectNow, isStopping, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, hasReported, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
     renameSession, setTitleSource, pinSession, setNeedsYouHidden,
   } = useRelay(token, {
@@ -289,7 +289,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
 
   function handleStop(machineId, sessionId) {
     if (isStopping(machineId, sessionId)) return;
-    if (!wsReady) { showActionError(t('mobile.notConnectedRetry')); return; }
+    if (!hasReported(machineId)) { showActionError(t('mobile.notConnectedRetry')); return; }
     // 与桌面版同一句确认语：写明机器、会话名与在跑的工具
     const session = activeSessions.find(s => isSameSession(s, machineId, sessionId));
     setConfirming({
@@ -306,11 +306,12 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     ? getRunningSessionTitle(activeSession)
     : (activeTerminal ? activeTerminal.sessionId : 'Hare');
 
+  const link = useTerminalLink(activeTerminal, activeSessions, machineSnapshot, { wsReady, disconnected, retryAt, onRetry: reconnectNow }, reportedMachines);
   const titleView = usageOpen ? t('dashboard.viewUsage') : docsSession ? t('dashboard.docs')
     : tasksOpen ? t('dashboard.viewTasks')
       : messageSession || messagesOpen ? t('dashboard.messages') : undefined;
   const readingTerminal = !drawerOpen && !titleView && !migrateTarget && !profileOpen;
-  useReadSessionCompletion(activeSession, readingTerminal && wsReady, send);
+  useReadSessionCompletion(activeSession, readingTerminal && link.connected, send);
   const docTabs = useDocTabs();
   // 终端直连（direct-terminal.ts）：relay 会签票时才试；开发机开没开看 machine_list 里的 direct
   const directEnabled = relayHas(DIRECT_FEATURE);
@@ -402,7 +403,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
       paddingLeft: 'var(--safe-left)',
       paddingRight: 'var(--safe-right)',
     }}>
-      <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} connected={wsReady}
+      <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} link={link}
         profile={profile || { username }} isDark={isDark} questions={messaging.questions.length}
         collapsed={!questionDock.shown.length} unseen={questionDock.unseen} onQuestions={openQuestions}
         menuOpen={menuOpen} onMenu={setMenuOpen}
@@ -413,7 +414,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
       />
       <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile onRefresh={refreshQuota}/>
 
-      {disconnected && <ReconnectBanner retryAt={retryAt} onRetry={reconnectNow} />}
+      {!activeTerminal && link.offline && <ReconnectBanner {...link.offline} />}
       {tabError && <ErrorText>{tabError}</ErrorText>}
       {profileError && <ErrorText>{t('common.profileLoadFailed', { error: profileError })}</ErrorText>}
       <NoticeStack notices={notices} onDismiss={dismiss} mobile />

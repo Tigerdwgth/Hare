@@ -4,7 +4,7 @@
 // 一条消息那台的会话。这里用「回归见证」把那个错法也写进来，证明用例真的抓得住。
 
 import { describe, test, expect } from 'vitest';
-import { renameListedSession, mergeActiveSessions, dropOfflineMachines, mergeTownSessions } from '../src/session-merge.js';
+import { EMPTY_LIST, renameListedSession, mergeActiveSessions, mergeTownSessions, withOnline, withReport, withoutMachine } from '../src/session-merge.js';
 import { renameOpenTerminals } from '../src/session-key.js';
 
 const sess = (sessionId, machineId, extra = {}) => ({ sessionId, machineId, ...extra });
@@ -69,15 +69,22 @@ describe('mergeActiveSessions', () => {
   });
 });
 
-describe('dropOfflineMachines', () => {
-  test('machine_list 里没有的机器整片摘掉，别的原样留着', () => {
-    const list = [sess('a1', 'mA'), sess('b1', 'mB'), sess('a2', 'mA')];
-    expect(dropOfflineMachines(list, [{ machineId: 'mA' }])).toEqual([sess('a1', 'mA'), sess('a2', 'mA')]);
+describe('开发机离线（withReport / withOnline / withoutMachine）', () => {
+  const both = withReport(withReport(EMPTY_LIST, 'mA', [{ sessionId: 'a1' }, { sessionId: 'a2' }]), 'mB', [{ sessionId: 'b1' }]);
+
+  test('不在 machine_list 里了：它要重新报过才算数，会话先留着；等够了还没回来才摘掉，别的机器原样留着', () => {
+    const waiting = withOnline(both, [{ machineId: 'mA' }]);
+    expect([...waiting.reported]).toEqual(['mA']);
+    expect(waiting.sessions).toBe(both.sessions);
+    const gone = withoutMachine(waiting, 'mB');
+    expect(gone.sessions).toEqual([sess('a1', 'mA'), sess('a2', 'mA')]);
+    expect(withReport(gone, 'mB', [{ sessionId: 'b2' }]).sessions.map(s => s.sessionId)).toEqual(['a1', 'a2', 'b2']);
   });
 
-  test('没有可摘的就返回原数组（setState 不触发重渲染）', () => {
-    const list = [sess('a1', 'mA')];
-    expect(dropOfflineMachines(list, [{ machineId: 'mA' }, { machineId: 'mB' }])).toBe(list);
+  test('没有变化就返回原来那份（setState 不触发重渲染）', () => {
+    expect(withOnline(both, [{ machineId: 'mA' }, { machineId: 'mB' }])).toBe(both);
+    expect(withoutMachine(both, 'mC')).toBe(both);
+    expect(withReport(both, 'mB', [{ sessionId: 'b1' }])).toBe(both);
   });
 });
 

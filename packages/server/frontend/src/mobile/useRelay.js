@@ -1,8 +1,8 @@
 import { useAccountQuota } from '../useAccountQuota';
 import { isPendingLaunchError } from '../launch-session';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { mergeActiveSessions, dropOfflineMachines, renameListedSession } from '../session-merge';
-import { useReportedMachines } from '../composer-session';
+import { renameListedSession } from '../session-merge';
+import { useSessionList } from '../composer-session';
 import { isSameSession } from '../session-key';
 import { applyPin, applyNeedsYouHidden } from '../session-pins';
 import { playSound } from '../sound';
@@ -44,8 +44,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const wsReady = relayState === 'open';
   const [machineSnapshot, setMachines] = useState(null);
   const machines = machineSnapshot ?? EMPTY_MACHINES;
-  const [activeSessions, setActiveSessions] = useState([]); // active_sessions：机器上真实存在的终端会话
-  const [reportedMachines, recordReport] = useReportedMachines();
+  const { sessions: activeSessions, setSessions: setActiveSessions, reportedMachines, hasReported, recordReport } = useSessionList();
   const { notices, notify, dismiss } = useNotices();
   const showActionError = useCallback(message => notify(message, 'error'), [notify]);
   // 停止 / 改名发出后到开发机回话之间：行上的「停止中…」、先显示的新名（与桌面版共用）
@@ -121,11 +120,8 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       } else if (msg.type === 'machine_list') {
         setMachines(msg.machines);
         recordReport({ online: msg.machines });
-        // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
-        setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
       } else if (msg.type === 'active_sessions') {
-        recordReport({ reported: msg.machineId });
-        setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
+        recordReport(msg);
       } else if (msg.type === 'session_stopped') {
         setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
         handlersRef.current.onCloseSession?.(msg.machineId, msg.sessionId);
@@ -159,22 +155,23 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
     });
     relayRef.current = relay;
     return () => relay.dispose();
-  }, [loggedIn, handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, notify]);
-
+  }, [loggedIn, handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, recordReport, setActiveSessions, notify]);
 
   const request = useCallback(msg => sendOrNotify(send, notify, msg), [send, notify]);
+  // 停止、改名要开发机来做：它还没报过会话时行上的可能是断线之前的，不发
+  const requestMachine = useCallback(msg => sendOrNotify(m => hasReported(m.machineId) && send(m), notify, msg), [hasReported, send, notify]);
   const stopSession = useCallback((machineId, sessionId) => {
-    if (request({ type: 'stop_terminal', machineId, sessionId })) markStopping(machineId, sessionId);
-  }, [request, markStopping]);
+    if (requestMachine({ type: 'stop_terminal', machineId, sessionId })) markStopping(machineId, sessionId);
+  }, [requestMachine, markStopping]);
 
   // ── 会话 ──
   // 开发机改名成功后用 session_renamed 回报新的 sessionId，再更新本地标签。
   const renameSession = useCallback((machineId, sessionId, newName) => {
-    if (!request({ type: 'rename_session', machineId, sessionId, newName })) return false;
+    if (!requestMachine({ type: 'rename_session', machineId, sessionId, newName })) return false;
     // sessionId 会变：本地不改 sessionId，只在行上先显示新名，失败 / 断线 / 超时就显示回原名
     markRenaming(machineId, sessionId, newName);
     return true;
-  }, [request, markRenaming]);
+  }, [requestMachine, markRenaming]);
 
   const setTitleSource = useCallback((machineId, sessionId, source) => sendTitleSource(request, machineId, sessionId, source), [request]);
 
@@ -192,7 +189,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
 
   return {
     ws, wsReady, disconnected: relayState === 'disconnected', retryAt, reconnectNow, machineSnapshot, machines,
-    activeSessions: pendingActions.sessions, isStopping: pendingActions.isStopping, reportedMachines, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
+    activeSessions: pendingActions.sessions, isStopping: pendingActions.isStopping, reportedMachines, hasReported, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
     renameSession, setTitleSource, pinSession, setNeedsYouHidden,
   };
