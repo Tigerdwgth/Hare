@@ -61,6 +61,22 @@ describe('switching the model', () => {
     expect(typed()).toEqual([['api', '\x03'], ['api', '/model fable\r']]);
   });
 
+  test('goes out over the new connection when the page reconnected while it was asking', async () => {
+    await boot('working');
+    await click(pill('Opus'));
+    const old = ws();
+    await act(async () => { old.close(); });
+    await wait(1100);
+    expect(ws()).not.toBe(old);
+    await act(async () => { ws().open(); });
+    await emit({ type: 'machine_list', machines: [{ machineId: 'workbox' }] });
+    await report('working');
+    await click(confirmDialogButton('confirm'));
+    await wait(80);
+    expect(typed()).toEqual([['api', '\x03'], ['api', '/model opus\r']]);
+    expect(old.sent.filter(m => m.type === 'terminal_input')).toEqual([]);
+  });
+
   test('says so when the connection dropped while it was asking', async () => {
     await boot('working');
     await click(pill('Opus'));

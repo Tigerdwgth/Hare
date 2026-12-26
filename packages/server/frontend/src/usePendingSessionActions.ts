@@ -1,4 +1,4 @@
-// 停止 / 改名发出去之后、开发机回话之前，列表上要看得出「在办了」。桌面版 Dashboard 与手机版 useRelay 共用。
+// 停止 / 改名发出去之后、开发机回话之前，列表上要看得出「在办了」。接在 useRelay.js 上。
 //
 // - 停止：行上显示「停止中…」、停止按钮禁用，不会因为再点一下又发一次 stop_terminal。
 //   收到 session_stopped、这个会话的停止失败（pty_error action=stop_terminal）、会话从列表里消失、

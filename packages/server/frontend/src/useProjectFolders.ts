@@ -5,7 +5,7 @@ import { t } from './i18n';
 import { sendOrNotify, type Notify } from './session-action-feedback';
 
 // 项目文件夹（跨开发机）：树与「会话 → 文件夹」的归属都记在 relay 上、按登录用户存
-// （packages/server/session-folders.mts）。桌面版（Dashboard）与手机版（mobile/useRelay）共用这一个 hook。
+// （packages/server/session-folders.mts）。接在 useRelay.js 上，两个页面共用。
 //
 // 数据怎么来：
 //   · 树：relay 连上时、以及这个人的树每次变化后推一条 `project_folders`（全量，只有自己的）；

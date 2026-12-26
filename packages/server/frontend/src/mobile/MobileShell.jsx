@@ -26,9 +26,9 @@ import { sessionKey, isSameSession, renameOpenTerminals } from '../session-key';
 import { splitPinned } from '../session-pins';
 import { buildProjectTree, needsYouSessions } from '../folder-tree';
 import { useAttentionFavicon } from '../useAttentionFavicon';
-import useRelay from './useRelay';
+import useRelay from '../useRelay';
 import MobileSessionList from './MobileSessionList';
-import { composerSession } from '../composer-session';
+import { composerSession, useTerminalLink } from '../composer-session';
 import { createDraftStore } from '../composer-drafts';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../account-language-sync';
@@ -180,13 +180,14 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   }, []);
 
   const {
-    ws, wsReady, disconnected, retryAt, reconnectNow, isStopping, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
-    accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
+    ws, wsReady, connection, isStopping, send, machineSnapshot, machines: onlineMachines, shownSessions: activeSessions, awayMachines, reportedMachines, hasReported, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
+    accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify,
     renameSession, setTitleSource, pinSession, setNeedsYouHidden,
   } = useRelay(token, {
     onAuthFailed,
     onCloseSession: closeTab,
     onSessionRenamed: handleSessionRenamed,
+    onSignedIn: whoami => nativeApp?.signedIn(whoami),
   });
   const relayHas = feature => Array.isArray(relayFeatures) && relayFeatures.includes(feature);
   useEffect(() => followKeyboard(), []);
@@ -289,7 +290,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
 
   function handleStop(machineId, sessionId) {
     if (isStopping(machineId, sessionId)) return;
-    if (!wsReady) { showActionError(t('mobile.notConnectedRetry')); return; }
+    if (!hasReported(machineId)) { notify(t('mobile.notConnectedRetry'), 'error'); return; }
     // 与桌面版同一句确认语：写明机器、会话名与在跑的工具
     const session = activeSessions.find(s => isSameSession(s, machineId, sessionId));
     setConfirming({
@@ -306,11 +307,12 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     ? getRunningSessionTitle(activeSession)
     : (activeTerminal ? activeTerminal.sessionId : 'Hare');
 
+  const link = useTerminalLink(activeTerminal, activeSessions, machineSnapshot, connection, reportedMachines);
   const titleView = usageOpen ? t('dashboard.viewUsage') : docsSession ? t('dashboard.docs')
     : tasksOpen ? t('dashboard.viewTasks')
       : messageSession || messagesOpen ? t('dashboard.messages') : undefined;
   const readingTerminal = !drawerOpen && !titleView && !migrateTarget && !profileOpen;
-  useReadSessionCompletion(activeSession, readingTerminal && wsReady, send);
+  useReadSessionCompletion(activeSession, readingTerminal && link.connected, send);
   const docTabs = useDocTabs();
   // 终端直连（direct-terminal.ts）：relay 会签票时才试；开发机开没开看 machine_list 里的 direct
   const directEnabled = relayHas(DIRECT_FEATURE);
@@ -320,7 +322,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     onOpen: ref => {
       const session = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
       setDocsSession({ ...ref, cwd: session?.git?.root || session?.cwd || '' });
-    }, onError: showActionError });
+    }, onError: message => notify(message, 'error') });
   // 标签页标题前的 (N) 和图标上的圆点（与桌面版同一规则）
   const waitingCount = useMemo(() => needsYouSessions(activeSessions, username).length, [activeSessions, username]);
   useDocumentTitle(drawerOpen ? null : activeSession, titleView, waitingCount);
@@ -339,6 +341,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     selfUsername: username,
     machines: onlineMachines,
     loading: machineSnapshot === null,
+    awayMachines,
     machineLoad,
     sessions: projectTree.unfiled,
     pinnedSessions,
@@ -402,7 +405,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
       paddingLeft: 'var(--safe-left)',
       paddingRight: 'var(--safe-right)',
     }}>
-      <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} connected={wsReady}
+      <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} link={link}
         profile={profile || { username }} isDark={isDark} questions={messaging.questions.length}
         collapsed={!questionDock.shown.length} unseen={questionDock.unseen} onQuestions={openQuestions}
         menuOpen={menuOpen} onMenu={setMenuOpen}
@@ -413,7 +416,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
       />
       <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile onRefresh={refreshQuota}/>
 
-      {disconnected && <ReconnectBanner retryAt={retryAt} onRetry={reconnectNow} />}
+      {!activeTerminal && link.offline && <ReconnectBanner {...link.offline} />}
       {tabError && <ErrorText>{tabError}</ErrorText>}
       {profileError && <ErrorText>{t('common.profileLoadFailed', { error: profileError })}</ErrorText>}
       <NoticeStack notices={notices} onDismiss={dismiss} mobile />
@@ -529,7 +532,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
             cwd={docsSession.cwd}
             onInsertPath={(path) => {
               const sent = insertPathIntoSession(send, docsSession, path);
-              if (!sent) showActionError(t('mobile.notConnectedRetry'));
+              if (!sent) notify(t('mobile.notConnectedRetry'), 'error');
               // 没在看的会话开发机那边没有 PTY，路径只留几秒：在文档页下面把它的终端打开
               else selectSession(docsSession);
               return sent;

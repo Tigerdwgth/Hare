@@ -12,7 +12,7 @@ import { BOX, DEVICES, MAYBE_LOST, NOT_CONNECTED, NOT_UPLOADED, startTypingFixtu
 describe('typing while the connection drops', { skip: typingSkipReason() }, () => {
   const cleanup = new FixtureCleanup();
   let f: Awaited<ReturnType<typeof startTypingFixture>>;
-  before(async () => { f = await startTypingFixture(cleanup, ['steady-desktop', 'steady-phone', 'short-desktop', 'short-phone', 'reading', 'reload-desktop', 'reload-phone', 'opening', 'early', 'long-history', 'renaming', 'twice', 'keys', 'upload', 'covered'], { 'long-history': 4000 }); });
+  before(async () => { f = await startTypingFixture(cleanup, ['steady-desktop', 'steady-phone', 'short-desktop', 'short-phone', 'renewed-desktop', 'renewed-phone', 'reading', 'reload-desktop', 'reload-phone', 'opening', 'early', 'long-history', 'renaming', 'twice', 'keys', 'upload', 'covered'], { 'long-history': 4000 }); });
   after(() => cleanup.close());
 
   for (const device of DEVICES) {
@@ -67,16 +67,41 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
       p.frames.length = 0;
       f.proxy.cut();
       await sleep(600);
-      assert.deepEqual([await p.evaluate(selected), await p.banner(), p.connections()], [device === 'desktop', false, 1]);
+      assert.doesNotMatch(await p.title(), /Offline|Reconnecting/);
+      assert.deepEqual([await p.evaluate(selected), p.connections()], [device === 'desktop', 1]);
       await p.wait(() => assert.equal(p.connections(), 2));
       await p.ready();
       await sleep(600);
       assert.deepEqual(await p.evaluate('[...heights]'), [before]);
       assert.deepEqual(p.frames.filter(f => f.type === 'terminal_resize'), []);
+    });
+  }
 
-      f.proxy.cut({ then: 'refuse' });
-      await p.wait(async () => assert.equal(await p.banner(), true), 5000);
-      f.proxy.accept();
+  for (const device of DEVICES) {
+    test(`${device}: a renewed sign-in ticket leaves the connections and the terminal alone, and the next connection is made with it`, async t => {
+      const p = await f.open(t, 'renewed-' + device, { device, direct: true });
+      await p.page.s('Page.addScriptToEvaluateOnNewDocument', { source: `{ const now = Date.now; window.later = 0; Date.now = () => now() + later; }` });
+      p.frames.length = 0;
+      await p.reload();
+      // the phone opens a terminal it had before over the relay and changes to the direct connection right after
+      await p.wait(() => assert.ok('direct' in p.frames.findLast(frame => frame.type === 'open_terminal')!));
+      const before = p.connections();
+      const sockets: string[] = [];
+      p.page.on('Network.webSocketCreated', ({ url }: { url: string }) => { sockets.push(url); });
+      const ticket = () => p.evaluate(`localStorage.getItem('hare:session-ticket:' + localStorage.signInId)`) as Promise<string>;
+      const first = await ticket();
+      await sleep(1100);   // a ticket made within the same second would be the same text
+      p.frames.length = 0;
+      // the page is looked at again two hours later
+      await p.evaluate(`later = 2 * 3600_000; document.dispatchEvent(new Event('visibilitychange'))`);
+      await p.wait(async () => assert.notEqual(await ticket(), first));
+      await sleep(1000);
+      assert.deepEqual([sockets, p.frames.filter(frame => /_terminal$/.test(frame.type))], [[], []]);
+      f.proxy.cut();
+      await p.wait(() => assert.equal(p.connections(), before + 1));
+      const [relay] = sockets.filter(url => url.includes(`:${f.proxy.port}/`));
+      assert.equal(new URL(relay).searchParams.get('token'), await ticket());
+      await p.ready();
     });
   }
 

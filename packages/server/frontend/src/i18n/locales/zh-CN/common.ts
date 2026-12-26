@@ -12,6 +12,10 @@ export default {
   reconnecting: '连接中断，正在重连…',
   retryIn: '{seconds} 秒后重试',
   reconnectNow: '立即重连',
+  // 终端标题行里的断线：前一半会念给读屏，倒数不念
+  reconnectingNow: '正在重连…',
+  offline: '没连上',
+  offlineRetryIn: '，{seconds} 秒后重试',
   connecting: '连接中…',
   ok: '确定',
   cancel: '取消',

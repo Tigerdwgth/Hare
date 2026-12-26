@@ -29,11 +29,12 @@ async function terminalChecks({page, click, wait, shot, setRelayOnline, before}:
   }
 
   setRelayOnline(false);
-  await wait("document.body.innerText.includes('连接中断，正在重连')");
+  const offline = before ? "document.body.innerText.includes('连接中断，正在重连')" : "!!document.querySelector('.terminal-reconnect')";
+  await wait(offline);
   if (!before) await wait(composer + '.disabled');
   await shot('mobile-disconnected');
   setRelayOnline(true);
-  await wait("!document.body.innerText.includes('连接中断，正在重连')");
+  await wait('!(' + offline + ')');
   if (!before) await wait('!' + composer + '.disabled && ' + composer + ".value.includes('草稿')");
 }
 

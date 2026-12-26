@@ -1,5 +1,5 @@
 // 会话在前端的唯一标识：machineId + sessionId。桌面版（Dashboard / SessionTabs）与
-// 手机版（MobileShell / MobileSessionList / useRelay）共用。
+// 手机版（MobileShell / MobileSessionList）以及两边共用的 useRelay 都用它。
 //
 // sessionId 源于开发机上的会话名，两台机器上重名很常见（0、main、dev…）。
 // 只按 sessionId 比对时，点 B 机的 main 会切到已经开着的 A 机 main，打的字发去 A 机

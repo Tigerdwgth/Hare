@@ -263,6 +263,8 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     f.instead.set(sheet, () => {});   // no answer
     const p = await open(t, { mobile: true });
     await p.page.waitForEl('.mobile-session-row');
+    // a row that has not been drawn yet has an assumed height, one pixel off with some fonts
+    await p.wait(async () => assert.equal(await p.page.evaluate(`[...document.querySelectorAll('.mobile-session-row > *')].every(part => part.checkVisibility({ contentVisibilityAuto: true }))`), true));
     const layout = () => p.page.evaluate(`JSON.stringify([...document.querySelectorAll('.mobile-session-row, .mobile-header-more')].map(el => { const { x, y, width, height } = el.getBoundingClientRect(); return [x, y, width, height]; }))`);
     const before = await layout();
     for (const [answer, text] of [['late', 'Loading…'], ['missing', NOT_CONNECTED]] as const) {
@@ -272,6 +274,21 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
       assert.equal(await layout(), before);
       await p.page.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Close').click()`);
       await p.gone(text);
+    }
+  });
+
+  test('the parts of the session list that did not load can be left: the files of a machine, the menu of a session, the load of the machines', async t => {
+    for (const [mobile, file, opener] of [[false, 'dir-row', 'Files'], [true, 'mobile.stopSessionHint', 'button[aria-label="Session actions"]'], [true, 'machine-load-row', 'button[aria-label="Machine load"]']] as const) {
+      f.instead.set(f.fileWith(file, '.js'), drop);
+      const p = await open(t, { mobile, empty: true });
+      await p.page.waitForEl('.sess-name');
+      if (mobile) await p.page.evaluate(`document.querySelector('${opener}').click(); true`);
+      else await p.page.clickEl('.tab-btn', opener);
+      await p.says(NOT_CONNECTED);
+      await p.page.clickEl('[role="alert"] button', 'Close');
+      await p.gone(NOT_CONNECTED);
+      assert.equal(await p.page.evaluate(`[...document.querySelectorAll('.sess-name')].some(name => name.checkVisibility())`), true, 'back at the sessions');
+      f.instead.clear();
     }
   });
 

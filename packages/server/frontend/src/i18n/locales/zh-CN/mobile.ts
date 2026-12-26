@@ -12,6 +12,7 @@ export default {
   taskBoard: '任务看板',
   boardShort: '看板',
   toggleTheme: '切换主题',
+  tapToReconnect: '点这里重连',
   notConnectedRetry: '还没连上服务器，稍后再试',
   /** 行内错误条：点一下关掉 */
 

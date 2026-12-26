@@ -1,5 +1,4 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { MachineOfflineBanner, SessionEndedBanner } from './TerminalBanners';
 import { useCommittedCallback } from './useCommittedCallback';
 import MountWhenShown from './MountWhenShown';
 import { Terminal } from '@xterm/xterm';
@@ -581,8 +580,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       flexDirection: 'column',
       ...style,
     }}>
-      {machineOffline && <MachineOfflineBanner machineId={machineId} />}
-      {ended && <SessionEndedBanner />}
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative', contain: 'strict', transform: 'translateZ(0)' }}>
         <div
           ref={containerRef}

@@ -2,9 +2,9 @@ import { useSyncExternalStore } from 'react';
 import { EMPTY_LOAD_STATE, applyLoadMessage } from './machine-load';
 import type { Suggestion } from './RebalanceSuggestions';
 
-// 机器负载的连接侧（桌面 Dashboard 与手机 useRelay 共用；纯逻辑在 machine-load.js）。
+// 机器负载的连接侧，接在 useRelay.js 上（纯逻辑在 machine-load.js）。
 // 负载每台机器十几秒一条，而看它的只有设置里的负载页、负载面板和迁移建议：放在组件外面，
-// 由它们自己订阅，整个 Dashboard 不跟着重渲染。每个 Dashboard / useRelay 各建一份，退出登录时随它一起没掉。
+// 由它们自己订阅，整个页面不跟着重渲染。每个 useRelay 各建一份，退出登录时随它一起没掉。
 
 /** 一台机器的负载（stats、load 原样交给 MachineLoadRow 去画）。 */
 export interface MachineLoadEntry { stats: object | null; load: object | null }

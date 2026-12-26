@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { MachineOfflineBanner, SessionEndedBanner } from '../TerminalBanners';
+import SessionEndedBanner from '../SessionEndedBanner';
 import { useCommittedCallback } from '../useCommittedCallback';
 import MountWhenShown from '../MountWhenShown';
 import { Terminal } from '@xterm/xterm';
@@ -59,12 +59,22 @@ const pageHidden = () => document.visibilityState === 'hidden';
 // memo：会话列表一变 MobileShell 就整体重渲染，而终端面板的 props 那时并没有变
 export default memo(MobileTerminalTab);
 
+/** 没有新的（undefined）就用上一次的 */
+function useLastKnown(value) {
+  const [last, setLast] = useState(value);
+  if (value === undefined || value === last) return last;
+  setLast(value);
+  return value;
+}
+
 function MobileTerminalTab(props) {
   return <MountWhenShown visible={props.visible}><MobileTerminal {...props} /></MountWhenShown>;
 }
 
-function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible, permissionPending, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, onClose }) {
+function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: listedHarness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible, permissionPending: listedPermission, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, onClose }) {
   const t = useT();
+  // 开发机不在线时会话不在列表里：照最后知道的画，按键行和输入框就不会收起一块又长回来
+  const harness = useLastKnown(listedHarness), permissionPending = useLastKnown(ended ? false : listedPermission);
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notify(message, true));
   // 终端区永远是深底；强调色（光标、选区、发送按钮、提示条）取 term* 令牌，跟着用户选的强调色变
   const T = useTheme();
@@ -498,7 +508,6 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none',
       flexDirection: 'column', background: T.termBase, overflow: 'hidden',
     }}>
-      {machineOffline && <MachineOfflineBanner machineId={machineId} />}
       {ended && <SessionEndedBanner onClose={() => onClose(machineId, sessionId)} />}
       <div className="mobile-terminal-screen">
         <PendingInputNotice state={connected && pendingInput.state === 'queued' ? 'empty' : pendingInput.state} count={pendingInput.count} />

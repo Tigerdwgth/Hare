@@ -107,6 +107,7 @@ const en: DomainShape<typeof zh> = {
   search: 'Search sessions or folders',
   searchShortcutTitle: 'Search sessions ({searchKey}). Enter opens the first result, Up/Down moves between results; Alt+Shift+Up/Down switches to the previous / next session, Alt+J jumps to the next session that needs you',
   noMatches: 'No matching sessions or folders. Try another keyword.',
+  machineAway: '{machine} is offline; its sessions are hidden for now',
 
 
   gitRepo: 'Repository: {name} ({root})',
