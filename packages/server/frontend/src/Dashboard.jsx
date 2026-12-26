@@ -317,7 +317,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       handlePendingAction(msg);
       if (msg.type === 'machine_list') {
         setOnlineMachines(msg.machines);
-        recordReport({ online: msg.machines });
+        recordReport(msg);
       }
       if (msg.type === 'active_sessions') recordReport(msg);
       if (msg.type === 'session_renamed') {

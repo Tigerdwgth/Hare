@@ -28,12 +28,12 @@ export default function MobileHeader({ title, machineId, session, link, profile,
     background: 'none', border: 0, color: T.textSecondary, font: 'inherit',
   };
   const ellipsis: CSSProperties = { overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' };
-  const { offline, away } = link;
-  // 断线、开发机不在线写在原来那一行里，不另起一行：终端的高矮不变，选中的文字、看的位置都不动
+  const { offline, away, longDrop } = link;
+  // 断线、开发机不在线、连上了还没轮到这个会话，都写在原来那一行里，不另起一行：终端的高矮不变，选中的文字、看的位置都不动
   const trouble = offline ? <>
     <span style={ellipsis}><OfflineText retryAt={offline.retryAt}/></span>
     {offline.retryAt !== null && <span style={{ flexShrink: 0, color: T.accent }}>· {t('mobile.tapToReconnect')}</span>}
-  </> : machineId && away && <span style={ellipsis}>{t('dashboard.machineAway', { machine: machineId })}</span>;
+  </> : machineId && (away || longDrop) && <span style={ellipsis}>{away ? t('dashboard.machineAway', { machine: machineId }) : t('dashboard.awaitingSession')}</span>;
   const heading = <>
     <strong style={{ ...ellipsis, display: 'block', fontSize: 13 }}>{title}</strong>
     {machineId && <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, color: T.textSecondary, fontSize: T.fontCaption }}>

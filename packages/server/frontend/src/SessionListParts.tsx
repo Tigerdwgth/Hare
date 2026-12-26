@@ -48,12 +48,12 @@ export function NeedsYou({ count, children }: { count: number; children: ReactNo
   </section>;
 }
 
-/** 不在线的开发机：它的会话不在列表里，说一声，免得像是没了。排在最后，搜不到东西时也说 */
-export function AwayMachines({ machines }: { machines: readonly string[] }) {
+/** 会话不在列表里的开发机，不在线或者连上了还没报来：说一声，免得像是没了。排在最后，搜不到东西时也说 */
+export function AwayMachines({ away, machines }: { away: readonly string[]; machines: { machineId: string }[] }) {
   const T = useTheme();
   const t = useT();
-  return machines.map(machine => <p key={machine} className="away-machine" style={{ margin: 0, padding: '8px 12px', color: T.textMuted, fontSize: T.fontCaption }}>
-    {t('sessions.machineAway', { machine })}
+  return away.map(machine => <p key={machine} className="away-machine" style={{ margin: 0, padding: '8px 12px', color: T.textMuted, fontSize: T.fontCaption }}>
+    {machines.some(m => m.machineId === machine) ? `${machine} · ${t('dashboard.awaitingSession')}` : t('sessions.machineAway', { machine })}
   </p>);
 }
 

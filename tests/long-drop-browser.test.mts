@@ -76,6 +76,35 @@ describe('a terminal through a long drop', { skip: typingSkipReason() }, () => {
     });
   }
 
+  for (const { name, device, width, height } of SCREENS.filter(screen => !['beside', 'narrow'].includes(screen.name))) {
+    test(`${name}: the place to press stands still while the page tries and fails`, async t => {
+      const p = await f.open(t, name, { device });
+      await p.page.setViewport(width, height);
+      f.proxy.cut({ then: 'refuse' });
+      const press = visible('.terminal-reconnect');
+      await p.wait(async () => assert.equal(await p.evaluate(`!!(${press})`), true));
+      await p.evaluate(`window.presses = []; (function look() {
+        const button = ${press};
+        if (button) {
+          const { left, width } = button.getBoundingClientRect();
+          const state = JSON.stringify([/Reconnecting/.test(button.closest('header').innerText), left, width]);
+          if (presses.at(-1) !== state) presses.push(state);
+        }
+        requestAnimationFrame(look);
+      })(); true`);
+      await p.wait(async () => assert.match(await p.title(), /Offline/));
+      f.proxy.cut({ then: 'ignore' });   // the next attempts hang
+      await p.evaluate(`${press}.click(); true`);
+      await p.wait(async () => assert.match(await p.title(), /Reconnecting/));
+      await sleep(300);
+      f.proxy.cut({ then: 'refuse' });
+      await p.wait(async () => assert.match(await p.title(), /Offline/));
+      const seen = (await p.evaluate('presses') as string[]).map(state => JSON.parse(state) as [boolean, number, number]);
+      assert.deepEqual([...new Set(seen.map(state => state[0]))].sort(), [false, true]);
+      assert.deepEqual([...new Set(seen.map(([, left, wide]) => `${left} ${wide}`))].length, 1, JSON.stringify(seen));
+    });
+  }
+
   test('a document over the full width hides the title line: the bar stands above the document, and the terminal below keeps its size', async t => {
     const p = await f.open(t, 'desktop');
     await p.page.clickEl('button', 'Docs');

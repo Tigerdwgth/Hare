@@ -265,7 +265,8 @@ describe.each([
       box.dispatchEvent(new Event('input', { bubbles: true }));
     });
     const say = msg => act(async () => { FakeWebSocket.instances.at(-1).onmessage({ data: JSON.stringify(msg) }); });
-    const online = (...ids) => say({ type: 'machine_list', machines: ids.map(machineId => ({ machineId, defaultWorkDir: '/w' })) });
+    const machineList = (...ids) => ({ type: 'machine_list', machines: ids.map(machineId => ({ machineId, defaultWorkDir: '/w' })) });
+    const online = (...ids) => say(machineList(...ids));
     const report = (machineId, sessionId) => say({ type: 'active_sessions', machineId, sessions: [{ sessionId, cwd: '/w/' + sessionId, tool: 'bash' }] });
     /** 两台开发机各有一个会话；断开，再连上，machine_list 里一台都还没有（relay 刚重启） */
     async function restartedRelay() {
@@ -292,8 +293,44 @@ describe.each([
       expect(rows()).toEqual(['main', 'notes']);
       await say({ type: 'active_sessions', machineId: 'workbox', sessions: [] });
       expect(rows()).toEqual(['notes']);
-      await advance(60_000);                       // 在线、只是还没报的那台不算离开
-      expect(rows()).toEqual(['notes']);
+    });
+
+    test('连上了却一直不报会话的开发机，也只等五秒；报来了就都回来', async () => {
+      await restartedRelay();
+      await advance(1000);
+      await online('workbox', 'laptop-a');
+      await report('workbox', 'main');
+      await advance(3900);
+      expect(rows()).toEqual(['main', 'notes']);
+      await advance(100);
+      expect(rows()).toEqual(['main']);
+      expect(away()).toEqual(['laptop-a · 正在连接会话']);
+      await online('workbox', 'laptop-a');         // 别的消息带来的又一份，不等于报过
+      expect(away()).toEqual(['laptop-a · 正在连接会话']);
+      await report('laptop-a', 'notes');
+      expect([rows(), away()]).toEqual([['main', 'notes'], []]);
+    });
+
+    test('报来会话之后紧跟着又一份 machine_list：不再开始等，行一直都在', async () => {
+      await restartedRelay();
+      const reports = ['main', 'notes'].map((sessionId, i) => ({ type: 'active_sessions', machineId: ['workbox', 'laptop-a'][i], sessions: [{ sessionId, cwd: '/w/' + sessionId, tool: 'bash' }] }));
+      const machines = machineList('workbox', 'laptop-a');
+      await act(async () => {                      // 几条消息之间页面来不及重画
+        for (const msg of [machines, ...reports, machines]) FakeWebSocket.instances.at(-1).onmessage({ data: JSON.stringify(msg) });
+      });
+      await advance(60_000);
+      expect([rows(), away()]).toEqual([['main', 'notes'], []]);
+    });
+
+    test('管理员移除了的开发机：会话当场摘掉，不说它只是不在线；移除时页面断着的，连回来也一样', async () => {
+      await restartedRelay();
+      await say({ ...machineList('laptop-a'), removed: ['workbox'] });
+      expect([rows(), away()]).toEqual([['notes'], []]);
+      await online();
+      await advance(5000);
+      expect(away()).toEqual(['laptop-a 不在线，它的会话暂时看不到']);
+      await say({ ...machineList(), removed: ['workbox', 'laptop-a'] });
+      expect(away()).toEqual([]);
     });
 
     test('五秒还没回来才摘掉；每台各算各的', async () => {
@@ -319,7 +356,7 @@ describe.each([
       expect(rows()).toEqual([]);
       expect(away()).toHaveLength(2);
       await online('workbox');                     // 回来了，会话马上就到
-      expect(away()).toEqual(['laptop-a 不在线，它的会话暂时看不到']);
+      expect(away()).toEqual(['workbox · 正在连接会话', 'laptop-a 不在线，它的会话暂时看不到']);
     });
   });
 });

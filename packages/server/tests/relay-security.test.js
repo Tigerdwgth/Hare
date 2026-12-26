@@ -384,6 +384,38 @@ test('用邀请码给已登记机器换 token：旧凭据建立的连接被踢�
   fresh.close();
 });
 
+test('移除一台开发机（在线、离线都一样）：每个页面都知道它不会回来，之后才连上的也知道；换 token 不算移除，重新装机后撤回', async () => {
+  const join = async () => {
+    const invite = await request('POST', '/api/machines/invite', { token: tokens.admin, body: { machineId: 'retired' } });
+    return (await request('POST', '/api/machines/join', { body: { code: invite.body.code } })).body.machineToken;
+  };
+  const remove = async () => assert.equal((await request('DELETE', '/api/machines/retired', { token: tokens.admin })).status, 200);
+  const alice = await openBrowser('alice');
+  /** 从现在起等一份符合的 machine_list */
+  const listed = (online, removed, what) => waitFor(alice.msgs, m => m.type === 'machine_list'
+    && m.machines.some(x => x.machineId === 'retired') === online && m.removed.includes('retired') === removed, what);
+
+  await openMachine(await join(), 'retired', []);
+  await listed(true, false, '连上');
+  alice.msgs.length = 0;
+  const token = await join();
+  await listed(false, false, '换 token：断开了，但没有移除');
+  await openMachine(token, 'retired', []);
+  await remove();
+  await listed(false, true, '在线时移除');
+
+  alice.msgs.length = 0;
+  const again = await openMachine(await join(), 'retired', []);
+  await listed(true, false, '重新装机');
+  again.close();
+  await listed(false, false, '离线');
+  await remove();
+  await listed(false, true, '离线时移除');
+  const late = await openBrowser('bob');
+  assert.deepEqual((await waitFor(late.msgs, m => m.type === 'machine_list', '后来的页面')).removed, ['retired']);
+  alice.close(); late.close();
+});
+
 // ── 8. Hook 事件与会话归属 ─────────────────────
 
 test('hook 的窗口名关联 UUID，只有主人收到后续仅带 UUID 的事件', async () => {

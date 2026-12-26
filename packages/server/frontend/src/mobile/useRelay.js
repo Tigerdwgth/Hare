@@ -119,7 +119,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
         nativeApp?.signedIn(msg);
       } else if (msg.type === 'machine_list') {
         setMachines(msg.machines);
-        recordReport({ online: msg.machines });
+        recordReport(msg);
       } else if (msg.type === 'active_sessions') {
         recordReport(msg);
       } else if (msg.type === 'session_stopped') {

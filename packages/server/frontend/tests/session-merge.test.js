@@ -79,14 +79,26 @@ describe('开发机离线（withReport / withOnline / withoutMachine）', () => 
     const gone = withoutMachine(waiting, 'mB');
     expect(gone.sessions).toEqual([sess('a1', 'mA'), sess('a2', 'mA')]);
     expect([waiting.away, gone.away]).toEqual([[], ['mB']]);
-    expect(withOnline(gone, [{ machineId: 'mA' }, { machineId: 'mB' }]).away).toEqual([]);
-    expect(withReport(gone, 'mB', [{ sessionId: 'b2' }]).sessions.map(s => s.sessionId)).toEqual(['a1', 'a2', 'b2']);
+    const connected = withOnline(gone, [{ machineId: 'mA' }, { machineId: 'mB' }]);
+    expect(connected.away).toEqual(['mB']);   // 连上了，会话还没报来
+    const back = withReport(connected, 'mB', [{ sessionId: 'b2' }]);
+    expect([back.sessions.map(s => s.sessionId), back.away]).toEqual([['a1', 'a2', 'b2'], []]);
+    expect(withReport(connected, 'mB', []).away).toEqual([]);
+  });
+
+  test('从 Hare 里移除了的开发机：会话和「不在线」都不留；重新装机后照常', () => {
+    const removed = withOnline(both, [{ machineId: 'mA' }], ['mB']);
+    expect([removed.sessions, removed.away]).toEqual([[sess('a1', 'mA'), sess('a2', 'mA')], []]);
+    expect(withOnline(withoutMachine(both, 'mB'), [{ machineId: 'mA' }], ['mB']).away).toEqual([]);
+    expect(withReport(removed, 'mB', [{ sessionId: 'b1' }]).sessions).toEqual(both.sessions);
   });
 
   test('没有变化就返回原来那份（setState 不触发重渲染）', () => {
     expect(withOnline(both, [{ machineId: 'mA' }, { machineId: 'mB' }])).toBe(both);
     expect(withoutMachine(both, 'mC')).toBe(both);   // 没列过它的会话，也就没有什么看不到
     expect(withReport(both, 'mB', [{ sessionId: 'b1' }])).toBe(both);
+    expect(withReport(both, 'mB', [{ sessionId: 'b2' }]).reported).toBe(both.reported);
+    expect(withOnline(both, [{ machineId: 'mA' }]).sessions).toBe(both.sessions);
   });
 });
 

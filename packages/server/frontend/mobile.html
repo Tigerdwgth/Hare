@@ -97,7 +97,9 @@
           display: flex; align-items: center; gap: 4px; justify-content: flex-start;
         }
         .mobile-header[data-terminal=true][data-expanded=false] .mobile-landscape-heading { flex: 1; min-width: 0; }
-        .mobile-header[data-expanded=false] .mobile-landscape-state { display: flex; align-items: center; gap: 5px; }
+        .mobile-header[data-expanded=false] .mobile-landscape-state { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+        /* 点得动的时候宽度固定：字短了让出来的地方是会话名，点上去会把顶栏展开 */
+        .mobile-landscape-state:enabled { flex: 1; min-width: 0 !important; }
         .mobile-header[data-terminal=true][data-expanded=false] :is(.mobile-header-details, .mobile-header-more) { display: none !important; }
         .mobile-header[data-terminal=true][data-expanded=false] .mobile-question-count { min-height: 22px !important; }
         .mobile-header[data-terminal=true][data-expanded=true] .mobile-landscape-heading span { display: none; }

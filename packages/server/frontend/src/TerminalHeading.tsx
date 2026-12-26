@@ -70,8 +70,9 @@ export function TerminalHeading({ terminal, session, link, onModel, onStop, onMi
         </strong>
         <TerminalStatus machineId={terminal.machineId} session={session} link={link} />
         <LinkNews machineId={terminal.machineId} link={link} />
+        {/* 靠右：前面那句话一直在变长变短，按钮不能跟着跑 */}
         {offline && <button type="button" className="terminal-reconnect" disabled={offline.retryAt === null} onClick={offline.onRetry} style={{
-          ...button, flexShrink: 0, background: T.accentDim, borderColor: T.borderAccent, color: T.accent, fontSize: T.fontCaption, cursor: 'pointer', opacity: offline.retryAt === null ? 0.6 : 1,
+          ...button, flexShrink: 0, marginLeft: 'auto', background: T.accentDim, borderColor: T.borderAccent, color: T.accent, fontSize: T.fontCaption, cursor: 'pointer', opacity: offline.retryAt === null ? 0.6 : 1,
         }}>{t('common.reconnectNow')}</button>}
       </div>
     {/* 窄了放不下两组按钮：断线时让开的是这几个，它们这时本来就按不了（Dashboard.jsx 的样式） */}

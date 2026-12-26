@@ -71,7 +71,7 @@ export function mergeTownSessions(activeSessions, openTerminals) {
 }
 
 /**
- * 开发机从 machine_list 里消失后，它的会话还在列表里留这么久。relay 或开发机重启时，页面先连上、开发机晚一两秒才回来：
+ * 开发机不在线、或者连上了还没报来会话时，它原来的会话在列表里留这么久。relay 或开发机重启时，页面先连上、开发机晚一两秒才回来：
  * 当场摘掉的话整个列表清空又回来，滚动位置也没了。这段时间里发不了东西（没有报过会话，见 composer-session.ts）。
  */
 export const AWAY_AFTER_MS = 5000;
@@ -81,29 +81,37 @@ export const AWAY_AFTER_MS = 5000;
  * @typedef {{ machineId: string, sessionId: string }} Row
  * @typedef {{ sessions: any[], reported: ReadonlySet<string>, away: readonly string[] }} SessionList
  *   reported：在这条连接上报过会话、之后也没有离线的开发机。断线时清空，列表留着给人看
- *   away：不在线的开发机里，页面打开以来列过它的会话、现在摘掉了的那几台
+ *   away：等不到它的会话列表、会话已经摘掉的开发机，报过来为止
  */
 
 /** @type {SessionList} */
 export const EMPTY_LIST = { sessions: [], reported: new Set(), away: [] };
 
+/** 去掉一些；没有要去掉的就还是原来那份 */
+const without = (items, gone) => items.some(gone) ? items.filter(item => !gone(item)) : items;
+
 /** 开发机报来了它的全部会话 */
 export function withReport(list, machineId, sessions) {
   const merged = mergeActiveSessions(list.sessions, sessions, machineId);
-  const reported = list.reported.has(machineId) ? list.reported : new Set(list.reported).add(machineId);
-  return merged === list.sessions && reported === list.reported ? list : { ...list, sessions: merged, reported };
+  if (!list.reported.has(machineId)) return { sessions: merged, reported: new Set(list.reported).add(machineId), away: without(list.away, id => id === machineId) };
+  return merged === list.sessions ? list : { ...list, sessions: merged };
 }
 
-/** 来了新的 machine_list：不在里面的要重新报过才算数，它的会话先留着 */
-export function withOnline(list, machines) {
+/**
+ * 来了新的 machine_list：不在里面的要重新报过才算数，它的会话先留着。
+ * removed：管理员从 Hare 里移除了的开发机，不会回来了，会话和「不在线」那一句当场摘掉。旧 relay 不带
+ */
+export function withOnline(list, machines, removed = []) {
   const online = new Set(machines.map(m => m.machineId));
-  const reported = [...list.reported].filter(id => online.has(id));
-  const away = list.away.filter(id => !online.has(id));
-  return reported.length === list.reported.size && away.length === list.away.length ? list : { ...list, reported: new Set(reported), away };
+  const heard = [...list.reported], still = without(heard, id => !online.has(id));
+  const sessions = without(list.sessions, s => removed.includes(s.machineId));
+  const away = without(list.away, id => removed.includes(id));
+  return still === heard && sessions === list.sessions && away === list.away ? list
+    : { sessions, reported: still === heard ? list.reported : new Set(still), away };
 }
 
-/** 等了 AWAY_AFTER_MS 还没回来，这才算不在线。relay 不会替它发一条空的 active_sessions，会话要在这里摘掉 */
+/** 等了 AWAY_AFTER_MS 还没报过来。relay 不会替它发一条空的 active_sessions，会话要在这里摘掉 */
 export function withoutMachine(list, machineId) {
-  const sessions = list.sessions.filter(s => s.machineId !== machineId);
-  return sessions.length === list.sessions.length ? list : { ...list, sessions, away: [...list.away, machineId] };
+  const sessions = without(list.sessions, s => s.machineId === machineId);
+  return sessions === list.sessions ? list : { ...list, sessions, away: [...list.away, machineId] };
 }

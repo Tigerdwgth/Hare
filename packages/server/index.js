@@ -613,7 +613,7 @@ app.delete('/api/machines/:machineId', authMiddleware, adminMiddleware, (req, re
   if (!revoked) return fail(res, 404, 'machine_not_registered', `机器未登记: ${machineId}`, { machineId });
   // 可接任的机器（docs/multi-relay.md 第 8 节）：移出成员名单，在线就先让它停节点、删数据，再断开
   global.relayServer?.clusterJoin?.setStandby(machineId, false);
-  const disconnected = global.relayServer?.disconnectMachine(machineId) || false;
+  const disconnected = global.relayServer?.removeMachine(machineId) || false;
   res.json({ ok: true, machineId, disconnected });
 });
 

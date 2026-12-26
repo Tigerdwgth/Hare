@@ -756,7 +756,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
 
 // 「会话」页签。从上到下：置顶组 → 项目文件夹 → （管理员看全部时按人）→ 未归类平铺。
 // projectFolders：这个人的文件夹树 [{ id, name, parentId }]；null = relay 不支持（旧版本），这一层与菜单里的文件夹项都不出现。
-function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch, compact, onShare, onTransfer, activeSessions, awayMachines, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onTitleSource, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft = null, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, waiting, messageBadges, onViewMessages, taskActions, migrationActions }) {
+function RunningTab({ token, isAdmin, machines, loading, query, onClearSearch, compact, onShare, onTransfer, activeSessions, awayMachines, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onTitleSource, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft = null, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, waiting, messageBadges, onViewMessages, taskActions, migrationActions }) {
   // 触屏（没有悬停）：行上常驻停止按钮和「⋯」（SessionItem）
   const touchUi = useMediaQuery('(hover: none)');
   const T = useTheme();
@@ -868,7 +868,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
       </>}
       {!folderHits.length && !matches.length && <>
         <EmptyState text={t('sessions.noMatches')} />
-        <AwayMachines machines={awayMachines} />
+        <AwayMachines away={awayMachines} machines={machines} />
       </>}
     </div>;
   }
@@ -889,7 +889,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
           <NeedsYou count={attention.rows.length}>
             <FlatSessionRows attention sessions={attention.rows} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
           </NeedsYou>
-          {activeSessions.length === 0 && (loading ? <SessionsLoading /> : <EmptySessions token={token} isAdmin={isAdmin} hasMachines={hasMachines} />)}
+          {activeSessions.length === 0 && (loading ? <SessionsLoading /> : <EmptySessions token={token} isAdmin={isAdmin} hasMachines={Boolean(machines?.length)} />)}
           {(pinned.length > 0 || pinnedFolders.length > 0) && (
             <PinnedGroup folders={pinnedFolders} sessions={pinned} collapse={collapse} pinnedCollapse={pinnedCollapse} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
           )}
@@ -911,7 +911,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
           </UnfiledList>}
         </DropHintContext.Provider></RevealContext.Provider>
       </DndContext>
-      <AwayMachines machines={awayMachines} />
+      <AwayMachines away={awayMachines} machines={machines} />
       {collapse.storageFailed && <ErrorText compact>{t('dashboard.machinePreferenceFailed')}</ErrorText>}
     </div>
   );
@@ -983,7 +983,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
       {/* 窄窗口里侧栏带 transform：留在里面的 position: fixed 会被关在 280px 的抽屉里，所以挂到 body 上 */}
       {sharingSession && createPortal(<LazyDialog dialog={SessionSharing} token={token} session={sharingSession} onClose={() => setSharingSession(null)} />, document.body)}
       {transferSession && createPortal(<LazyDialog dialog={SessionTransfer} token={token} session={transferSession} onClose={() => setTransferSession(null)} />, document.body)}
-      {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} hasMachines={Boolean(machines?.length)} loading={loading} query={query} onClearSearch={() => setQuery('')} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} awayMachines={awayMachines} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onTitleSource={onTitleSource} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} waiting={waiting} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
+      {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} machines={machines} loading={loading} query={query} onClearSearch={() => setQuery('')} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} awayMachines={awayMachines} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onTitleSource={onTitleSource} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} waiting={waiting} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
       {tab === 'files'   && <LazyPanel onClose={() => onTabChange('running')}><FileBrowser ws={ws} machines={machines} activeSessions={activeSessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} /></LazyPanel>}
     </div>
   );

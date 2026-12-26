@@ -365,6 +365,7 @@ class RelayServer {
     // 没 initTraffic 时只在内存里计数（单测）
     this.traffic = createTrafficMeter(traffic);
     this.machines = new Map();   // machineId → { ws, sessions, defaultWorkDir, legacyFoldersClaimed }
+    this._removedMachines = new Set();   // 这次启动以来管理员移除了的机器（removeMachine）
     // browserId → { ws, user, ownOnly, watching }
     // user = { username, role }，来自 JWT，决定该浏览器能看到/操作哪些会话
     // ownOnly = 管理员的「隐藏他人会话」开关，逐连接生效（同一 admin 换个浏览器互不影响）
@@ -1177,6 +1178,7 @@ class RelayServer {
       }
     }
     console.log(`[relay] machine registered: ${machineId}`);
+    this._removedMachines.delete(machineId);
     // sessionsKnown = 这条连接是否已经报过 active_sessions（以 zmx 为准的真实列表）。
     // 报之前 sessions 是空的，「列表里没有」不能当成「机器上没有」（见 _isUnclaimedNewSession）。
     // lastLogged = 周期性消息上一次打日志时的摘要（见 _logMachineMessage），随连接重建清空
@@ -1265,6 +1267,14 @@ class RelayServer {
     return true;
   }
 
+  /** 管理员移除了一台机器（token 已撤销）：踢掉它的连接。页面据此知道它不会回来，不再说它只是不在线。 */
+  removeMachine(machineId) {
+    this._removedMachines.add(machineId);
+    if (this.disconnectMachine(machineId)) return true;   // 注销时已经重推了 machine_list
+    this._broadcastMachineList();
+    return false;
+  }
+
   /**
    * relay 要退出（SIGTERM / SIGINT）时调：所有连接以 code 关闭。开发机看到 1012（服务重启）就用更短的首次间隔、带抖动地重连
    * （lib/reconnect-backoff.mts），而不是当成网络故障；不发这个码的话它们只看得到 1006。
@@ -1292,6 +1302,7 @@ class RelayServer {
   _machineListMessage() {
     return {
       type: 'machine_list',
+      removed: [...this._removedMachines],
       // stats 随连接（断线即没）；load 在 PROJECTIONS.machine_list 里按看的人现算
       machines: Array.from(this.machines.entries()).map(([machineId, m]) => ({
         machineId, defaultWorkDir: m.defaultWorkDir || '', stats: m.stats || null, capabilities: [...(m.capabilities || [])],

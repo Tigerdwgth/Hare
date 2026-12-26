@@ -143,8 +143,10 @@ describe('终端在屏幕上时的断线提示', () => {
     expect(confirmDialog()).toBeNull();
     expect(host.textContent).toContain('还没连上服务器，稍后再试');
     expect(sent('stop_terminal')).toEqual([]);
-    await act(async () => { vi.advanceTimersByTime(4900); });
+    await act(async () => { vi.advanceTimersByTime(1900); });
     expect(details().textContent).toBe(shown);
+    await act(async () => { vi.advanceTimersByTime(3000); });
+    expect(details().textContent).toBe('main正在连接会话');
     await act(async () => { vi.advanceTimersByTime(100); });
     expect(details().textContent).toContain('workbox 不在线');
     expect(announced()).toBe('workbox 不在线');
@@ -152,6 +154,24 @@ describe('终端在屏幕上时的断线提示', () => {
     expect(host.querySelector('.mobile-session-row')).toBeNull();
   });
 
+  test('等批准的会话，开发机不在线时回答的按钮和输入框照最后知道的留着（按不动）；回来后已经不等了才收起', async () => {
+    const asking = { ...SESSION, tool: 'agy', statusPhase: 'permission' };
+    await openSession();
+    await feed([MACHINE], [asking]);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    const answers = () => host.querySelector('.terminal-permission-answers');
+    const box = () => host.querySelector('textarea[data-terminal-composer]').style.padding;
+    expect(answers().disabled).toBe(false);
+    const padding = box();
+    await feed([]);
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(details().textContent).toContain('workbox 不在线');
+    expect([answers().disabled, box()]).toEqual([true, padding]);
+    await feed([MACHINE], [asking]);
+    expect(answers().disabled).toBe(false);
+    await feed([MACHINE], [{ ...asking, statusPhase: 'idle' }]);
+    expect(answers()).toBeNull();
+  });
 });
 
 describe('断线期间的输入', () => {
