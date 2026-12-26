@@ -233,9 +233,9 @@ jobs:
           name: ios-screenshots
           path: ${{ runner.temp }}/screenshots
 
-      - name: relay 日志
+      - name: relay 和 daemon 的日志
         if: failure()
-        run: tail -200 "$RUNNER_TEMP/e2e.json.log"
+        run: tail -n 200 "$RUNNER_TEMP/e2e.json.log" "$RUNNER_TEMP/e2e.json.daemon.log"
 
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -244,6 +244,7 @@ jobs:
           path: |
             ${{ runner.temp }}/results
             ${{ runner.temp }}/e2e.json.log
+            ${{ runner.temp }}/e2e.json.daemon.log
 
   android:
     name: Android（检查、单元测试、debug APK）
@@ -321,9 +322,9 @@ jobs:
             adb shell dumpsys webviewupdate | grep -i 'current webview package'
             ./device-tests.sh "$RUNNER_TEMP/e2e.json"
 
-      - name: relay 日志
+      - name: relay 和 daemon 的日志
         if: failure()
-        run: tail -20000 "$RUNNER_TEMP/e2e.json.log"
+        run: tail -n 20000 "$RUNNER_TEMP/e2e.json.log" "$RUNNER_TEMP/e2e.json.daemon.log"
 
       - uses: actions/upload-artifact@v4
         if: always()
