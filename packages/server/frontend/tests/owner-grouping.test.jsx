@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, afterEach, test, expect } from 'vitest';
+import { createListPlace } from '../src/mobile/list-place';
 import SessionTabs from '../src/SessionTabs.jsx';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
@@ -87,6 +88,7 @@ test('桌面：会话没有归属字段（普通用户）时平铺并逐行标�
 test('手机：项目文件夹在最上面（跨开发机），下面没归类的会话按人分段', () => {
   act(() => root.render(<ThemeContext.Provider value={DARK}>
     <MobileSessionList
+      place={createListPlace()}
       selfUsername="admin"
       machines={[{ machineId: 'workbox', defaultWorkDir: '/' }]}
       sessions={SESSIONS.filter(s => s.machineId === 'workbox')}

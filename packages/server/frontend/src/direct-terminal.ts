@@ -7,7 +7,8 @@
 // 订阅中途断了（开发机重启、网络切换、relay 收回）由调用方经 onClosed 得知，重新经 relay 打开。
 //
 // 同一台开发机的所有终端共用一条直连 WebSocket；没人用了过一会儿再关（切标签不必重连）。
-// 连不上的地址记一分钟，这期间直接走 relay，不让每个终端都等一遍超时。
+// 连不上的地址记在这台设备上（刷新后也在，退出登录时清掉），打开终端时跳过它、直接走 relay，不等超时。
+// 打开之后马上在后台试它（terminal-transport.ts；用上了别的地址时由这里试），一有回话就不再跳过。
 //
 // 换 Wi-Fi / 合上盖子再打开时，旧的 TCP 连接往往不会马上报断，按键会发进一条死连接里。
 // 所以连着的时候每 3 秒发一次应用层 ping（浏览器发不了协议层 ping），发出的 ping 7 秒没有任何回话就认定断了，
@@ -18,12 +19,14 @@
 import {
   createChecks, expectReply, LARGE_SEND_BYTES, replyArrived, replyTimeout, type CheckOutcome, type Settle,
 } from './awaited-replies';
+import { DIRECT_FAILED_KEY } from './machine-prefs';
 import { parseWsMessage } from './ws-message';
 
 const TICKET_TIMEOUT_MS = 2000;
 const CONNECT_TIMEOUT_MS = 1500;
 const SUBSCRIBE_TIMEOUT_MS = 1500;
-const FAILURE_COOLDOWN_MS = 60_000;
+/** 记住多少个连不上的地址：开发机每次重启端口都会变，旧的不能一直攒着 */
+const MAX_FAILED = 20;
 const IDLE_CLOSE_MS = 30_000;
 const HEARTBEAT_MS = 3000;
 const DEAD_AFTER_MS = 7000;
@@ -50,7 +53,8 @@ export interface OpenDirectOptions {
   /** 页面协议：https 页面只能连 wss://（浏览器禁止混合内容） */
   pageProtocol?: string;
   createSocket?: (url: string) => WebSocket;
-  now?: () => number;
+  /** 后台重试：连不上过的地址也试 */
+  retrying?: boolean;
 }
 
 interface Link {
@@ -70,11 +74,29 @@ interface Link {
 }
 
 const links = new Map<string, Link>();
-const failedUntil = new Map<string, number>();
+
+/** 上次没连上的地址，最近的在最后。每次现读：几个标签页共用，退出登录就没了 */
+const failedUrls = (): string[] => JSON.parse(localStorage.getItem(DIRECT_FAILED_KEY) ?? '[]');
+
+function noteResult(url: string, reached: boolean): void {
+  if (!reached && !navigator.onLine) return;   // 整个网络都断了，不是这个地址的问题
+  const before = failedUrls();
+  if (reached && !before.includes(url)) return;
+  const others = before.filter(u => u !== url);
+  try {
+    localStorage.setItem(DIRECT_FAILED_KEY, JSON.stringify(reached ? others : [...others, url].slice(-MAX_FAILED)));
+  } catch { /* 存储满了：记不住，下次打开再等一遍 */ }
+}
 
 /** 这个页面能连的那些地址：https 页面只能连 wss://。 */
 export function usableDirectUrls(urls: readonly string[], pageProtocol = globalThis.location?.protocol): string[] {
   return urls.filter(u => (pageProtocol === 'https:' ? u.startsWith('wss://') : /^wss?:\/\//.test(u)));
+}
+
+/** 打开终端时会不会跳过其中的哪个地址 */
+export function skipsAddress(urls: readonly string[]): boolean {
+  const failed = failedUrls();
+  return usableDirectUrls(urls).some(u => failed.includes(u));
 }
 
 // http 页面上没有 crypto.randomUUID（只在安全上下文里有），这里只要在本页内不重复
@@ -175,14 +197,28 @@ function release(url: string, link: Link): void {
   }, IDLE_CLOSE_MS);
 }
 
+/** 跳过了的地址现在有没有回话，记下来给下次打开用 */
+async function check(url: string, createSocket: (url: string) => WebSocket): Promise<void> {
+  const link = acquire(url, createSocket);
+  let answer: Msg | null = null;
+  if (await link.ready) {
+    ping(link);
+    answer = await waitFor(link.socket, m => m.type === 'pong', SUBSCRIBE_TIMEOUT_MS);
+  }
+  release(url, link);
+  noteResult(url, !!answer);
+}
+
 /**
  * 给这个终端建一条直连订阅。返回 null = 这次用不了直连（调用方照旧经 relay 打开）。
  * 拿到订阅之后，调用方要在 open_terminal 里带上 subId，relay 才会停止转发这个会话的输出。
  */
 export async function openDirectSession({
-  relayWs, machineId, sessionId, urls, pageProtocol, createSocket = url => new WebSocket(url), now = Date.now,
+  relayWs, machineId, sessionId, urls, pageProtocol, createSocket = url => new WebSocket(url), retrying = false,
 }: OpenDirectOptions): Promise<DirectSession | null> {
-  const candidates = usableDirectUrls(urls, pageProtocol).filter(u => !(now() < (failedUntil.get(u) ?? 0)));
+  const skipped = retrying ? [] : failedUrls();
+  const usable = usableDirectUrls(urls, pageProtocol);
+  const candidates = usable.filter(u => !skipped.includes(u));
   if (!candidates.length || relayWs.readyState !== OPEN) return null;
 
   const id = requestId();
@@ -195,20 +231,21 @@ export async function openDirectSession({
   for (const url of candidates) {
     const link = acquire(url, createSocket);
     if (!(await link.ready) || link.socket.readyState !== OPEN) {
-      failedUntil.set(url, now() + FAILURE_COOLDOWN_MS);
       release(url, link);
+      noteResult(url, false);
       continue;
     }
     const socket = link.socket;
     const answer = waitFor(socket, m => (m.type === 'subscribed' || m.type === 'subscribe_error') && m.subId === subId, SUBSCRIBE_TIMEOUT_MS);
     socket.send(JSON.stringify({ type: 'subscribe', subId, ticket }));
     const result = await answer;
+    // 票被拒不是这个地址的问题（比如签票之后 relay 重启换了钥匙）；连上了却不回话才算
+    noteResult(url, !!result);
     if (result?.type !== 'subscribed') {
       release(url, link);
-      // 票被拒不是这个地址的问题（比如签票之后 relay 重启换了钥匙），不记失败；连上了却不回话才记
-      if (!result) failedUntil.set(url, now() + FAILURE_COOLDOWN_MS);
       return null;
     }
+    for (const other of usable) if (skipped.includes(other)) void check(other, createSocket);
     return attachSession(url, link, subId);
   }
   return null;
@@ -266,12 +303,11 @@ function attachSession(url: string, link: Link, subId: string): DirectSession {
   };
 }
 
-/** 测试用：清掉共用连接与失败记录。 */
+/** 测试用：清掉共用连接。 */
 export function resetDirectLinks(): void {
   for (const link of [...links.values()]) {
     link.onDead.clear();
     kill(link);
   }
   links.clear();
-  failedUntil.clear();
 }

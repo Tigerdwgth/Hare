@@ -7,7 +7,7 @@ import ReconnectBanner from './ReconnectBanner';
 import ConfirmDialog from './ConfirmDialog';
 import { ConfirmContext } from './useConfirm';
 import { useOverlayClose } from './useDialogFocus';
-import { DIALOG_LAYER, MIGRATE_LAYER } from './layers';
+import { MIGRATE_LAYER } from './layers';
 import { usePendingSessionActions } from './usePendingSessionActions';
 import { openRelayConnection } from './relay-reconnect';
 import { useAccountProfile } from './useAccountProfile';
@@ -51,14 +51,14 @@ import { resizeKeyDelta } from './resize-keys';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
 import { applyPin, applyNeedsYouHidden } from './session-pins';
 import { lazyPanel, loadSessionDocuments, prefetchChunk } from './lazy-chunk';
-import { LazyPanel } from './LazyPanel';
+import { LazyDialog, LazyPanel } from './LazyPanel';
 import { useDocClient } from './docs/doc-client';
 import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, panelWidthCss } from './docs/useDocsPanelLayout';
 import { insertPathIntoSession } from './docs/insert-path';
 import { useSessionShow } from './docs/useSessionShow';
 import { NO_SESSION, useDocTabs } from './docs/doc-tabs';
 import { SessionShowProvider, ShowBanner } from './docs/ShowIndicators';
-import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-io';
+import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-input';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
 import { useProjectPage } from './project/page-source';
@@ -80,7 +80,7 @@ import { DIRECT_FEATURE, directUrlsOf } from './direct-urls';
 
 // 只在切到对应视图时才用到的大块（像素引擎、markdown 解析、用量图表）按需加载，
 // 不进首屏包 —— 大多数时候只开终端，用不着它们。
-// 部署后旧页面去拉已删掉的旧分块会失败：外面都套 LazyPanel，在原位置提示刷新，不整页白屏。
+// 断网、部署后旧分块已删掉时会拉不到：外面都套 LazyPanel，在原位置说明，不整页白屏。
 const loadTerminalPanel = () => import('./TerminalPanel');
 const TerminalPanel = lazyPanel(loadTerminalPanel);
 // 首个终端不等点开才下载终端分块（xterm 在里面）：上次开着终端就马上拉，否则空闲时拉
@@ -99,7 +99,9 @@ const MigrateDialog = lazyPanel(() => import('./MigrateDialog'));
 // 终端右边的面板（markdown 解析、代码高亮都在这一块里）：打开文档、看板或项目文件夹时才用到
 const SessionDocuments = lazyPanel(loadSessionDocuments);
 const FolderProjectPanel = lazyPanel(() => import('./FolderProjectPanel'));
-const SettingsModal = lazyPanel(() => import('./SettingsModal'));
+const loadSettings = () => import('./SettingsModal');
+const SettingsModal = lazyPanel(loadSettings);
+prefetchChunk(loadSettings);
 // 终端上方的会话标签：「会话标签位置」选了顶部才用到
 const loadTabStrip = () => import('./SessionTabStrip');
 const SessionTabStrip = lazyPanel(loadTabStrip);
@@ -1130,7 +1132,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 background: T.bgPanel, borderLeft: `1px solid ${T.border}`,
                 boxShadow: T.shadow,
               }}>
-              <LazyPanel>
+              <LazyPanel onClose={closeMessages}>
                 <MessagesPanel
                   groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions, notify }}
                   threads={messaging.threads}
@@ -1159,29 +1161,27 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {newSession && <FolderLaunch {...newSession} machines={onlineMachines} sessions={activeSessions}
         defaultFolder={launchDefaultFolder(projectFolders.folders, activeSessions.find(s => isSameSession(active, s.machineId, s.sessionId)))}
         onClose={() => setNewSession(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
-      {isAdmin && showAddUser && <LazyPanel overlayZIndex={DIALOG_LAYER}><AddUser token={token} onClose={() => setShowAddUser(false)} /></LazyPanel>}
-      {isAdmin && showMachines && <LazyPanel overlayZIndex={DIALOG_LAYER}><MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} /></LazyPanel>}
+      {isAdmin && showAddUser && <LazyDialog dialog={AddUser} token={token} onClose={() => setShowAddUser(false)} />}
+      {isAdmin && showMachines && <LazyDialog dialog={MachinesPanel} token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} />}
       {showSettings && (
-        <LazyPanel overlayZIndex={DIALOG_LAYER}>
-          <SettingsModal
-            rebalance={rebalance}
-            token={token}
-            profile={profile || { username }}
-            onProfileSaved={setProfile}
-            onChangePassword={leaveSettings(setShowPasswordModal)}
-            onLogout={() => setConfirming({
-              title: t('dashboard.logout'), message: t('dashboard.logoutConfirm'), confirmLabel: t('dashboard.logout'), onConfirm: onLogout,
-            })}
-            admin={isAdmin ? {
-              showsOthers: !hideOthers, onToggleOthers: toggleHideOthers,
-              onAddUser: leaveSettings(setShowAddUser), onMachines: leaveSettings(setShowMachines),
-            } : undefined}
-            machines={machines}
-            loads={machineLoad} isDark={isDark} onToggleTheme={onToggleTheme}
-            publicHttpsOrigin={publicHttpsOrigin}
-            onClose={() => setShowSettings(false)}
-          />
-        </LazyPanel>
+        <LazyDialog dialog={SettingsModal}
+          rebalance={rebalance}
+          token={token}
+          profile={profile || { username }}
+          onProfileSaved={setProfile}
+          onChangePassword={leaveSettings(setShowPasswordModal)}
+          onLogout={() => setConfirming({
+            title: t('dashboard.logout'), message: t('dashboard.logoutConfirm'), confirmLabel: t('dashboard.logout'), onConfirm: onLogout,
+          })}
+          admin={isAdmin ? {
+            showsOthers: !hideOthers, onToggleOthers: toggleHideOthers,
+            onAddUser: leaveSettings(setShowAddUser), onMachines: leaveSettings(setShowMachines),
+          } : undefined}
+          machines={machines}
+          loads={machineLoad} isDark={isDark} onToggleTheme={onToggleTheme}
+          publicHttpsOrigin={publicHttpsOrigin}
+          onClose={() => setShowSettings(false)}
+        />
       )}
       {/* 迁移对话框：固定定位的遮罩 + 定高卡片是外壳，懒加载的对话框只填满卡片（「加载中…」是 flex:1，不能进终端那一行） */}
       {migrateTarget && migrations.available && (
@@ -1194,7 +1194,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`, borderRadius: T.radiusLg,
             boxShadow: T.shadow, overflow: 'hidden',
           }}>
-            <LazyPanel>
+            <LazyPanel dialog onClose={closeMigrate}>
               <MigrateDialog
                 key={`${sessionKey(migrateTarget.machineId, migrateTarget.sessionId)}:${migrateTarget.migrationId || ''}`}
                 session={migrateDialogSession(migrateTarget)}
@@ -1211,7 +1211,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       <NoticeStack notices={notices} onDismiss={dismiss} />
       {confirming && <ConfirmDialog {...confirming} onClose={() => setConfirming(null)} />}
       {showPasswordModal && (
-        <LazyPanel overlayZIndex={DIALOG_LAYER}><ChangePasswordModal
+        <LazyDialog dialog={ChangePasswordModal}
           onClose={() => setShowPasswordModal(false)}
           onSuccess={(renewedToken) => {
             setShowPasswordModal(false);
@@ -1219,7 +1219,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             onTokenRenewed(renewedToken);
             notify(t('dashboard.passwordChanged'));
           }}
-        /></LazyPanel>
+        />
       )}
     </FolderDocsProvider></SessionShowProvider>
     </FeishuEnabled.Provider>

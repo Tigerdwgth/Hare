@@ -1,6 +1,6 @@
 import { useDialogFocus } from './useDialogFocus';
 import { useConfirm } from './useConfirm';
-import { OVERLAY, PAGE_LAYER, SAFE_AREA_PADDING } from './layers';
+import { OVERLAY, PAGE_LAYER, SIDE_INSETS } from './layers';
 import { Icon } from './icons';
 import { DefaultMachineSetting } from './DefaultMachine';
 import FeishuSettings from './FeishuSync';
@@ -233,18 +233,18 @@ export default function ProfileModal({ token, profile, onClose, onSaved, onLogou
     <div
       className="hare-fade" ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('profile.title')}
       style={{
-        ...OVERLAY, zIndex: PAGE_LAYER, padding: SAFE_AREA_PADDING,
+        ...OVERLAY, zIndex: PAGE_LAYER, padding: SIDE_INSETS,
         display: 'flex', flexDirection: 'column',
         background: T.bgPanel, color: T.textPrimary, fontFamily: T.fontSans,
       }}
     >
-      <header style={{ display: 'flex', alignItems: 'center', flexShrink: 0, padding: '0 4px 0 1.5rem', borderBottom: `1px solid ${T.border}` }}>
-        <h3 style={{ flex: 1, margin: 0, fontSize: T.fontTitle }}>{t('profile.title')}</h3>
+      <header className="page-header" style={{ display: 'flex', alignItems: 'center', flexShrink: 0, borderBottom: `1px solid ${T.border}` }}>
+        <h3 className="page-title" style={{ flex: 1, marginBlock: 0, paddingLeft: 20, fontSize: T.fontTitle }}>{t('profile.title')}</h3>
         <button type="button" onClick={onClose} disabled={busy} aria-label={t('common.close')} style={{
           width: 44, height: 44, padding: 0, display: 'grid', placeItems: 'center', background: 'none', border: 0, color: T.textSecondary,
         }}><Icon name="close" size={18} /></button>
       </header>
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '1.25rem 1.5rem' }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '1.25rem 1.5rem calc(1.25rem + var(--safe-bottom))' }}>
         <ProfileEditor token={token} profile={profile} onSaved={onSaved} onClose={onClose} onBusyChange={setBusy} dirtyRef={dirtyRef} />
 
         <div style={{ margin: '1.1rem 0', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}` }}>

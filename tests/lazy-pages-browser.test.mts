@@ -1,0 +1,289 @@
+// Pages that load when they are opened, while their files cannot be fetched: nobody is shut in behind the notice, half a sentence
+// in the input box stays, and once the connection is back the page opens as it should. Real relay, real build, real Chrome.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { after, before, describe, test, type TestContext } from 'node:test';
+import { assignSession, createFolder, init as initFolders } from '../packages/server/session-folders.mts';
+import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
+import { pageDriver } from './helpers/project-page.mts';
+import { drop, startWithheldFiles } from './helpers/withheld-files.mts';
+
+const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const { sleep } = cdp;
+const BOX = 'textarea[data-terminal-composer]';
+const NOT_CONNECTED = 'Not connected. Try again shortly', UPDATED = 'Page updated, click to reload';
+
+describe('pages that load when they are opened', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
+  const cleanup = new FixtureCleanup();
+  let browser: Awaited<ReturnType<typeof cdp.launch>>;
+  let f: Awaited<ReturnType<typeof startWithheldFiles>>;
+
+  before(async () => {
+    f = await startWithheldFiles(cleanup);
+    // Pages left behind are kept out of memory, so going back shows them as the disk cache has them
+    browser = await cdp.launch(['--no-proxy-server', '--disable-features=BackForwardCache']);
+    cleanup.defer(() => browser.close());
+  });
+  after(() => cleanup.close());
+
+  async function open(t: TestContext, { mobile = false, empty = false, storage = {} } = {}) {
+    t.after(() => f.instead.clear());
+    const page = await browser.newPage({ width: mobile ? 390 : 1300, height: 844, mobile, scale: 1, isolated: true, signal: t.signal });
+    t.after(() => page.close());
+    await page.goto(f.origin + '/favicon-32.png', 0);
+    await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: f.relay.jwts.alice, 'hare:locale': 'en', ...storage })}); true`);
+    await page.goto(f.origin + (mobile ? '/m' : empty ? '/' : '/?open=workbox%3A%3Anotes'), 0);
+    if (empty) await page.waitForEl('.sess-name');
+    if (!mobile && !empty) {
+      await page.waitForEl('.xterm-helper-textarea:focus');   // the terminal takes the focus once when it opens
+      await page.evaluate(`document.querySelector('${BOX}').focus()`);
+      await page.s('Input.insertText', { text: 'half a sentence' });
+    }
+    const text = () => page.evaluate(`document.querySelector('[role="alert"]')?.innerText ?? ''`) as Promise<string>;
+    const top = () => page.evaluate(`document.elementFromPoint(innerWidth / 2, innerHeight / 2 - 60).closest('[style*="fixed"]')?.innerText ?? ''`) as Promise<string>;
+    const wait = (check: () => void | Promise<void>) => t.waitFor(check, { timeout: 10_000, interval: 40 });
+    return {
+      page, wait,
+      says: (wanted: string) => wait(async () => assert.ok((await text()).startsWith(wanted), await text())),
+      covered: (wanted: string) => wait(async () => assert.match(await top(), new RegExp(wanted))),
+      gone: (wanted: string) => wait(async () => assert.doesNotMatch(await page.evaluate('document.body.innerText') as string, new RegExp(wanted))),
+      box: () => page.evaluate(`document.querySelector('${BOX}').value`),
+      press: async (key: string) => { for (const type of ['keyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: 27 }); },
+      /** On the phone */
+      openUsage: async () => {
+        await page.waitForEl('.mobile-header-more');
+        await page.clickEl('.mobile-header-more');
+        await wait(() => page.clickEl('[role="dialog"] button', 'Usage'));
+      },
+      openSettings: () => page.clickEl('button[aria-label="Settings"]'),
+    };
+  }
+
+  test('settings opened without a connection can be closed, and open once it is back', async t => {
+    const settings = f.fileWith('settings.tabAccount', '.js');
+    f.instead.set(settings, drop);   // from the start: the idle page fetches this file ahead
+    const p = await open(t);
+    for (const leave of [() => p.press('Escape'), () => p.page.clickEl('[role="alert"] button', 'Close')]) {
+      await p.openSettings();
+      await p.says(NOT_CONNECTED);
+      await leave();
+      await p.gone(NOT_CONNECTED);
+    }
+    assert.equal(await p.box(), 'half a sentence');
+    await p.openSettings();
+    await p.says(NOT_CONNECTED);
+    f.instead.clear();
+    await p.page.clickEl('[role="alert"] button', 'Retry');
+    await p.page.waitForEl('[role="dialog"][aria-label="Settings"] #profile-nickname');
+    await p.press('Escape');
+    await p.openSettings();
+    await p.page.waitForEl('[role="dialog"][aria-label="Settings"] #profile-nickname');
+    assert.equal(await p.box(), 'half a sentence');
+  });
+
+  test('Escape leaves the migration dialog that did not load, and the program in the terminal does not get it', async t => {
+    f.instead.set(f.fileWith('migrate-candidate', '.js'), drop);
+    const p = await open(t);
+    await p.page.waitForEl('button[aria-label="Migrate session"]');
+    await p.page.evaluate(`document.querySelector('.xterm-helper-textarea').focus()`);
+    await p.page.clickEl('button[aria-label="Migrate session"]');
+    await p.says(NOT_CONNECTED);
+    await p.press('Escape');
+    await p.gone(NOT_CONNECTED);
+    assert.deepEqual(f.machine.msgs.filter(m => m.type === 'pty_input' || m.type === 'terminal_input'), []);
+  });
+
+  for (const [end, late] of [
+    ['arrive after all', (req, res) => { res.setHeader('Content-Type', 'text/javascript'); res.end(readFileSync(path.join(f.dist, req.url!))); }],
+    ['fail in the end', (_req, res) => { res.statusCode = 503; res.end(); }],   // Chrome would send a dropped request again by itself
+  ] as [string, typeof drop][]) {
+    test(`settings that take long to load can be left; when they ${end}, the next click opens them`, async t => {
+      const waiting: (() => void)[] = [];
+      const settings = f.fileWith('settings.tabAccount', '.js');
+      f.instead.set(settings, (req, res) => { waiting.push(() => late(req, res)); });
+      const p = await open(t);
+      await p.openSettings();
+      await p.covered('Loading…');
+      await p.press('Escape');
+      await p.gone('Loading…');
+      assert.equal(await p.box(), 'half a sentence');
+      assert.ok(waiting.length);
+      f.instead.clear();
+      for (const answer of waiting) answer();
+      await sleep(500);
+      await p.page.evaluate(`window.alerts = 0; new MutationObserver(() => { if (document.querySelector('[role="alert"]')) window.alerts += 1; }).observe(document.body, { childList: true, subtree: true }); true`);
+      await p.openSettings();
+      await p.page.waitForEl('[role="dialog"][aria-label="Settings"] #profile-nickname');
+      assert.equal(await p.page.evaluate('window.alerts'), 0);
+    });
+  }
+
+  test('a page whose style sheet was missed has it when it opens the next time', async t => {
+    const p = await open(t);
+    f.instead.set(f.fileWith('.usage-toolbar', '.css'), drop);
+    await p.page.clickEl('button[aria-label="Usage"]');
+    await p.says(NOT_CONNECTED);
+    f.instead.clear();
+    await p.page.clickEl('[role="alert"] button', 'Retry');
+    await p.page.waitForEl('.usage-panel');
+    assert.equal(await p.page.evaluate(`getComputedStyle(document.querySelector('.usage-panel')).padding`), '24px');
+  });
+
+  /** The relay has another build now: its page names another main file, and the files of this one are gone */
+  function publish(entry: '/' | '/m') {
+    const page = readFileSync(path.join(f.dist, entry === '/' ? 'index.html' : 'mobile.html'), 'utf8').replace(/(assets\/(?:main|mobile)-)[\w-]+\.js/, '$1Newer123.js');
+    f.instead.set(entry, (_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(page); });
+    f.instead.set(f.fileWith('.usage-toolbar', '.css'), (_req, res) => { res.statusCode = 404; res.end(); });
+  }
+
+  test('a page that is out of date asks to be reloaded', async t => {
+    const p = await open(t);
+    publish('/');
+    await p.page.clickEl('button[aria-label="Usage"]');
+    await p.says(UPDATED);
+    f.instead.clear();
+    await p.page.evaluate('window.old = true');
+    await p.page.clickEl('[role="alert"] button', UPDATED);
+    await p.wait(async () => assert.equal(await p.page.evaluate('document.readyState === "complete" && !window.old'), true));
+  });
+
+  test('a page that was already out of date when it came back from the cache asks to be reloaded', async t => {
+    const p = await open(t);
+    for (const path of ['/', '/favicon-32.png']) await p.page.goto(f.origin + path, 300);
+    publish('/');
+    await p.page.evaluate('history.back()');
+    await p.page.waitForEl(BOX);   // the old page: the main file of the new one is not there
+    await p.page.clickEl('button[aria-label="Usage"]');
+    await p.says(UPDATED);
+  });
+
+  test('phone: a page that is out of date asks to be reloaded; a sign-in page of a public network does not make it so', async t => {
+    const p = await open(t, { mobile: true });
+    publish('/m');
+    const newer = f.instead.get('/m')!;
+    f.instead.set('/m', (_req, res) => { res.end('<title>Sign in to Wi-Fi</title>'); });
+    await p.openUsage();
+    await p.says(NOT_CONNECTED);
+    f.instead.set('/m', newer);
+    await p.page.clickEl('[role="alert"] button', 'Retry');
+    await p.says(UPDATED);
+  });
+
+  test('session tabs at the top that did not load: the notice fits into their bar', async t => {
+    const strip = f.fileWith('session-tabs-dot', '.js');
+    f.instead.set(strip, drop);
+    const p = await open(t, { storage: { sessionTabsPosition: 'top' } });
+    await p.says(NOT_CONNECTED);
+    const inside = await p.page.evaluate(`(() => {
+      const notice = document.querySelector('[role="alert"]'), bar = notice.parentElement.getBoundingClientRect(), text = document.createRange();
+      text.selectNode(notice.firstChild);
+      return [text, notice.querySelector('button')].map(part => part.getBoundingClientRect()).map(part => part.height > 0 && part.top >= bar.top && part.bottom <= bar.bottom);
+    })()`);
+    assert.deepEqual(inside, [true, true]);
+    f.instead.clear();
+    await p.page.clickEl('[role="alert"] button', 'Retry');
+    await p.page.waitForEl('[role="tab"]');
+  });
+
+  test('a terminal that did not load loads when another session is opened', async t => {
+    f.instead.set(f.fileWith('terminal-toolbar', '.js'), drop);
+    const p = await open(t, { empty: true });
+    await p.page.clickEl('.sess-name', 'notes');
+    await p.says(NOT_CONNECTED);
+    f.instead.clear();
+    await p.page.clickEl('.sess-name', 'plans');
+    await p.page.waitForEl(BOX);
+  });
+
+  describe('details of a task on a project page', () => {
+    before(async () => {
+      initFolders(f.relay.dataDir);
+      const folder = createFolder('bob', '官网改版')!;
+      assignSession('bob', 'workbox', 'site', folder.id);
+      await (await f.relay.browser('bob')).req('create_task', { title: '画定价页', folderId: folder.id });
+    });
+
+    test('phone: a project page and the profile that did not load can be left, and open once the connection is back', async t => {
+      t.after(() => f.instead.clear());
+      const on = await pageDriver(t, browser, { origin: f.origin, token: f.relay.jwts.bob, phone: true, folder: '官网改版' });
+      t.after(() => on.page.close());
+      const PROJECT = 'button[aria-label="文件夹 官网改版"]', LOST = '没连上，稍后再试';
+      await on.page.waitForEl(PROJECT);
+      f.instead.set(/^\/assets\//, drop);
+      const project = () => on.click(PROJECT, null);
+      const profile = () => on.click('button[aria-label="个人信息"]', null);
+      for (const openIt of [project, profile]) for (const leave of [() => on.click('button', '关闭'), () => on.key('Escape', 27)]) {
+        await openIt();
+        await on.reads('body', new RegExp(LOST));
+        await leave();
+        await t.waitFor(async () => assert.doesNotMatch(await on.page.evaluate('document.body.innerText') as string, new RegExp(LOST)), { timeout: 5000, interval: 40 });
+      }
+      f.instead.clear();
+      await project();
+      await on.page.waitForEl('.project-page');
+    });
+
+    for (const phone of [false, true]) {
+      test(`${phone ? 'phone' : 'desktop'}: details that did not load can be left by the arrow and by Escape`, async t => {
+        t.after(() => f.instead.clear());
+        const on = await pageDriver(t, browser, { origin: f.origin, token: f.relay.jwts.bob, phone, folder: '官网改版' });
+        t.after(() => on.page.close());
+        await on.openPage();
+        if (phone) await on.click('.pp-fold > button', '待办 1');
+        await on.reads('.project-page', /画定价页/);
+        await on.click('.pp-more', null, `[[...document.querySelectorAll('.project-page article')].find(el => el.innerText.includes('画定价页'))]`);   // loads the menu itself
+        await on.reads('body', /看详情/);
+        await on.key('Escape', 27);
+        f.instead.set(/^\/assets\//, drop);
+        for (const leave of [() => on.click('.pp-layer > header button', null), () => on.key('Escape', 27)]) {
+          await on.menu('画定价页', '看详情');
+          await on.reads('.pp-layer', /^画定价页\n+没连上，稍后再试\n+重试$/);
+          assert.deepEqual(await on.page.evaluate(`(({ x, y, width, height }) => [x, y, width, height])(document.querySelector('.pp-layer').getBoundingClientRect())`),
+            await on.page.evaluate(`(({ x, y, width, height }) => [x, y, width, height])(document.querySelector('.project-page').getBoundingClientRect())`));
+          await on.shot(`detail-${phone ? 'phone' : 'desktop'}`);
+          await leave();
+          await on.page.waitForEl('.pp-head:not([inert])');
+          assert.equal(await on.page.evaluate(`!!document.querySelector('.pp-layer')`), false);
+        }
+        f.instead.clear();
+        await on.menu('画定价页', '看详情');
+        await on.reads('body', /创建/);
+        assert.deepEqual(on.page.logs.filter((entry: { type: string }) => entry.type === 'exception'), []);
+      });
+    }
+  });
+
+  test('phone: a menu that has not loaded yet moves nothing on the page, and can be left', async t => {
+    const sheet = f.fileWith('hare-sheet-up', '.js');
+    f.instead.set(sheet, () => {});   // no answer
+    const p = await open(t, { mobile: true });
+    await p.page.waitForEl('.mobile-session-row');
+    const layout = () => p.page.evaluate(`JSON.stringify([...document.querySelectorAll('.mobile-session-row, .mobile-header-more')].map(el => { const { x, y, width, height } = el.getBoundingClientRect(); return [x, y, width, height]; }))`);
+    const before = await layout();
+    for (const [answer, text] of [['late', 'Loading…'], ['missing', NOT_CONNECTED]] as const) {
+      if (answer === 'missing') { f.instead.set(sheet, drop); await p.page.goto(f.origin + '/m', 0); await p.page.waitForEl('.mobile-session-row'); }
+      await p.page.clickEl('.mobile-header-more');
+      await p.covered(text);
+      assert.equal(await layout(), before);
+      await p.page.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Close').click()`);
+      await p.gone(text);
+    }
+  });
+
+  test('phone: a full page opened without a connection can be closed, and opens once it is back', async t => {
+    const p = await open(t, { mobile: true });
+    const usage = f.fileWith('.usage-toolbar', '.css');
+    f.instead.set(usage, drop);
+    await p.openUsage();
+    await p.says(NOT_CONNECTED);
+    const heights = await p.page.evaluate(`[...document.querySelectorAll('[role="alert"] button')].map(b => b.getBoundingClientRect().height)`) as number[];
+    assert.deepEqual(heights, [44, 44]);
+    await p.page.clickEl('[role="alert"] button', 'Close');
+    await p.gone(NOT_CONNECTED);
+    f.instead.clear();
+    await p.openUsage();
+    await p.page.waitForEl('.usage-panel');
+  });
+});

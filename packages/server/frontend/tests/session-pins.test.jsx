@@ -5,6 +5,7 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createListPlace } from '../src/mobile/list-place';
 import SessionTabs from '../src/SessionTabs.jsx';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
@@ -239,6 +240,7 @@ function renderMobile(overrides = {}) {
   act(() => root.render(
     <ThemeContext.Provider value={DARK}>
       <MobileSessionList
+        place={createListPlace()}
         machines={MACHINES}
         sessions={rest}
         pinnedSessions={pinned}

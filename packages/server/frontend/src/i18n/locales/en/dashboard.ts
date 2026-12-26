@@ -71,9 +71,8 @@ const en: DomainShape<typeof zh> = {
   noticeCloseAria: 'Dismiss notice',
   noticeCloseTitle: 'Dismiss',
 
-  staleBuild: 'This page has been updated on the server; this tab is still on the old version',
+  loadFailed: 'Not connected. Try again shortly',
   reloadPage: 'Page updated, click to reload',
-  chunkLoadFailed: 'Could not load a lazy-loaded chunk: {reason}',
 };
 
 export default en;

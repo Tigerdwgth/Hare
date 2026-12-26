@@ -299,6 +299,150 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     await p.page.close();
   });
 
+  test('Android: every full page has its header beside the camera and reaches both ends of the screen', async t => {
+    const website = createFolder('alice', 'Website relaunch for the spring campaign')!.id;
+    const child = createFolder('alice', 'Design', website)!.id;
+    t.after(() => { for (const id of [child, website]) deleteFolder('alice', id); });
+    const app = new StandInApp('android'), p = await openApp(t, app);
+    await p.load();
+    await p.signIn('alice');
+    await p.eventually(async () => assert.equal((await p.sessions()).length, 2));
+    type Page = { header: { top: number; bottom: number; left: number; right: number }; middle: number; small: string[]; hidden: string[]; end: number; lastButton: number };
+    /** The header of the page on top, what it has under the camera, and where the page ends */
+    const look = (header: string, end: string, hole?: { left: number; right: number }) => p.page.evaluate(`(() => {
+      const seen = [...document.querySelectorAll(${JSON.stringify(header)})].filter(e => e.checkVisibility()).at(-1), box = e => e.getBoundingClientRect();
+      const hole = ${JSON.stringify(hole ?? null)}, hidden = [], title = seen.querySelector('h2 span:last-child, h3, strong, [role=tab]');
+      for (const e of seen.querySelectorAll('*')) {
+        if (e.children.length && e.tagName !== 'svg' || !e.checkVisibility()) continue;
+        const drawn = document.createRange();   // without the invisible borders that make a button big enough
+        drawn.selectNodeContents(e);
+        let { left, right, top } = e.children.length ? box(e) : drawn.getBoundingClientRect();
+        for (let up = e; up !== seen; up = up.parentElement) if (getComputedStyle(up).overflowX !== 'visible') [left, right] = [Math.max(left, box(up).left), Math.min(right, box(up).right)];
+        if (hole && left < right && left < hole.right && right > hole.left && top < 48) hidden.push(e.textContent || e.tagName);
+      }
+      const ends = [...document.querySelectorAll(${JSON.stringify(end)})].filter(e => e.checkVisibility()).at(-1);
+      const buttons = [...seen.querySelectorAll('button')].filter(e => e.checkVisibility());
+      return { header: (({ top, bottom, left, right }) => ({ top, bottom, left, right }))(box(seen)), middle: (box(title).top + box(title).bottom) / 2, hidden, small: buttons.filter(e => e.offsetHeight < 44).map(e => e.textContent),
+        end: box(ends).bottom, lastButton: Math.max(0, ...[...document.querySelectorAll('.pp-foot > button')].map(e => box(e).bottom)) };
+    })()`) as Promise<Page>;
+    const middle = { left: 180, right: 210 };
+    const cameras = { middle, corner: { left: 20, right: 56 }, notch: { left: 110, right: 280 }, none: undefined };
+    for (const [name, hole] of Object.entries(cameras)) {
+      await p.emit(app.event('edges', { top: 48, right: 0, bottom: 20, left: 0, ...(hole && { hole }) }));
+      const beside = name === 'middle' || name === 'corner';
+      const check = async (what: string, header: string, end: string) => {
+        const page = await look(header, end, hole), where = `${name}, ${what}: ${JSON.stringify(page)}`;
+        assert.deepEqual([page.header.top, page.header.left, page.header.right, page.end], [0, 0, 390, 844], where);
+        assert.deepEqual([page.hidden, page.small], [[], []], where);
+        assert.ok(page.lastButton <= 824, where);
+        return page;
+      };
+      await p.eventually(async () => assert.equal((await look('.mobile-header', '.mobile-session-list', hole)).header.bottom, beside ? 48 : 95));
+      const list = await check('list', '.mobile-header', '.mobile-session-list');
+      await p.tap('Folder Website relaunch for the spring campaign');
+      await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('.project-page')`), true));
+      const project = await check('project', '.pp-head', '.pp-foot');
+      assert.ok(Math.abs(project.middle - list.middle) <= 1, `${name}: the title stays at its height: ${list.middle}, ${project.middle}`);
+      // A project inside another one names both
+      await p.page.evaluate(`[...document.querySelectorAll('.pp-child')].find(e => e.innerText.includes('Design')).click()`);
+      await p.eventually(async () => assert.match(await p.page.evaluate(`document.querySelector('.pp-head h2').innerText`), /Website relaunch.*›\s*Design/s));
+      await check('inner project', '.pp-head', '.pp-foot');
+      await p.emit(app.event('back'));
+      await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('.project-page')`), false));
+
+      await p.tap('More', '.mobile-header').then(() => p.emit(app.event('back')));
+      await p.tap('Profile');
+      await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('[aria-label="Profile"][role=dialog]')`), true));
+      const profile = await check('profile', '[role=dialog] .page-header', '[aria-label="Profile"] > div:last-child');
+      assert.ok(Math.abs(profile.middle - list.middle) <= 1, name);
+      await p.emit(app.event('back'));
+      await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('[aria-label="Profile"][role=dialog]')`), false));
+
+      await p.page.evaluate(`document.querySelector('[aria-label="Session actions"]').click()`);
+      await p.eventually(async () => assert.equal(await p.page.evaluate(`(() => { const b = [...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.startsWith('Project docs')); b?.click(); return !!b; })()`), true));
+      await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('.doc-tabs')`), true));
+      await check('session documents', '.doc-tabs', '.session-show');
+      await p.emit(app.event('back'));
+      await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('.doc-tabs')`), false));
+    }
+    assert.deepEqual(app.problems, []);
+    await p.page.close();
+  });
+
+  test('Android on its side: the list and the terminal reach both edges, and the camera is made room for once', async t => {
+    const app = new StandInApp('android'), p = await openApp(t, app);
+    await p.load();
+    await p.signIn('alice');
+    await p.page.setViewport(844, 390);
+    type Side = { left: number; right: number };
+    const sides = (selector: string) => p.page.evaluate(`(({ left, right }) => ({ left, right }))([...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.checkVisibility()).getBoundingClientRect())`) as Promise<Side>;
+    const cameras = { left: { top: 0, right: 0, bottom: 20, left: 48 }, right: { top: 0, right: 48, bottom: 20, left: 0 } };
+    const each = async (check: (edges: Side) => Promise<void>) => {
+      for (const edges of Object.values(cameras)) {
+        await p.emit(app.event('edges', edges));
+        await p.eventually(() => check(edges));
+      }
+    };
+    const whole = { left: 0, right: 844 };
+    await each(async ({ left, right }) => {
+      assert.deepEqual(await sides('.mobile-session-list'), whole);
+      assert.deepEqual(await sides('.mobile-session-row'), { left, right: 844 - right });
+    });
+    // A page that covers what lies below the header takes its place up to both edges
+    const covers = async (close: string) => {
+      const page = `[...document.querySelectorAll('button[aria-label="${close}"]')].find(e => e.checkVisibility())`;
+      await each(async ({ left, right }) => {
+        const [inside, ...edges] = await p.page.evaluate(`(() => {
+          let cover = ${page};
+          while (getComputedStyle(cover).position !== 'absolute') cover = cover.parentElement;
+          const { left, right } = ${page}.getBoundingClientRect();
+          return [left >= ${left} && right <= ${844 - right}, ...[2, 842].map(x => cover.contains(document.elementFromPoint(x, 200)))];
+        })()`) as boolean[];
+        assert.deepEqual([inside, ...edges], [true, true, true], close);
+      });
+      await p.tap(close);
+    };
+    const usage = async () => {
+      await p.tap('More', '.mobile-header');
+      await p.tap('Usage', '.hare-sheet-up');
+      await p.page.waitForEl('.usage-panel');
+      await covers('Close');
+    };
+    await usage();
+    await p.tap('Messages');
+    await covers('Close messages');
+
+    // The sheets at the bottom reach both edges too, and what stands in them keeps clear of the camera
+    const sheet = async () => {
+      await p.page.evaluate(`[...document.querySelectorAll('.mobile-session-list [aria-label="Session actions"]')].at(-1).click()`);
+      await p.page.waitForEl('.hare-sheet-up button');
+      await each(async ({ left, right }) => {
+        assert.deepEqual(await sides('.hare-sheet-up'), whole);
+        const [icon, item] = [await sides('.hare-sheet-up [data-menu-icon]'), await sides('.hare-sheet-up button')];
+        assert.ok(icon.left >= left + 16 && item.right <= 844 - right, JSON.stringify([left, right, icon, item]));
+      });
+      await p.emit(app.event('back'));
+    };
+    await sheet();
+    await p.tap('notes');
+    await p.page.waitForEl('.mobile-terminal-keys');
+    await p.tap('Expand header', '.mobile-header');
+    await usage();
+    await p.tap('Sessions', '.mobile-header');
+    await sheet();
+    await each(async ({ left }) => assert.deepEqual([(await sides('.mobile-session-list')).left, (await sides('.mobile-session-row')).left], [0, left]));
+    await p.tap('Sessions', '.mobile-header');
+    await each(async ({ left, right }) => {
+      for (const part of ['.mobile-terminal', '.mobile-terminal-dock']) assert.deepEqual(await sides(part), whole);
+      assert.deepEqual(await sides('.mobile-terminal-screen'), { left, right: 844 - right });
+      assert.equal((await sides('.mobile-terminal-composer textarea')).left, left + 8);
+      const last = await sides('.mobile-terminal-keys button[popovertarget]');
+      assert.ok(844 - right - last.right <= 8, JSON.stringify(last));
+    });
+    assert.deepEqual(app.problems, []);
+    await p.page.close();
+  });
+
   test('iOS: a ticket from the last run opens the sessions; when the password changes elsewhere the app loses it too', async t => {
     const app = new StandInApp('ios');
     app.ticket = { token: h.jwts.bob, username: 'bob' };

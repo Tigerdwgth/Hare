@@ -129,6 +129,7 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
     const p = await f.open(t, 'opening');
     await p.write('early bird');
     f.directProxy.cut({ then: 'ignore' });   // the terminal waits for it in vain before it opens over the relay
+    await p.evaluate(`localStorage.removeItem('directFailed')`);   // an address known not to answer is not waited for
     f.proxy.cut();
     // From inside the page, in the same frame in which the keys come back
     await p.evaluate(`new Promise(done => (function look() {
@@ -150,6 +151,7 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
       const p = await f.open(t, session);
       await p.write('first\nsecond\nthird');
       f.directProxy.cut({ then: 'ignore' });   // the terminal waits for it in vain, and until it has opened nobody knows how to send several lines
+      await p.evaluate(`localStorage.removeItem('directFailed')`);   // an address known not to answer is not waited for
       await p.reload({ ready: false });
       await p.evaluate(`new Promise(done => (function look() {
         const box = document.querySelector('${BOX}');

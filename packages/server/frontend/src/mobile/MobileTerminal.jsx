@@ -23,7 +23,6 @@ import { draftOf } from '../composer-draft';
 import { createDraftStore } from '../composer-drafts';
 import { useDelivery } from '../native/share';
 import MobileKeyBar, { MobileSendKeys } from './MobileKeyBar';
-import { blurWhenKeyboardCloses } from './keyboard-focus';
 import { CopySheet, PasteSheet } from './ClipboardSheets';
 import { createTouchSelection } from './terminal-touch-select';
 import { readPermissionOptions } from './permission-options';
@@ -456,8 +455,6 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     return () => clearInterval(timer);
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => (visible ? blurWhenKeyboardCloses() : undefined), [visible]);
-
   // 「⌨ 直连」：解开 / 压回 xterm 的隐藏 textarea。
   // 打开后按键直达 PTY（TUI 的 y/n、vim 这类逐键交互只能这么用），代价是输入法归 xterm 管。
   useEffect(() => {
@@ -497,7 +494,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
 
   return (
     // As high as its parts need, so that a question above it gives way first (MobileShell); then the answers scroll
-    <div style={{
+    <div className="mobile-terminal" style={{
       flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none',
       flexDirection: 'column', background: T.termBase, overflow: 'hidden',
     }}>

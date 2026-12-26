@@ -1,8 +1,9 @@
-// 桌面版 Dashboard 打开「设置」时的两处边界：
+// 桌面版 Dashboard 打开「设置」时的三处边界：
 //  · 窄窗口（< 768px）里侧栏是盖在页面上的抽屉（z-index 1000 / 遮罩 999），设置面板只有 80 ——
 //    从抽屉里点 ⚙，设置被抽屉压在下面，得先关抽屉才点得到。打开设置要同时收起抽屉。
 //  · /api/me 还没回来就打开设置，账号表单拿的是只有用户名的占位资料；真资料随后到达，
 //    原来的表单把「空昵称 / 没头像」当成用户改的，只改昵称保存也会带上 avatar:null，把头像清掉。
+//  · /api/me 失败过一次，页面上方的红条就一直在，直到刷新。
 //
 // App → Dashboard → SettingsModal → ProfileEditor 全是真组件，事件真派发；替身只有宿主 API
 // （WebSocket / fetch / 布局，见 tests/support/dashboard-harness.js）。
@@ -157,6 +158,43 @@ describe('资料晚到：/api/me 返回之前就打开了设置', () => {
     await click(must($$(host, 'button').find(b => b.textContent === '恢复默认头像'), '恢复默认头像'));
     await act(async () => { must(nicknameInput().form, '账号表单').requestSubmit(); });
     expect(requests.filter(r => r.url === '/api/profile').map(r => r.body)).toEqual([{ avatar: null }]);
+  });
+});
+
+describe('没读到个人资料', () => {
+  let answers: ((status: number) => Promise<void>)[];
+  beforeEach(() => {
+    answers = [];
+    restoreHost();
+    restoreHost = installDashboardHost({
+      fetchImpl: (url: string) => url !== '/api/me' ? Promise.resolve(jsonResponse(404, {}))
+        : new Promise(resolve => { answers.push(status => act(async () => resolve(jsonResponse(status, status === 200 ? { username: 'kai' } : { error: '坏了' })))); }),
+    });
+  });
+  const complaint = () => host.textContent!.includes('无法读取个人资料');
+
+  test('和 relay 重新连上时再读一次，读到了红条就消失；之后重连不再读', async () => {
+    await act(async () => { root.render(<App />); });
+    await answers[0](502);
+    expect(answers).toHaveLength(1);
+    expect(complaint()).toBe(true);
+    await act(async () => { ws().open(); });
+    expect(answers).toHaveLength(2);
+    await answers[1](200);
+    expect(complaint()).toBe(false);
+    await act(async () => { ws().open(); });
+    expect(answers).toHaveLength(2);
+  });
+
+  test('等回话的时候已经连上了：失败后马上再读一次，只一次', async () => {
+    await act(async () => { root.render(<App />); });
+    await act(async () => { ws().open(); });
+    await answers[0](502);
+    expect(answers).toHaveLength(2);
+    expect(complaint()).toBe(false);
+    await answers[1](502);
+    expect(answers).toHaveLength(2);
+    expect(complaint()).toBe(true);
   });
 });
 

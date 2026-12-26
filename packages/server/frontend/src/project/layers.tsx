@@ -104,8 +104,10 @@ function Detail({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const task = tasks.list.find(other => other.id === taskId);
   if (!task) return null;
   const props = { tasks, username, activeSessions: sessions, onClose, onOpenSession: (ref: SessionRef) => openSession(ref, folderId) };
-  return <LazyPanel>{mobile ? <MobileTasks {...props} taskId={taskId} rebalance={null} />
-    : <LayerBox><TaskDrawer {...props} key={taskId} task={task} now={now} /></LayerBox>}</LazyPanel>;
+  return <LazyPanel frame={notice => <PageLayer title={task.title} onClose={onClose}>{notice}</PageLayer>}>
+    {mobile ? <MobileTasks {...props} taskId={taskId} rebalance={null} />
+      : <LayerBox><TaskDrawer {...props} key={taskId} task={task} now={now} /></LayerBox>}
+  </LazyPanel>;
 }
 
 export function PageLayers({ layer, onClose }: { layer: Layer | null; onClose: () => void }) {

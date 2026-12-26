@@ -13,9 +13,14 @@ relay 在远处（比如另一个城市的云主机）而你和开发机在同�
 - relay 声明了 `direct-terminal/1`（whoami 的 features）；
 - 这台开发机在 register 时报了直连地址（machine_list 里这台机器带 `direct.urls`）；
 - 页面能连这个地址：https 页面只能连 `wss://`（浏览器禁止混合内容），http 页面 `ws://` / `wss://` 都行；
-- 这个地址最近一分钟没有连失败过。
+- 这台设备上次连这个地址连上了，或者还没试过。
 
 任何一步不成（要票被拒、连不上、订阅被拒、超时）都照旧经 relay 打开，用户看到的只是终端正常打开了。
+
+连不上、或者连上了却不回话的地址记在这台设备上（只记地址，最多 20 个；退出登录时清掉），刷新页面后也在。之后打开终端时跳过它，
+马上经 relay 打开：手机不在 tailnet 里时，只有第一个终端多等 1.5 秒。打开之后马上在后台试它一次（3.1 节），有回话就不再跳过，
+这个终端也随即升回直连。这台开发机报了几个地址、用上了其中一个时，跳过的那些也在后台各试一次，下次打开还按原来的顺序。
+浏览器自己断网时连不上不记。
 
 ## 2. 流程
 
@@ -56,7 +61,9 @@ relay 在远处（比如另一个城市的云主机）而你和开发机在同�
 经 relay 开着、而开发机报了直连地址的终端，会自己再试直连（`terminal-transport.ts`）：
 
 - 第一次 10 秒后试，没成就翻倍（20、40、80、160 秒），之后每 5 分钟一次；直连上了就停。
-- 开发机报了新地址（daemon 每次重启直连端口都会变，`machine_list` 随之更新）、面板重新显示时，马上试一次。
+- 因为地址以前连不上才走 relay 的，不等 10 秒，打开之后马上试第一次。
+- 开发机报了新地址（daemon 每次重启直连端口都会变，`machine_list` 随之更新）、面板重新显示、浏览器报网络恢复（`online`）、
+  页面回到前台时，马上在后台试一次。
 - 试的过程和打开时一样（要票、连、订阅）；成了带着订阅号经 relay 重新发一次 `open_terminal`（开发机重新附着，整屏重放），
   不成什么也不发，终端照旧走 relay，不会多一次重开。
 - 面板量不到尺寸（隐藏着）时这一轮跳过；另一次打开还在路上时也不试，免得作废那次打开。
@@ -110,8 +117,9 @@ relay 在云上、按流量计费时，这一份是白花的。现在：
 | `lib/ws-client.js`、`lib/daemon.js` | 启动直连服务、register 时报地址、收 `direct_key` / `direct_close` |
 | `packages/server/direct-terminal.mts` | relay 的账：钥匙、签票、哪些观众在走直连、收回 |
 | `packages/server/relay.js` 的 `_pauseFeed` / `_resumeFeed` | 没人经 relay 看时让开发机停发、有人经 relay 打开时恢复（3.2 节） |
-| `packages/server/frontend/src/direct-terminal.ts` | 浏览器：要票、连、订阅、共用连接、心跳与离线、失败冷却 |
+| `packages/server/frontend/src/direct-terminal.ts` | 浏览器：要票、连、订阅、共用连接、心跳与离线、记住连不上的地址 |
 | `packages/server/frontend/src/terminal-transport.ts` | 桌面与手机终端共用：选直连还是 relay、断了退回 |
 
 测试：`tests/direct-terminal.test.mts`、`packages/server/tests/direct-terminal-relay.test.mts`、
-`packages/server/frontend/tests/direct-terminal.test.tsx`，真链路在 `tests/zmx-e2e.test.mts`。
+`packages/server/frontend/tests/direct-terminal.test.tsx`，真链路在 `tests/zmx-e2e.test.mts`，
+真浏览器连一个不回话的地址在 `tests/dead-direct-address-browser.test.mts`。

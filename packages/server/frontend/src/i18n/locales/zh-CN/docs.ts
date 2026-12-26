@@ -48,7 +48,6 @@ export default {
   expand: '展开',
   closePanel: '收起右侧面板',
   tabs: '标签',
-  toTerminal: '回到终端',
   closeTab: '关闭标签',
   closeTabNamed: '关闭标签「{title}」',
   noCwd: '这个会话没有工作目录信息，定位不到它的项目',

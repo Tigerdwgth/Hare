@@ -122,13 +122,10 @@ app.get('/', desktopEntry);
 app.use(serveFrontend);
 
 // ── 前端版本号 ────────────────────────────────────────────────
-// 部署前端只是 rsync 一份新 dist（express.static 直接生效，不重启服务），所以**开着的
-// 标签页不会知道**：它手里的 index.html 是几天前拿的，里面钉着旧 bundle 的文件名，
-// 不手动刷新就一直跑旧代码。「前端更新了么」这个问题以前只能靠人去比对 bundle 名。
-//
-// 这里给前端一个可轮询的版本号：dist/index.html 的 mtime。必须**按请求现算**而不是
-// 启动时算一次 —— 不重启就换 dist 正是本项目的部署方式。stat 结果缓存 10 秒，
-// 避免多个标签页轮询把它变成 stat 风暴。
+// dist/index.html 的 mtime。菜单栏程序拿它确认一个地址后面是不是 Hare；以前打开的旧页面还在轮询它。
+// 现在的页面自己比对入口页里的主文件名（frontend/src/useBuildWatch.js），不问这里。
+// 必须**按请求现算**而不是启动时算一次 —— 部署前端只是 rsync 一份新 dist，不重启服务。
+// stat 结果缓存 10 秒，避免多个标签页轮询把它变成 stat 风暴。
 const INDEX_HTML = path.join(__dirname, 'frontend/dist/index.html');
 let _buildCache = { id: null, at: 0 };
 app.get('/api/build', (req, res) => {

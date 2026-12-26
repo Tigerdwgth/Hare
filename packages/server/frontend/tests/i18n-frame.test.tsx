@@ -194,14 +194,14 @@ describe('dialogs and notices in English', () => {
     expect(host.textContent).not.toMatch(HAN);
   });
 
-  test('notice stack defaults and the reload prompt of a missing chunk', async () => {
+  test('notice stack defaults and the prompt of a chunk that did not load', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const missingUrl = './__deleted-by-deploy-i18n.js';
     const Missing = lazyPanel(() => import(/* @vite-ignore */ missingUrl));
     await act(async () => root.render(
       <ThemeContext.Provider value={DARK}>
         <Notices notices={[{ id: 1, text: 'deployed', kind: 'info', sticky: true, onAction: () => {} }]} onDismiss={() => {}} />
-        <Lazy onReload={() => {}}><Missing /></Lazy>
+        <Lazy onClose={() => {}}><Missing /></Lazy>
       </ThemeContext.Provider>,
     ));
     for (let i = 0; i < 20 && !host.querySelector('[role="alert"]'); i += 1) {
@@ -209,7 +209,7 @@ describe('dialogs and notices in English', () => {
     }
     expect(buttonWithText('OK')).toBeTruthy();
     expect(host.querySelector('button[aria-label="Dismiss notice"]')).not.toBeNull();
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Page updated, click to reload');
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Not connected. Try again shortlyRetryClose');
     expect(host.textContent).not.toMatch(HAN);
   });
 });

@@ -165,15 +165,18 @@ async function launch(extraArgs = []) {
       /**
        * 按选择器（title / aria-label / data-* 属性）找到恰好一个可见元素，在页面里调用它的 click()；不按坐标点。
        * text 给了时只认文字恰好等于它的那个（用于没有 title / aria-label 的按钮，选择器先用 aria-label 限定范围）。
-       * 找不到或不止一个都直接报错，不去猜。
+       * 还没有就等它出来（菜单和弹窗是点开时才加载的），等不到、或不止一个就报错，不去猜。
        */
       const clickEl = async (selector, text) => {
-        const n = await evaluate(`(() => {
+        const click = () => evaluate(`(() => {
           const els = [...document.querySelectorAll(${JSON.stringify(selector)})]
             .filter((e) => e.offsetParent !== null && (${JSON.stringify(text ?? null)} === null || e.textContent.trim() === ${JSON.stringify(text ?? '')}));
           if (els.length === 1) els[0].click();
           return els.length;
         })()`);
+        const end = Date.now() + 10000;
+        let n = await click();
+        while (n === 0 && Date.now() < end) { await sleep(50); n = await click(); }
         if (n !== 1) throw new Error(`clickEl: ${n} matches for ${selector}${text ? ` / ${text}` : ''}`);
       };
       const onEvent = (callback) => {

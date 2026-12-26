@@ -45,7 +45,6 @@ const en: DomainShape<typeof zh> = {
   expand: 'Expand',
   closePanel: 'Hide side panel',
   tabs: 'Tabs',
-  toTerminal: 'Terminal',
   closeTab: 'Close tab',
   closeTabNamed: 'Close tab “{title}”',
   noCwd: "This session has no working directory, so its project can't be found",

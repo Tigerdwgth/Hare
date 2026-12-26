@@ -47,13 +47,15 @@ export default function ProjectPage({ folder, source, items, feishu, mobile, vis
   const empty = ![work.waiting, work.oldReviews, work.work, work.todos, work.quiet, work.documents, work.sessionDocuments, work.children, work.done.tasks, work.done.todos].some(list => list.length);
   const connected = feishu.state?.connection === 'connected';
   return <Page.Provider value={page}>
-    <div className="project-page" ref={root} tabIndex={-1} data-mobile={mobile}>
-      <header className="pp-head" inert={!!layer}>
-        {mobile && <button type="button" className="pp-more" aria-label={p('back')} title={p('back')} onClick={onClose}><Icon name="arrow-left" size={18} /></button>}
-        <h2>
-          {parent && <button type="button" onClick={() => source.openFolder(parent.id)}>{parent.name} ›</button>}
-          <span>{unfiled ? p('unfiled') : folder.name}</span>
-        </h2>
+    <div className="project-page" ref={root} tabIndex={-1} data-mobile={mobile} data-hidden={!visible}>
+      <header className="pp-head page-header" inert={!!layer}>
+        <div className="pp-title-side page-title">
+          {mobile && <button type="button" className="pp-more" aria-label={p('back')} title={p('back')} onClick={onClose}><Icon name="arrow-left" size={18} /></button>}
+          <h2>
+            {parent && <button type="button" onClick={() => source.openFolder(parent.id)}>{parent.name} ›</button>}
+            <span>{unfiled ? p('unfiled') : folder.name}</span>
+          </h2>
+        </div>
         {!unfiled && <button type="button" className="pp-act" onClick={() => onLaunch(folder.id)}><Icon name="plus" size={14} />{p('newSession')}</button>}
         {!unfiled && connected && <MenuButton label={p('more')} items={[{ label: p('createFeishu'), icon: 'book', onClick: () => void items.send({}, true) }]} />}
       </header>

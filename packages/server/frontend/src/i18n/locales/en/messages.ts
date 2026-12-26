@@ -77,6 +77,7 @@ const en: DomainShape<typeof zh> = {
   foldQuestions: 'Fold the questions',
   send: 'Send',
   pendingQuestions: { one: '{count} question waiting for you', other: '{count} questions waiting for you' },
+  newQuestions: { one: '{count} new question waiting for you', other: '{count} questions waiting for you, some of them new' },
 };
 
 export default en;

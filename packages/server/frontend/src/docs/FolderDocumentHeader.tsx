@@ -8,7 +8,7 @@ export function FolderDocumentHeader({ name, url, externalLabel, onBack, actions
   name: string; url: string; externalLabel: string; onBack: () => void; actions?: ReactNode; children?: ReactNode; historyControls?: ReactNode;
 }) {
   const t = useT(), theme = useTheme();
-  return <header className="folder-document-header" style={{ background: theme.bgPanel, borderColor: theme.border }}>
+  return <header className="folder-document-header page-header" style={{ background: theme.bgPanel, borderColor: theme.border }}>
     <button onClick={onBack} aria-label={t('project.backList')} title={t('project.backList')}><Icon name={historyControls ? 'folder' : 'arrow-left'} /></button>
     {historyControls}
     <strong title={name}>{name}</strong>

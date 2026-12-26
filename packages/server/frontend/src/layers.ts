@@ -5,8 +5,11 @@
 
 /** The phone's project and profile pages: over the shell, under every dialog. */
 export const PAGE_LAYER = 1000;
-/** Padding of a full-screen phone page: position fixed leaves the shell's padding, so the page keeps clear of the notch itself. */
-export const SAFE_AREA_PADDING = 'var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)';
+/**
+ * Padding of a full-screen phone page: position fixed leaves the shell's padding, so the page keeps clear of a camera at the side itself.
+ * Its .page-header (mobile.html) makes the room at the top, its last bar or its scroll area the room at the bottom, each in its own colour.
+ */
+export const SIDE_INSETS = '0 var(--safe-right) 0 var(--safe-left)';
 export const DIALOG_LAYER = 1010;
 /** Opened from the load suggestions inside the Machines and Settings dialogs. */
 export const MIGRATE_LAYER = 1050;

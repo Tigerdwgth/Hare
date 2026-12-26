@@ -107,11 +107,25 @@ async function openSuggested() {
 const migrateDialog = () => host.querySelector('[role="dialog"][aria-label="迁移会话"]');
 
 describe('新 relay', () => {
-  test('再均衡建议打开的迁移页铺满整屏，让开刘海和底部横条', async () => {
+  test('再均衡建议打开的迁移页铺满整屏：外壳只让左右，顶边归顶栏，底边归滚动区', async () => {
     await boot({ withMigrations: false });
     await emit({ type: 'migrations', migrations: [] });
     await openSuggested();
-    expect(migrateDialog().closest('[style*="position: fixed"]').style.padding).toBe('var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)');
+    expect(migrateDialog().closest('[style*="position: fixed"]').style.padding).toBe('0 var(--safe-right) 0 var(--safe-left)');
+  });
+
+  test('迁完点「打开新会话」，列表里还没有它：说一声稍等，迁移页留着', async () => {
+    await boot({ withMigrations: false });
+    await emit({ type: 'migrations', migrations: [] });
+    await openSuggested();
+    await emit({ type: 'migration_candidates', requestId: sent('migrate_candidates')[0].requestId, machineId: 'workbox', sessionId: 'alpha', agent: 'claude', conversationId: CONV_A,
+      machines: [{ machineId: 'GpuRig', cwd: '/home/sam/alpha', blockers: [], warnings: [] }] });
+    await click([...migrateDialog().querySelectorAll('button')].find(b => b.textContent.includes('GpuRig') && !b.disabled && b.textContent.startsWith('查看')));
+    await emit({ type: 'migration', requestId: sent('migrate_plan')[0].requestId,
+      migration: migration({ state: 'done', target: { machineId: 'GpuRig', sessionId: 'alpha' }, progress: null }) });
+    await click([...migrateDialog().querySelectorAll('button')].find(b => b.textContent === '打开新会话'));
+    expect(host.textContent).toContain('新会话还没出现在列表里，稍等几秒再试');
+    expect(migrateDialog()).not.toBeNull();
   });
 
   test('进行中显示「迁移中 → 目标机」，刚迁走显示「已迁到 目标机」；单条推送更新', async () => {

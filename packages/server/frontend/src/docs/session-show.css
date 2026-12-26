@@ -32,9 +32,7 @@
 .doc-tab[data-active="true"] { background: var(--hare-bg); color: var(--hare-primary); box-shadow: inset 0 2px var(--hare-accent); }
 .doc-tabs .doc-tab-close { flex: none; justify-content: center; width: 20px; height: 20px; margin: 0 .3rem; padding: 0; border-radius: var(--hare-radius-sm); }
 .doc-tabs .doc-tab-close:hover { background: var(--hare-border); }
-.session-show[data-mobile="true"] { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
-.session-show[data-mobile="true"] .doc-tabs, .session-show[data-mobile="true"] .doc-tabs-back { height: 46px; }
-.session-show[data-mobile="true"] .doc-tabs-back { color: var(--hare-accent); border-right: 1px solid var(--hare-border); border-radius: 0; }
+/* 手机上的排法（标签条就是顶栏）在 mobile.html */
 .session-show { background: var(--hare-bg); color: var(--hare-primary); font-size: .82rem; }
 .show-open, .show-header, .show-banner, .show-history-row {
   display: flex; align-items: center; gap: .4rem; min-width: 0;

@@ -48,6 +48,13 @@
 @media (pointer: coarse) {
   .folder-document-header > :is(button, a), .folder-document-header .folder-document-more { width: 44px; height: 44px; }
 }
+/* Phone with the camera in the middle (native/edges.ts): the buttons stand on both sides of it, the name has the next line to itself. */
+[data-camera-between] .folder-document-header { flex-wrap: wrap; }
+[data-camera-between] .folder-document-header strong { order: 1; flex: 0 0 100%; padding: 0 8px 6px; }
+[data-camera-between] .folder-document-header strong + * { margin-left: auto; }
+/* Phone: the end of a document can be scrolled clear of the gesture bar. A page in a frame cannot do that itself, its white goes on below it. */
+[data-doc-scroll]::after { content: ''; display: block; height: var(--safe-bottom, 0px); }
+[data-folder-project-panel] iframe:not(.annotated-document iframe) { padding-bottom: var(--safe-bottom, 0px); }
 .folder-document-header button:disabled {
   opacity: 0.4;
   cursor: default;

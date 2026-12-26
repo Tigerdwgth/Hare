@@ -56,7 +56,7 @@ export default function FolderLists({ folderId, panel, items, feishu, mobile, op
   }
   const connected = feishu.state !== null && feishu.state.connection === 'connected';
   const shownTodos = panel.todos.filter(row => !hide || row.completedAt === null);
-  return <div style={{ padding: 16, overflow: 'auto', flex: 1, backgroundColor: 'inherit' }}>
+  return <div style={{ padding: '16px 16px calc(16px + var(--safe-bottom, 0px))', overflow: 'auto', flex: 1, backgroundColor: 'inherit' }}>
       {error && <FeishuError error={error} />}
       <section aria-label={t('project.todos')}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}><h3>{t('project.todos')}</h3><button style={button} onClick={() => { const next = !hide; setHide(next); try { localStorage.setItem('hare-project-hide-completed', next ? '1' : '0'); } catch (error) { setError(failureOf(error)); } }}>{t(hide ? 'project.showCompleted' : 'project.hideCompleted')}</button></div>

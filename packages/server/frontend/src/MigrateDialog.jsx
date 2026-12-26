@@ -376,17 +376,18 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
 
   return (
     <div ref={dialog} role="dialog" aria-modal="true" aria-label={t('migrate.dialogLabel')} className="hare-pop" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '12px 14px', borderBottom: `1px solid ${T.border}` }}>
-        <span style={{ fontSize: '0.9rem', fontWeight: 700, color: T.textPrimary, display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Icon name="truck" size={16} />{t('migrate.title')}</span>
-        <span title={sessionAddress(session)} style={{ fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {shortMachineId(session.machineId)}/{session.title || session.sessionId}
-        </span>
-        {session.agent && <span style={{ fontSize: T.fontCaption, color: T.textMuted }}>{session.agent}{session.conversationId ? ` · ${shortConversationId(session.conversationId)}` : ''}</span>}
-        <span style={{ flex: 1 }} />
+      <div className="page-header" style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: `1px solid ${T.border}` }}>
+        <div className="page-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0, padding: '12px 0 12px 14px' }}>
+          <span style={{ fontSize: '0.9rem', fontWeight: 700, color: T.textPrimary, display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Icon name="truck" size={16} />{t('migrate.title')}</span>
+          <span title={sessionAddress(session)} style={{ fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {shortMachineId(session.machineId)}/{session.title || session.sessionId}
+          </span>
+          {session.agent && <span style={{ fontSize: T.fontCaption, color: T.textMuted }}>{session.agent}{session.conversationId ? ` · ${shortConversationId(session.conversationId)}` : ''}</span>}
+        </div>
         <button type="button" onClick={onClose} title={t('migrate.closeTitle')} aria-label={t('migrate.closeDialog')}
-          style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px' }}><Icon name="close" size={16} /></button>
+          style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 16px 2px 2px' }}><Icon name="close" size={16} /></button>
       </div>
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 14px calc(12px + var(--safe-bottom, 0px))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {error && (
           <div role="alert" className="migrate-inline-error" style={{ background: T.dangerDim, color: T.danger, borderRadius: T.radiusSm, padding: '6px 10px', fontSize: '0.76rem' }}>
             {migrationErrorText(error)}

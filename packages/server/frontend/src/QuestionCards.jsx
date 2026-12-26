@@ -27,11 +27,9 @@ export function useQuestionCollapse(questions) {
     ...opened.flatMap(id => questions.filter(q => q.id === id)),
     ...questions.filter(q => !hiddenIds.has(q.id) && !opened.includes(q.id)),
   ];
-  const collapsed = !shown.length;
   const collapse = () => { setHiddenIds(new Set(questions.map(q => q.id))); setOpened([]); };
   const expand = () => { setHiddenIds(new Set()); setOpened(questions.map(q => q.id).reverse()); };
-  const toggle = () => collapsed ? expand() : collapse();
-  return { collapsed, collapse, expand, toggle, shown };
+  return { collapse, expand, shown };
 }
 
 const MOVED_MS = 500;
@@ -46,13 +44,16 @@ export function useJustMoved(questions) {
   return () => performance.now() - movedAt.current < MOVED_MS;
 }
 
-/** 自己写的那一句：回车或「发送」交出去，等回执时不能再交 */
-export function useWrittenAnswer(q, state, onAnswer) {
-  const [text, setText] = useState('');
+/**
+ * 自己写的那一句：回车或「发送」交出去，等回执时不能再交
+ * @param {Map<string, string>} [kept] 每个问题写到哪儿了：卡片不在页面上时也留着
+ */
+export function useWrittenAnswer(q, state, onAnswer, kept) {
+  const [text, setText] = useState(kept?.get(q.id) ?? '');
   const pending = !!state?.pending, answer = text.trim();
   const submit = () => { if (answer && !pending) onAnswer(q, { text: answer }); };
   const field = {
-    value: text, onChange: e => setText(e.target.value), disabled: pending, maxLength: 2000,
+    value: text, onChange: e => { kept?.set(q.id, e.target.value); setText(e.target.value); }, disabled: pending, maxLength: 2000,
     onKeyDown: e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } },
   };
   return { pending, submit, field, empty: !answer };
@@ -63,23 +64,23 @@ export function useWrittenAnswer(q, state, onAnswer) {
  *   questions: object[], answering: Map<string, {pending?: boolean, error?: string}>,
  *   onAnswer: (q: object, answer: {choice?: number, text?: string}) => void,
  *   sessionLabel: (ref: {machineId, sessionId}) => string,
- *   onOpenSession?: (ref: {machineId, sessionId}) => void,
+ *   onOpenSession: (ref: {machineId, sessionId}) => void, written: Map<string, string>,
  * }} props
  */
-export default function QuestionCards({ questions, answering, onAnswer, sessionLabel, onOpenSession }) {
+export default function QuestionCards({ questions, answering, onAnswer, sessionLabel, onOpenSession, written }) {
   const justMoved = useJustMoved(questions);
   return questions.map(q => (
     <QuestionCard
       key={q.id} q={q} state={answering.get(q.id)} onAnswer={onAnswer} justMoved={justMoved}
-      sessionLabel={sessionLabel} onOpenSession={onOpenSession}
+      sessionLabel={sessionLabel} onOpenSession={onOpenSession} written={written}
     />
   ));
 }
 
-function QuestionCard({ q, state, onAnswer, justMoved, sessionLabel, onOpenSession }) {
+function QuestionCard({ q, state, onAnswer, justMoved, sessionLabel, onOpenSession, written }) {
   const T = useTheme();
   const t = useT();
-  const { pending, submit, field, empty } = useWrittenAnswer(q, state, onAnswer);
+  const { pending, submit, field, empty } = useWrittenAnswer(q, state, onAnswer, written);
   const btn = {
     padding: '8px 12px', borderRadius: T.radiusSm, cursor: pending ? 'default' : 'pointer',
     border: `1px solid ${T.borderAccent}`, background: T.accentDim, color: T.textPrimary,
@@ -98,15 +99,13 @@ function QuestionCard({ q, state, onAnswer, justMoved, sessionLabel, onOpenSessi
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: T.textSecondary }}>
         <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: T.danger, flexShrink: 0 }} />
-        {onOpenSession ? (
-          <button
-            type="button" onClick={() => onOpenSession(q.from)} title={t('messages.openAskerTerminal')}
-            style={{ background: 'none', border: 'none', padding: 0, color: T.accent, cursor: 'pointer', fontSize: 'inherit', fontFamily: 'inherit', textAlign: 'left' }}
-          >{sessionLabel(q.from)}</button>
-        ) : <span>{sessionLabel(q.from)}</span>}
+        <button
+          type="button" onClick={() => onOpenSession(q.from)} title={t('messages.openAskerTerminal')}
+          style={{ background: 'none', border: 'none', padding: 0, color: T.accent, cursor: 'pointer', fontSize: 'inherit', fontFamily: 'inherit', textAlign: 'left' }}
+        >{sessionLabel(q.from)}</button>
         <span style={{ whiteSpace: 'nowrap' }}>{t('messages.asksYou')}</span>
       </div>
-      <div style={{ fontSize: '0.92rem', lineHeight: 1.5, whiteSpace: 'pre-wrap', maxHeight: '12em', overflowY: 'auto' }}>
+      <div data-question style={{ fontSize: '0.92rem', lineHeight: 1.5, whiteSpace: 'pre-wrap', maxHeight: '12em', overflowY: 'auto' }}>
         {q.question}
       </div>
       {q.options.length > 0 && (

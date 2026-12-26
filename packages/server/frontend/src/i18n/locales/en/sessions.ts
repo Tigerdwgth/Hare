@@ -68,8 +68,6 @@ const en: DomainShape<typeof zh> = {
   groupSessions: { one: '{count} session', other: '{count} sessions' },
   phaseCount: { other: '{count} {status}' },
   needsYou: { other: 'Needs you ({count})' },
-  selected: 'Selected',
-  opened: 'Open',
   emptyStartHint: 'New starts the first one.',
   emptyAdminHint: 'Connect a dev machine with an invite code to see its sessions here.',
   emptyInviteHint: 'Ask your administrator for an invite code.',

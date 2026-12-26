@@ -7,6 +7,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
 import { ConfirmHost } from './support/confirm-host';
+import { createListPlace } from '../src/mobile/list-place';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
 import { sessionKey } from '../src/session-key.js';
 import { DARK } from '../src/theme.js';
@@ -40,7 +41,7 @@ function render(overrides = {}) {
     onRenameSession: (...a) => calls.push(['renameSession', ...a]),
     ...overrides,
   };
-  act(() => { root.render(<ConfirmHost><MobileSessionList {...props} /></ConfirmHost>); });
+  act(() => { root.render(<ConfirmHost><MobileSessionList place={createListPlace()} {...props} /></ConfirmHost>); });
 }
 
 const buttons = () => Array.from(host.querySelectorAll('button'));
@@ -140,6 +141,30 @@ describe('红绿灯', () => {
   });
 });
 
+describe('会话行上写什么', () => {
+  const needed = () => [...host.querySelectorAll('.needs-you .mobile-session-row')];
+
+  test('「需要你」里一个会话一行：红灯写等什么，做完的写多久以前；机器、工具和目录不写，重名的跟着机器名', () => {
+    const at = new Date(Date.now() - 5 * 60_000).toISOString();
+    const deploy = over => ({ sessionId: 'deploy', cwd: '/w/deploy', tool: 'claude', isRunning: true, statusAt: 5, statusPhase: 'permission', mtime: at, ...over });
+    render({ sessions: [deploy({ machineId: 'workbox' }), deploy({ machineId: 'laptop-a', statusPhase: 'question' }),
+      { sessionId: 'notes', machineId: 'workbox', cwd: '/w/notes', tool: 'claude', isRunning: true, statusAt: 4, statusPhase: 'done', completionUnread: true, mtime: at }] });
+    expect(needed().map(el => el.textContent).sort()).toEqual(['deploylaptop-a等你回答', 'deployworkbox等你确认', 'notes5 分钟']);
+    expect(needed().map(el => el.querySelector('.sess-name').parentElement.title)).toContain('deploy · laptop-a\n/w/deploy');
+  });
+
+  test('别的行：时间在名字那一行的右端；有仓库就不写路径；开着的不写字，当前的那个带 aria-current', () => {
+    const git = { root: '/Users/kai/Hare', repoRoot: '/Users/kai/Hare', repoName: 'Hare', branch: 'main', linked: false };
+    render({ sessions: [{ ...SESSIONS[0], git }, SESSIONS[1]] });
+    const [first, second] = ['cc-abc', 'my-shell'].map(id => [...host.querySelectorAll('.mobile-session-row')].find(el => el.dataset.row.endsWith(id)));
+    expect(first.querySelector('.mobile-sess-meta').textContent).toContain('Haremain');
+    expect(first.querySelector('.mobile-sess-meta').textContent).not.toContain('/Users/kai');
+    expect(second.querySelector('.mobile-sess-meta').textContent).toContain(IDLE_ROW);
+    expect(host.textContent).not.toMatch(/已选中|已打开/);
+    expect([...host.querySelectorAll('[aria-current]')].map(el => el.getAttribute('aria-label'))).toEqual(['my-shell']);
+  });
+});
+
 describe('打开 / 关闭 / 停止', () => {
   test('点一行会话就打开它，并带上启动命令与 cwd', () => {
     render();
@@ -176,6 +201,13 @@ describe('打开 / 关闭 / 停止', () => {
     type(input, 'my-dev');
     click(sheetItem('确定'));
     expect(calls).toEqual([['renameSession', 'workbox', 'my-shell', 'my-dev']]);
+  });
+
+  test('⋯ 面板的标题下写着目录；名字是标题时，前面还有它的地址', () => {
+    render({ sessions: [{ ...SESSIONS[0], title: '修登录', machineId: 'workbox' }, SESSIONS[1]] });
+    const subtitle = text => { click([...host.querySelectorAll('.mobile-session-row')].find(el => el.textContent.includes(text)).querySelector('button[aria-label="会话操作"]')); return host.querySelector('.hare-sheet-up').textContent; };
+    expect(subtitle('修登录')).toContain('workbox/cc-abc · /Users/kai/Hare');
+    expect(subtitle('my-shell')).toContain('my-shell' + IDLE_ROW);
   });
 
   test('自动会话（cc-）重命名时预填的是 cwd 末段，不是没法读的 cc-abc', () => {
