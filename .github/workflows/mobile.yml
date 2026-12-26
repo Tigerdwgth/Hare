@@ -317,6 +317,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7
+          # 不写时 Android 10 的系统进程只有 16 MB：谷歌组件自己更新一次配置就内存不够，整个系统重启，测试跟着断
+          heap-size: 512M
           working-directory: packages/android
           script: |
             adb shell dumpsys webviewupdate | grep -i 'current webview package'
