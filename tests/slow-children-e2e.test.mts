@@ -5,6 +5,7 @@
 // 真 relay、真 daemon、真 zmx。慢的是 daemon 的 PATH 最前面的几个包装脚本：先睡几秒，再运行真命令。
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -12,6 +13,8 @@ import type { WebSocket } from 'ws';
 import { createDaemonRig, sleep, until } from './helpers/daemon-rig.mts';
 import type { DaemonRig } from './helpers/daemon-rig.mts';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
+import { listRecords, parseListLine } from '../lib/terminal/zmx-backend.mts';
+import { processRows } from '../lib/terminal/proc.mts';
 
 const MACHINE = 'workbox';
 const SLOW_SECONDS = 3;
@@ -23,24 +26,40 @@ const skip = zmxSkipReason();
 const iso = skip ? null : createIsolatedZmx('hsc-');
 let rig: DaemonRig;
 
-const slowFor = (command: 'ps' | 'lsof' | 'zmx', seconds: number): void => fs.writeFileSync(path.join(rig.data, 'bin', `${command}.seconds`), `${seconds}\n`);
+/** zmx 是 `zmx list` 之前等的秒数；rename 是 `zmx set` 写好以后、进程退出之前等的。 */
+const slowFor = (command: 'ps' | 'lsof' | 'zmx' | 'rename', seconds: number): void => fs.writeFileSync(path.join(rig.data, 'bin', `${command}.seconds`), `${seconds}\n`);
 
-/** zmx 只有 list / history 慢：慢的是反复要跑的查询，不是新建和改名。 */
+/** zmx 平时只有 list / history 慢：慢的是反复要跑的查询，不是新建和改名。 */
 function slowCommands(): string {
   const bin = path.join(rig.data, 'bin');
   fs.mkdirSync(bin);
+  slowFor('rename', 0);
   for (const name of ['ps', 'lsof', 'zmx'] as const) {
     const real = spawnSync('/bin/sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim();
     if (!real) continue;   // Linux 上用不到 lsof
     slowFor(name, SLOW_SECONDS);
     const sleep = `sleep "$(cat '${bin}/${name}.seconds')"`;
-    const wait = name === 'zmx' ? `case "$1" in list|history) ${sleep};; esac` : sleep;
+    const wait = name !== 'zmx' ? sleep : `case "$1" in
+  list|history) ${sleep};;
+  set) "${real}" "$@"; code=$?; sleep "$(cat '${bin}/rename.seconds')"; exit $code;;
+esac`;
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${wait}\nexec "${real}" "$@"\n`, { mode: 0o755 });
   }
   return bin;
 }
 
 const daemonSocket = (): WebSocket => (rig.relay.relay.machines.get(MACHINE) as { ws: WebSocket }).ws;
+
+interface FromDaemon { type: string; sessionId?: string; exists?: boolean; reason?: string; error?: string; oldSessionId?: string }
+
+/** daemon 从此刻起对 relay 说的话。 */
+function listen(): FromDaemon[] {
+  const heard: FromDaemon[] = [];
+  daemonSocket().on('message', (data: Buffer) => { heard.push(JSON.parse(data.toString())); });
+  return heard;
+}
+/** 以 relay 的身份对 daemon 说一句话。 */
+const tell = (msg: Record<string, unknown>): void => daemonSocket().send(JSON.stringify(msg));
 
 /** relay 每 100 毫秒 ping 一次，持续 ms 毫秒；返回最慢的一次应答。 */
 async function slowestPong(ms: number): Promise<number> {
@@ -145,4 +164,59 @@ test('ps 和 lsof 慢到超时：会话照样上报，当前目录用上次的�
   for (const command of ['ps', 'lsof'] as const) slowFor(command, 0);
   rig.toRelay({ type: 'scan_active' });
   await until(() => rig.sessionOf('late')?.cwd === cwd, '新会话的当前目录', 60_000, rig.logSince);
+});
+
+test('改名改到一半：排着队的消息不丢，relay 问起会话时不说它不在', { skip }, async () => {
+  for (const command of ['zmx', 'ps', 'lsof'] as const) slowFor(command, 0);
+  slowFor('rename', 8);
+  const heard = listen();
+  tell({ type: 'msg_deliver', messageId: 'm_kept', sessionId: 'build', text: 'x', from: { machineId: MACHINE, sessionId: 'notes' } });
+  await until(() => heard.some(m => m.type === 'msg_deferred'), '消息排上队', 60_000, rig.logSince);
+  tell({ type: 'rename_session', sessionId: 'build', newName: 'compile' });
+  await until(() => iso!.zmx(['get', 'build']).stdout.includes('hare.name=compile'), 'zmx 里已经是新名字', 60_000, rig.logSince);
+  tell({ type: 'inspect_worker', sessionId: 'build' });
+  await until(() => heard.some(m => m.type === 'worker_presence'), 'relay 问的有了回答', 60_000, rig.logSince);
+  await sleep(4000);   // 改完名以后再查两轮
+  slowFor('rename', 0);
+  const said = heard.map(m => m.type);
+  assert.ok(said.indexOf('session_renamed') >= 0 && said.indexOf('session_renamed') < said.indexOf('worker_presence'), said.join(' '));
+  assert.deepEqual(heard.filter(m => m.type === 'msg_undeliverable'), []);
+});
+
+test('worker 所在的 zmx 一时不应答：relay 问它还在不在，答不知道，不答不在', { skip }, async () => {
+  const launchId = crypto.randomUUID();
+  iso!.start('cc-w1', ['sleep', '600'], { cwd: rig.home, labels: [`hare.worker=${launchId}`] });
+  const { pid } = listRecords(iso!.zmx(['list']).stdout).map(parseListLine).find(entry => entry?.real === 'cc-w1')!;
+  const server = (await processRows()).find(row => row.pid === pid)!.ppid;   // 这个会话自己的 zmx 进程，测试起的
+  const heard = listen();
+  process.kill(server, 'SIGSTOP');
+  try {
+    tell({ type: 'inspect_worker', sessionId: 'w1', launchId });
+    const answer = await until(() => heard.find(m => m.sessionId === 'w1' && ['worker_presence', 'pty_error'].includes(m.type)), '回答', 60_000, rig.logSince);
+    assert.equal(answer.type, 'pty_error', JSON.stringify(answer));
+  } finally {
+    process.kill(server, 'SIGCONT');
+  }
+  heard.length = 0;
+  tell({ type: 'inspect_worker', sessionId: 'w1', launchId });
+  assert.equal((await until(() => heard.find(m => m.type === 'worker_presence'), '又应答了', 60_000, rig.logSince)).exists, true);
+});
+
+test('daemon 刚重启、还在恢复会话的时候打开新终端：恢复什么时候完都打得开', { skip }, async () => {
+  await rig.stopDaemon();
+  fs.writeFileSync(path.join(rig.hareHome, 'agent-bindings.json'), JSON.stringify({ version: 3, sessions: {
+    notes: { agent: 'codex', conversationId: crypto.randomUUID(), cwd: rig.home, tmuxPane: 'zmx:notes', seenAt: Date.now() },
+  } }));
+  slowFor('zmx', 2);
+  const mark = rig.logMark();
+  const starting = rig.startDaemon({ PATH: `${path.join(rig.data, 'bin')}:${process.env.PATH}` }).catch(() => {});   // 只等 20 秒
+  await until(() => rig.relay.relay.machines.has(MACHINE), 'daemon 注册', 60_000, rig.logSince);
+  const names = Array.from({ length: 8 }, (_, i) => `fresh-${i}`);
+  for (const sessionId of names) {
+    tell({ type: 'pty_open', sessionId, cols: 100, rows: 30, create: true, browserId: 1, command: ['/bin/cat'], cwd: rig.home });
+    await sleep(400);
+  }
+  await starting;
+  await until(() => names.every(name => iso!.names().includes(`cc-${name}`)) || /pty_open failed/.test(rig.logSince(mark)), '都打开了', 60_000, rig.logSince);
+  assert.doesNotMatch(rig.logSince(mark), /pty_open failed/);
 });

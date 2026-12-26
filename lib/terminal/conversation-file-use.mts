@@ -12,7 +12,7 @@ async function visitDarwinFiles(visit: Visit): Promise<void> {
   // Omit mappings and cwd, which can dwarf the descriptor list on a desktop.
   // NUL fields preserve arbitrary paths. lsof adds LF after each record.
   const child = spawn('/usr/sbin/lsof', ['-nP', '-a', '-u', String(process.getuid!()), '-d', '^txt,^mem,^cwd,^rtd', '-F0pn'],
-    { stdio: ['ignore', 'pipe', 'pipe'], timeout: 10_000, killSignal: 'SIGKILL' });
+    { stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000, killSignal: 'SIGKILL' });
   let diagnostic = '';
   child.stderr.setEncoding('utf8').on('data', s => { diagnostic += s; });
   child.stdout.setEncoding('utf8');

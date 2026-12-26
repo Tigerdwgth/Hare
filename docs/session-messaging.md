@@ -429,7 +429,7 @@ B 的 agent 可以冒充 A 的会话身份，进而读 A 在**其他机器**上�
 - 无前缀的随机串识别不了 —— 这一点要写进工具描述，让调用方知道「脱敏是尽力而为」。
 - 自动回复（`last_assistant_message`）走同一套规则。
 - 配置 `messaging.readOutput`：`"allow"`（默认）/ `"deny"`（这台机器的会话一律不让 agent 读输出）。
-  另外复用 `fileAccess.blockedDirs` 的精神：会话 cwd 落在黑名单目录下时拒读（`lib/ws-client.js:786-797`）。
+  另外复用 `fileAccess.blockedDirs` 的精神：会话 cwd 落在黑名单目录下时拒读（`lib/messaging/capture.js`）；机器太忙、查不出 cwd 时也不给，报错让对方稍后再读。
 
 ### 4.5 留不留记录、留多久
 

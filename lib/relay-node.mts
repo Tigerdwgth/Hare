@@ -113,7 +113,7 @@ export interface RelayNodeOptions {
 
 export class RelayNode {
   readonly #o: RelayNodeOptions;
-  /** 加入和退出按 relay 说的先后一件件做：装和卸服务都要等。 */
+  /** relay 说的事按先后一件件做：装和卸服务都要等，做到一半时 cluster.json 说明不了节点在不在。 */
   #last: Promise<void> = Promise.resolve();
 
   constructor(opts: RelayNodeOptions) {
@@ -124,14 +124,24 @@ export class RelayNode {
     return nodeInstalled(this.#o.setup().dir);
   }
 
+  #inTurn(step: () => Promise<void>): Promise<void> {
+    return this.#last = this.#last.catch(() => {}).then(step);
+  }
+
   /** 每次连上 relay：本机跑着节点就报一声（没标可接任的机器上还跑着，relay 会让它退出）。 */
   onConnected(): void {
-    const setup = this.#o.setup();
-    if (nodeInstalled(setup.dir)) this.#o.send({ type: 'relay_node_status', state: 'running', url: nodeUrl(setup) });
+    this.#inTurn(async () => {
+      const setup = this.#o.setup();
+      if (nodeInstalled(setup.dir)) this.#o.send({ type: 'relay_node_status', state: 'running', url: nodeUrl(setup) });
+    }).catch((error: Error) => this.#o.log(`报 relay 节点的状态失败：${error.message}`));
   }
 
   /** relay_node_prepare：自检。已经在跑就直接报 running。 */
-  async prepare(): Promise<void> {
+  prepare(): Promise<void> {
+    return this.#inTurn(() => this.#prepare());
+  }
+
+  async #prepare(): Promise<void> {
     const setup = this.#o.setup();
     if (nodeInstalled(setup.dir)) { this.#o.send({ type: 'relay_node_status', state: 'running', url: nodeUrl(setup) }); return; }
     const problems = preflight(setup);
@@ -148,7 +158,7 @@ export class RelayNode {
 
   /** relay_node_join：写配置、关入口、装好并启动 relay 服务。 */
   join(config: unknown): Promise<void> {
-    return this.#last = this.#last.catch(() => {}).then(() => this.#join(config));
+    return this.#inTurn(() => this.#join(config));
   }
 
   async #join(config: unknown): Promise<void> {
@@ -170,7 +180,7 @@ export class RelayNode {
 
   /** relay_node_leave：停服务、删数据目录（里面是账号库的副本和集群密钥）、重新打开入口。 */
   leave(): Promise<void> {
-    return this.#last = this.#last.catch(() => {}).then(() => this.#leave());
+    return this.#inTurn(() => this.#leave());
   }
 
   async #leave(): Promise<void> {

@@ -40,7 +40,10 @@ const received = (log: string): string => (fs.existsSync(log)
   : '');
 
 const named = async (name: string): Promise<zmx.ZmxEntry | undefined> => zmx.findByName(name, await zmx.list());
-const paneOf = async (name: string): Promise<zmx.ZmxPane | undefined> => (await zmx.snapshotPanes()).get(name)?.[0];
+async function paneOf(name: string): Promise<zmx.ZmxPane | undefined> {
+  const entry = zmx.findByName(name, await zmx.list());
+  return entry && (await zmx.panesWithCwd(entry))[0];
+}
 
 beforeEach(() => {
   if (skip) return;

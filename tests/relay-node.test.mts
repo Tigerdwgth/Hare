@@ -7,7 +7,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
-import { nodeInstalled, nodeUrl, parseJoinConfig, portFree, preflight, writeNodeFiles } from '../lib/relay-node.mts';
+import { setTimeout as delay } from 'node:timers/promises';
+import { RelayNode, nodeInstalled, nodeUrl, parseJoinConfig, portFree, preflight, writeNodeFiles } from '../lib/relay-node.mts';
 import type { NodeSetup } from '../lib/relay-node.mts';
 
 const SERVER_DIR = path.resolve(import.meta.dirname, '..', 'packages', 'server');
@@ -75,4 +76,27 @@ test('端口：被占着就不空；nodeUrl 拼出 relay 地址', async () => {
   assert.equal(await portFree('127.0.0.1', port), true);
   assert.equal(nodeUrl({ host: '100.64.0.3', port: 7383 }), 'http://100.64.0.3:7383');
   assert.equal(nodeUrl({ host: 'fd7a::3', port: 7383 }), 'http://[fd7a::3]:7383');
+});
+
+test('退出还没做完，又被标成可接任、又连上一次 relay：等它退完再自检，不说自己还在跑', async () => {
+  const node = setup({ port: 0 });
+  const said: unknown[] = [];
+  let open = true;
+  const relayNode = new RelayNode({
+    setup: () => node,
+    send: msg => said.push(msg.state),
+    entry: { open: () => { open = true; }, close: () => { open = false; }, holds: () => open },
+    // 真的装卸要动这台机器的 launchd / systemd；这里只有它们要花时间这一点
+    service: { install: () => delay(200), uninstall: () => delay(200) },
+    log: () => {},
+  });
+  const config = { self: 'm-workbox', secret: 's'.repeat(32), nodes: [{ id: 'a' }, { id: 'b' }], members: [{ id: 'm-workbox' }] };
+  await relayNode.join(config);
+  const left = relayNode.leave();
+  const ready = relayNode.prepare();
+  relayNode.onConnected();
+  await Promise.all([left, ready]);
+  await relayNode.join(config);
+  assert.deepEqual(said, ['running', 'left', 'ready', 'running']);
+  assert.ok(relayNode.installed);
 });

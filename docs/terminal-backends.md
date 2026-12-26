@@ -90,6 +90,7 @@ agy 的对话也会登记到台账（右键菜单可复制对话 ID，任务随�
 - `zmx list` 同时只跑一个，问的人共用结果。它会删掉还没准备好的 socket，所以不和新建会话同时跑（`terminal/zmx-backend.mts`）。
 - 屏幕内容、发给会话的字和标签直接走会话的 socket，不为每个会话起一个 `zmx`（`terminal/zmx-line.mts`）。
 - 同一个会话的打开、关闭、改名、停止按先后一个个做（`terminal/session-lock.mts`）。
+- `ps`、`zmx list` 超时说明不了会话和 agent 怎么样。`hare agents restore` 和对话迁移等它们的时候接着看，到原来的期限为止；清单里有认不出的会话时，daemon 不对 relay 说 worker 已经不在。
 
 ## 从旧版升级
 

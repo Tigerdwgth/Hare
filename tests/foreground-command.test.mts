@@ -4,7 +4,7 @@
 // 当成了 shell（派活失败：not_agent）。这里用真进程核对：组长是 shell 时要看到它同组的子进程。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import * as proc from '../lib/terminal/proc.mts';
 import { createRequire } from 'node:module';
@@ -62,6 +62,16 @@ test('shell 自己停着（没有同组的子进程）：仍是 shell', async ()
   const child = leader('bash', ['--noprofile', '--norc'], 'pipe');   // 等着读 stdin，相当于停在提示符
   assert.equal(await until(() => commandOf(child.pid as number), (c) => c !== '', 'bash 起来'), 'bash');
   assert.ok(proc.isShellName(await commandOf(child.pid as number)));
+});
+
+test('已经退出、父进程还没收的进程不算在跑', async () => {
+  const child = leader('sh', ['-c', 'true & exec sleep 300']);   // sleep 不收子进程
+  const zombie = (): string => execFileSync('ps', ['-A', '-o', 'ppid=,stat=,pid='], { encoding: 'utf8' })
+    .split('\n').map(line => line.trim().split(/\s+/)).find(([ppid, stat]) => Number(ppid) === child.pid && stat!.startsWith('Z'))?.[2] ?? '';
+  const pid = Number(await until(async () => zombie(), Boolean, '退出了还没被收'));
+  const rows = await proc.processRows();
+  assert.ok(rows.some(row => row.pid === child.pid));
+  assert.ok(!rows.some(row => row.pid === pid));
 });
 
 test('已经不在的进程：没有命令，也没有前台进程组', async () => {

@@ -3,8 +3,8 @@
 // （命令名与当前目录取的都是**前台进程组**的）。
 //
 // 子进程一律异步：机器忙时平时 20 毫秒的 ps 要好几秒，同步等它的话 daemon 这段时间不回心跳、不转按键。
-// 一次调用查一批；查不到的 pid 不出现在结果里，ps / lsof 自己跑不起来或超时则抛错（不能当成「没有这些进程」）。
-//   进程表：  `ps -A -o pid=,ppid=,pgid=,tpgid=,comm=`（macOS / Linux 同一写法）。不要加 tty：macOS 上它要翻遍 /dev，
+// 一次调用查一批；查不到的 pid 不出现在结果里，ps / lsof 自己跑不起来或超时则抛错（不能当成「没有这些进程」；反复查看的地方用 ask 接着问）。
+//   进程表：  `ps -A -o pid=,ppid=,pgid=,tpgid=,stat=,comm=`（macOS / Linux 同一写法）。不要加 tty：macOS 上它要翻遍 /dev，
 //             比其余几列加起来慢好几倍
 //   当前目录：Linux 读 /proc/<pid>/cwd；macOS 用 `lsof -a -p <pids> -d cwd -Fpn`（-b -w：不做会被 NFS 挂载卡住的 stat）
 import fs from 'node:fs';
@@ -26,7 +26,7 @@ export interface ProcessRow {
 /** 退出码非 0 不算失败：ps / lsof 有一个 pid 查不到就返回 1，其余的照样列出来。 */
 async function output(command: string, args: string[], timeout = TIMEOUT_MS): Promise<string> {
   const r = await subprocess.run(command, args, { timeout });
-  if (r.code === null) throw new Error(`${command} failed: ${subprocess.failText(r)}`);
+  if (r.code === null) throw subprocess.noAnswer(`${command} failed: ${subprocess.failText(r)}`);
   return String(r.stdout);
 }
 
@@ -52,11 +52,11 @@ export function isShellName(command: unknown): boolean {
   return SHELL_NAMES.has(String(command || '').replace(/^-/, '').split('/').pop() as string);
 }
 
-/** 全部进程（一次 ps）。 */
+/** 全部进程（一次 ps）。已经退出、只等父进程来收的不算：macOS 给它们的前台进程组是个不存在的号。 */
 export async function processRows({ timeout }: { timeout?: number } = {}): Promise<ProcessRow[]> {
   const rows: ProcessRow[] = [];
-  for (const line of (await output('ps', ['-A', '-o', 'pid=,ppid=,pgid=,tpgid=,comm='], timeout)).split('\n')) {
-    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s+(.*\S)\s*$/.exec(line);
+  for (const line of (await output('ps', ['-A', '-o', 'pid=,ppid=,pgid=,tpgid=,stat=,comm='], timeout)).split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s+[^Z\s]\S*\s+(.*\S)\s*$/.exec(line);
     if (!m) continue;
     const [pid, ppid, pgid, tpgid] = m.slice(1, 5).map(Number) as [number, number, number, number];
     rows.push({ pid, ppid, pgid, tpgid, command: commandName(pid, m[5] as string) });

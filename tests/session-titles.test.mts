@@ -246,3 +246,19 @@ test('a new terminal with the name of a dead one starts without its memory; one 
   hook('reused', 'c-fresh');
   await shows('reused', { agentTitle: 'New work' });
 });
+
+test('a rename to the present name and a menu choice right after it: the later one counts, however long zmx takes', { skip }, async () => {
+  await claude('reused', 'c-fresh', 'New work', 'auto');
+  hook('reused', 'c-fresh', 'UserPromptSubmit');
+  await shows('reused', { agentTitle: 'New work' });
+  await rig.stopDaemon();
+  const bin = path.join(rig.data, 'slow');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'zmx'), `#!/bin/sh\n[ "$1" = list ] && sleep 1\nexec '${iso!.real}' "$@"\n`, { mode: 0o755 });
+  await rig.startDaemon({ PATH: `${bin}:${process.env.PATH}` });
+  await shows('reused', { agentTitle: 'New work' });
+  rig.toRelay({ type: 'rename_session', sessionId: 'reused', newName: 'reused' });
+  rig.toRelay({ type: 'set_title_source', sessionId: 'reused', source: 'agent', requestId: 'r7' });
+  await until(() => rig.bindings().reused?.titles?.named, 'the rename is noted');
+  await shows('reused', { title: 'New work', titleSource: 'auto', agentTitle: 'New work' });
+});

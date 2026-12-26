@@ -7,6 +7,7 @@ import * as zmx from './zmx-backend.mts';
 import { ancestorsOf, foregroundGroup, isShellName, processRows } from './proc.mts';
 import { agentRoot } from './conversation-record.mts';
 import { processArgvs, processEnvironment } from './process-argv.mts';
+import subprocess from '../migration/proc.js';
 
 /** Inspect the visible selection dialog only. A resumed turn can quote the same text. */
 export function workspaceTrustDialog(screen: string): { directory?: string } | undefined {
@@ -70,34 +71,40 @@ async function currentClaudeScreen(pane: string): Promise<string> {
   }
 }
 
+interface RestoredPane { paneId: string; rootPid: number; conversationId: string; existing?: boolean }
+
+/** One look at the pane: whether there is nothing left to wait for. Throws when Claude asks for a trust decision. */
+async function restoreSettled({ paneId, rootPid, conversationId, existing = false }: RestoredPane): Promise<boolean> {
+  const screen = await currentClaudeScreen(paneId);
+  const dialog = workspaceTrustDialog(screen);
+  if (existing && !dialog) return true;
+  const processes = await foregroundProcesses(rootPid);
+  const claude = processes.find(process => process.args);
+  if (claude?.args) {
+    const hasOperand = claude.args.some((arg, i, args) =>
+      ['--resume', '-r'].some(flag => (arg === flag && args[i + 1] === conversationId) || arg === flag + '=' + conversationId));
+    if (dialog && hasOperand) throw trustRequired(dialog.directory);
+    // Registration can precede the first paint. Require the conversation composer as well.
+    if (dialog || /^─+[^\n]*\n❯[ \u00a0][^\n]*\n─+/mu.test(screen)) {
+      const registration = await registeredConversation(claude.row.pid);
+      if (registration === conversationId || (!registration && hasOperand)) {
+        if (dialog) throw trustRequired(dialog.directory);
+        return true;
+      }
+    }
+  } else if (processes.some(({row, argv}) => !isShellName(row.command) && argv.includes(conversationId))) {
+    // Custom resume commands may run a different interactive client.
+    return true;
+  }
+  return existing;
+}
+
 /** A foreground process alone does not establish that Claude passed its startup dialogs. */
-export async function waitForClaudeRestore({ paneId, rootPid, conversationId, existing = false }: {
-  paneId: string; rootPid: number; conversationId: string; existing?: boolean;
-}) {
+export async function waitForClaudeRestore(pane: RestoredPane) {
   const deadline = Date.now() + 30_000;
   for (;;) {
-    const screen = await currentClaudeScreen(paneId);
-    const dialog = workspaceTrustDialog(screen);
-    if (existing && !dialog) return;
-    const processes = await foregroundProcesses(rootPid);
-    const claude = processes.find(process => process.args);
-    if (claude?.args) {
-      const hasOperand = claude.args.some((arg, i, args) =>
-        ['--resume', '-r'].some(flag => (arg === flag && args[i + 1] === conversationId) || arg === flag + '=' + conversationId));
-      if (dialog && hasOperand) throw trustRequired(dialog.directory);
-      // Registration can precede the first paint. Require the conversation composer as well.
-      if (dialog || /^─+[^\n]*\n❯[ \u00a0][^\n]*\n─+/mu.test(screen)) {
-        const registration = await registeredConversation(claude.row.pid);
-        if (registration === conversationId || (!registration && hasOperand)) {
-          if (dialog) throw trustRequired(dialog.directory);
-          return;
-        }
-      }
-    } else if (processes.some(({row, argv}) => !isShellName(row.command) && argv.includes(conversationId))) {
-      // Custom resume commands may run a different interactive client.
-      return;
-    }
-    if (existing) return;
+    // On a busy machine ps may not answer in time. That says nothing about Claude: look again.
+    if ((await subprocess.ask(restoreSettled(pane))).answer) return;
     if (Date.now() >= deadline) throw unverified('未核实 Claude 已进入恢复对话 / Could not verify that Claude entered the restored conversation');
     await delay(150);
   }

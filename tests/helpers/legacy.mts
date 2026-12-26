@@ -2,7 +2,8 @@
 // 新的 .mts 测试要用到的旧 CommonJS 模块（测试助手与 lib 里的被测模块）。它们没有类型，这里把**用到的那部分接口**
 // 写成类型，经 createRequire 加载 —— 调用时才加载：有的模块（real-relay、ws-client）加载前要先设好环境变量。
 import { createRequire } from 'node:module';
-import type { ListedSession, Pane } from '../../lib/terminal/types.mts';
+import type { ListedSession } from '../../lib/terminal/types.mts';
+import type { ZmxEntry } from '../../lib/terminal/zmx-backend.mts';
 import type { EnvPatch } from './isolated-zmx.mts';
 import type { KeptTitleState, TitleBindings } from '../../lib/agent-titles.mts';
 
@@ -132,7 +133,7 @@ export interface CaptureResult {
   truncated: boolean;
   redactions: number;
 }
-export const captureSession = (req: { sessionId: string; lines: number }): Promise<CaptureResult> =>
+export const captureSession = (req: { sessionId: string; lines: number; config?: object; sessionEntries(): Promise<ZmxEntry[]> }): Promise<CaptureResult> =>
   require('../../lib/messaging/capture.js').captureSession(req);
 
 // ── lib/agent-bindings.js ──
@@ -175,17 +176,6 @@ export interface AgentBindingsModule {
   ZMX_GONE_CONFIRM_MS: number;
 }
 export const agentBindings = (): AgentBindingsModule => require('../../lib/agent-bindings.js');
-
-// ── lib/agent-restore.js ──
-export interface AgentRestoreModule {
-  snapshotPanes(): Map<string, Pane[]>;
-  cursorLine(paneId: string): string | null;
-  sendLine(paneId: string, text: string): string | null;
-  shellIsForeground(pane: Pick<Pane, 'pid'>): boolean;
-  /** 窗格此刻为什么不能送恢复命令；能送返回 null。 */
-  paneBlocker(pane: Pane): string | null;
-}
-export const agentRestore = (): AgentRestoreModule => require('../../lib/agent-restore.js');
 
 // ── lib/codex-whip.js ──
 export const matchesWhipError = (text: string): boolean => require('../../lib/codex-whip.js').matchesWhipError(text);

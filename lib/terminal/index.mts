@@ -34,8 +34,8 @@ export async function currentBootId(): Promise<string> {
 export const zmxActive = (): boolean => zx.socketDirOrNull() !== null;
 export const listSessions = async (): Promise<ListedSession[]> => zmxActive() ? zmx.listSessions() : [];
 
-/** 现在的会话清单（一次 `zmx list`）。一轮要看好几个会话时取一次，传给 locate。 */
-export const sessionEntries = async (): Promise<zmx.ZmxEntry[]> => zmxActive() ? zmx.list() : [];
+/** 现在的会话清单（一次 `zmx list`）。一轮要看好几个会话时取一次，传给 locate。requireAll：有会话认不出来就抛错，要据此断定「没有这个会话」时用。 */
+export const sessionEntries = async (opts?: zmx.ListOptions): Promise<zmx.ZmxEntry[]> => zmxActive() ? zmx.list(opts) : [];
 
 export function locate(sessionId: string, entries: readonly zmx.ZmxEntry[]): SessionTarget {
   const dashboard = require('../pty-manager.js').dashboardTmuxName(sessionId);

@@ -9,6 +9,7 @@ import * as zx from './zmx-exec.mts';
 import * as proc from './proc.mts';
 import { changeSession } from './session-lock.mts';
 import { onLine } from './zmx-line.mts';
+import subprocess from '../migration/proc.js';
 import { NAME_LABEL, TOOL_LABEL, encodeNameLabel, decodeNameLabel, isLabelValue } from './session-name.mts';
 import type {
   BackendId, Capture, ListedSession, Outcome, Pane, PaneLocation, PaneProcess, PaneRef, ShellSessionOptions,
@@ -48,11 +49,14 @@ export interface ZmxEntry {
   workerLaunchId?: string;
 }
 
-/** 补上进程信息的会话。 */
-interface ZmxProcEntry extends ZmxEntry {
-  /** 终端前台进程组（= 组长的 pid）；没有控制终端时为 0。 */
+/** 补上前台进程的会话。 */
+interface ZmxRunningEntry extends ZmxEntry {
+  /** 终端前台进程组（= 组长的 pid）；没有控制终端、或会话刚结束时为 0。 */
   foreground: number;
   command: string;
+}
+
+interface ZmxProcEntry extends ZmxRunningEntry {
   cwd: string;
 }
 
@@ -135,7 +139,8 @@ export function parseListLine(line: string): ZmxEntry | null {
   };
 }
 
-interface ListOptions {
+export interface ListOptions {
+  /** 有会话探测不到（它的守护进程一时没应答）就抛错，而不是略过它。 */
   requireAll?: boolean;
   previousEntry?: (real: string, detail: string) => ZmxEntry | undefined;
 }
@@ -173,7 +178,7 @@ async function runList(): Promise<string> {
     const r = await listing.result;
     listing = null;
     if (abort.signal.aborted) continue;
-    if (!r.ok) throw new Error(`Cannot list zmx sessions: ${r.error}`);
+    if (!r.ok) throw subprocess.noAnswer(`Cannot list zmx sessions: ${r.error}`);
     return r.stdout;
   }
 }
@@ -237,7 +242,7 @@ export const findBySessionId = (sessionId: string, entries: readonly ZmxEntry[])
   entries.find(e => protocol.tmuxNameToSessionId(e.name) === sessionId);
 
 /** 每个会话前台在跑什么：前台进程组与命令名（对齐 tmux 的 pane_current_command）。 */
-async function withForeground(entries: readonly ZmxEntry[]): Promise<Omit<ZmxProcEntry, 'cwd'>[]> {
+async function withForeground(entries: readonly ZmxEntry[]): Promise<ZmxRunningEntry[]> {
   if (!entries.length) return [];
   const rows = await proc.processRows();
   return entries.map((e) => {
@@ -337,27 +342,32 @@ function aliveOf(stdout: string): Set<string> {
   return alive;
 }
 
-function toPane(e: ZmxProcEntry): ZmxPane {
+function toPane(e: ZmxRunningEntry): Pane {
   return {
-    session: e.name, id: paneIdOf(e.real), index: PANE_INDEX, command: e.command, cwd: e.cwd,
+    session: e.name, id: paneIdOf(e.real), index: PANE_INDEX, command: e.command,
     inMode: false, dead: false, pid: e.pid, foreground: e.foreground, active: true,
   };
 }
 
-/** 全部窗格：会话名 → [窗格]（每个会话恰好一个）。形状同 agent-restore 的 snapshotPanes。 */
-export async function snapshotPanes(entries?: readonly ZmxEntry[]): Promise<Map<string, ZmxPane[]>> {
-  return new Map((await withProcInfo(entries ?? await list())).map((e) => [e.name, [toPane(e)]]));
+/** 全部窗格：会话名 → [窗格]（每个会话恰好一个）。 */
+export async function snapshotPanes(): Promise<Map<string, Pane[]>> {
+  return new Map((await withForeground(await list())).map((e) => [e.name, [toPane(e)]]));
+}
+
+/** 一个会话的窗格，带当前目录。 */
+export async function panesWithCwd(entry: ZmxEntry): Promise<ZmxPane[]> {
+  return (await withProcInfo([entry])).map((e) => ({ ...toPane(e), cwd: e.cwd }));
 }
 
 /**
  * 窗格信息（台账要的位置 + 迁移要的进程信息合在一起）；会话不在了返回 null。
  * serverPid 恒为 0（没有共用的 server，台账的「同一个 server 里被 kill」判据不适用）。
  */
-export async function paneInfo(paneId: string): Promise<(ZmxPane & PaneLocation & PaneProcess) | null> {
+export async function paneInfo(paneId: string): Promise<(Pane & PaneLocation & PaneProcess) | null> {
   const entry = findByReal(realOfPane(paneId), await list());
   if (!entry) return null;
-  const [info] = await withProcInfo([entry]);
-  return { ...toPane(info as ZmxProcEntry), paneIndex: PANE_INDEX, serverPid: 0 };
+  const [info] = await withForeground([entry]);
+  return { ...toPane(info as ZmxRunningEntry), paneIndex: PANE_INDEX, serverPid: 0 };
 }
 
 export const paneProcess = (paneId: string): Promise<PaneProcess | null> => paneInfo(paneId);

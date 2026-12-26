@@ -238,6 +238,38 @@ test('同一轮里前一个会话的粘贴期间，后一个会话没了：粘�
   await h.heard('msg_undeliverable', 'm_r2');
   assert.deepEqual(h.of('msg_undeliverable').map((m) => [m.messageId, m.reason]), [['m_r2', 'session_gone']]);
   assert.deepEqual(h.of('msg_delivering', 'm_r2'), []);
+  assert.deepEqual(h.of('msg_deferred', 'm_r2').map((m) => m.reason), ['human_typing'], '没了就直接说没了，不先报一次写不进去');
+  h.d.stop();
+});
+
+test('三个会话在同一轮里都空闲：每个都投到，没有谁被当成不在了', { skip }, async () => {
+  const names = ['r3', 'r4', 'r5'];
+  const h = harness();
+  for (const id of names) {
+    zx.start('cc-' + id, [process.execPath, FIXTURE], { env: { LINE_AGENT_LOG: path.join(dir, id + '.log') } });
+    await until(() => zx.screen('cc-' + id).includes('就绪'), id + ' 就绪');
+    h.state.hooks.set(id, { phase: 'idle', pane: `zmx:cc-${id}` });
+    h.state.human.set(id, h.now());
+    h.d.enqueue(msg('m_' + id, id, 'x'));
+  }
+  for (const id of names) await h.heard('msg_deferred', 'm_' + id);
+  h.advance(10_001);
+  await until(() => h.of('msg_delivered').length + h.of('msg_undeliverable').length === 3, '三条都有结果');
+  assert.deepEqual(h.of('msg_undeliverable'), []);
+  h.d.stop();
+});
+
+test('会话清单变了：在忙的会话已经不在，马上报 session_gone，不等半分钟后的下一次检查', { skip }, async () => {
+  zx.start('cc-leaves', ['sleep', '600']);
+  const h = harness();
+  h.state.hooks.set('leaves', { phase: 'running', pane: 'zmx:cc-leaves' });
+  h.d.enqueue(msg('m_leaves', 'leaves', 'x'));
+  await h.heard('msg_deferred', 'm_leaves');
+  zx.zmx(['kill', 'cc-leaves']);
+  await until(() => !zx.names().includes('cc-leaves'), '会话结束');
+  h.d.onSessionsChanged();
+  await h.heard('msg_undeliverable', 'm_leaves');
+  assert.equal(h.of('msg_undeliverable', 'm_leaves')[0].reason, 'session_gone');
   h.d.stop();
 });
 
@@ -266,7 +298,8 @@ test('查会话的时候情况变了：agent 忙起来、有人打字、消息�
     h.d.enqueue(msg(id, 't3', '不该投'));
     await sleep(300);
     change(h);
-    await sleep(2500);
+    if (reason) await h.heard('msg_deferred', id);
+    else await sleep(2500);
     h.d.stop();
     assert.deepEqual(h.sent.map((m) => [m.type, m.reason]), reason ? [['msg_deferred', reason]] : [], id);
   }
