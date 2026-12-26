@@ -97,8 +97,7 @@ before(async () => {
   rig = await createDaemonRig({ machine: MACHINE, prefix: 'hare-slow-', zmx: iso, owned: [...SESSIONS, 'late'] });
   for (const name of SESSIONS) iso.start(name, ['/bin/cat'], { cwd: rig.home, env: rig.env() });
   rig.writeConfig();
-  // startDaemon 等第一份清单只等 20 秒，这里可以更久
-  await rig.startDaemon({ PATH: `${slowCommands()}:${process.env.PATH}` }).catch(() => {});
+  await rig.startDaemon({ PATH: `${slowCommands()}:${process.env.PATH}` });
   await until(() => rig.sessionOf('notes'), '第一份清单', 120_000, rig.logSince);
   rig.toRelay({ type: 'open_terminal', sessionId: 'notes', cols: 100, rows: 30 });
   await echo('notes', 'opened');
@@ -209,7 +208,7 @@ test('daemon 刚重启、还在恢复会话的时候打开新终端：恢复什�
   } }));
   slowFor('zmx', 2);
   const mark = rig.logMark();
-  const starting = rig.startDaemon({ PATH: `${path.join(rig.data, 'bin')}:${process.env.PATH}` }).catch(() => {});   // 只等 20 秒
+  const starting = rig.startDaemon({ PATH: `${path.join(rig.data, 'bin')}:${process.env.PATH}` });
   await until(() => rig.relay.relay.machines.has(MACHINE), 'daemon 注册', 60_000, rig.logSince);
   const names = Array.from({ length: 8 }, (_, i) => `fresh-${i}`);
   for (const sessionId of names) {
