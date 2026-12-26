@@ -146,6 +146,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   // 关掉的正好是当前那个时，回到上次看的那个还在跑的（都不在就第一个），别让界面空在那儿。
   const launchFolders = useRef(new Map());
   const [drafts] = useState(createDraftStore);   // 输入框里没发出去的字，跟着会话改名走
+  const [groupDraft] = useState(() => ({ current: { to: '@pinned', text: '' } }));   // 消息页里写了一半的群发
+  const [written] = useState(() => new Map());   // 问题 id → 写了一半的回答：换个会话看看再回来还在
   const [lastViewed] = useState(createLastViewed);
   const openTerminalsRef = useRef(openTerminals);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
@@ -234,7 +236,16 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   ), [openTerminals, active]);
   const visibleKey = activeTerminal ? sessionKey(activeTerminal.machineId, activeTerminal.sessionId) : null;
   useEffect(() => { if (visibleKey) lastViewed.see(visibleKey); }, [visibleKey, lastViewed]);
-  const questionDock = useQuestionDock(messaging.questions, activeTerminal);
+  const { area: questionArea, ...questionDock } = useQuestionDock(messaging.questions, activeTerminal);
+  /** 点数字是要看问题：盖着它的抽屉、用量页或消息页先收起来 */
+  function openQuestions() {
+    if (!usageOpen && !messagesOpen && !(drawerOpen && openTerminals.length)) { questionDock.toggle(); return; }
+    setDrawerOpen(false);
+    setUsageOpen(false);
+    setMessagesOpen(false);
+    questionDock.open();
+  }
+
   function selectTerminal(machineId, sessionId, command, cwd, folderId) {
     const launchCommand = getLaunchCommand(command);
     if (folderId) launchFolders.current.set(sessionKey(machineId, sessionId), folderId);
@@ -390,7 +401,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     }}>
       <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} connected={wsReady}
         profile={profile || { username }} isDark={isDark} questions={messaging.questions.length}
-        collapsed={!questionDock.shown.length} unseen={questionDock.unseen} onQuestions={questionDock.toggle}
+        collapsed={!questionDock.shown.length} unseen={questionDock.unseen} onQuestions={openQuestions}
         menuOpen={menuOpen} onMenu={setMenuOpen}
         onDrawer={() => { setUsageOpen(false); setDrawerOpen(v => !v); }}
         onProfile={() => setProfileOpen(true)} onTheme={onToggleTheme}
@@ -405,11 +416,11 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
       <NoticeStack notices={notices} onDismiss={dismiss} mobile />
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
-        {questionDock.shown.length > 0 && <section data-question-dock aria-label={t('messages.pendingQuestions', { count: questionDock.shown.length })} style={{
+        {questionDock.shown.length > 0 && <section ref={questionArea} onScroll={questionDock.look} data-question-dock aria-label={t('messages.pendingQuestions', { count: questionDock.shown.length })} style={{
           flex: '0 999 auto', minHeight: 0, overflowY: 'auto',
           display: 'grid', gap: 8, borderBottom: `1px solid ${T.border}`, background: T.bgPanel,
         }}>
-          <QuestionCards questions={questionDock.shown} answering={messaging.answering} onAnswer={messaging.answerQuestion}
+          <QuestionCards questions={questionDock.shown} written={written} answering={messaging.answering} onAnswer={messaging.answerQuestion}
             sessionLabel={messaging.questionLabel} onOpenSession={ref => { if (openSessionFromMessage(ref)) questionDock.fold(); }}
           />
         </section>}
@@ -461,7 +472,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
         {messagesOpen && messaging.available && (
           <LazyPage onBack={() => setMessagesOpen(false)} style={{ ...belowHeader, zIndex: 45 }}>
             <MobileMessagesPage
-              groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions, notify }}
+              groupSend={{ draft: groupDraft, token, folders: projectFolders.folders, sessions: activeSessions, notify }}
               threads={messaging.threads}
               hasMore={messaging.hasMore}
               sessionLabel={messaging.sessionLabel}

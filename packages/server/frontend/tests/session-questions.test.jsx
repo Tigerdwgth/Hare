@@ -218,6 +218,17 @@ describe('手机版', () => {
   const emit = message => act(async () => { ws().emit(message); });
   const report = list => emit({ type: 'active_sessions', machineId: 'mA', sessions: list });
   const row = name => Array.from(host.querySelectorAll('.mobile-session-row')).find(el => el.textContent.includes(name));
+  // jsdom 不排版：问题一个挨一个排下来，都在眼前。被别的页面盖住、在边缘下面的情形在 tests/phone-stays-put-browser.test.mts 里用真 Chrome 看
+  const questionTexts = () => [...host.querySelectorAll('[data-question-dock] [data-question]')];
+  const layout = Element.prototype.getBoundingClientRect;
+  beforeEach(() => {
+    Element.prototype.getBoundingClientRect = function () { return questionTexts().includes(this) ? new DOMRect(0, questionTexts().indexOf(this) * 100, 390, 100) : layout.call(this); };
+    document.elementFromPoint = (_x, y) => questionTexts()[Math.floor(y / 100)] ?? null;
+  });
+  afterEach(() => {
+    Element.prototype.getBoundingClientRect = layout;
+    delete document.elementFromPoint;
+  });
   async function bootPhone(questions = []) {
     await act(async () => {
       root.render(
@@ -269,6 +280,26 @@ describe('手机版', () => {
     await emit({ type: 'session_question', question: question() });
     await click(badge());
     expect(texts()).toEqual(['先跑哪个', '接口要不要']);
+  });
+
+  test('回答写了一半：收起再打开、换个会话看看再回来，字都还在；发送失败也留着', async () => {
+    await bootPhone([question()]);
+    const field = () => cards()[0].querySelector('input');
+    await typeInto(field(), '先跑基线');
+    await click(badge());
+    await click(badge());
+    expect(field().value).toBe('先跑基线');
+    await click(badge());
+    await click(row('api'));
+    await click(host.querySelector('header button[aria-label="会话列表"]'));
+    await click(row('train'));
+    await click(badge());
+    expect(field().value).toBe('先跑基线');
+    await click(buttonIn(cards()[0], '发送'));
+    await emit({ type: 'session_question_result', questionId: 'q_1', error: 'boom' });
+    await click(badge());
+    await click(badge());
+    expect(field().value).toBe('先跑基线');
   });
 
   test('列表页上新来的照旧摊开，收起过的留着', async () => {

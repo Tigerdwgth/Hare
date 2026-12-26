@@ -2,7 +2,8 @@
 // Real relay, real build, real Chrome; only the keyboard is played, by making the window as low as it would.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { after, before, beforeEach, describe, test, type TestContext } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, test, type TestContext } from 'node:test';
+import { createFolder, deleteFolder } from '../packages/server/session-folders.mts';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
@@ -66,6 +67,29 @@ describe('the phone page keeps its place', { skip: !existsSync(chrome) && 'Chrom
     const answer = await machine.call(from, 'agent_ask', { question, options: ['On the home page', 'In the docs', 'In both places'] });
     assert.ok(answer.result, JSON.stringify(answer));
   };
+
+  /** Leaves no question behind for the next test */
+  async function answerAll() {
+    const user = await h.browser('alice');
+    user.send(JSON.stringify({ type: 'list_session_questions' }));
+    const { questions } = await taskRelay.waitFor(() => user.msgs.find(m => m.type === 'session_questions'), 'the open questions');
+    for (const { id, from } of questions) {
+      user.send(JSON.stringify({ type: 'answer_session_question', questionId: id, machineId: from.machineId, sessionId: from.sessionId, text: 'Later' }));
+      await taskRelay.waitFor(() => user.msgs.find(m => m.type === 'session_question' && m.removed && m.question.id === id), `the answer to ${id}`);
+    }
+    user.close();
+  }
+  afterEach(answerAll);
+  type OpenPage = Awaited<ReturnType<typeof open>>;
+  const NUMBER = '.mobile-question-count', DOCK = '[data-question-dock]';
+  const number = (p: OpenPage) => p.page.evaluate(`document.querySelector('${NUMBER}')?.ariaLabel`);
+  /** The names in capitals of the questions somebody could read now: neither behind another page nor below the edge of their area */
+  const readable = (p: OpenPage) => p.page.evaluate(`[...document.querySelectorAll('${DOCK} [role=group]')].filter(card => {
+    const { x, y, width } = card.getBoundingClientRect();
+    return card.contains(document.elementFromPoint(x + width / 2, y + 48));
+  }).map(card => card.innerText.match(/[A-Z]{3,}/)[0])`) as Promise<string[]>;
+  const shows = (p: OpenPage, names: string[], label: string) => p.eventually(async () => assert.deepEqual([await readable(p), await number(p)], [names, label]));
+  const LONG = ' It needs one more entry in the navigation.'.repeat(8);
 
   // Safari keeps no place of its own when something is put above it
   for (const anchor of ['auto', 'none']) test(`New: the form comes into sight, and closing it leads back (overflow-anchor: ${anchor})`, async t => {
@@ -188,6 +212,121 @@ describe('the phone page keeps its place', { skip: !existsSync(chrome) && 'Chrom
     await p.page.s('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: choice.x, y: choice.y }] });
     await p.page.s('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await p.eventually(async () => assert.equal(await count(), before - 1));
+    await p.page.close();
+  });
+
+  test('a half-written answer is still there after a look at another session', async t => {
+    const p = await open(t), field = `document.querySelector('${DOCK} input')`;
+    const write = async (text: string) => {
+      await p.page.waitForEl(`${DOCK} input`);
+      await p.page.evaluate(`${field}.focus()`);
+      await p.page.s('Input.insertText', { text });
+    };
+    const inField = (text: string) => p.eventually(async () => assert.equal(await p.page.evaluate(`${field}?.value`), text));
+    await ask('job7', 'FIRST: which version?');
+    await write('The second one,');
+    await p.row('job39');
+    await p.page.waitForEl('.mobile-terminal-screen');
+    await p.eventually(async () => assert.equal(await p.page.evaluate(`!!${field}`), false));
+    await p.page.clickEl(NUMBER);
+    await inField('The second one,');
+    await write(' without');
+    await p.drawer();
+    await p.row('job38');
+    await p.drawer();
+    await p.row('job7');
+    await inField('The second one, without');
+    await p.page.close();
+  });
+
+  test('a question of the session on screen that arrives behind the drawer or the usage page stays new until it can be read', async t => {
+    const p = await open(t);
+    await p.row('job39');
+    await p.page.waitForEl('.mobile-terminal-screen');
+    await p.drawer();
+    await ask('job39', 'BEHIND the drawer?');
+    await shows(p, [], '1 new question waiting for you');
+    await p.row('job38');
+    await shows(p, [], '1 new question waiting for you');
+
+    // The number leads to the question, whatever covers its place
+    await p.drawer();
+    await p.page.clickEl(NUMBER);
+    await shows(p, ['BEHIND'], '1 question waiting for you');
+    await p.page.clickEl(NUMBER);
+    await ask('job7', 'USAGE page open?');
+    for (const page of ['Usage', 'Sessions']) {
+      if (page === 'Usage') {
+        await p.page.clickEl('.mobile-header button[aria-label="More"]');
+        await p.page.waitForEl('.hare-sheet-up button');
+        await p.page.clickEl('.hare-sheet-up button', 'Usage');
+        await p.page.waitForEl('.usage-panel');
+        await shows(p, [], '2 questions waiting for you, some of them new');
+      } else await p.drawer();
+      await p.page.clickEl(NUMBER);
+      await shows(p, ['USAGE'], '2 questions waiting for you');
+    }
+
+    // The messages page as well, and what was being written there is not lost
+    const messages = async () => {
+      await p.drawer();
+      await p.page.evaluate(`[...document.querySelectorAll('.mobile-session-list button')].find(b => b.ariaLabel?.startsWith('Messages')).click()`);
+      await p.page.waitForEl('[aria-label="Session messages"] textarea');
+    };
+    const written = `(e => [e.value, document.querySelector('[aria-label="Session messages"] select').value])(document.querySelector('[aria-label="Session messages"] textarea'))`;
+    await messages();
+    await p.page.evaluate(`(() => {
+      const to = document.querySelector('[aria-label="Session messages"] select');
+      to.value = 'workbox/job9';
+      to.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('[aria-label="Session messages"] textarea').focus();
+    })()`);
+    await p.page.s('Input.insertText', { text: 'Please wait for' });
+    await p.page.clickEl(NUMBER);
+    await shows(p, ['USAGE'], '2 questions waiting for you');
+    await messages();
+    assert.deepEqual(await p.page.evaluate(written), ['Please wait for', 'workbox/job9']);
+    await p.page.close();
+  });
+
+  test('a question that arrives below the edge of the area is new until it is scrolled into sight, and the number brings it up', async t => {
+    const p = await open(t);
+    await p.page.waitForEl('.mobile-session-row');
+    await ask('job1', `LONG:${LONG}`);
+    await shows(p, ['LONG'], '1 question waiting for you');
+    await ask('job2', `SECOND:${LONG}`);
+    await shows(p, ['LONG'], '2 questions waiting for you, some of them new');
+    await p.page.evaluate(`document.querySelectorAll('${DOCK} [role=group]')[1].scrollIntoView()`);
+    await shows(p, ['SECOND'], '2 questions waiting for you');
+    await ask('job3', `THIRD:${LONG}`);
+    await shows(p, ['SECOND'], '3 questions waiting for you, some of them new');
+    await p.page.clickEl(NUMBER);
+    await shows(p, ['THIRD'], '3 questions waiting for you');
+
+    // Over a terminal, with others opened by the number
+    await p.row('job39');
+    await p.page.waitForEl('.mobile-terminal-screen');
+    await shows(p, ['THIRD'], '3 questions waiting for you');
+    await ask('job39', `OWN:${LONG}`);
+    await shows(p, ['THIRD'], '4 questions waiting for you, some of them new');
+    await p.page.clickEl(NUMBER);
+    await shows(p, ['OWN'], '4 questions waiting for you');
+    await p.page.clickEl(NUMBER);
+    await shows(p, [], '4 questions waiting for you');
+    await p.page.close();
+  });
+
+  test('a question that opened behind a project page is new until that page is closed', async t => {
+    const website = createFolder('alice', 'Website')!.id;
+    t.after(() => { deleteFolder('alice', website); });
+    const p = await open(t);
+    await p.page.waitForEl('button[aria-label="Folder Website"]');
+    await p.page.clickEl('button[aria-label="Folder Website"]');
+    await p.page.waitForEl('.project-page');
+    await ask('job7', 'PROJECT page open?');
+    await shows(p, [], '1 new question waiting for you');
+    await p.page.evaluate(`document.querySelector('.pp-head button').click()`);
+    await shows(p, ['PROJECT'], '1 question waiting for you');
     await p.page.close();
   });
 
