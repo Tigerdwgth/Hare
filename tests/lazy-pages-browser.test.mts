@@ -260,6 +260,8 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     f.instead.set(sheet, () => {});   // no answer
     const p = await open(t, { mobile: true });
     await p.page.waitForEl('.mobile-session-row');
+    // a row that has not been drawn yet has an assumed height, one pixel off with some fonts
+    await p.wait(async () => assert.equal(await p.page.evaluate(`[...document.querySelectorAll('.mobile-session-row > *')].every(part => part.checkVisibility({ contentVisibilityAuto: true }))`), true));
     const layout = () => p.page.evaluate(`JSON.stringify([...document.querySelectorAll('.mobile-session-row, .mobile-header-more')].map(el => { const { x, y, width, height } = el.getBoundingClientRect(); return [x, y, width, height]; }))`);
     const before = await layout();
     for (const [answer, text] of [['late', 'Loading…'], ['missing', NOT_CONNECTED]] as const) {
