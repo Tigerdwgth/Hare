@@ -35,6 +35,7 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     await page.goto(f.origin + '/favicon-32.png', 0);
     await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: f.relay.jwts.alice, 'hare:locale': 'en', ...storage })}); true`);
     await page.goto(f.origin + (mobile ? '/m' : empty ? '/' : '/?open=workbox%3A%3Anotes'), 0);
+    if (empty) await page.waitForEl('.sess-name');
     if (!mobile && !empty) {
       await page.waitForEl(BOX);
       await page.evaluate(`document.querySelector('${BOX}').focus()`);
