@@ -1,7 +1,6 @@
 // 「把路径给 agent」：把文档路径放进会话的终端输入，不回车 —— 人接着写要 agent 拿这篇文档做什么。
 // 与粘贴 / 拖入文件后的做法一致（TerminalPanel 的上传回执）：路径按 shell 规则加引号，后面留一个空格。
-import { encodeInput } from '../terminal-io';
-import { quotePath } from '../terminal-upload';
+import { encodeInput, quotePath } from '../terminal-input';
 
 /**
  * @param {(payload: object) => boolean} send  发给 relay；返回是否发出去了

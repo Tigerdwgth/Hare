@@ -80,7 +80,6 @@ export default {
   noticeCloseTitle: '关掉',
 
   // ── 懒加载面板 ──
-  staleBuild: '这个页面的文件已在线上更新，当前标签页还是旧版本',
+  loadFailed: '没连上，稍后再试',
   reloadPage: '页面已更新，点此刷新',
-  chunkLoadFailed: '懒加载分块加载失败：{reason}',
 } as const satisfies Domain;

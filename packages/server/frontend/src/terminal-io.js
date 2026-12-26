@@ -14,27 +14,10 @@ export const MIN_ROWS = 5;
 // 每次 fit 都会重排 xterm，每次发出去的 resize 都让程序重新绘制终端再推回一大段输出，不能逐帧来。
 export const RESIZE_SETTLE_MS = 90;
 
-// 页面上别处（文档面板的「把路径给 agent」）往会话里放了字之后，请对应的终端面板拿回键盘焦点。
-// detail: { machineId, sessionId }
-export const FOCUS_TERMINAL_EVENT = 'va:focus-terminal';
+export { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-input';
 
-const ENCODE_CHUNK_BYTES = 0x8000;
 // 页面或终端页签隐藏时写入合批的间隔。浏览器后台的定时器还可能被节流到约 1 秒。
 const HIDDEN_FLUSH_MS = 100;
-
-/**
- * 要发给 PTY 的文本 → relay 协议里的 base64。
- * 终端是字节管道，中文必须先按 UTF-8 编码再 base64，直接 btoa 会抛 InvalidCharacterError。
- */
-export function encodeInput(text) {
-  const bytes = new TextEncoder().encode(text);
-  // 分块：一次把十几万个字节展开成参数会爆栈，长文字就发不出去了
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += ENCODE_CHUNK_BYTES) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + ENCODE_CHUNK_BYTES));
-  }
-  return btoa(binary);
-}
 
 /**
  * 输入框里的一段文字 → 发给 PTY 的文本。单行原样发。

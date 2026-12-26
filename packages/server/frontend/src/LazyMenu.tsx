@@ -7,5 +7,5 @@ const Menu = lazyPanel(loadContextMenu);
 prefetchChunk(loadContextMenu);
 
 export default function LazyMenu(props: ComponentProps<typeof import('./ContextMenu')['default']>) {
-  return <LazyPanel overlayZIndex={3000}><Suspense fallback={null}><Menu {...props} /></Suspense></LazyPanel>;
+  return <LazyPanel overlayZIndex={3000} onClose={props.onClose}><Suspense fallback={null}><Menu {...props} /></Suspense></LazyPanel>;
 }

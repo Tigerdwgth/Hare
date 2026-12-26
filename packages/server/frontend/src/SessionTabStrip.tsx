@@ -5,13 +5,12 @@ import ContextMenu from './LazyMenu';
 import SessionHarnessBadge from './SessionHarnessBadge';
 import { EditableText } from './SessionTabs';
 import { SessionLight } from './SessionListParts';
-import { LazyPanel } from './LazyPanel';
+import { LazyDialog } from './LazyPanel';
 import { composerSession } from './composer-session';
 import { DRAGGABLE_TOUCH_ACTION, MOUSE_DRAG_ACTIVATION, TOUCH_DRAG_ACTIVATION } from './dnd-activation';
 import { flattenFolderPaths, needsYouSessions } from './folder-tree';
 import { Icon, type IconName } from './icons';
 import { useT } from './i18n/react';
-import { DIALOG_LAYER } from './layers';
 import { lazyPanel } from './lazy-chunk';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import type { AgentPhase } from './pixel-office/types';
@@ -290,8 +289,8 @@ export default function SessionTabStrip(props: Props) {
       {waitingTabs > 0 && <span className="session-tabs-dot" style={{ background: T.danger }} />}
     </button>
     {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.all ? allTabs() : tabMenu(menu.key)} onClose={() => setMenu(null)} />}
-    {sharing && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionSharing token={token} session={sharing} onClose={() => setSharing(null)} /></LazyPanel>, document.body)}
-    {transferring && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionTransfer token={token} session={transferring} onClose={() => setTransferring(null)} /></LazyPanel>, document.body)}
+    {sharing && createPortal(<LazyDialog dialog={SessionSharing} token={token} session={sharing} onClose={() => setSharing(null)} />, document.body)}
+    {transferring && createPortal(<LazyDialog dialog={SessionTransfer} token={token} session={transferring} onClose={() => setTransferring(null)} />, document.body)}
   </div>;
 }
 

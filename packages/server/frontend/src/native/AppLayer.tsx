@@ -7,7 +7,7 @@ import type { DraftStore } from '../composer-drafts';
 import { DIALOG_LAYER } from '../layers';
 import { nativeApp } from './app';
 import type { SessionRef } from './host';
-import { useOfferedShare } from './share';
+import { finishShare, useOfferedShare } from './share';
 
 const MobileShareSheet = lazyPanel(() => import('../mobile/MobileShareSheet'));
 
@@ -30,5 +30,5 @@ export function AppLayer({ terminal, sessions, drafts, onOpen }: {
 }) {
   useVisibleSession(terminal);
   const share = useOfferedShare();
-  return share && <LazyPanel overlayZIndex={DIALOG_LAYER}><MobileShareSheet key={share.id} share={share} sessions={sessions} drafts={drafts} onOpen={onOpen} /></LazyPanel>;
+  return share && <LazyPanel overlayZIndex={DIALOG_LAYER} onClose={() => finishShare(share.id)}><MobileShareSheet key={share.id} share={share} sessions={sessions} drafts={drafts} onOpen={onOpen} /></LazyPanel>;
 }

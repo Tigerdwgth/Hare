@@ -99,18 +99,7 @@ export function fileToBase64(file) {
   });
 }
 
-/**
- * 敲进终端前给路径加引号。
- * 落盘路径由开发机生成（时间戳 + 清洗过的文件名），正常不会有空格，但用户原名里可能有；
- * 不加引号的话 claude 只会看到路径的前半截。单引号包裹 + 内部单引号做 '\'' 转义，
- * 这是 POSIX shell 唯一不需要考虑其它元字符的写法。
- */
-export function quotePath(p) {
-  const s = String(p ?? '');
-  if (!s) return '';
-  if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(s)) return s;
-  return `'${s.replace(/'/g, `'\\''`)}'`;
-}
+export { quotePath } from './terminal-input';
 
 /**
  * 接上「粘贴 / 拖入文件」两条入口。

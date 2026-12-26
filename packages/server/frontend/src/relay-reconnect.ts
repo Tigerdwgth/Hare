@@ -21,6 +21,7 @@
 
 import { flushSync } from 'react-dom';
 import { createChecks, LARGE_SEND_BYTES, replyArrived, replyTimeout, type CheckOutcome, type Settle } from './awaited-replies';
+import { sessionListArrived } from './lazy-chunk';
 import { loadHideOthers } from './machine-prefs';
 import { nativeApp } from './native/app';
 import { parseWsMessage } from './ws-message';
@@ -73,6 +74,13 @@ interface RelayCheck {
 }
 const relayChecks = new WeakMap<WebSocket, RelayCheck>();
 export const relayCheck = (socket: WebSocket) => relayChecks.get(socket);
+
+const openListeners = new Set<() => void>();
+/** 每次和 relay 连上就叫一声；返回退订函数 */
+export function onRelayOpen(listener: () => void): () => void {
+  openListeners.add(listener);
+  return () => { openListeners.delete(listener); };
+}
 
 function createSocket(ticket: string): WebSocket {
   const basePath = location.pathname.replace(/\/m(\/.*)?$/, '').replace(/\/+$/, '');
@@ -137,6 +145,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
       lastMessageAt = Date.now();
       console.log('[relay] WebSocket connected');
       o.onOpen(mine);
+      for (const listener of [...openListeners]) listener();
     };
     mine.onmessage = (event) => {
       if (socket !== mine) return;
@@ -154,6 +163,8 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
       // 而改标签的更新已经排在前面了，那个标签会一直停在「会话已结束」。
       if (msg?.type === 'session_renamed') flushSync(() => o.onMessage(msg, mine));
       else if (msg && msg.type !== 'pty_data') o.onMessage(msg, mine);
+      // 一台开发机都没有的账号等不到会话列表
+      if (msg?.type === 'active_sessions' || (msg?.type === 'machine_list' && !msg.machines.length)) sessionListArrived();
     };
     mine.onclose = (event) => {
       if (socket === mine) end(`${event.code} ${event.reason}`, event.code === UNAUTHORIZED);

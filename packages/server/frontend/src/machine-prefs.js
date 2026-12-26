@@ -14,6 +14,8 @@ export const OPEN_TERMINALS_KEY = 'openTerminals';
 export const MOBILE_OPEN_KEY = 'mobileOpenTerminals';
 export const MOBILE_ACTIVE_KEY = 'mobileActiveSession';
 export const MOBILE_ACTIVE_MACHINE_KEY = 'mobileActiveMachine';
+/** 这台设备连不上的直连地址，读写在 direct-terminal.ts */
+export const DIRECT_FAILED_KEY = 'directFailed';
 
 // 桌面版眼前的会话，存 sessionStorage：刷新后还在原来的会话，新开的窗口仍从空页开始
 const ACTIVE_SESSION_KEY = 'activeSession';
@@ -75,7 +77,7 @@ export function saveActiveSession(session) {
 }
 
 /**
- * 退出登录时清掉「属于这个人」的那部分本地状态：开着的终端标签、眼前的会话、每台机器上次浏览的目录。
+ * 退出登录时清掉「属于这个人」的那部分本地状态：开着的终端标签、眼前的会话、每台机器上次浏览的目录、连不上的直连地址。
  *
  * 为什么必须清：同一个浏览器下一个登录的人会原样继承它们 —— 标签一挂载就按上一个人的
  * sessionId / cwd / 启动命令发 open_terminal（会话已经没了的话开发机会照着**新建**一个，
@@ -85,7 +87,7 @@ export function saveActiveSession(session) {
 export function clearSignedInState() {
   const s = store();
   if (!s) return;
-  for (const k of [OPEN_TERMINALS_KEY, MOBILE_OPEN_KEY, MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY]) s.removeItem(k);
+  for (const k of [OPEN_TERMINALS_KEY, MOBILE_OPEN_KEY, MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY, DIRECT_FAILED_KEY]) s.removeItem(k);
   saveActiveSession(null);
   const dirKeys = [];
   for (let i = 0; i < s.length; i++) {
