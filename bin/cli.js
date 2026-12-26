@@ -353,13 +353,13 @@ if (args[0] === 'msg') {
 } else if (args[0] === 'service') {
   const svc = require('../lib/service');
   const sub = args[1] || 'status';
-  try {
+  (async () => {
     if (sub === 'install') {
-      const { platform, file, hints } = svc.installService();
+      const { platform, file, hints } = await svc.installService();
       console.log(`✅ 已安装并启动（${platform}）: ${file}`);
       for (const h of hints) console.log(`  ${h}`);
     } else if (sub === 'uninstall') {
-      const { platform, file, existed } = svc.uninstallService();
+      const { platform, file, existed } = await svc.uninstallService();
       console.log(existed ? `✅ 已卸载（${platform}）: ${file}` : `未安装（${platform}）`);
     } else {
       const st = svc.serviceStatus();
@@ -367,10 +367,7 @@ if (args[0] === 'msg') {
       console.log(`托管文件: ${st.file || '-'} ${st.installed ? '(已安装)' : '(未安装)'}`);
       if (st.detail) console.log(st.detail);
     }
-  } catch (e) {
-    console.error(`❌ ${e.message}`);
-    process.exit(1);
-  }
+  })().catch((e) => { console.error(`❌ ${e.message}`); process.exit(1); });
 } else if (args.includes('--daemon')) {
   const { loadConfig } = require('../lib/config');
   const cfg = loadConfig();

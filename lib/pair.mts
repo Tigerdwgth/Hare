@@ -148,7 +148,7 @@ export async function runPair(args: string[]): Promise<number> {
     }
     return 0;
   }
-  if (action === 'unshare') { removeShare(); return 0; }
+  if (action === 'unshare') { await removeShare(); return 0; }
   if (action === '_share') {
     ensureBinary();
     await share(readShare(), true);
@@ -206,7 +206,7 @@ export async function runPair(args: string[]): Promise<number> {
     };
     if (persistent) {
       validateShare(options);
-      installShare(options);
+      await installShare(options);
     } else await share(options);
     if (action === 'share') return 0;
   }

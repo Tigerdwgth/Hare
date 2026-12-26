@@ -145,8 +145,8 @@ function alive(pid: number): boolean {
  * 重启一个托管单元。macOS 上旧版本装的 LaunchAgent 没有 ProcessType=Interactive（系统会给它限速，机器忙时
  * daemon / relay 回不了心跳）：先原地补上并重新加载，这一步本身就是重启，返回 true。其余情况照常重启，返回 false。
  */
-function restartManaged(platform: string | null, kind: 'daemon' | 'relay'): boolean {
-  if (platform === 'launchd' && service.ensureLaunchdInteractive(kind)) return true;
+async function restartManaged(platform: string | null, kind: 'daemon' | 'relay'): Promise<boolean> {
+  if (platform === 'launchd' && await service.ensureLaunchdInteractive(kind)) return true;
   service.restartService({ platform, kind });
   return false;
 }
@@ -159,7 +159,7 @@ async function restartAll(layout: Layout, timeoutMs: number, log: (s: string) =>
   const platform = service.detectPlatform();
   const relay = relayUnit(platform);
   if (relay) {
-    restartManaged(platform, 'relay');
+    await restartManaged(platform, 'relay');
     log(`  已重启 relay（${service.serviceFilePath(platform, 'relay')}）`);
     if (!await waitRelayUp(relay.host, relay.port, timeoutMs)) throw new UpgradeError(`relay 在 ${timeoutMs / 1000} 秒内没有在 ${relay.host}:${relay.port} 上起来`);
   }
@@ -168,10 +168,10 @@ async function restartAll(layout: Layout, timeoutMs: number, log: (s: string) =>
   if (platform && unitFile && fs.existsSync(unitFile)) {
     // 旧单元缺 KillMode=process 时 restart 会把会话一起杀掉：先重写单元（installService 会写入并重启）
     if (platform === 'systemd-user' && !/^KillMode=process$/m.test(fs.readFileSync(unitFile, 'utf8'))) {
-      service.installService({ platform });
+      await service.installService({ platform });
       return '托管单元缺 KillMode=process，重写单元并重启了 daemon';
     }
-    return restartManaged(platform, 'daemon')
+    return await restartManaged(platform, 'daemon')
       ? '托管单元缺 ProcessType=Interactive，补上并重新加载了 daemon'
       : `已重启托管的 daemon（${platform}）`;
   }
