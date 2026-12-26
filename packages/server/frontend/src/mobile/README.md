@@ -10,7 +10,6 @@
 |---|---|
 | `main.jsx` | 入口：装 `--app-height` 校准 + 渲染；在 Hare app 里先和 app 握手 |
 | `MobileApp.jsx` | 登录 / 注册 / 主界面切换；登录态与主题沿用桌面版的 localStorage 键 |
-| `useRelay.js` | 一条 WebSocket + 它带来的全部会话状态（重连退避、whoami、机器/会话列表、hook 红绿灯、会话改名；项目文件夹的树与增删改在共用的 `../useProjectFolders.ts` 里） |
 | `MobileShell.jsx` | 布局：顶栏 + 会话抽屉 + 终端；已打开会话的增删与切换 |
 | `MobileSessionList.jsx` | 机器胶囊、置顶组、项目文件夹（跨开发机，不跟机器胶囊切换）、选中机器上没归类的会话、新建会话面板 |
 | `MobileSheet.jsx` | 底部动作面板 / 输入面板（触屏上替代右键菜单） |
@@ -32,6 +31,8 @@
 
 改这些会同时影响两端，动之前先跑两端的测试：
 
+`../useRelay.js`（一条 WebSocket + 它带来的全部会话状态和操作：whoami、机器 / 会话列表、停止、改名、置顶、消息、看板、迁移、项目文件夹；
+只有一个页面要做的事用回调传进去）、`../relay-reconnect.ts`（建连与断线重连）、`../last-viewed.ts`（关掉标签后回到上次看的那个）、
 `../theme.js`、`../Login.jsx` / `../Register.jsx`、`../TerminalComposer.jsx`（输入框与 IME 回车）、
 `../useTerminalSession.ts`（终端面板与 relay / 开发机的接线：打开、尺寸、输入、上传、直连）、
 `../terminal-io.js`（字节编解码 / 尺寸判据 / 写入合批）、`../clipboard.js`、`../session-merge.js`、

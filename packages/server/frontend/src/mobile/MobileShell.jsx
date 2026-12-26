@@ -26,7 +26,7 @@ import { sessionKey, isSameSession, renameOpenTerminals } from '../session-key';
 import { splitPinned } from '../session-pins';
 import { buildProjectTree, needsYouSessions } from '../folder-tree';
 import { useAttentionFavicon } from '../useAttentionFavicon';
-import useRelay from './useRelay';
+import useRelay from '../useRelay';
 import MobileSessionList from './MobileSessionList';
 import { composerSession, useTerminalLink } from '../composer-session';
 import { createDraftStore } from '../composer-drafts';
@@ -180,13 +180,14 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   }, []);
 
   const {
-    ws, wsReady, disconnected, retryAt, reconnectNow, isStopping, send, machineSnapshot, machines: onlineMachines, activeSessions, awayMachines, reportedMachines, hasReported, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
-    accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
+    ws, wsReady, connection, isStopping, send, machineSnapshot, machines: onlineMachines, shownSessions: activeSessions, awayMachines, reportedMachines, hasReported, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
+    accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify,
     renameSession, setTitleSource, pinSession, setNeedsYouHidden,
   } = useRelay(token, {
     onAuthFailed,
     onCloseSession: closeTab,
     onSessionRenamed: handleSessionRenamed,
+    onSignedIn: whoami => nativeApp?.signedIn(whoami),
   });
   const relayHas = feature => Array.isArray(relayFeatures) && relayFeatures.includes(feature);
   useEffect(() => followKeyboard(), []);
@@ -289,7 +290,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
 
   function handleStop(machineId, sessionId) {
     if (isStopping(machineId, sessionId)) return;
-    if (!hasReported(machineId)) { showActionError(t('mobile.notConnectedRetry')); return; }
+    if (!hasReported(machineId)) { notify(t('mobile.notConnectedRetry'), 'error'); return; }
     // 与桌面版同一句确认语：写明机器、会话名与在跑的工具
     const session = activeSessions.find(s => isSameSession(s, machineId, sessionId));
     setConfirming({
@@ -306,7 +307,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     ? getRunningSessionTitle(activeSession)
     : (activeTerminal ? activeTerminal.sessionId : 'Hare');
 
-  const link = useTerminalLink(activeTerminal, activeSessions, machineSnapshot, { wsReady, disconnected, retryAt, onRetry: reconnectNow }, reportedMachines);
+  const link = useTerminalLink(activeTerminal, activeSessions, machineSnapshot, connection, reportedMachines);
   const titleView = usageOpen ? t('dashboard.viewUsage') : docsSession ? t('dashboard.docs')
     : tasksOpen ? t('dashboard.viewTasks')
       : messageSession || messagesOpen ? t('dashboard.messages') : undefined;
@@ -321,7 +322,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     onOpen: ref => {
       const session = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
       setDocsSession({ ...ref, cwd: session?.git?.root || session?.cwd || '' });
-    }, onError: showActionError });
+    }, onError: message => notify(message, 'error') });
   // 标签页标题前的 (N) 和图标上的圆点（与桌面版同一规则）
   const waitingCount = useMemo(() => needsYouSessions(activeSessions, username).length, [activeSessions, username]);
   useDocumentTitle(drawerOpen ? null : activeSession, titleView, waitingCount);
@@ -531,7 +532,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
             cwd={docsSession.cwd}
             onInsertPath={(path) => {
               const sent = insertPathIntoSession(send, docsSession, path);
-              if (!sent) showActionError(t('mobile.notConnectedRetry'));
+              if (!sent) notify(t('mobile.notConnectedRetry'), 'error');
               // 没在看的会话开发机那边没有 PTY，路径只留几秒：在文档页下面把它的终端打开
               else selectSession(docsSession);
               return sent;
