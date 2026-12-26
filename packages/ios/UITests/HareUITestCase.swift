@@ -71,17 +71,18 @@ class HareUITestCase: XCTestCase {
   /// from the accessibility tree.
   func run(writing text: String, to file: String, on relay: LiveRelay) throws {
     let command = "echo \(text) > \(file)"
-    // The box takes nothing while the page connects again, and the page may only just be noticing that it has to.
+    assertAppears(composer)
+    // A page that comes back while its keys arrive may lose some of them.
     for _ in 0..<3 {
-      XCTAssertTrue(becomes(composer, "placeholderValue == %@ OR value == %@", "Type here, Enter to send"), composer.debugDescription)
       type(command, into: composer)
       if becomes(composer, "value == %@", command, within: 10) { break }
       type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: command.count), into: composer)
     }
     XCTAssertEqual(composer.value as? String, command)
-    send.tap()
     var content = ""
     for _ in 0..<30 {
+      // Without a connection the words stay in the box or come back to it, and the page says so. A person sends them again.
+      if composer.value as? String == command { send.tap() }
       content = try finish { try await relay.projectFile(file) }
       if content.contains(text) { return }
       Thread.sleep(forTimeInterval: 1)

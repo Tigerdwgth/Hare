@@ -122,8 +122,9 @@ final class LiveApp {
     try await waitForTerminal()
   }
 
+  /// The box can be typed in without a connection, the keys below it cannot be pressed.
   func waitForTerminal() async throws {
-    try await waitInPage(for: "the terminal", "\(Self.terminal) && \(Self.composer) && !\(Self.composer).disabled && !\(Self.composer).readOnly")
+    try await waitInPage(for: "the terminal", "\(Self.terminal) && \(Self.composer) && !\(Self.composer).readOnly && document.querySelector('.mobile-key-scroll-wrap:enabled')")
   }
 
   /// Presses a control of the page. To WebKit a script of the app counts as the user.
