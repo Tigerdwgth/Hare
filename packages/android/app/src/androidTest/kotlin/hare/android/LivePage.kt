@@ -33,7 +33,9 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
 
     fun assertShown(text: String) {
         if (device.wait(Until.findObject(By.textContains(text)), TIMEOUT_MS) == null) {
-            screenshot("missing-${text.replace(Regex("[^A-Za-z0-9]+"), "-").take(40)}")
+            val name = "missing-${text.replace(Regex("[^A-Za-z0-9]+"), "-").take(40)}"
+            screenshot(name)
+            device.dumpWindowHierarchy(output("$name.xml"))   // now and then a text is in the picture and still not found
             throw AssertionError("not on screen: $text")
         }
     }
