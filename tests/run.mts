@@ -17,7 +17,8 @@ const server = http.createServer((_req, res) => {
 });
 await once(server.listen(0, '127.0.0.1'), 'listening');
 
-const tests = spawn(process.execPath, ['--test', ...process.argv.slice(2)], {
+// The reporter that prints why an assertion or a wait failed; without a terminal Node 22 takes TAP, which says only "waitFor() timed out"
+const tests = spawn(process.execPath, ['--test', '--test-reporter=spec', ...process.argv.slice(2)], {
   stdio: 'inherit',
   env: { ...process.env, HARE_TEST_FRONTEND: `http://127.0.0.1:${(server.address() as AddressInfo).port}` },
 });
