@@ -160,10 +160,13 @@ describe('懒加载分块拉不到', () => {
 
   test('面板自己带框：加载中和没拉到都放在框里', async () => {
     build = null;
-    const Detail = lazyPanel(chunkBehindNetwork());
+    let fail;
+    const held = new Promise(resolve => { fail = resolve; });
+    const Detail = lazyPanel(() => held.then(chunkBehindNetwork()));
     const Framed = () => <LazyPanel frame={notice => <section>{notice}</section>}><Detail /></LazyPanel>;
     await act(async () => { root.render(<Framed />); });
     expect(host.querySelector('section').textContent).toBe('加载中…');
+    fail();
     await until('没连上，稍后再试');
     expect(host.querySelector('section [role=alert]')).not.toBeNull();
     build = 'main-OldBuild';

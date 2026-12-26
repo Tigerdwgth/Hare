@@ -2,7 +2,7 @@
 // full-screen phone pages next to the notch, and the size a terminal reports. Real relay, real build, real Chrome.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { after, before, describe, test } from 'node:test';
+import { after, before, describe, test, type TestContext } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
@@ -28,8 +28,9 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
   });
   after(() => cleanup.close());
 
-  async function open(pathname: string, viewport: { width: number; height: number; mobile: boolean }, signal: AbortSignal, storage: Record<string, string> = {}): Promise<Page> {
-    const page = await browser.newPage({ ...viewport, scale: 1, isolated: true, signal });
+  async function open(pathname: string, viewport: { width: number; height: number; mobile: boolean }, t: TestContext, storage: Record<string, string> = {}): Promise<Page> {
+    const page = await browser.newPage({ ...viewport, scale: 1, isolated: true, signal: t.signal });
+    t.after(() => page.close());   // also after a failure: a page left open takes part in the tests that follow
     const origin = `http://127.0.0.1:${relay.port}`;
     await page.goto(origin + '/favicon-32.png', 0);
     await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: relay.jwts.alice, 'hare:locale': 'en', ...storage })}); true`);
@@ -43,12 +44,11 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await machine.sessions([taskRelay.S('notes'), taskRelay.S('deploy', { phase: 'waiting' })]);
     t.after(() => machine.sessions([taskRelay.S('notes')]));
     relay.owners.setOwner('workbox', 'deploy', 'alice');
-    const page = await open('/', { width: 1024, height: 768, mobile: true }, t.signal);
+    const page = await open('/', { width: 1024, height: 768, mobile: true }, t);
     await page.waitForEl('.needs-you .sess-item');
     const row = await page.evaluate(`(e => ({ height: e.offsetHeight, buttons: [...e.querySelectorAll('button')].map(b => [b.className, b.offsetHeight]) }))(document.querySelector('.needs-you .sess-item'))`);
     assert.deepEqual(row.buttons, [['sess-name', 44], ['sess-more', 44]]);
     assert.ok(row.height <= 48, `the row is ${row.height}px`);
-    await page.close();
   });
 
   test('phone: a row of Needs you is one line, and a long name gives way to nothing but what it waits for', async t => {
@@ -56,7 +56,7 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await machine.sessions([taskRelay.S('notes'), taskRelay.S('deploy', { phase: 'waiting', title: long }), taskRelay.S('docs', { phase: 'waiting' })]);
     t.after(() => machine.sessions([taskRelay.S('notes')]));
     for (const name of ['deploy', 'docs']) relay.owners.setOwner('workbox', name, 'alice');
-    const page = await open('/m', { ...PHONE, width: 360 }, t.signal);
+    const page = await open('/m', { ...PHONE, width: 360 }, t);
     await page.waitForEl('.needs-you .mobile-session-row');
     const rows = await page.evaluate(`[...document.querySelectorAll('.needs-you .mobile-session-row')].map(row => {
       const box = e => e.getBoundingClientRect(), [name, waits, more] = ['.sess-name', '.mobile-sess-waits', '[aria-label="Session actions"]'].map(s => box(row.querySelector(s)));
@@ -65,7 +65,6 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     assert.equal(rows.length, 2);
     for (const row of rows) assert.deepEqual([row.height, row.ordered, row.buttons], [48, true, [44, 44]], JSON.stringify(row));
     assert.ok(rows.some(row => row.name > 190), JSON.stringify(rows));
-    await page.close();
   });
 
   for (const [locale, mark] of [['en', 'Auto worker'], ['zh-CN', '自动工作会话']]) test(`phone: an automatic session under Needs you keeps to one line (${locale})`, async t => {
@@ -83,7 +82,7 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     t.after(() => speak('en'));
     for (const id of ['new-claude-1111', 'new-claude-2222', 'claude-3333']) relay.owners.setOwner('workbox', id, 'alice');
     for (const width of [360, 390]) {
-      const page = await open('/m', { ...PHONE, width }, t.signal, { 'hare:locale': locale });
+      const page = await open('/m', { ...PHONE, width }, t, { 'hare:locale': locale });
       const look = () => page.evaluate(`[...[...document.querySelectorAll('.mobile-session-list')].at(-1).querySelectorAll('.needs-you .mobile-session-row')].map(row => {
         const box = e => e.getBoundingClientRect(), all = [...row.firstElementChild.querySelectorAll('.sess-name, .mobile-sess-badges > *, .mobile-sess-waits, [aria-label]:is(button):not(:first-child)')].map(box);
         const auto = [...row.querySelectorAll('.mobile-sess-badges > *')].find(e => e.textContent === ${JSON.stringify(mark)});
@@ -108,7 +107,6 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
       await page.evaluate(`document.querySelector('.mobile-header-details button').click()`);
       await page.waitForEl('.needs-you .mobile-session-row');
       await check('drawer');
-      await page.close();
     }
   });
 
@@ -116,7 +114,7 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await machine.sessions([taskRelay.S('notes'), ...[2000, 1000].map((timestamp, i) => taskRelay.S(`done${i}`, { createdAt: 500, statusHook: { hookEvent: 'Stop', timestamp } }))]);
     t.after(() => machine.sessions([taskRelay.S('notes')]));
     for (const name of ['done0', 'done1']) relay.owners.setOwner('workbox', name, 'alice');
-    const page = await open('/', { width: 1180, height: 820, mobile: true }, t.signal);
+    const page = await open('/', { width: 1180, height: 820, mobile: true }, t);
     const needed = () => page.evaluate(`[...document.querySelectorAll('.needs-you .sess-item')].map(e => e.dataset.sessionKey.split('::')[1])`);
     await t.waitFor(async () => assert.deepEqual(await needed(), ['done0', 'done1']), { timeout: 5000 });
     const tap = async (selector: string) => {
@@ -130,12 +128,11 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     assert.deepEqual(await needed(), ['done0', 'done1'], 'nothing moves under the finger');
     await tap('.xterm-screen');
     await t.waitFor(async () => assert.deepEqual(await needed(), ['done1']), { timeout: 3000 });
-    await page.close();
   });
 
   test('text fields are at least 16px on touch, unchanged with a mouse', async t => {
     const search = 'input[type=search]';
-    const phone = await open('/m', PHONE, t.signal);
+    const phone = await open('/m', PHONE, t);
     await phone.waitForEl(search);
     assert.equal(await fontSize(phone, search), 16);
     await phone.clickEl('button[aria-label="Profile"]');
@@ -143,10 +140,9 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     const small = await phone.evaluate(`[...document.querySelectorAll('input, select, textarea')]
       .filter(e => !['checkbox', 'radio', 'range', 'color', 'file'].includes(e.type) && parseFloat(getComputedStyle(e).fontSize) < 16).map(e => e.outerHTML)`);
     assert.deepEqual(small, []);
-    const desktop = await open('/', { width: 1300, height: 900, mobile: false }, t.signal);
+    const desktop = await open('/', { width: 1300, height: 900, mobile: false }, t);
     await desktop.waitForEl(search);
     assert.equal(await fontSize(desktop, search), 14);
-    await Promise.all([phone.close(), desktop.close()]);
   });
 
   /** The outermost element of the dialog's overlay covers the whole window and is what a click there would hit. */
@@ -158,7 +154,7 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
   })()`);
 
   test('dialogs opened from the narrow sidebar cover the window, not just the sidebar', async t => {
-    const page = await open('/', { width: 600, height: 800, mobile: false }, t.signal);
+    const page = await open('/', { width: 600, height: 800, mobile: false }, t);
     await page.waitForEl('button[aria-label="Open sidebar"]');
     // clickEl skips fixed elements, and the menu button is one
     const openSidebar = () => page.evaluate(`document.querySelector('button[aria-label="Open sidebar"]').click()`);
@@ -180,17 +176,17 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     const machines = '[role=dialog][aria-label="Dev machines"]';
     await page.waitForEl(machines);
     await t.waitFor(async () => assert.ok(await covers(page, machines)));
-    await page.close();
   });
 
   test('full-screen phone pages keep clear of the notch, and the status bar stays dark in the light theme', async t => {
-    const page = await open('/m', PHONE, t.signal, { theme: 'light' });
+    const page = await open('/m', PHONE, t, { theme: 'light' });
     const insets = { top: 59, bottom: 34, left: 0, right: 0 };
     await page.s('Emulation.setSafeAreaInsetsOverride', { insets: { ...insets, topMax: 59, bottomMax: 34 } });
     await page.waitForEl('button[aria-label="Profile"]');
     await page.clickEl('button[aria-label="Profile"]');
     const close = '[role=dialog][aria-label="Profile"] header button';
     await page.waitForEl(close);
+    await t.waitFor(async () => assert.match(await page.evaluate(`document.querySelector('[role=dialog]').innerText`), /Notify me when/), { timeout: 5000 });   // arrives after the page itself
     // A click at its centre reaches the button: neither the notch nor the strip behind the status bar covers it
     const reachable = `(() => { const b = document.querySelector(${JSON.stringify(close)}), r = b.getBoundingClientRect();
       return { top: r.top, height: r.height, hit: b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }; })()`;
@@ -212,11 +208,10 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await page.clickEl('[role=dialog] button', 'Toggle theme');
     assert.equal(await strip(), null);
     assert.equal(await page.evaluate(`document.querySelector('meta[name=theme-color]').content`), '#0a0a0f');
-    await page.close();
   });
 
   test('buttons and check boxes on the profile page and in the sharing dialog are 44px high on touch', async t => {
-    const page = await open('/m', PHONE, t.signal);
+    const page = await open('/m', PHONE, t);
     const small = (dialog: string) => page.evaluate(`[...document.querySelector(${JSON.stringify(dialog)}).querySelectorAll('button, label:has(input[type=checkbox])')]
       .filter(e => e.offsetHeight < 44).map(e => (e.getAttribute('aria-label') || e.textContent) + ' ' + e.offsetHeight)`);
     await page.waitForEl('button[aria-label="Profile"]');
@@ -232,11 +227,10 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     const share = '[role=dialog][aria-labelledby=session-sharing-title]';
     await page.waitForEl(share + ' button[type=submit]');
     assert.deepEqual(await small(share), []);
-    await page.close();
   });
 
   test('a dialog opened from the phone drawer covers the whole page', async t => {
-    const page = await open('/m', PHONE, t.signal, {
+    const page = await open('/m', PHONE, t, {
       mobileOpenTerminals: JSON.stringify([{ machineId: 'workbox', sessionId: 'notes', cwd: '/work', command: ['bash'] }]),
     });
     await page.waitForEl('.mobile-header[data-terminal=true]');
@@ -248,11 +242,10 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     const share = '[role=dialog][aria-labelledby=session-sharing-title]';
     await page.waitForEl(share);
     assert.ok(await covers(page, share));
-    await page.close();
   });
 
   test('phone: sheets and dialogs stay above the keyboard', async t => {
-    const page = await open('/m', PHONE, t.signal);
+    const page = await open('/m', PHONE, t);
     await page.waitForEl('button[aria-label="Session actions"]');
     const KEYBOARD_TOP = 500;
     // Headless Chrome has no soft keyboard. What one does by default: the visual viewport shrinks, the layout viewport does not
@@ -293,11 +286,10 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await t.waitFor(async () => assert.equal(await page.evaluate(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Paste' && !b.disabled)`), true), { timeout: 5000 });
     await page.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Paste').click(); true`);
     await usable('[role=dialog]:has(textarea)');
-    await page.close();
   });
 
   test('phone on its side with the keyboard open: a sheet that does not fit scrolls', async t => {
-    const page = await open('/m', { width: 844, height: 390, mobile: true }, t.signal);
+    const page = await open('/m', { width: 844, height: 390, mobile: true }, t);
     await page.waitForEl('button[aria-label="Session actions"]');
     await page.clickEl('button[aria-label="Session actions"]');
     await page.waitForEl('[role=dialog] button');
@@ -309,7 +301,6 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
         const r = b.getBoundingClientRect(); return { bottom: r.bottom, hit: b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }; })()`);
       assert.ok(last.hit && last.bottom < 151, JSON.stringify(last));
     }, { timeout: 2000 });
-    await page.close();
   });
 
   const TERMINAL = '.xterm-rows';
@@ -323,10 +314,10 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
   }
 
   test('a phone in the background no longer narrows the same terminal on the computer', async t => {
-    const desktop = await open('/?open=workbox%3A%3Anotes', { width: 1300, height: 900, mobile: false }, t.signal);
+    const desktop = await open('/?open=workbox%3A%3Anotes', { width: 1300, height: 900, mobile: false }, t);
     await desktop.waitForEl(TERMINAL);
     await t.waitFor(() => assert.ok(columns() > 80), { timeout: 5000 });
-    const phone = await open('/m?open=workbox%3A%3Anotes', PHONE, t.signal);
+    const phone = await open('/m?open=workbox%3A%3Anotes', PHONE, t);
     await t.waitFor(() => assert.ok(columns() < 60), { timeout: 5000 });
     const show = (state: string) => phone.evaluate(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => ${JSON.stringify(state)} });
       document.dispatchEvent(new Event('visibilitychange')); true`);
@@ -340,11 +331,10 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     assert.ok(columns() > 80);
     await show('visible');
     await t.waitFor(() => assert.ok(columns() < 60), { timeout: 5000 });
-    await Promise.all([phone.close(), desktop.close()]);
   });
 
   test('phone: a held finger selects text, scrolls at the edge and leaves the program alone', async t => {
-    const page = await open('/m?open=workbox%3A%3Anotes', PHONE, t.signal);
+    const page = await open('/m?open=workbox%3A%3Anotes', PHONE, t);
     await page.waitForEl(TERMINAL);
     await settledRows();
     const output = async (text: string, shown: string) => {
@@ -398,14 +388,13 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await touch('touchEnd', [], pressed + 0.1);
     await t.waitFor(() => assert.match(typed().slice(before), /^(\x1b\[B)+$/));
     assert.equal(await page.evaluate('window.copiedText'), '');
-    await page.close();
   });
 
   for (const [name, pathname, viewport] of [['phone', '/m', PHONE], ['desktop', '/', { width: 1300, height: 900, mobile: false }]] as const) {
     test(`${name}: a terminal too short to open while reconnecting opens once there is room`, async t => {
       const before = machine.msgs.length;
       const opened = () => machine.msgs.slice(before).filter(m => m.type === 'pty_open');
-      const page = await open(pathname + '?open=workbox%3A%3Anotes', viewport, t.signal);
+      const page = await open(pathname + '?open=workbox%3A%3Anotes', viewport, t);
       await page.waitForEl(TERMINAL);
       await t.waitFor(() => assert.equal(opened().length, 1), { timeout: 5000 });
       const full = await settledRows();
@@ -428,12 +417,11 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
       // Back at the size it had before the reconnect: the session has to hear about that too
       await page.setViewport(viewport.width, viewport.height);
       await t.waitFor(() => assert.equal(lastRows(), full), { timeout: 5000 });
-      await page.close();
     });
   }
 
   test('phone: the keyboard opening again after a visit to the background still resizes the session', async t => {
-    const page = await open('/m?open=workbox%3A%3Anotes', PHONE, t.signal);
+    const page = await open('/m?open=workbox%3A%3Anotes', PHONE, t);
     const show = (state: string) => page.evaluate(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => ${JSON.stringify(state)} });
       document.dispatchEvent(new Event('visibilitychange')); true`);
     await page.waitForEl(TERMINAL);
@@ -449,6 +437,5 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await t.waitFor(() => assert.equal(lastRows(), full), { timeout: 5000 });
     await page.setViewport(PHONE.width, 500);
     await t.waitFor(() => assert.equal(lastRows(), short), { timeout: 5000 });
-    await page.close();
   });
 });
