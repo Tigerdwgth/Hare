@@ -98,15 +98,14 @@ export interface PtyOpenOptions {
 export type RenameResult = { ok: true; oldName: string; newName: string } | { ok: false; error: string };
 
 export interface PtyManagerLike {
-  create(sessionId: string, opts?: PtyOpenOptions): { isNew: boolean };
+  create(sessionId: string, opts?: PtyOpenOptions): Promise<{ isNew: boolean } | null>;
   write(sessionId: string, data: string): void;
-  resize(sessionId: string, cols: number, rows: number): void;
-  has(sessionId: string): boolean;
-  renameSession(sessionId: string, newName: string): RenameResult;
+  resize(sessionId: string, cols: number, rows: number): Promise<void>;
+  renameSession(sessionId: string, newName: string): Promise<RenameResult>;
   /** 断开网页终端，会话保留。 */
-  destroy(sessionId: string): void;
+  destroy(sessionId: string): Promise<void>;
   /** 结束会话，返回会话名。 */
-  stopSession(sessionId: string): string;
+  stopSession(sessionId: string): Promise<string>;
   destroyAll(): void;
   _sessions: Map<string, { backend: string; tmuxName: string }>;
 }
@@ -133,7 +132,7 @@ export interface CaptureResult {
   truncated: boolean;
   redactions: number;
 }
-export const captureSession = (req: { sessionId: string; lines: number }): CaptureResult =>
+export const captureSession = (req: { sessionId: string; lines: number }): Promise<CaptureResult> =>
   require('../../lib/messaging/capture.js').captureSession(req);
 
 // ── lib/agent-bindings.js ──

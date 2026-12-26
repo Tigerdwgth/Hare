@@ -105,7 +105,7 @@ function hookStateFor(hookEvent, data = {}) {
 }
 
 // Resolve the actual zmx client before the hook worker detaches.
-function hookTerminal() {
+async function hookTerminal() {
   if (!process.env.HARE_HOOK_ANCESTORS) return null;
   const ancestors = process.env.HARE_HOOK_ANCESTORS.split(',').map(Number);
   if (process.env.HARE_AGENT === 'codex') {
@@ -116,13 +116,13 @@ function hookTerminal() {
   return zmxSessionOfProcess({ env: process.env, ancestors });
 }
 
-function runWorker() {
+async function runWorker() {
   try {
     const fs = require('node:fs');
     const path = require('node:path');
     // Dashboard 只列 zmx 会话。不在 zmx 里的多是 `codex exec` 这类批量任务，
     // 它们的灯没地方显示，转发过去只会让浏览器不停响提示音。
-    const terminal = hookTerminal();
+    const terminal = await hookTerminal();
     if (!terminal || !terminal.tmuxSession) return;
     const hookEvent = process.env.HARE_HOOK_EVENT;
     const sessionId = process.env.HARE_SESSION_ID || '';
@@ -144,6 +144,8 @@ function runWorker() {
       // 等权限（permission_prompt）还是干完了等输入（idle_prompt）：灯都是绿的，像素小镇要区分
       notificationType: process.env.HARE_NOTIFICATION_TYPE || undefined,
       tmuxPane: terminal.pane,
+      // 是哪一个会话实例：daemon 不用再为每个事件跑一次 `zmx list`
+      session: { pid: terminal.pid, createdMs: terminal.createdMs, workerLaunchId: terminal.workerLaunchId },
       agent: process.env.HARE_AGENT || undefined,
       // Claude 被 Esc 打断时没有 hook，daemon 要从对话记录里认（lib/claude-interrupt.mts）
       transcriptPath: process.env.HARE_TRANSCRIPT || undefined,
@@ -155,15 +157,19 @@ function runWorker() {
   } catch { /* 后台进程，任何错误都吞掉 */ }
 }
 
-function hookAncestors() {
+/** 祖先链上的进程，从近到远。要在 hook 退出前查：父进程（sh -c）随后就退出。这台机器没有 zmx 会话时不用查。 */
+async function hookAncestors() {
   const dir = require('../lib/terminal/zmx-exec.mts').socketDirOrNull();
-  return dir && require('node:fs').existsSync(dir) ? require('../lib/terminal/proc.mts').ancestorsOf(process.pid) : [];
+  if (!dir || !require('node:fs').existsSync(dir)) return [];
+  const { ancestorsOf, processRows } = require('../lib/terminal/proc.mts');
+  const rows = await processRows().catch(() => []);   // ps 跑不起来时还能按环境变量认出会话，别丢了这条事件
+  const names = new Map(rows.map(row => [row.pid, row.command]));
+  return ancestorsOf(process.pid, rows).map(pid => ({ pid, command: names.get(pid) || '' }));
 }
 
-/** 祖先链在会话以内（zmx 会话进程以下）是不是嵌套的 agent。要在 hook 退出前查：父进程（sh -c）随后就退出。 */
+/** 祖先链在会话以内（zmx 会话进程以下）是不是嵌套的 agent。 */
 function inNestedAgent(ancestors) {
-  const names = require('../lib/terminal/proc.mts').commandOf(ancestors);
-  const chain = ancestors.map(pid => names.get(pid) || '');
+  const chain = ancestors.map(row => row.command);
   const root = chain.indexOf('zmx');
   return isNestedAgent(root < 0 ? chain : chain.slice(0, root));
 }
@@ -190,7 +196,7 @@ async function main() {
   if (!hookState && (hookEvent !== 'SessionStart' || data.agent_id)) return;
 
   const agent = process.argv.includes('--codex') ? 'codex' : agentFor(data, process.env, process.argv);
-  const ancestors = hookAncestors();
+  const ancestors = await hookAncestors();
   if (ancestors.length && inNestedAgent(ancestors)) return;
   const child = spawn(process.execPath, [__filename, '--worker'], {
     detached: true,
@@ -198,7 +204,7 @@ async function main() {
     env: {
       ...process.env,
       // Codex can filter terminal environment variables. Capture ancestry before detaching.
-      HARE_HOOK_ANCESTORS: ancestors.join(','),
+      HARE_HOOK_ANCESTORS: ancestors.map(row => row.pid).join(','),
       HARE_HOOK_EVENT: hookEvent,
       HARE_HOOK_STATE: hookState || '',
       HARE_HOOK_TS: String(firedAt),
@@ -218,6 +224,6 @@ async function main() {
 module.exports = { hookStateFor, notificationTypeFor, inboundMessageIds, agentFor, fromAgy, isNestedAgent };
 
 if (require.main === module) {
-  if (process.argv.includes('--worker')) runWorker();
+  if (process.argv.includes('--worker')) void runWorker();
   else main().catch(() => {});
 }

@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import pty from 'node-pty';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import type { IsolatedZmx } from './helpers/isolated-zmx.mts';
 import { matchesWhipError } from './helpers/legacy.mts';
@@ -16,6 +15,7 @@ import type { ListedSession } from '../lib/terminal/types.mts';
 import { encodeNameLabel, decodeNameLabel, NAME_LABEL } from '../lib/terminal/session-name.mts';
 import * as zmx from '../lib/terminal/zmx-backend.mts';
 import { ZmxClient } from '../lib/terminal/zmx-client.mts';
+import { onLine } from '../lib/terminal/zmx-line.mts';
 import * as zx from '../lib/terminal/zmx-exec.mts';
 import * as terminal from '../lib/terminal/index.mts';
 
@@ -38,6 +38,9 @@ async function until<T>(pred: () => T | Promise<T>, what: string, ms: number = 8
 const received = (log: string): string => (fs.existsSync(log)
   ? Buffer.concat(fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => Buffer.from(l, 'base64'))).toString()
   : '');
+
+const named = async (name: string): Promise<zmx.ZmxEntry | undefined> => zmx.findByName(name, await zmx.list());
+const paneOf = async (name: string): Promise<zmx.ZmxPane | undefined> => (await zmx.snapshotPanes()).get(name)?.[0];
 
 beforeEach(() => {
   if (skip) return;
@@ -77,12 +80,12 @@ test('list 行解析：字段顺序固定，名字里可以有空格 / 等号 / 
   assert.equal(zmx.parseListLine('no sessions found'), null);
 });
 
-test('哨兵：测试进程里没给 HARE_ZMX_DIR 就没有 zmx 后端，硬调直接抛错（不会落到默认目录）', { skip }, () => {
+test('哨兵：测试进程里没给 HARE_ZMX_DIR 就没有 zmx 后端，硬调直接抛错（不会落到默认目录）', { skip }, async () => {
   const saved = process.env.HARE_ZMX_DIR;
   delete process.env.HARE_ZMX_DIR;
   try {
     assert.equal(zx.socketDirOrNull(), null);
-    assert.throws(() => zx.spawnZmxSync(['list']), { code: 'ZMX_DEFAULT_DIR_GUARD' });
+    await assert.rejects(zx.execZmx(['list']), { code: 'ZMX_DEFAULT_DIR_GUARD' });
     assert.equal(terminal.zmxActive(), false);
   } finally {
     process.env.HARE_ZMX_DIR = saved;
@@ -121,50 +124,49 @@ test('新建：命令 / 目录 / 环境变量都到位，会话里有 ZMX_SESSIO
   assert.notDeepEqual(plan.labels, concurrent.labels, 'independent create requests have independent readiness identities');
   assert.ok(plan.labels.includes('hare.tool=claude'));
   // 与网页终端新建会话同一条路：node-pty 起 attach 客户端，命令是参数数组（zmx 直接 exec，不过 shell）
-  const spec = zmx.attachSpec(plan.real, {
+  let output = '';
+  const { client, gone } = await zmx.startSession(plan.real, {
     env: { ...process.env, HARE_PROBE: '带空格 的值', ZMX_SESSION: 'outer', TMUX: '/tmp/none,1,0', TMUX_PANE: '%9' },
+    size: { cols: 100, rows: 30 }, cwd, onData: (data) => { output += data; },
     create: { labels: plan.labels, argv: ['/bin/sh', '-c', `printf '%s|%s|%s|%s' "$HARE_PROBE" "$ZMX_SESSION" "$PWD" "\${TMUX_PANE:-none}" > ${JSON.stringify(out)}; echo session-ready; exec sleep 600`] },
   });
-  const client = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', cols: 100, rows: 30, cwd, env: spec.env });
-  let output = '';
-  client.onData(data => { output += data; });
   try {
-    assert.equal(zmx.waitForSession(plan.real, { labels: plan.labels }), true);
-    assert.equal(zmx.waitForSession(plan.real, { labels: concurrent.labels, timeoutMs: 0 }), false);
+    const labels = await onLine(plan.real, line => line.labels());
+    assert.ok(plan.labels.every(label => labels.has(label)), '返回时这次创建的标签已经打上');
+    assert.equal(concurrent.labels.every(label => labels.has(label)), false);
     // The session can write its file before zmx accepts the terminal client.
     await until(() => output.includes('session-ready'), 'attach 客户端收到会话输出');
     assert.equal(fs.readFileSync(out, 'utf8'), `带空格 的值|cc-newbie|${cwd}|none`);
 
-    const entry = zmx.findByReal('cc-newbie') as zmx.ZmxEntry;
+    const entry = zmx.findByReal('cc-newbie', await zmx.list()) as zmx.ZmxEntry;
     assert.equal(entry.name, 'cc-newbie');
     assert.equal(entry.tool, 'claude');
     assert.equal(entry.clients, 1);
     assert.ok(entry.pid > 1);
-    const listed = zmx.listSessions().find((s) => s.tmuxName === 'cc-newbie') as ListedSession;
+    const listed = (await zmx.listSessions()).find((s) => s.tmuxName === 'cc-newbie') as ListedSession;
     assert.deepEqual({ ...listed, activityMs: 0, createdMs: 0 }, {
       tmuxName: 'cc-newbie', sessionIdPrefix: 'newbie', zmxName: 'cc-newbie', pid: entry.pid, cwd, startCommand: 'claude', activityMs: 0, createdMs: 0, backend: 'zmx',
     });
     assert.ok(Math.abs(listed.createdMs - Date.now()) < 60000, '创建时间是刚才');
-    const pane = zmx.listPanes('cc-newbie')[0] as zmx.ZmxPane;
-    assert.deepEqual({ ...pane, tty: '' }, {
-      session: 'cc-newbie', id: 'zmx:cc-newbie', index: '0.0', command: 'sleep', cwd, inMode: false, dead: false, pid: entry.pid, active: true, tty: '',
+    const pane = await paneOf('cc-newbie') as zmx.ZmxPane;
+    assert.deepEqual(pane, {
+      session: 'cc-newbie', id: 'zmx:cc-newbie', index: '0.0', command: 'sleep', cwd, inMode: false, dead: false, pid: entry.pid, foreground: entry.pid, active: true,
     });
-    assert.match(pane.tty, /^\/dev\//);
-    assert.deepEqual(zmx.resolvePane('cc-newbie'), { id: 'zmx:cc-newbie', command: 'sleep', session: 'cc-newbie' });
-    assert.equal(zmx.paneInfo('zmx:cc-newbie')?.paneIndex, '0.0');
-    assert.equal(zmx.paneInfo('zmx:nope'), null);
+    assert.deepEqual((await zmx.resolvePanes([entry])).get('cc-newbie'), { id: 'zmx:cc-newbie', command: 'sleep', session: 'cc-newbie' });
+    assert.equal((await zmx.paneInfo('zmx:cc-newbie'))?.paneIndex, '0.0');
+    assert.equal(await zmx.paneInfo('zmx:nope'), null);
   } finally {
     client.kill();
   }
+  await gone;
   // 客户端断开，会话照常活着（这就是「会话托管」）
-  await until(() => zmx.findByReal('cc-newbie')?.clients === 0, '客户端断开');
-  assert.equal(zmx.hasSession('cc-newbie'), true);
-  assert.deepEqual(zmx.killSession('cc-newbie'), { ok: true });
-  await until(() => !zmx.hasSession('cc-newbie'), '会话结束');
-  assert.equal(zmx.killSession('cc-newbie').ok, false);
+  await until(async () => (await named('cc-newbie'))?.clients === 0, '客户端断开');
+  assert.deepEqual(await zmx.killSession('cc-newbie'), { ok: true });
+  assert.equal(await named('cc-newbie'), undefined, '会话结束');
+  assert.equal((await zmx.killSession('cc-newbie')).ok, false);
 });
 
-test('放不下的名字（中文 / 带斜杠 / 太长）：zmx 名换成短哈希，会话名记在 hare.name 标签里', { skip }, () => {
+test('放不下的名字（中文 / 带斜杠 / 太长）：zmx 名换成短哈希，会话名记在 hare.name 标签里', { skip }, async () => {
   const long = `cc-${'长'.repeat(40)}`;
   const plan = zmx.planNew(long, { tool: 'codex' });
   assert.match(plan.real, /^cc-[0-9a-f]{12}$/);
@@ -174,16 +176,16 @@ test('放不下的名字（中文 / 带斜杠 / 太长）：zmx 名换成短哈�
   assert.equal(zmx.planNew('cc-x', { tool: '带 空格' }).labels.some(label => label.startsWith('hare.tool=')), false, '不合标签字符集的工具名不记');
 
   iso.start(plan.real, ['sleep', '600'], { labels: plan.labels });
-  const entry = zmx.findByName(long);
+  const entry = await named(long);
   assert.equal(entry?.real, plan.real);
   assert.equal(entry?.tool, 'codex');
-  assert.equal(zmx.listSessions().find((s) => s.tmuxName === long)?.sessionIdPrefix, '长'.repeat(40));
-  assert.deepEqual(zmx.killSession(long), { ok: true });
+  assert.equal((await zmx.listSessions()).find((s) => s.tmuxName === long)?.sessionIdPrefix, '长'.repeat(40));
+  assert.deepEqual(await zmx.killSession(plan.real), { ok: true });
 });
 
 test('attaching to a session that exits between lookup and attach leaves no replacement shell', { skip }, async () => {
   iso.start('notes', ['/bin/cat']);
-  const existing = zmx.findByName('notes')!;
+  const existing = (await named('notes'))!;
   assert.equal(iso.zmx(['kill', 'notes']).status, 0);
   await until(() => !iso.names().length, 'the session ends');
   let closed = false;
@@ -196,24 +198,24 @@ test('attaching to a session that exits between lookup and attach leaves no repl
 test('createShellSession：不经网页终端建一个登录 shell 会话（迁移目标机），同名拒绝', { skip }, async () => {
   const cwd = fs.realpathSync(fs.mkdtempSync(path.join(work, 'shell-')));
   assert.deepEqual(await zmx.createShellSession('mig-target', { cwd, env: { ...process.env, SHELL: '/bin/sh' } }), { ok: true });
-  const pane = zmx.listPanes('mig-target')[0] as zmx.ZmxPane;
+  const pane = await paneOf('mig-target') as zmx.ZmxPane;
   assert.equal(pane.cwd, cwd);
   // 登录 shell 先跑 /etc/profile，里面的命令会短暂占住前台
-  await until(() => zmx.listPanes('mig-target')[0]?.command === 'sh', '登录 shell 就绪');
-  await until(() => zmx.findByName('mig-target')?.clients === 0, '建会话的客户端断开');
+  await until(async () => (await paneOf('mig-target'))?.command === 'sh', '登录 shell 就绪');
+  await until(async () => (await named('mig-target'))?.clients === 0, '建会话的客户端断开');
   assert.deepEqual(await zmx.createShellSession('mig-target', { cwd }), { ok: false, error: '已存在同名会话: mig-target' });
 
   // sendLine：往空闲 shell 送一行命令并回车；cursorLine：光标所在行（提示符画出来了没有）
   const marker = path.join(cwd, 'ran.txt');
-  assert.equal(zmx.sendLine(pane.id, `PS1='ready> '; echo done > ${JSON.stringify(marker)}`), null);
+  await zmx.sendLine(pane.id, `PS1='ready> '; echo done > ${JSON.stringify(marker)}`);
   await until(() => fs.existsSync(marker), 'shell 执行了送进去的命令');
-  await until(() => zmx.cursorLine(pane.id) === 'ready>', '光标行就是提示符');
+  await until(async () => await zmx.cursorLine(pane.id) === 'ready>', '光标行就是提示符');
   // sendEnter：只送回车，提示符重画一行
-  const prompts = (): number => (zmx.capturePane(pane.id, 50)?.text || '').split('\n').filter((l) => l.startsWith('ready>')).length;
-  const before = prompts();
-  zmx.sendEnter(pane.id);
-  await until(() => prompts() === before + 1, '回车后多一行提示符');
-  assert.deepEqual(zmx.killSession('mig-target'), { ok: true });
+  const prompts = async (): Promise<number> => ((await zmx.capturePane(pane.id, 50))?.text || '').split('\n').filter((l) => l.startsWith('ready>')).length;
+  const before = await prompts();
+  await zmx.sendEnter(pane.id);
+  await until(async () => await prompts() === before + 1, '回车后多一行提示符');
+  assert.deepEqual(await zmx.killSession('mig-target'), { ok: true });
 });
 
 test('createShellSession：建会话失败时捕获 PTY 真实报错输出，而不是退化成空输出兜底文案', { skip }, async () => {
@@ -240,24 +242,25 @@ test('paste：程序开了括号粘贴就包标记 + 回车一次送达，多行
   await until(() => iso.screen('paste-on').includes('raw-input ready') && iso.screen('paste-off').includes('raw-input ready'), '程序就绪');
 
   const body = '第一行 with "quotes" $HOME `x`\n第二行\t制表\n\n-d --not-an-option\n末行';
-  assert.equal(zmx.paste('zmx:paste-on', body), null);
+  await zmx.paste('zmx:paste-on', () => body);
   await until(() => received(logOn).endsWith('\x1b[201~\r'), '括号粘贴送达');
   assert.equal(received(logOn), `\x1b[200~${body.replace(/\n/g, '\r')}\x1b[201~\r`);
 
-  assert.equal(zmx.paste('zmx:paste-off', '只有一行'), null);
+  await zmx.paste('zmx:paste-off', () => null);
+  await zmx.paste('zmx:paste-off', () => '只有一行');
   await until(() => received(logOff).endsWith('\r'), '原文送达');
-  assert.equal(received(logOff), '只有一行\r');
+  assert.equal(received(logOff), '只有一行\r', '没有正文的那一次什么也没写');
 
   // 大块正文（一次 200KB）也完整到达
   const big = 'x'.repeat(200 * 1024);
   fs.writeFileSync(logOn, '');
-  assert.equal(zmx.paste('zmx:paste-on', big), null);
+  await zmx.paste('zmx:paste-on', () => big);
   await until(() => received(logOn).endsWith('\x1b[201~\r'), '大块粘贴送达', 15000);
   assert.equal(received(logOn).length, big.length + 13);
 
-  assert.match(zmx.paste('zmx:gone', 'x') || '', /会话不存在/);
-  zmx.killSession('paste-on');
-  zmx.killSession('paste-off');
+  await assert.rejects(zmx.paste('zmx:gone', () => assert.fail('没有会话就不该要正文')), /ENOENT/);
+  await zmx.killSession('paste-on');
+  await zmx.killSession('paste-off');
 });
 
 test('抓屏 / 提示 / 活跃度：capturePane 取最后 N 行，notify 只进显示不进程序，activity 按屏幕变化计时', { skip }, async () => {
@@ -266,101 +269,107 @@ test('抓屏 / 提示 / 活跃度：capturePane 取最后 N 行，notify 只进�
     { env: { RAW_INPUT_LOG: log }, rows: 20 });
   await until(() => iso.screen('screen').includes('raw-input ready'), '程序就绪');
 
-  const cap = zmx.capturePane('zmx:screen', 5);
+  const cap = await zmx.capturePane('zmx:screen', 5);
   assert.deepEqual(cap, { text: 'line-57\nline-58\nline-59\nline-60\nraw-input ready', truncated: true });
-  const all = zmx.capturePane('zmx:screen', 500);
+  const all = await zmx.capturePane('zmx:screen', 500);
   assert.equal(all?.truncated, false);
   assert.equal(all?.text.split('\n')[0], 'line-1', '回滚里的历史也取得到');
-  assert.equal(zmx.capturePane('zmx:gone', 5), null);
+  assert.equal(await zmx.capturePane('zmx:gone', 5), null);
 
-  // 活跃度：全量扫描第一次见到记创建时间；屏幕没变不动；变了记成这次看到的时刻。状态轮询的异步取样与它共用一份记录
-  const sample = async (): Promise<number | undefined> => (await zmx.activity(zmx.list(), ['screen'])).get('screen');
-  const first = zmx.listSessions().find((s) => s.tmuxName === 'screen')?.activityMs;
-  assert.equal(first, zmx.findByName('screen')?.createdMs);
+  // 活跃度：全量扫描第一次见到记创建时间；屏幕没变不动；变了记成这次看到的时刻。状态轮询与它共用一份记录
+  await new zmx.SessionInventory().scan({ watchScreens: true });
+  const sample = async (): Promise<number | undefined> => (await zmx.activity(await zmx.list(), ['screen'])).get('screen');
+  const first = (await zmx.listSessions()).find((s) => s.tmuxName === 'screen')?.activityMs;
+  assert.equal(first, (await named('screen'))?.createdMs);
   assert.equal(await sample(), first, '屏幕没变，时间不动');
   const t0 = Date.now();
-  zmx.notify({ id: 'zmx:screen' }, '这个对话正在迁移');
+  await zmx.notify({ id: 'zmx:screen' }, '这个对话正在迁移');
   await until(() => iso.screen('screen').includes('[hare] 这个对话正在迁移'), '提示出现在屏幕上');
   const changed = await sample();
   assert.ok(changed !== undefined && changed >= t0, '屏幕变了，活跃时间更新');
-  assert.equal(zmx.listSessions().find((s) => s.tmuxName === 'screen')?.activityMs, changed);
+  assert.equal((await zmx.listSessions()).find((s) => s.tmuxName === 'screen')?.activityMs, changed);
   assert.equal(received(log), '', 'notify 的文字程序收不到');
 
-  zmx.killSession('screen');
-  await until(() => !zmx.hasSession('screen'), '会话结束');
-  await zmx.activity(zmx.list(), []);
+  await zmx.killSession('screen');
+  await zmx.activity(await zmx.list(), []);
   assert.equal(zmx._seen.has('screen'), false, '结束的会话不留记录');
 });
 
-test('改名：改的是 hare.name 标签，zmx 名与窗格 id 不变；改回原名即摘掉标签；aliveRealNames 给 zmx 名', { skip }, () => {
+test('改名：改的是 hare.name 标签，zmx 名与窗格 id 不变；改回原名即摘掉标签；alive 给 zmx 名', { skip }, async () => {
   iso.start('cc-origin', ['sleep', '600']);
-  assert.deepEqual(zmx.renameSession('cc-origin', '新 名字.v2'), { ok: true });
-  assert.equal(zmx.hasSession('cc-origin'), false);
-  const entry = zmx.findByName('新 名字.v2');
+  assert.deepEqual(await zmx.renameSession('cc-origin', '新 名字.v2'), { ok: true });
+  const { entries, alive } = await zmx.listSnapshot();
+  assert.deepEqual(entries.map(e => e.name), ['新 名字.v2']);
+  assert.deepEqual([...alive], ['cc-origin']);
+  const [entry] = entries;
   assert.equal(entry?.real, 'cc-origin');
-  assert.equal(zmx.resolvePane('新 名字.v2')?.id, 'zmx:cc-origin');
-  assert.equal(zmx.paneInfo('zmx:cc-origin')?.session, '新 名字.v2');
+  assert.deepEqual((await zmx.resolvePanes(entries)).get('cc-origin'), { id: 'zmx:cc-origin', command: 'sleep', session: '新 名字.v2' });
+  assert.equal((await zmx.paneInfo('zmx:cc-origin'))?.session, '新 名字.v2');
   assert.equal(iso.zmx(['get', 'cc-origin', NAME_LABEL]).stdout.trim(), encodeNameLabel('新 名字.v2'));
-  assert.deepEqual([...(zmx.aliveRealNames() || [])], ['cc-origin']);
-  assert.deepEqual(zmx.listNames(), ['新 名字.v2']);
   // 窗口编号（列表的 zmxName）是建好时的 zmx 名，改名不变
-  assert.equal(zmx.listSessions().find((s) => s.tmuxName === '新 名字.v2')?.zmxName, 'cc-origin');
+  assert.equal((await zmx.listSessions()).find((s) => s.tmuxName === '新 名字.v2')?.zmxName, 'cc-origin');
 
-  assert.deepEqual(zmx.renameSession('新 名字.v2', 'cc-origin'), { ok: true });
+  assert.deepEqual(await zmx.renameSession('cc-origin', 'cc-origin'), { ok: true });
   assert.equal(iso.zmx(['get', 'cc-origin', NAME_LABEL]).status, 1, '改回 zmx 名：标签删掉');
-  assert.equal(zmx.renameSession('nobody', 'x').ok, false);
-  assert.deepEqual(zmx.killSession('cc-origin'), { ok: true });
+  assert.equal((await zmx.renameSession('nobody', 'x')).ok, false);
+  assert.deepEqual(await zmx.killSession('cc-origin'), { ok: true });
 });
 
-test('命令里带换行的会话：zmx list 把一条记录折成几行，改的名字和工具标签照样读得回来', { skip }, () => {
+test('命令里带换行的会话：zmx list 把一条记录折成几行，改的名字和工具标签照样读得回来', { skip }, async () => {
   // 恢复会话时拼的启动命令就是这样：`codex …⏎exec "$SHELL" -l`，标签落在续行上
   iso.start('草稿', ['/bin/sh', '-c', 'sleep 600\nexec sleep 600'], { labels: ['hare.tool=codex'] });
   assert.match(iso.zmx(['list']).stdout, /\nexec sleep 600'?\t/, 'zmx list 确实把这条记录折成两行');
-  assert.equal(zmx.findByName('草稿')?.tool, 'codex');
+  assert.equal((await named('草稿'))?.tool, 'codex');
 
-  assert.deepEqual(zmx.renameSession('草稿', 'release'), { ok: true });
-  const entry = zmx.findByName('release');
+  assert.deepEqual(await zmx.renameSession('草稿', 'release'), { ok: true });
+  const { entries, alive } = await zmx.listSnapshot();
+  assert.deepEqual(entries.map(e => e.name), ['release'], '旧名不能还挂在列表上');
+  assert.deepEqual([...alive], ['草稿']);
+  const [entry] = entries;
   assert.equal(entry?.real, '草稿');
   assert.equal(entry?.cmd.includes('\nexec sleep 600'), true);
-  assert.equal(zmx.hasSession('草稿'), false, '旧名不能还挂在列表上');
-  assert.deepEqual(zmx.listNames(), ['release']);
-  assert.deepEqual([...(zmx.aliveRealNames() || [])], ['草稿']);
-  assert.deepEqual(terminal.locate('release'), { backend: 'zmx', name: 'release', real: '草稿', exists: true });
-  assert.deepEqual(zmx.killSession('release'), { ok: true });
+  assert.deepEqual(terminal.locate('release', entries), { name: 'release', entry });
+  assert.deepEqual(await zmx.killSession('草稿'), { ok: true });
 });
 
-test('listSnapshot（状态轮询用的异步 zmx list）：和 list / aliveRealNames 结果一样；zmx 慢的时候不卡事件循环；失败抛错', { skip }, async () => {
+test('listSnapshot：和 list 结果一样；zmx 慢的时候不卡事件循环，同时来问的合用一次；失败抛错', { skip }, async () => {
   iso.start('cc-snap', ['sleep', '600']);
   iso.start('草稿二', ['/bin/sh', '-c', 'sleep 600\nexec sleep 600']);
-  assert.deepEqual(zmx.renameSession('草稿二', 'release'), { ok: true });
-  const snap = (await zmx.listSnapshot())!;
-  assert.deepEqual(snap.entries, zmx.list());
-  assert.deepEqual([...snap.alive].sort(), [...(zmx.aliveRealNames() || [])].sort());
+  assert.deepEqual(await zmx.renameSession('草稿二', 'release'), { ok: true });
+  const snap = await zmx.listSnapshot();
+  assert.deepEqual(snap.entries, await zmx.list());
+  assert.deepEqual([...snap.alive].sort(), ['cc-snap', '草稿二']);
   assert.deepEqual(snap.entries.map((e) => e.name).sort(), ['cc-snap', 'release']);
 
   // 真 zmx 前面垫一个 sleep 0.4：同步部分立刻返回，等它的这段时间里定时器照常跑
   const slow = path.join(work, 'slow-zmx.sh');
-  fs.writeFileSync(slow, `#!/bin/sh\nsleep 0.4\nexec '${iso.real}' "$@"\n`, { mode: 0o755 });
+  const runs = path.join(work, 'slow-runs');
+  fs.writeFileSync(slow, `#!/bin/sh\necho >> '${runs}'\nsleep 0.4\nexec '${iso.real}' "$@"\n`, { mode: 0o755 });
   process.env.HARE_LOCAL_MIGRATION_ZMX = slow;
   try {
     const t0 = Date.now();
     let settledAt = 0;
     const pending = zmx.listSnapshot().then((r) => { settledAt = Date.now(); return r; });
-    assert.ok(Date.now() - t0 < 100, `调用本身 ${Date.now() - t0}ms 就返回`);
+    assert.ok(Date.now() - t0 < 400, `调用本身 ${Date.now() - t0}ms 就返回，不等子进程`);
     let timerAt = 0;
     await new Promise<void>((resolve) => { setTimeout(() => { timerAt = Date.now(); resolve(); }, 50); });
     assert.equal(settledAt, 0, '定时器先于 list 回来');
-    assert.ok(timerAt - t0 < 300, `50ms 的定时器 ${timerAt - t0}ms 后就跑了`);
-    assert.deepEqual((await pending)!.entries.map((e) => e.name).sort(), ['cc-snap', 'release']);
+    assert.ok(timerAt - t0 < 400, `50ms 的定时器 ${timerAt - t0}ms 后就跑了`);
+    assert.deepEqual((await pending).entries.map((e) => e.name).sort(), ['cc-snap', 'release']);
     assert.ok(settledAt - t0 >= 400);
+    // 跑着的那一次可能比后来的问题更旧：后来的几个合用再跑的一次
+    fs.rmSync(runs);
+    const asked = [zmx.list(), zmx.list(), zmx.list()];
+    assert.deepEqual((await Promise.all(asked)).map(entries => entries.length), [2, 2, 2]);
+    assert.equal(fs.readFileSync(runs, 'utf8'), '\n\n', '三次询问跑了两次 zmx list');
     // zmx 跑不起来：抛错，不当成「一个会话都没有」
     process.env.HARE_LOCAL_MIGRATION_ZMX = path.join(work, 'no-such-zmx');
     await assert.rejects(zmx.listSnapshot(), /Cannot list zmx sessions/);
   } finally {
     delete process.env.HARE_LOCAL_MIGRATION_ZMX;
   }
-  assert.deepEqual(zmx.killSession('cc-snap'), { ok: true });
-  assert.deepEqual(zmx.killSession('release'), { ok: true });
+  assert.deepEqual(await zmx.killSession('cc-snap'), { ok: true });
+  assert.deepEqual(await zmx.killSession('草稿二'), { ok: true });
 });
 
 test('list 记录切分：续行接回上一条，记录开头只认「→ 」或两个空格', () => {
@@ -376,40 +385,43 @@ test('codex 续跑：错误行号按整份回滚算，重看多少遍都是同�
   assert.equal(matchesWhipError(error), true, '样例文本确实是续跑要认的错误');
   iso.start('cc-whip', ['/bin/sh', '-c', `echo before; echo ${JSON.stringify(error)}; exec ${JSON.stringify(process.execPath)} ${JSON.stringify(RAW)}`], { env: { RAW_INPUT_LOG: log } });
   await until(() => iso.screen('cc-whip').includes('raw-input ready'), '程序就绪');
-  const first = zmx.whipErrorLines('cc-whip', matchesWhipError);
-  assert.deepEqual([...first.keys()], ['zmx:cc-whip']);
-  const firstLine = first.get('zmx:cc-whip') as number;
-  assert.ok(firstLine >= 1);
-  assert.deepEqual(zmx.whipErrorLines('cc-whip', matchesWhipError), first, '没有新错误，行号不变');
-  zmx.notify({ id: 'zmx:cc-whip' }, error);
-  await until(() => (zmx.whipErrorLines('cc-whip', matchesWhipError).get('zmx:cc-whip') as number) > firstLine, '新错误的行号更大');
-  zmx.sendWhipContinue('zmx:cc-whip');
+  const first = await zmx.whipErrorLine('cc-whip', matchesWhipError);
+  assert.ok(first !== null && first >= 1);
+  assert.equal(await zmx.whipErrorLine('cc-whip', matchesWhipError), first, '没有新错误，行号不变');
+  await zmx.notify({ id: 'zmx:cc-whip' }, error);
+  await until(async () => (await zmx.whipErrorLine('cc-whip', matchesWhipError))! > first, '新错误的行号更大');
+  await zmx.sendLine('zmx:cc-whip', 'continue');
   await until(() => received(log) === 'continue\r', 'continue 送达');
-  assert.equal(zmx.whipErrorLines('nobody', matchesWhipError).size, 0);
-  zmx.killSession('cc-whip');
+  assert.equal(await zmx.whipErrorLine('nobody', matchesWhipError), null);
+  await zmx.killSession('cc-whip');
 });
 
-test('listSnapshot 不和建会话重叠：建之前掐掉进行中的 zmx list（它会删掉还没 listen 的 socket），建的过程中不起新的', { skip }, async () => {
-  const reached = path.join(work, 'list-reached');
+test('zmx list 不和建会话重叠：建之前掐掉进行中的那一次（它会删掉还没 listen 的 socket），建完再列；问的人等到建完以后的清单', { skip }, async () => {
+  const log = path.join(work, 'overlap.log');
+  const lines = (): string[] => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []);
+  const exists = (): boolean => fs.existsSync(path.join(iso.dir, 'cc-overlap'));
+  // 记下每次 zmx list 的起止：睡醒了才真的去跑
   const slow = path.join(work, 'slow-list-zmx.sh');
-  // 只有 list 慢；睡醒了才会真的去跑 zmx list，并留下记号
-  fs.writeFileSync(slow, `#!/bin/sh\nif [ "$1" = list ] && [ -e '${reached}.arm' ]; then sleep 0.6; touch '${reached}'; fi\nexec '${iso.real}' "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(slow, `#!/bin/sh\nif [ "$1" = list ]; then echo start >> '${log}'; sleep 0.6; echo list >> '${log}'; fi\nexec '${iso.real}' "$@"\n`, { mode: 0o755 });
   process.env.HARE_LOCAL_MIGRATION_ZMX = slow;
   try {
-    // listSnapshot 先起；createShellSession 里的同步 list 不该被拖慢，所以起完就把记号撤掉
-    fs.writeFileSync(`${reached}.arm`, '');
-    const running = zmx.listSnapshot();
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    fs.rmSync(`${reached}.arm`);
-    const creating = zmx.createShellSession('cc-overlap', { cwd: work, argv: ['sleep', '600'] });
-    assert.equal(await zmx.listSnapshot(), null, '建的过程中不起新的');
-    assert.equal(await running, null, '进行中的那一次被掐掉，不当成失败');
-    assert.deepEqual(await creating, { ok: true });
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    assert.equal(fs.existsSync(reached), false, '被掐掉的那一次没有真的跑到 zmx list');
-    assert.ok((await zmx.listSnapshot())!.entries.some((e) => e.name === 'cc-overlap'), '建完恢复');
+    const running = zmx.list();
+    await until(() => lines().length === 1, '第一次 zmx list 起来了');
+    let whileCreating: string[] = [];
+    const watch = setInterval(() => {
+      const seen = lines();
+      if (!exists()) whileCreating = seen;
+    }, 2);
+    const creating = zmx.startSession('cc-overlap', { cwd: work, create: { labels: ['hare.created=overlap'], argv: ['sleep', '600'] } });
+    const during = zmx.list();
+    const { client } = await creating;
+    clearInterval(watch);
+    assert.deepEqual(whileCreating, ['start'], '建的过程中没有起新的');
+    client.kill();
+    for (const asked of [running, during]) assert.ok((await asked).some((e) => e.name === 'cc-overlap'), '等到的是建完以后的清单');
+    assert.deepEqual(lines(), ['start', 'start', 'list', 'start', 'list'], '第一次被掐掉了，没有真的跑到 zmx list');
   } finally {
     delete process.env.HARE_LOCAL_MIGRATION_ZMX;
   }
-  assert.deepEqual(zmx.killSession('cc-overlap'), { ok: true });
+  assert.deepEqual(await zmx.killSession('cc-overlap'), { ok: true });
 });

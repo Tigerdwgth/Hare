@@ -28,8 +28,8 @@ function claudeIn(rig: DaemonRig, zmx: IsolatedZmx) {
   fs.mkdirSync(registry, { recursive: true });
   const ids = new Map<string, { pid: number; conversation: string }>();
   return {
-    start(session: string, name: string, nameSource: string) {
-      ids.set(session, { pid: processesIn(zmx, session)[1]!, conversation: `0f8fad5b-d9cb-469f-a165-70867728950${ids.size + 1}` });
+    async start(session: string, name: string, nameSource: string) {
+      ids.set(session, { pid: (await processesIn(zmx, session))[1]!, conversation: `0f8fad5b-d9cb-469f-a165-70867728950${ids.size + 1}` });
       this.name(session, name, nameSource);
       rig.hookFrom({ ZMX_SESSION: session, ZMX_DIR: zmx.dir, HARE_AGENT: 'claude' }, {
         hook_event_name: 'SessionStart', session_id: ids.get(session)!.conversation, cwd: rig.home,
@@ -107,10 +107,10 @@ test('Session titles: shown in the lists, taken and dropped in one menu entry, a
   for (const name of [LOGIN, LOGIN_TOO, PLAN, 'api']) zmx.start(name, ['/bin/sh', '-c', 'sleep 600 & exec bash'], { cwd: rig.home });
   await rig.startDaemon();
   const claude = claudeIn(rig, zmx);
-  claude.start(LOGIN, 'Fix the login page', 'auto');
-  claude.start(LOGIN_TOO, 'Fix the login page', 'auto');
-  claude.start(PLAN, 'Plan the release', 'auto');
-  claude.start('api', LONG, 'auto');
+  await claude.start(LOGIN, 'Fix the login page', 'auto');
+  await claude.start(LOGIN_TOO, 'Fix the login page', 'auto');
+  await claude.start(PLAN, 'Plan the release', 'auto');
+  await claude.start('api', LONG, 'auto');
   await until(() => (rig.sessionOf('api') as { agentTitle?: string } | undefined)?.agentTitle, 'the title of the last hook', 15_000, rig.logSince);
   const laptop = await secondMachine(rig, [
     { sessionId: 'new-claude-1766490009999', cwd: '/w/demo', tool: 'claude', agent: 'claude', phase: 'idle', title: 'Plan the release', titleSource: 'auto', agentTitle: 'Plan the release' }]);

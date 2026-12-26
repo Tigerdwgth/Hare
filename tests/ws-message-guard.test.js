@@ -24,6 +24,7 @@ const WebSocket = require('ws');
 const { WsClient } = require('../lib/ws-client');
 const { PtyManager } = require('../lib/pty-manager');
 const sessionMeta = require('../lib/session-metadata');
+const terminal = require('../lib/terminal/index.mts');
 
 const hasZmx = !!iso;
 const killExact = (name) => iso.zmx(['kill', name]);
@@ -144,12 +145,8 @@ test('launch_worker refuses a real zmx namesake and only replays the labelled re
     messageId: 'assigned', text: 'private assignment', fromUser: 'alice', taskId: 'T-1', taskKind: 'assign' };
   relay.send(delivery);
   await relay.waitFor(m => m.type === 'msg_deferred' && m.messageId === delivery.messageId);
-  const terminal = require('../lib/terminal/index.mts');
-  const claimed = terminal.locateExisting(name);
-  assert.equal(terminal.resolvePane(claimed).id, 'zmx:' + sessionName);
   assert.equal(iso.zmx(['kill', sessionName]).status, 0);
   iso.start(sessionName, ['/bin/cat']);
-  assert.equal(terminal.resolvePane(claimed), null);
   await relay.waitFor(m => m.type === 'msg_undeliverable' && m.messageId === delivery.messageId && m.reason === 'session_gone');
   assert.doesNotMatch(iso.screen(sessionName), /private assignment/);
   assert.equal(iso.zmx(['kill', sessionName]).status, 0);
@@ -160,9 +157,11 @@ test('launch_worker refuses a real zmx namesake and only replays the labelled re
     const launchId = randomUUID();
     relay.send({ type: 'launch_worker', sessionId, launchId, agent: 'opencode', cwd: root });
     await relay.waitFor(m => m.type === 'active_sessions' && m.sessions.some(s => s.sessionId === sessionId && s.workerLaunchId === launchId));
-    assert.equal(terminal.locateExisting(sessionId).workerLaunchId, launchId);
+    assert.equal(terminal.zmx.findBySessionId(sessionId, await terminal.sessionEntries()).workerLaunchId, launchId);
   }
-  for (const suffix of ['正文', '附录']) assert.equal(terminal.killSession('cc-' + prefix + suffix).ok, true);
+  for (const { real, workerLaunchId } of await terminal.sessionEntries()) {
+    if (workerLaunchId) assert.equal((await terminal.killSession(real)).ok, true);
+  }
 });
 
 test('处理函数里抛出的异常（非字段问题）同样回 pty_error 而不是带走进程', async () => {
@@ -335,7 +334,7 @@ test('sessionId 含点或冒号时只能匹配全名', { skip: hasZmx ? false : 
   try {
     assert.ok(alive());
     for (const id of [`${victim}:`, `${victim}.0`, `${victim}:0`]) {
-      assert.equal(require('../lib/terminal/index.mts').locate(id).exists, false);
+      assert.equal(terminal.locate(id, await terminal.sessionEntries()).entry, undefined);
       relay.send({ type: 'pty_kill', sessionId: id, requestId: id, browserId: 1 });
       const reply = await relay.waitFor((m) => m.type === 'pty_error' && m.requestId === id);
       assert.equal(reply.action, 'stop_terminal');
@@ -376,18 +375,20 @@ test('灯变了只发 active_sessions，不重发 folders；周期轮询没变�
     assert.strictEqual(lamp(relay.received.at(-2)), true);
 
     mark = relay.received.length;
-    relay.client._sendActiveSessions({ force: false });   // 60s 轮询那一发：什么都没变
+    await relay.client._sendActiveSessions({ force: false });   // 60s 轮询那一发：什么都没变
     await barrier();
     assert.deepStrictEqual(since(mark), [], '没变化不该发任何东西');
 
     mark = relay.received.length;
     sessionMeta.createFolder('新文件夹', null, 'f-lamp');
-    relay.client._sendActiveSessions({ force: false });   // 只有文件夹树变了
+    await relay.client._sendActiveSessions({ force: false });   // 只有文件夹树变了
     await barrier();
     assert.deepStrictEqual(since(mark), ['folders']);
 
     mark = relay.received.length;
     relay.send({ type: 'scan_active' });                  // 新浏览器连上：relay 不缓存 folders，必须两样都发
+    await barrier();
+    await relay.client._scanning;
     await barrier();
     assert.deepStrictEqual(since(mark), ['active_sessions', 'folders']);
     assert.strictEqual(lamp(relay.received.find((m, i) => i >= mark && m.type === 'active_sessions')), true);

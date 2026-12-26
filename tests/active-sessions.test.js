@@ -15,13 +15,13 @@ after(() => { if (iso) iso.kill(); });
 const stop = name => iso.zmx(['kill', name]);
 const start = name => iso.start(name, ['sleep', '600']);
 
-test('scanActiveSessions returns array', () => {
-  const result = scanActiveSessions();
+test('scanActiveSessions returns array', async () => {
+  const result = await scanActiveSessions();
   assert.ok(Array.isArray(result));
 });
 
-test('active session has required fields', () => {
-  const result = scanActiveSessions();
+test('active session has required fields', async () => {
+  const result = await scanActiveSessions();
   for (const s of result) {
     assert.ok('sessionId' in s);
     assert.ok('cwd' in s);
@@ -122,12 +122,12 @@ test('mergeActiveSessionMetadata 透传手动会话（无 cc- 前缀、无 jsonl
 });
 
 // ── 以下为真实 zmx 会话的扫描和元数据 ──
-test('listSessions 扫描到手动创建的非 cc- 会话，并以原名作为 sessionId', { skip: iso ? false : 'zmx unavailable' }, () => {
+test('listSessions 扫描到手动创建的非 cc- 会话，并以原名作为 sessionId', { skip: iso ? false : 'zmx unavailable' }, async () => {
   const name = `hare-manual-${process.pid}`;
   start(name);
   try {
     const before = Date.now();
-    const found = listSessions().find(s => s.tmuxName === name);
+    const found = (await listSessions()).find(s => s.tmuxName === name);
     assert.ok(found, '应扫描到手动 zmx 会话');
     // session_created 是秒级：刚建的会话创建时刻落在测试开始前后几秒内
     assert.ok(Math.abs(found.createdMs - before) < 60_000, `createdMs=${found.createdMs}`);
@@ -135,22 +135,22 @@ test('listSessions 扫描到手动创建的非 cc- 会话，并以原名作为 s
   } finally { stop(name); }
 });
 
-test('listSessions 对 cc- 前缀会话剥离前缀', { skip: iso ? false : 'zmx unavailable' }, () => {
+test('listSessions 对 cc- 前缀会话剥离前缀', { skip: iso ? false : 'zmx unavailable' }, async () => {
   const raw = `unit${process.pid}`;
   const name = `cc-${raw}`;
   start(name);
   try {
-    const found = listSessions().find(s => s.tmuxName === name);
+    const found = (await listSessions()).find(s => s.tmuxName === name);
     assert.ok(found);
     assert.strictEqual(found.sessionIdPrefix, raw, 'cc- 会话应剥离前缀');
   } finally { stop(name); }
 });
 
-test('scanActiveSessions 结果包含手动会话且 sessionId 为原名', { skip: iso ? false : 'zmx unavailable' }, () => {
+test('scanActiveSessions 结果包含手动会话且 sessionId 为原名', { skip: iso ? false : 'zmx unavailable' }, async () => {
   const name = `hare-scan-${process.pid}`;
   start(name);
   try {
-    const found = scanActiveSessions().find(s => s.sessionId === name);
+    const found = (await scanActiveSessions()).find(s => s.sessionId === name);
     assert.ok(found, 'scanActiveSessions 应包含手动会话');
     assert.strictEqual(typeof found.mtime, 'number');
   } finally { stop(name); }

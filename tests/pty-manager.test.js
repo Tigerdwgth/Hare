@@ -29,15 +29,15 @@ test('tmuxName 保留非 ASCII —— 中文前缀不再和同名 ASCII 会话�
     '剥掉非 ASCII 会让两个 sessionId 落到同一个窗口，尺寸互相拽');
 });
 
-test('同一个 zmx 会话的两个 sessionId 共用一条 PTY', { skip }, () => {
+test('同一个 zmx 会话的两个 sessionId 共用一条 PTY', { skip }, async () => {
   const base = `hare-alias-${process.pid}`;
   const alias = `cc-${base}`;          // dashboardTmuxName(base) 的结果；反过来 dashboardTmuxName(alias) 命中已存在会话也是它
   const mgr = new PtyManager();
   try {
-    const first = mgr.create(base, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {} });
+    const first = await mgr.create(base, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {} });
     assert.strictEqual(first.isNew, true);
 
-    const second = mgr.create(alias, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {} });
+    const second = await mgr.create(alias, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {} });
     assert.strictEqual(second.isNew, false, '第二个 sessionId 必须复用，不能再 attach 一个客户端');
     assert.strictEqual(mgr._sessions.get(base), mgr._sessions.get(alias), '两个 sessionId 指向同一个 state');
     assert.strictEqual(mgr._sessions.get(base).onDataCallbacks.size, 2,
@@ -45,11 +45,11 @@ test('同一个 zmx 会话的两个 sessionId 共用一条 PTY', { skip }, () =>
 
     // 关掉其中一个别名：另一个还在看，PTY 不能断
     const shared = mgr._sessions.get(alias);
-    mgr.destroy(base);
+    await mgr.destroy(base);
     assert.strictEqual(mgr._sessions.get(alias), shared, '还有引用就不能摘掉');
     assert.strictEqual(shared.onDataCallbacks.size, 1);
 
-    mgr.destroy(alias);
+    await mgr.destroy(alias);
     assert.strictEqual(mgr._sessions.size, 0);
     assert.strictEqual(mgr._byName.size, 0);
   } finally {
@@ -67,17 +67,17 @@ test('多别名共用 PTY：先销毁首个别名后底层退出只通知剩余�
   try {
     let exitedBase1 = 0;
     let exitedAlias1 = 0;
-    mgr.create(base1, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {}, onExit: () => { exitedBase1++; } });
-    mgr.create(alias1, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {}, onExit: () => { exitedAlias1++; } });
-    mgr.destroy(base1);
+    await mgr.create(base1, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {}, onExit: () => { exitedBase1++; } });
+    await mgr.create(alias1, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {}, onExit: () => { exitedAlias1++; } });
+    await mgr.destroy(base1);
     iso.zmx(['kill', alias1]);
     assert.ok(await waitFor(() => exitedAlias1 === 1, 5000), '剩余别名应收到 onExit');
     assert.strictEqual(exitedBase1, 0, '已销毁的别名不应再收到 onExit');
 
     let exitedBase2 = 0;
     let exitedAlias2 = 0;
-    mgr.create(base2, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {}, onExit: () => { exitedBase2++; } });
-    mgr.create(alias2, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {}, onExit: () => { exitedAlias2++; } });
+    await mgr.create(base2, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {}, onExit: () => { exitedBase2++; } });
+    await mgr.create(alias2, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {}, onExit: () => { exitedAlias2++; } });
     iso.zmx(['kill', alias2]);
     assert.ok(await waitFor(() => exitedBase2 === 1 && exitedAlias2 === 1, 5000), '两个活跃别名都应收到 onExit');
   } finally {
@@ -119,16 +119,16 @@ test('反复 attach / 关闭不漏 PTY：观众全关后打开的 PTY 回到起�
   const before = initialPtmxCount;
   try {
     for (let i = 0; i < 4; i++) {
-      mgr.create(id, opts);           // 第一次新建，之后重复打开
+      await mgr.create(id, opts);           // 第一次新建，之后重复打开
       await sleep(400);
     }
     for (let i = 0; i < 3; i++) {
-      mgr.destroy(id);
+      await mgr.destroy(id);
       await sleep(300);
-      mgr.create(id, opts);
+      await mgr.create(id, opts);
       await sleep(300);
     }
-    mgr.destroy(id);
+    await mgr.destroy(id);
     assert.ok(await waitFor(() => openPtmxCount() === before, 5000),
       `观众全关后还开着 ${openPtmxCount() - before} 个 PTY`);
   } finally {
@@ -148,7 +148,7 @@ test('刚接上（或还没接上）就打的字：一字不差只到一次，�
   const owner = new PtyManager();
   t.after(() => { owner.destroyAll(); iso.zmx(['kill', `cc-${id}`]); });
   let screen = '';
-  owner.create(id, { command: [process.execPath, '-e', program], onData: (d) => { screen += d; } });
+  await owner.create(id, { command: [process.execPath, '-e', program], onData: (d) => { screen += d; } });
   await t.waitFor(() => assert.ok(screen.includes('READY')), { timeout: 10_000 });
 
   for (const when of ['接上之后', '接上之前', '再次打开时']) {
@@ -257,10 +257,10 @@ test('closing or losing a terminal while its images are being redrawn does not b
   try {
     for (const closeAfter of [50, 300]) {          // before the first resize, and between the two
       let seen = '';
-      mgr.create('redraw-close', { cols: 90, rows: 30, onData: (d) => { seen += d; } });
+      await mgr.create('redraw-close', { cols: 90, rows: 30, onData: (d) => { seen += d; } });
       await t.waitFor(() => assert.match(seen, /1049h/), { timeout: 5000 });
       await new Promise((r) => setTimeout(r, closeAfter));
-      mgr.destroy('redraw-close');
+      await mgr.destroy('redraw-close');
       await new Promise((r) => setTimeout(r, 700));
     }
     assert.deepEqual(errors, []);
@@ -282,16 +282,45 @@ test('buildLoginShellScript：没有命令时返回 null（不生成半截脚本
   assert.strictEqual(buildLoginShellScript([], { cwd: '/tmp' }), null);
 });
 
+test('打开要等 zmx 时来的别的请求按先后做：同时打开两次只建一个会话；打开途中关掉就不留连接；途中打的字不丢', { skip }, async (t) => {
+  // zmx list 慢一秒
+  const slow = path.join(iso.dir, '..', `${path.basename(iso.dir)}-slow.sh`);
+  fs.writeFileSync(slow, `#!/bin/sh\n[ "$1" = list ] && sleep 1\nexec '${iso.real}' "$@"\n`, { mode: 0o755 });
+  process.env.HARE_LOCAL_MIGRATION_ZMX = slow;
+  const mgr = new PtyManager();
+  t.after(() => { mgr.destroyAll(); delete process.env.HARE_LOCAL_MIGRATION_ZMX; fs.unlinkSync(slow); });
+  const cat = { cols: 80, rows: 24, command: ['/bin/cat'] };
+
+  let shown = '';
+  const both = [mgr.create('twice', { ...cat, onData: (d) => { shown += d; } }), mgr.create('cc-twice', { ...cat, onData() {} })];
+  mgr.write('twice', 'early\r');
+  assert.deepEqual((await Promise.all(both)).map((opened) => opened.isNew), [true, false]);
+  assert.deepEqual(iso.names().filter((name) => name.includes('twice')), ['cc-twice']);
+  assert.equal(mgr._sessions.get('twice'), mgr._sessions.get('cc-twice'));
+  await t.waitFor(() => assert.match(shown, /early/), { timeout: 5000 });
+
+  const opening = mgr.create('brief', { ...cat, onData() {} });
+  await mgr.destroy('brief');
+  assert.deepEqual(await opening, { isNew: true });
+  assert.equal(mgr._sessions.has('brief'), false, '关掉的标签不再占着连接');
+  await t.waitFor(async () => assert.equal(terminal.zmx.findByName('cc-brief', await terminal.sessionEntries()).clients, 0), { timeout: 8000 });
+
+  // 停止排在打开后面：建出来的会话也停掉
+  void mgr.create('doomed', { ...cat, onData() {} });
+  assert.equal(await mgr.stopSession('doomed'), 'cc-doomed');
+  assert.ok(!iso.names().includes('cc-doomed'));
+});
+
 test('exact session names keep stop, create and rename isolated from prefix matches', { skip }, async (t) => {
   iso.start('cc-api-server', ['sleep', '600']);
   const pm = new PtyManager();
   t.after(() => pm.destroyAll());
-  assert.equal(terminal.locate('api').exists, false);
-  assert.throws(() => pm.stopSession('api'), /zmx session not found/);
-  assert.ok(terminal.hasSession('cc-api-server'));
+  assert.equal(terminal.locate('api', await terminal.sessionEntries()).entry, undefined);
+  await assert.rejects(pm.stopSession('api'), /zmx session not found/);
+  assert.ok(iso.names().includes('cc-api-server'));
   const { promise: attached, resolve } = Promise.withResolvers();
   let output = '';
-  const { isNew } = pm.create('api', {
+  const { isNew } = await pm.create('api', {
     command: ['/bin/sh'],
     onData(data) {
       output += data;
@@ -301,10 +330,10 @@ test('exact session names keep stop, create and rename isolated from prefix matc
   assert.equal(isNew, true);
   pm.write('api', 'echo "attached to [$ZMX_SESSION]"\r');
   await attached;
-  assert.equal(terminal.zmx.findByName('cc-api').clients, 1);
-  assert.equal(pm.renameSession('api', 'cc-api-s').ok, true);
-  assert.ok(terminal.hasSession('cc-api-server'));
-  pm.stopSession('cc-api-s');
+  assert.equal(terminal.zmx.findByName('cc-api', await terminal.sessionEntries()).clients, 1);
+  assert.equal((await pm.renameSession('api', 'cc-api-s')).ok, true);
+  assert.ok(iso.names().includes('cc-api-server'));
+  await pm.stopSession('cc-api-s');
 });
 
 test('getCleanEnv drops the launching terminal\'s color and terminal variables', () => {

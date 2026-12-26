@@ -4,41 +4,36 @@ import { DaemonError } from '../daemon-errors.mts';
 import * as zmx from './zmx-backend.mts';
 import * as zx from './zmx-exec.mts';
 import { bootId } from './proc.mts';
-import type { ShellSessionOptions, SessionTarget, Outcome } from './types.mts';
+import type { ListedSession, ShellSessionOptions, Outcome } from './types.mts';
+
+/** 一个 sessionId 说的是哪个会话。没有 entry 就是还没有这个会话，name 是新建时用的名字。 */
+export interface SessionTarget {
+  name: string;
+  entry?: zmx.ZmxEntry;
+}
 
 export { zmx };
 export { assertUsable } from './zmx-exec.mts';
-export { capturePane, cursorLine, hasSession, killSession, listPanes,
+export { capturePane, cursorLine, killSession,
   notify as notifyPane, paneProcess, paste, sendEnter, sendLine, snapshotPanes } from './zmx-backend.mts';
 
 const require = createRequire(import.meta.url);
-let boot: string | undefined;
-export function currentBootId(): string {
-  return boot ??= bootId();
-}
+let boot: Promise<string> | undefined;
+/** 这次开机的标识，一个进程里只查一次。 */
+export const currentBootId = (): Promise<string> => boot ??= bootId();
 
 // Unit test processes without a private socket directory cannot enumerate terminals.
 export const zmxActive = (): boolean => zx.socketDirOrNull() !== null;
-export const listSessions = () => zmxActive() ? zmx.listSessions() : [];
-export const zmxAliveSessions = () => zmxActive() ? zmx.aliveRealNames() : null;
-/** 状态轮询用：异步一次 `zmx list` 拿到会话清单与还活着的 zmx 名（正在建会话时为 null，跳过这一轮；没有 zmx 后端时 alive 为 null，与 zmxAliveSessions 一样不对账）。 */
-export const zmxListSnapshot = async (): Promise<{ entries: zmx.ZmxEntry[]; alive: Set<string> | null } | null> =>
-  zmxActive() ? zmx.listSnapshot() : { entries: [], alive: null };
+export const listSessions = async (): Promise<ListedSession[]> => zmxActive() ? zmx.listSessions() : [];
 
-/** 现在的会话清单（一次 `zmx list`）。一轮要看好几个会话时取一次，传给 locate / resolvePane。 */
-export const sessionEntries = (): zmx.ZmxEntry[] => zmxActive() ? zmx.list() : [];
+/** 现在的会话清单（一次 `zmx list`）。一轮要看好几个会话时取一次，传给 locate。 */
+export const sessionEntries = async (): Promise<zmx.ZmxEntry[]> => zmxActive() ? zmx.list() : [];
 
-export function locate(sessionId: string, entries = sessionEntries()): SessionTarget {
+export function locate(sessionId: string, entries: readonly zmx.ZmxEntry[]): SessionTarget {
   const dashboard = require('../pty-manager.js').dashboardTmuxName(sessionId);
-  const hit = zmx.findByName(sessionId, entries) || zmx.findBySessionId(sessionId, entries) || zmx.findByName(dashboard, entries);
-  return hit ? { backend: 'zmx', name: hit.name, real: hit.real, exists: true,
-    ...(hit.workerLaunchId && { workerLaunchId: hit.workerLaunchId }) }
-    : { backend: 'zmx', name: dashboard, exists: false };
+  const entry = zmx.findByName(sessionId, entries) || zmx.findBySessionId(sessionId, entries) || zmx.findByName(dashboard, entries);
+  return entry ? { name: entry.name, entry } : { name: dashboard };
 }
-
-export const locateExisting = locate;
-export const resolvePane = (target: SessionTarget, entries?: zmx.ZmxEntry[]) => zmx.resolvePane(target.name,
-  target.workerLaunchId ? { real: target.real!, launchId: target.workerLaunchId } : undefined, entries);
 
 export async function createShellSession(name: string, opts: ShellSessionOptions = {}): Promise<Outcome & {backend: 'zmx'}> {
   let cwd;

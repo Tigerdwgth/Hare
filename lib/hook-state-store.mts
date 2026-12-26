@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import atomic from './atomic-file.js';
 import * as zmx from './terminal/zmx-backend.mts';
-import { currentBootId } from './terminal/index.mts';
+import { currentBootId, sessionEntries } from './terminal/index.mts';
 
 export interface HookState {
   state: 'running' | 'done';
@@ -39,20 +39,14 @@ function validState(value: unknown): value is HookState {
 }
 
 /** Stable across a rename, different when the backend recreates the session. */
-export function sessionInstance(name: string, pane?: string): string | undefined {
-  if (zmx.isPane(pane)) {
-    const e = zmx.findByReal(zmx.realOfPane(pane));
-    if (e?.name === name) return `zmx:${currentBootId()}:${e.pid}:${e.createdMs}`;
-    return undefined;
-  }
-  return undefined;
-}
+const instanceOf = (bootId: string, { pid, createdMs }: Pick<zmx.ZmxEntry, 'pid' | 'createdMs'>): string => `zmx:${bootId}:${pid}:${createdMs}`;
 
 /**
- * 读回上次落盘的状态。只留会话还在的条目；不在终端会话里的（没有 tmux 字段）不落盘也不读回 —— 它们的 running 靠保活超时作废。
+ * 读回上次落盘的状态。只留会话还在的条目（identify 给出会话现在的实例，没有这个会话就不给）；不在终端会话里的（没有 tmux 字段）
+ * 不落盘也不读回 —— 它们的 running 靠保活超时作废。
  * 文件不存在、读不出来（磁盘满时写坏、版本不认识）都当成没有：这是一份可以从后续事件重建的缓存。
  */
-export function loadHookStates(file: string, identify = sessionInstance): Map<string, HookState> {
+export function loadHookStates(file: string, identify: (name: string, pane?: string) => string | undefined): Map<string, HookState> {
   const out = new Map<string, HookState>();
   let parsed: { version?: number; states?: Record<string, unknown> };
   try {
@@ -108,4 +102,24 @@ export function createHookStateSaver(file: string, read: () => Map<string, HookS
       write();
     },
   };
+}
+
+export interface HookStateStore extends HookStateSaver {
+  states: Map<string, HookState>;
+  /** hook 报来的会话是哪一个实例。 */
+  instanceOf(session: Pick<zmx.ZmxEntry, 'pid' | 'createdMs'>): string;
+}
+
+/** daemon 启动时打开。查不到现有会话时从空的开始：下一次 hook 事件会把状态报上来，不能因此起不来。 */
+export async function openHookStates(file: string): Promise<HookStateStore> {
+  const bootId = await currentBootId();
+  const entries = await sessionEntries().catch((e: Error) => {
+    console.error(`[hook-states] 查不到现有会话，上次的状态不沿用: ${e.message}`);
+    return [];
+  });
+  const states = loadHookStates(file, (name, pane) => {
+    const entry = zmx.isPane(pane) ? zmx.findByReal(zmx.realOfPane(pane), entries) : undefined;
+    return entry?.name === name ? instanceOf(bootId, entry) : undefined;
+  });
+  return { states, instanceOf: (session) => instanceOf(bootId, session), ...createHookStateSaver(file, () => states) };
 }

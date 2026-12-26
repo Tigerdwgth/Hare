@@ -21,6 +21,7 @@ if (iso) iso.useInProcess();
 
 const WebSocket = require('ws');
 const { WsClient, scanActiveSessionsWithTranscripts } = require('../lib/ws-client');
+const { listSessions } = require('../lib/terminal/index.mts');
 const { PtyManager } = require('../lib/pty-manager');
 const { createBindingLedger } = require('../lib/agent-bindings');
 
@@ -63,13 +64,13 @@ const SESSIONS = {
   plain: { name: 'scratch-shell', id: 'scratch-shell', cwd: plainDir },
 };
 
-test('活动会话扫描跳过未绑定的旧对话，只读取当前会话的记录', { skip: !iso }, () => {
+test('活动会话扫描跳过未绑定的旧对话，只读取当前会话的记录', { skip: !iso }, async () => {
   const inactive = path.join(projectDir, 'archived.jsonl');
   fs.writeFileSync(inactive, JSON.stringify({ sessionId: 'archived', cwd: plainDir }) + '\n');
   fs.utimesSync(inactive, new Date(0), new Date());
   iso.start(SESSIONS.claude.name, ['/bin/sh'], { cwd: plainDir });
   try {
-    const { sessions, transcripts } = scanActiveSessionsWithTranscripts();
+    const { sessions, transcripts } = await scanActiveSessionsWithTranscripts(null, await listSessions());
     assert.equal(sessions.find(s => s.sessionId === CLAUDE_ID).cwd, wtClaude);
     assert.deepEqual([...transcripts.byConversation.keys()], [CLAUDE_ID]);
     assert.equal(fs.statSync(inactive).atimeMs, 0);

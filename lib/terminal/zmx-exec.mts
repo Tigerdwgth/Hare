@@ -16,7 +16,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
-import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from 'node:child_process';
 import paths from '../paths.js';
 import versionCompare from '../version-compare.js';
 import socketPath from '../messaging/socket-path.js';
@@ -33,7 +32,8 @@ export const MIN_VERSION = '1.0.0';
 export const TESTED_VERSION = '1.0.2';
 // 目录太深时留给会话名的字节数下限：`cc-` + 12 位哈希的短名要放得下
 const MIN_NAME_BYTES = 24;
-const TIMEOUT_MS = 5000;
+// 机器忙时平时 20 毫秒的命令要好几秒。等的时候不卡事件循环，所以等得起
+const TIMEOUT_MS = 15_000;
 
 export class ZmxDirGuardError extends Error {
   readonly code = 'ZMX_DEFAULT_DIR_GUARD';
@@ -110,23 +110,22 @@ export function attachEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.Process
   return env;
 }
 
-export type ZmxSpawnOptions = Partial<Omit<SpawnSyncOptionsWithStringEncoding, 'encoding'>>;
+export interface ZmxResult { ok: boolean; stdout: string; error?: string }
 
-/** spawnSync('zmx', …) 的替代：输出按 utf8 字符串返回，带超时。 */
-export function spawnZmxSync(args: readonly string[], opts: ZmxSpawnOptions = {}): SpawnSyncReturns<string> {
+/**
+ * 跑一条 zmx 命令：异步，daemon 等它的时候照常回心跳、转按键。失败不抛错，error 说明原因：stderr 优先，其次超时信号 / 退出码。
+ * signal 中止时结束这个子进程，等它真的退出了才返回。
+ */
+export async function execZmx(args: readonly string[], opts: { env?: NodeJS.ProcessEnv; input?: string; signal?: AbortSignal } = {}): Promise<ZmxResult> {
   // Previously migrated sessions retain their installed zmx path even when their hook's PATH lacks zmx.
   const env = zmxEnv(opts.env);
-  return spawnSync(env.HARE_LOCAL_MIGRATION_ZMX || ZMX_BIN, args, { timeout: TIMEOUT_MS, ...opts, encoding: 'utf8', env });
-}
-
-/** 异步版 spawnZmxSync，用于等新会话就绪时不阻塞事件循环（让 node-pty 正常派发输出与退出事件）。 */
-export function execZmx(args: readonly string[], opts: { env?: NodeJS.ProcessEnv; timeout?: number; signal?: AbortSignal } = {}): Promise<{ ok: boolean; stdout: string; error?: string }> {
-  const env = zmxEnv(opts.env);
   return new Promise((resolve) => {
-    execFile(env.HARE_LOCAL_MIGRATION_ZMX || ZMX_BIN, [...args], { timeout: opts.timeout ?? TIMEOUT_MS, encoding: 'utf8', env, signal: opts.signal, killSignal: 'SIGKILL' }, (err, stdout, stderr) => {
-      // 失败原因与 spawnZmxSync 的调用方报的一致：stderr 优先，其次超时信号 / 退出码
-      resolve({ ok: !err, stdout: stdout || '', ...(err && { error: (stderr || '').trim() || err.signal || String(err.code ?? err.message) }) });
+    const child = execFile(env.HARE_LOCAL_MIGRATION_ZMX || ZMX_BIN, [...args], { timeout: TIMEOUT_MS, encoding: 'utf8', env, killSignal: 'SIGKILL' }, (err, stdout, stderr) => {
+      resolve({ ok: !err, stdout, ...(err && { error: stderr.trim() || err.signal || String(err.code ?? err.message) }) });
     });
+    child.stdin!.on('error', () => {});   // 没读完输入就退出：退出码说明一切
+    child.stdin!.end(opts.input);
+    opts.signal?.addEventListener('abort', () => { child.kill('SIGKILL'); }, { once: true });
   });
 }
 
@@ -149,7 +148,7 @@ let cachedVersion: string | null | undefined;
 /** PATH 上 zmx 的版本号；没装返回 null。进程内只探测一次（装 / 卸 zmx 后重启 daemon）。 */
 export function installedVersion(): string | null {
   if (cachedVersion !== undefined) return cachedVersion;
-  const r = spawnZmxSync(['version']);
+  const r = spawnSync(ZMX_BIN, ['version'], { encoding: 'utf8', timeout: TIMEOUT_MS, env: zmxEnv() });
   const m = r.status === 0 ? /^zmx\s+(\d+\.\d+\.\d+)/m.exec(r.stdout || '') : null;
   cachedVersion = m ? (m[1] as string) : null;
   return cachedVersion;

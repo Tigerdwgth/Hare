@@ -6,7 +6,7 @@
 > 这是「个人 superagent + 多工作机 + 多 agent 管理」的第一块地基：后续的任务分派、负载均衡
 > 都建立在「会话可寻址、可投递、可观测、有回执」之上。
 >
-> 每个 zmx 会话对应一个终端。投递使用 `zmx send`，抓屏使用 `zmx history`。名称、socket 目录和会话恢复见[终端与恢复](terminal-backends.md)。
+> 每个 zmx 会话对应一个终端。投递和抓屏直接走会话的 unix socket（`lib/terminal/zmx-line.mts`）。名称、socket 目录和会话恢复见[终端与恢复](terminal-backends.md)。
 
 ## 0. 一页结论
 
@@ -67,7 +67,7 @@
 
 ### 1.4 往终端送入多行正文
 
-`lib/terminal/zmx-backend.mts` 的 `paste` 读取目标终端模式，将正文的换行转换为回车。应用启用括号粘贴时，正文包在粘贴起止标记内，提交回车紧跟结束标记。所有字节经 stdin 一次写入 `zmx send`。
+`lib/terminal/zmx-backend.mts` 的 `paste` 读取目标终端模式，将正文的换行转换为回车。应用启用括号粘贴时，正文包在粘贴起止标记内，提交回车紧跟结束标记。所有字节一次写进会话的 socket。写入前一刻再过一遍门控：查会话的时候 agent 忙起来了、有人开始打字，就不投。
 
 - 驱动真实 TUI 不能盲发按键（LESSONS_LEARNED「2026-11-04 真实 CLI 的 E2E 驱动脚本按回车触发了升级」）。
 
@@ -178,7 +178,7 @@
 | `pane` | `agent\|active\|all`? | 默认 `agent`：hook 上报过的 agent 所在窗格；没有则当前活动窗格；`all` 把各窗格依次拼上（带窗格标题行） |
 
 返回：`{ "ref", "pane", "text", "lines", "truncated", "redactions": 3, "phase", "capturedAt" }`。
-`text` 来自 `zmx history --scrollback <行数> <socket-name>`，按终端记录的行返回，保留屏幕折行。目标机在发送前脱敏（第 4.4 节）。
+`text` 取自会话的回滚历史，按终端记录的行返回，保留屏幕折行。目标机在发送前脱敏（第 4.4 节）。
 
 #### ⑤ `hare_wait` / `msg wait`
 等待回复或状态变化，二者可同时给：
@@ -712,7 +712,7 @@ Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审�
 | OpenCode 配置 / 插件 API 变动快 | 文档结构与本机已装版本可能不同 | 注册一律走 `opencode mcp add`；插件注入放第二期，先核对本机版本 |
 | sessionId 变化 | 改名、恢复会话后 id 变 | 消息表接改名迁移；线程按 `threadId` 而不是 sessionId 串 |
 | relay 单点 | relay 挂了消息不可用 | 收件箱落库，重启后恢复；本机 socket 立即报 `relay_unavailable`，不静默挂起 |
-| daemon 事件循环被拖住 | 抓屏使用同步子进程 | `lib/terminal/zmx-exec.mts` 为 zmx 命令设置 5 秒超时；`read_output` 行数上限 400 |
+| daemon 事件循环被拖住 | 机器忙时平时 20 毫秒的 `ps`、`zmx list` 要好几秒 | daemon 只异步等它们，投递一轮共用一次 `zmx list` 和一次 `ps`；抓屏不起子进程；`read_output` 行数上限 400 |
 
 ---
 

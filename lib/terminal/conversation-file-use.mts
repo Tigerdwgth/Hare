@@ -66,7 +66,7 @@ function processExited(pid: number): boolean {
   }
 }
 
-function visitLinuxFiles(processes: Map<number, string>, visit: Visit): void {
+async function visitLinuxFiles(processes: Map<number, string>, visit: Visit): Promise<void> {
   for (const [pid, args] of processes) {
     const dir = `/proc/${pid}/fd`;
     try {
@@ -82,7 +82,7 @@ function visitLinuxFiles(processes: Map<number, string>, visit: Visit): void {
       // ptrace reads even to their login user. Inspect recognizable agents
       // conservatively without letting an unrelated protected job block startup.
       if (/^(?:\S*\/)?(?:\.?opencode|claude|codex)(?:\s|$)|^(?:\S*\/)?(?:node|bun|python[\d.]*)\s+\S*\/(?:codex|claude|opencode)(?:\.js)?(?:\s|$)/.test(args)) {
-        const argv = processArgvs([pid]).get(pid);
+        const argv = (await processArgvs([pid])).get(pid);
         if (!argv || agentMetadataQuery(argv) || processExited(pid)) continue;
         // The kernel clears cmdline as the group leader exits. A short-lived
         // version probe can still have worker threads during this transition.
@@ -115,9 +115,9 @@ export async function addOpenConversationFiles(ids: ReadonlySet<string>, live: M
     }
   };
   if (process.platform === 'darwin') await visitDarwinFiles(record);
-  else visitLinuxFiles(processes, record);
+  else await visitLinuxFiles(processes, record);
   if (!dbPath) return;
-  const holders = processArgvs([...dbHolders]);
+  const holders = await processArgvs([...dbHolders]);
   for (const [pid, argv] of holders) {
     if (!isOpenCode(argv)) continue;
     // OpenCode may switch sessions after launch or serve multiple clients.

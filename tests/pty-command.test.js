@@ -36,10 +36,10 @@ test('create with custom command', { skip }, async () => {
   let resolveExit;
   const exited = new Promise(resolve => { resolveExit = resolve; });
   try {
-    assert.doesNotThrow(() => mgr.create(id, {
+    await mgr.create(id, {
       command: ['echo', 'hi'], cwd: home,
       cols: 80, rows: 24, onData: () => {}, onExit: () => resolveExit(),
-    }));
+    });
     created = true;
     assert.ok(iso.names().includes(dashboardTmuxName(id)));
   } finally {
@@ -50,11 +50,11 @@ test('create with custom command', { skip }, async () => {
   }
 });
 
-test('default launch rejects a missing directory before starting the agent', { skip }, () => {
+test('default launch rejects a missing directory before starting the agent', { skip }, async () => {
   const mgr = new PtyManager();
   const id = `dflt-${process.pid}`;
   try {
-    assert.throws(() => mgr.create(id, { cols: 80, rows: 24, cwd: path.join(home, 'no-such-dir'), onData: () => {}, onExit: () => {} }),
+    await assert.rejects(mgr.create(id, { cols: 80, rows: 24, cwd: path.join(home, 'no-such-dir'), onData: () => {}, onExit: () => {} }),
       error => error.code === 'launch_directory_missing');
     assert.ok(!iso.names().includes(dashboardTmuxName(id)));
   } finally {

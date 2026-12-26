@@ -63,15 +63,15 @@ test('zmx rejects invalid launch directories through real relay and leave no ses
           assert.equal(error.code, code);
           assert.deepEqual(error.params, { path: cwd });
           assert.equal(pm._sessions.size, 0);
-          assert.equal(terminal.listSessions().length, 0, 'no partial session');
+          assert.equal((await terminal.listSessions()).length, 0, 'no partial session');
           const shell = await terminal.createShellSession( 'restore', { cwd });
           assert.equal(shell.ok, false, 'migration / restart creation also rejects the directory');
-          assert.equal(terminal.listSessions().length, 0);
+          assert.equal((await terminal.listSessions()).length, 0);
         });
-        const made = pm.create('retry', { cwd: tmp, command: ['/bin/sh'] });
+        const made = await pm.create('retry', { cwd: tmp, command: ['/bin/sh'] });
         assert.equal(made.isNew, true);
-        assert.equal(terminal.hasSession('cc-retry'), true);
-        pm.stopSession('retry');
+        assert.deepEqual((await terminal.listSessions()).map((s: { tmuxName: string }) => s.tmuxName), ['cc-retry']);
+        await pm.stopSession('retry');
       } finally {
         client.disconnect();
         pm.destroyAll();
@@ -106,13 +106,13 @@ test('launch uses the physical parent of a symlink target', () => {
   assert.equal(launchDirectory(link + '/..'), fs.realpathSync(parent));
 });
 
-test('reattach uses a live client directory when the original launch directory is gone', t => {
+test('reattach uses a live client directory when the original launch directory is gone', async t => {
   zx!.start('existing', ['/bin/sh'], { cwd: tmp });
   const pm = new PtyManager();
   try {
-    assert.equal(pm.create('existing', { cwd: missing }).isNew, false);
-    assert.equal(pm.create('existing', { cwd: missing }).isNew, false);
+    assert.equal((await pm.create('existing', { cwd: missing })).isNew, false);
+    assert.equal((await pm.create('existing', { cwd: missing })).isNew, false);
   } finally {
-    pm.stopSession('existing');
+    await pm.stopSession('existing');
   }
 });

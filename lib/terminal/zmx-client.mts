@@ -1,5 +1,4 @@
-// The web terminal as a client of a zmx session, speaking zmx's own protocol over the session's unix socket
-// (src/ipc.zig, frozen since 1.0.0: an 8-byte header of tag, protocol version, two reserved bytes and payload length).
+// The web terminal as a client of a zmx session, speaking zmx's own protocol over the session's unix socket (zmx-line.mts).
 //
 // Hare does not run `zmx attach` for this, because attach can only send what it reads as `Input`. zmx gives one client the
 // lead, and drops `Input` from any other unless it recognises typing in it (loop.zig handleInput, terminal.zig isUserInput).
@@ -10,11 +9,8 @@ import { StringDecoder } from 'node:string_decoder';
 import { sessionSocket } from './zmx-exec.mts';
 import { PIECE_BYTES, SessionInput } from './zmx-input.mts';
 import type { InputClient } from './zmx-input.mts';
-
-const PROTOCOL_VERSION = 1;
-const HEADER_BYTES = 8;
-const TAG = { Input: 0, Output: 1, Resize: 2, Init: 7, Switch: 11, LabelGet: 14, LabelData: 17, Send: 18 } as const;
-type Tag = typeof TAG[keyof typeof TAG];
+import { HEADER_BYTES, MessageReader, TAG, message } from './zmx-line.mts';
+import type { Tag } from './zmx-line.mts';
 
 /** zmx recognises typing by the first byte of these, whatever follows, and hands the lead (and the size) to the client. */
 const TAKES_LEAD = /^[\t\n\r\x20-\x7e]/;
@@ -61,7 +57,7 @@ const SIDE_IDLE_MS = 1000;
  */
 class PassCounter {
   #socket: net.Socket;
-  #reply = Buffer.alloc(0);
+  #reader = new MessageReader();
   #left = 0;
   #then: (() => void) | null = null;
   #idle: NodeJS.Timeout | undefined;
@@ -89,9 +85,7 @@ class PassCounter {
 
   /** One question at a time: zmx would answer several in the same pass. */
   #read(chunk: Buffer): void {
-    this.#reply = Buffer.concat([this.#reply, chunk]);
-    if (this.#reply.length < HEADER_BYTES || this.#reply.length < HEADER_BYTES + this.#reply.readUInt32LE(4)) return;
-    this.#reply = Buffer.alloc(0);
+    if (!this.#reader.push(chunk).length) return;
     if (--this.#left > 0) this.#socket.write(message(TAG.LabelGet));
     else this.#done();
   }
@@ -102,14 +96,6 @@ class PassCounter {
     if (!this.#socket.destroyed) this.#idle = setTimeout(() => this.close(), SIDE_IDLE_MS);
     then?.();
   }
-}
-
-function message(tag: Tag, payload: Uint8Array = Buffer.alloc(0)): Buffer {
-  const header = Buffer.alloc(HEADER_BYTES);
-  header[0] = tag;
-  header[1] = PROTOCOL_VERSION;
-  header.writeUInt32LE(payload.length, 4);
-  return Buffer.concat([header, payload]);
 }
 
 export class ZmxClient implements InputClient {

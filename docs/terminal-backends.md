@@ -82,6 +82,15 @@ agy 的对话也会登记到台账（右键菜单可复制对话 ID，任务随�
 
 更新开发机后，用 daemon 所用的 Node（≥ 22.18）执行 `node bin/cli.js --install-status-hooks`。Claude 在 `SessionStart` 就能登记。Hare 启动的交互式 Codex 使用 `--no-daemon`，hook 能通过进程找到原窗格。新版 Codex（0.179 已是这样）在终端里直接敲 `codex` 会连到它共享的后台服务，hook 在后台进程里跑，找不到是哪个窗格，状态灯和「需要你」都收不到。所以这条命令在机器装了 Codex 时还会往 `~/.zshrc`、`~/.bashrc`（已有的，加上登录 shell 自己的那个）写一段 `# >>> hare codex >>>` 包起来的 `codex` 函数：只在 Hare 的 zmx 会话里、而且这次是打开 Codex 界面（不是 `codex exec` 这类子命令、也没自己带 `--no-daemon` / `--remote`）时加上 `--no-daemon`，其余情况原样执行。判断由 `bin/hare-codex-args.mts` 做，用的是安装时那份 Node。老版 Codex（`codex --help` 里没有 `--no-daemon`，如 0.144）没有共享后台、也不认这个参数，这条命令就不写这一段，之前写过的会摘掉。shell 只在启动时读 rc 文件：已经开着的窗格里，先 `exec $SHELL -l` 换一个新 shell 再 `codex resume <对话 ID>`，或者直接敲 `codex --no-daemon resume <对话 ID>`。`node bin/cli.js --remove` 会把这一段摘掉。
 
+## 机器很忙的时候
+
+负载高时，平时 20 毫秒的 `ps`、`lsof`、`zmx list` 要好几秒。daemon 等它们的时候照常回 relay 的心跳、转按键和终端输出，断线重连后也马上注册，
+只是会话列表和状态灯更新得慢一些。
+
+- `zmx list` 同时只跑一个，问的人共用结果。它会删掉还没准备好的 socket，所以不和新建会话同时跑（`terminal/zmx-backend.mts`）。
+- 屏幕内容、发给会话的字和标签直接走会话的 socket，不为每个会话起一个 `zmx`（`terminal/zmx-line.mts`）。
+- 同一个会话的打开、关闭、改名、停止按先后一个个做（`terminal/session-lock.mts`）。
+
 ## 从旧版升级
 
 先在迁移版本逐台执行 `hare sessions migrate-to-zmx --dry-run`，核对计划后执行 `hare sessions migrate-to-zmx`。等忙碌的会话空闲后重跑。保留为常驻服务的 tmux 会话继续在原系统账号下单独管理。确认所有需要保留在面板中的会话都迁好后，才升级到只使用 zmx 的版本。

@@ -49,7 +49,7 @@ function childEnv(extra = {}) {
 }
 
 const argvEntries = () => (fs.existsSync(argvLog) ? fs.readFileSync(argvLog, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : []);
-const paneCommand = pane => require('../lib/terminal/zmx-backend.mts').paneProcess(pane)?.command;
+const paneCommand = async pane => (await require('../lib/terminal/zmx-backend.mts').paneProcess(pane))?.command;
 async function newShell(name) {
   zmx.start(name, ['/bin/sh', '-i'], { cwd: projDir, env: childEnv() });
   await until(() => zmx.screen(name).trim(), name + ' shell prompt');
@@ -125,7 +125,7 @@ test('agents restore：只往空闲 shell 送官方恢复命令；忙的、嵌�
   bind('r-open', 'opencode', 'ses_open1', await newShell('r-open'));
   const busyPane = await newShell('r-busy');
   zmx.type('r-busy', 'sleep 100000');
-  await until(() => paneCommand(busyPane) === 'sleep', 'r-busy 前台是 sleep');
+  await until(async () => await paneCommand(busyPane) === 'sleep', 'r-busy 前台是 sleep');
   bind('r-busy', 'claude', 'conv-busy', busyPane);
   // 嵌套 shell：pane_current_command 照样是 sh/bash，但前台已经不是窗格的初始进程
   const nestedPane = await newShell('r-nested');
@@ -192,5 +192,5 @@ test('agents restore：只往空闲 shell 送官方恢复命令；忙的、嵌�
   assert.deepEqual(again.json.plan.filter((p) => p.action === 'resume'), []);
   await sleep(500);
   assert.equal(argvEntries().length, baseline + 3);
-  assert.equal(paneCommand(busyPane), 'sleep');
+  assert.equal(await paneCommand(busyPane), 'sleep');
 });

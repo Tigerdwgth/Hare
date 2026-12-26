@@ -55,18 +55,23 @@ after(() => {
 });
 
 /** 一个投递器 + 它收到的输入状态与发出的回执。 */
-function harness() {
+function harness(onSend = () => {}) {
   let t = Date.now();
   const state = { hooks: new Map(), human: new Map(), pastes: new Map() };
   const sent = [];
   const d = createDelivery({
-    send: (m) => { sent.push(m); return true; },
+    send: (m) => { sent.push(m); onSend(m); return true; },
     connected: () => true,
     hookOf: (id) => state.hooks.get(id) || null,
     humanInputAt: (id, real) => state.human.get(id) || state.pastes.get(real) || 0,
     now: () => t,
   });
-  return { d, state, sent, advance: (ms) => { t += ms; }, now: () => t, of: (type, id) => sent.filter((m) => m.type === type && (!id || m.messageId === id)) };
+  const of = (type, id) => sent.filter((m) => m.type === type && (!id || m.messageId === id));
+  return {
+    d, state, sent, of, advance: (ms) => { t += ms; }, now: () => t,
+    /** 等到这条消息有了这种回执（投递器要先问 zmx 和 ps）。 */
+    heard: (type, id) => until(() => of(type, id).length, `${id} 的 ${type}`),
+  };
 }
 
 const msg = (messageId, sessionId, text, extra = {}) => ({
@@ -77,6 +82,7 @@ test('空闲的 agent 窗格：括号粘贴 + 回车，只提交一次、逐字�
   const h = harness();
   h.state.hooks.set('t1', { phase: 'idle', pane: panes['cc-t1'] });
   h.d.enqueue(msg('m_one', 't1', '第一行\n第二行 "引号" 与 中文'));
+  await h.heard('msg_delivered', 'm_one');
   assert.deepEqual(h.sent.map((m) => m.type), ['msg_delivering', 'msg_delivered'], JSON.stringify(h.sent));
   await until(() => prompts('cc-t1').length > 0, 'line-agent 收到');
   const [p] = prompts('cc-t1');
@@ -98,11 +104,12 @@ test('投完要等它进入 running 才投下一批；积压的多条合并成�
   await until(() => prompts('cc-t2').length === 1, '第一条');
   h.d.enqueue(msg('m_b', 't2', 'B'));
   h.d.enqueue(msg('m_c', 't2', 'C'));
+  await h.heard('msg_deferred', 'm_b');
   assert.equal(h.of('msg_deferred', 'm_b')[0].reason, 'target_busy', '刚投过、对方还没开始处理');
   // 对方开始干活（UserPromptSubmit）→ 干完（Stop）：积压的两条一次投出去
   h.state.hooks.set('t2', { phase: 'running', pane: panes['cc-t2'] });
   h.d.onHookEvent({ hookEvent: 'UserPromptSubmit', hookState: 'running', tmuxSession: 'cc-t2', inboundMessageIds: ['m_a'] });
-  assert.equal(h.of('msg_deferred', 'm_b').at(-1).reason, 'target_running');
+  await until(() => h.of('msg_deferred', 'm_b').at(-1).reason === 'target_running', '对方在干活');
   h.state.hooks.set('t2', { phase: 'idle', pane: panes['cc-t2'] });
   h.d.onHookEvent({ hookEvent: 'Stop', hookState: 'done', tmuxSession: 'cc-t2', lastAssistantMessage: '答 A，token=sk-ant-api03-ZZZZZZZZZZZZZZZZZZZZ' });
   await until(() => prompts('cc-t2').length === 2, '合并投递');
@@ -137,11 +144,13 @@ test('排队期间 zmx list 失败：不当成会话没了，也不抛到定时�
   const before = prompts('cc-t3').length;
   h.state.hooks.set('t3', { phase: 'running', pane: panes['cc-t3'] });
   h.d.enqueue(msg('m_retry', 't3', '机器忙过之后'));
+  await h.heard('msg_deferred', 'm_retry');
   fs.writeFileSync(broken, '');
   h.d.enqueue(msg('m_retry2', 't3', '忙的时候到的'));
   h.state.hooks.set('t3', { phase: 'idle', pane: panes['cc-t3'] });
   await sleep(2300);                     // 2 秒一次的重试在 list 失败时跑过一轮
   h.d.onHookEvent({ hookEvent: 'Stop', hookState: 'done', tmuxSession: 'cc-t3' });
+  await sleep(300);
   assert.equal(prompts('cc-t3').length, before);
   assert.deepEqual(h.of('msg_undeliverable'), []);
   fs.unlinkSync(broken);
@@ -150,7 +159,7 @@ test('排队期间 zmx list 失败：不当成会话没了，也不抛到定时�
   h.d.stop();
 });
 
-test('排队等忙碌的会话：一轮重试只查一次会话清单、不跑 ps / lsof；agent 在等权限时退回了 shell，半分钟内报 not_agent', { skip }, async (t) => {
+test('排队等忙碌的会话：刚确认过的不再查，重试不起子进程；agent 在等权限时退回了 shell，半分钟内报 not_agent', { skip }, async (t) => {
   const calls = path.join(dir, 'calls.log');
   const shims = path.join(dir, 'shims');
   fs.mkdirSync(shims);
@@ -171,12 +180,14 @@ test('排队等忙碌的会话：一轮重试只查一次会话清单、不跑 p
   h.state.hooks.set('perm', { phase: 'waiting', pane: 'zmx:cc-perm' });
   h.d.enqueue(msg('m_busy', 't3', '忙'));
   h.d.enqueue(msg('m_perm', 'perm', '等权限'));
+  await h.heard('msg_deferred', 'm_perm');
   assert.deepEqual(h.sent.map((m) => m.reason), ['target_running', 'target_waiting']);
   assert.deepEqual(spawned().filter((c) => c.startsWith('lsof')), [], '投递用不到会话的当前目录');
   fs.rmSync(calls, { force: true });
   await sleep(4300);                     // 两轮重试
   h.d.onHookEvent({ hookEvent: 'PostToolUse', hookState: 'running', tmuxSession: 'cc-t3' });
-  assert.ok(spawned().length >= 1 && spawned().length <= 2 && spawned().every((c) => c === 'zmx list'), JSON.stringify(spawned()));
+  await sleep(300);
+  assert.deepEqual(spawned(), []);
 
   zx.type('cc-perm', '');                // agent 退出，窗格退回 shell；没有 hook，phase 停在 waiting
   await sleep(2300);
@@ -191,8 +202,10 @@ test('排队的会话刚退回 shell：新消息不等下一次检查，马上�
   const h = harness();
   h.state.hooks.set('t3', { phase: 'waiting', pane: panes['cc-t3'] });
   h.d.enqueue(msg('m_first', 't3', 'x'));
+  await h.heard('msg_deferred', 'm_first');
   h.state.hooks.set('sh', { phase: 'waiting', pane: panes['cc-sh'] });
   h.d.enqueue(msg('m_sh_wait', 'sh', 'x'));
+  await h.heard('msg_undeliverable', 'm_sh_wait');
   assert.equal(h.of('msg_undeliverable', 'm_sh_wait')[0].reason, 'not_agent');
   // 改名之后仍认得出是同一个队列
   h.state.hooks.set('t3-new', h.state.hooks.get('t3'));
@@ -203,28 +216,88 @@ test('排队的会话刚退回 shell：新消息不等下一次检查，马上�
   h.d.stop();
 });
 
-test('同一轮里前一个会话的粘贴期间，后一个会话没了：粘贴前重新查，报 session_gone，不拿旧清单往里粘', { skip }, async (t) => {
+test('同一轮里前一个会话的粘贴期间，后一个会话没了：粘贴前重新查，报 session_gone，不拿旧清单往里粘', { skip }, async () => {
   for (const name of ['cc-r1', 'cc-r2']) {
     zx.start(name, [process.execPath, FIXTURE], { env: { LINE_AGENT_LOG: path.join(dir, name + '.log') } });
     await until(() => zx.screen(name).includes('就绪'), name + ' 就绪');
   }
-  const stub = path.join(dir, 'zmx-kill-stub.sh');
-  fs.writeFileSync(stub, `#!/bin/sh
-if [ "$1 $2" = "send cc-r1" ]; then '${zx.real}' kill cc-r2 >/dev/null; while [ -e "$ZMX_DIR/cc-r2" ]; do sleep 0.02; done; fi
-exec '${zx.real}' "$@"
-`, { mode: 0o755 });
-  process.env.HARE_LOCAL_MIGRATION_ZMX = stub;
-  t.after(() => { delete process.env.HARE_LOCAL_MIGRATION_ZMX; });
-  const h = harness();
+  const h = harness((m) => {
+    // 正要往第一个会话里写的时候，第二个会话结束
+    if (m.type !== 'msg_delivering' || m.messageId !== 'm_r1') return;
+    zx.zmx(['kill', 'cc-r2']);
+    while (zx.names().includes('cc-r2'));
+  });
   for (const id of ['r1', 'r2']) {
     h.state.hooks.set(id, { phase: 'idle', pane: `zmx:cc-${id}` });
     h.state.human.set(id, h.now());
     h.d.enqueue(msg('m_' + id, id, 'x'));
   }
+  for (const id of ['m_r1', 'm_r2']) await h.heard('msg_deferred', id);
   h.advance(10_001);
-  await until(() => h.of('msg_delivered', 'm_r1').length, '第一个会话投出去', 5000);
+  await h.heard('msg_delivered', 'm_r1');
+  await h.heard('msg_undeliverable', 'm_r2');
   assert.deepEqual(h.of('msg_undeliverable').map((m) => [m.messageId, m.reason]), [['m_r2', 'session_gone']]);
   assert.deepEqual(h.of('msg_delivering', 'm_r2'), []);
+  h.d.stop();
+});
+
+/** zmx 和 ps 都要一秒才回答：查会话的时候别的事照样发生。 */
+function slowChildren(t) {
+  const bin = fs.mkdtempSync(path.join(dir, 'slow-'));
+  const ps = ['/bin/ps', '/usr/bin/ps'].find((p) => fs.existsSync(p));
+  for (const [name, real] of [['zmx', zx.real], ['ps', ps]]) {
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nsleep 1\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  }
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}:${saved}`;
+  t.after(() => { process.env.PATH = saved; });
+}
+
+test('查会话的时候情况变了：agent 忙起来、有人打字、消息撤回，都按写入前一刻的算；改了名投到新名字', { skip }, async (t) => {
+  slowChildren(t);
+  const before = prompts('cc-t3').length;
+  for (const [id, change, reason] of [
+    ['m_ran', (h) => h.state.hooks.set('t3', { phase: 'running', pane: panes['cc-t3'] }), 'target_running'],
+    ['m_typed', (h) => h.state.human.set('t3', h.now()), 'human_typing'],
+    ['m_cancelled', (h) => h.d.cancel('m_cancelled'), null],
+  ]) {
+    const h = harness();
+    h.state.hooks.set('t3', { phase: 'idle', pane: panes['cc-t3'] });
+    h.d.enqueue(msg(id, 't3', '不该投'));
+    await sleep(300);
+    change(h);
+    await sleep(2500);
+    h.d.stop();
+    assert.deepEqual(h.sent.map((m) => [m.type, m.reason]), reason ? [['msg_deferred', reason]] : [], id);
+  }
+  assert.equal(prompts('cc-t3').length, before);
+
+  const h = harness();
+  h.state.hooks.set('t3', { phase: 'idle', pane: panes['cc-t3'] });
+  h.d.enqueue(msg('m_moved', 't3', '跟着改名走'));
+  await sleep(300);
+  zx.zmx(['set', 'cc-t3', 'hare.name=moved']);
+  t.after(() => zx.zmx(['set', 'cc-t3', 'hare.name=cc-t3']));
+  h.state.hooks.set('moved', h.state.hooks.get('t3'));
+  h.d.rename('t3', 'moved');
+  await h.heard('msg_delivered', 'm_moved');
+  assert.equal(h.of('msg_delivered', 'm_moved')[0].sessionId, 'moved');
+  assert.deepEqual(h.of('msg_undeliverable'), []);
+  await until(() => prompts('cc-t3').length === before + 1, '只投一次');
+  h.d.stop();
+});
+
+test('写进窗格的时候 relay 又发来同一条：不重复投，也不提前说投到了', { skip }, async () => {
+  const before = prompts('cc-t1').length;
+  let again = null;
+  const h = harness((m) => { if (m.type === 'msg_delivering') { again?.(); again = null; } });
+  h.state.hooks.set('t1', { phase: 'idle', pane: panes['cc-t1'] });
+  again = () => h.d.enqueue(msg('m_twice', 't1', '只要一次'));
+  h.d.enqueue(msg('m_twice', 't1', '只要一次'));
+  await h.heard('msg_delivered', 'm_twice');
+  await sleep(300);
+  assert.deepEqual(h.sent.map((m) => m.type), ['msg_delivering', 'msg_delivered']);
+  assert.equal(prompts('cc-t1').length, before + 1);
   h.d.stop();
 });
 
@@ -236,6 +309,7 @@ test('等权限确认（waiting）/ running / 没 hook：一律不投，窗格�
     if (hook) h.state.hooks.set('t3', hook); else h.state.hooks.delete('t3');
     h.d.onHookEvent({ hookEvent: 'Notification', tmuxSession: 'cc-t3' });
     h.d.enqueue(msg(`m_${reason}`, 't3', 'x'));
+    await h.heard('msg_deferred', `m_${reason}`);
     assert.equal(h.of('msg_deferred', `m_${reason}`)[0].reason, reason);
     h.d.cancel(`m_${reason}`);
   }
@@ -251,6 +325,7 @@ test('10 秒内有人从 dashboard 打过字：延后；窗口过了再投', { s
   h.state.hooks.set('t3', { phase: 'idle', pane: panes['cc-t3'] });
   h.state.human.set('t3', h.now() - 2000);
   h.d.enqueue(msg('m_typing', 't3', '等人打完字'));
+  await h.heard('msg_deferred', 'm_typing');
   assert.equal(h.of('msg_deferred', 'm_typing')[0].reason, 'human_typing');
   h.advance(8001);                       // 注入的时钟越过 10 秒窗口，投递器的 2 秒重试会接住
   await until(() => prompts('cc-t3').length === before + 1, '窗口过后投递', 6000);
@@ -264,6 +339,7 @@ test('关掉的标签里还有长粘贴在送：按会话在 zmx 里的名字查
   h.state.hooks.set('t3', { phase: 'idle', pane: panes['cc-t3'] });
   h.state.pastes.set('cc-t3', h.now() - 100);
   h.d.enqueue(msg('m_paste', 't3', '等粘贴送完'));
+  await h.heard('msg_deferred', 'm_paste');
   assert.equal(h.of('msg_deferred', 'm_paste')[0].reason, 'human_typing');
   h.advance(10_001);
   await until(() => prompts('cc-t3').length === before + 1, '送完后投递', 6000);
@@ -275,11 +351,13 @@ test('窗格是 shell：undeliverable(not_agent)，shell 里没出现任何字�
   const before = zx.screen('cc-sh');
   h.state.hooks.set('sh', { phase: 'idle', pane: panes['cc-sh'] });   // 就算 hook 说空闲（agent 退回了 shell）
   h.d.enqueue(msg('m_sh', 'sh', 'echo pwned'));
+  await h.heard('msg_undeliverable', 'm_sh');
   assert.deepEqual(h.of('msg_undeliverable', 'm_sh').map((m) => m.reason), ['not_agent']);
   await sleep(300);
   assert.equal(zx.screen('cc-sh'), before);
 
   h.d.enqueue(msg('m_gone', 'no-such', 'x'));
+  await h.heard('msg_undeliverable', 'm_gone');
   assert.deepEqual(h.of('msg_undeliverable', 'm_gone').map((m) => m.reason), ['session_gone']);
   h.d.stop();
 });
@@ -325,14 +403,15 @@ test('回信推送（msg-push/1）：relay 下发的回信粘进发送会话，�
   assert.ok(got.includes('<hare-message id="m_rep" from="mA/a1" thread="t_1" reply-to="m_q" auto="true">\n（回复你发的 m_q：「训练用哪张卡？」）\n用 L20\n</hare-message>'), got);
   assert.match(got, /收到的回复.*不用再回复/);
   assert.doesNotMatch(got, /本轮最后一段回答会自动回给对方/);
-  assert.deepEqual(h.of('msg_delivered', 'm_rep').length, 1);
+  await h.heard('msg_delivered', 'm_rep');
+  assert.equal(h.of('msg_delivered', 'm_rep').length, 1);
   // 粘进去的 id 被 hook 认作这一轮在处理的消息（hop 照算）
   h.d.onHookEvent({ hookEvent: 'UserPromptSubmit', hookState: 'running', tmuxSession: 'cc-t2', inboundMessageIds: ['m_rep'] });
   assert.deepEqual(h.d.turnMessageIds('t2'), ['m_rep']);
   h.d.stop();
 });
 
-test('onHumanInput 连续按键去重定时器，rename 迁移且 onDisconnected / stop 全部清理', { skip }, () => {
+test('onHumanInput 连续按键去重定时器，rename 迁移且 onDisconnected / stop 全部清理', { skip }, async () => {
   let nowMs = 100_000;
   let nextId = 1;
   const activeTimers = new Map();
@@ -360,7 +439,7 @@ test('onHumanInput 连续按键去重定时器，rename 迁移且 onDisconnected
   const humanActive = () => [...activeTimers.values()].filter((t) => t.ms >= 10_000);
 
   d.enqueue(msg('m_key_1', 't3', 'hello'));
-  assert.equal(sent.at(-1).reason, 'human_typing');
+  await until(() => sent.at(-1)?.reason === 'human_typing', '有人在打字');
   // 连续敲 5 次键：前 4 个定时器必须被取消，场上始终只有 1 个 10s 定时器
   for (let i = 0; i < 5; i++) {
     nowMs += 100;

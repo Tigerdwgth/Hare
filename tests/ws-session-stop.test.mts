@@ -47,15 +47,17 @@ test('stopping a renamed zmx session publishes its removal between status polls'
     const before = client._lastSessionSignature;
 
     zmx!.start('cc-short-lived', ['sleep', '600'], { cwd: data });
-    client._handleMessage(JSON.stringify({ type: 'scan_active' }));
-    client._handleMessage(JSON.stringify({ type: 'rename_session', sessionId: 'short-lived', newName: 'renamed' }));
+    void client._handleMessage(JSON.stringify({ type: 'scan_active' }));   // still scanning when the rename arrives
+    await client._handleMessage(JSON.stringify({ type: 'rename_session', sessionId: 'short-lived', newName: 'renamed' }));
+    await client._scanning;
     await barrier();
     assert.ok(machine.sessions!.some(s => s.sessionId === 'renamed'));
 
-    client._handleMessage(JSON.stringify({ type: 'pty_kill', sessionId: 'renamed' }));
+    await client._handleMessage(JSON.stringify({ type: 'pty_kill', sessionId: 'renamed' }));
     assert.equal(zmx!.names().includes('cc-short-lived'), false);
     assert.equal((await client._zmxSnapshot())!.signature, before, 'the next poll sees the original name set');
     await client._pollStatusOnce();
+    await client._scanning;
     await barrier();
     assert.equal(machine.sessions!.some(s => s.sessionId === 'renamed'), false, 'relay must not retain the stopped session');
   } finally {

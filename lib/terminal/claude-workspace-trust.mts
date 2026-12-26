@@ -4,8 +4,7 @@ import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import bindings from '../agent-bindings.js';
 import * as zmx from './zmx-backend.mts';
-import { spawnZmxSync } from './zmx-exec.mts';
-import { ancestorsOf, foregroundOf, isShellName, processRows } from './proc.mts';
+import { ancestorsOf, foregroundGroup, isShellName, processRows } from './proc.mts';
 import { agentRoot } from './conversation-record.mts';
 import { processArgvs, processEnvironment } from './process-argv.mts';
 
@@ -34,20 +33,19 @@ function claudeArgs(command: string, argv: string[]): string[] | undefined {
   if (!args.some(arg => ['--print', '-p', '--sdk-url', 'remote-control'].includes(arg))) return args;
 }
 
-function foregroundProcesses(root: number) {
-  const group = foregroundOf([root]).get(root)?.tpgid;
-  const rows = processRows();
-  const parents = new Map(rows.map(row => [row.pid, row.ppid]));
-  const candidates = rows.filter(row => row.pgid === group && ancestorsOf(row.pid, parents).includes(root));
-  const argvs = processArgvs(candidates.map(row => row.pid));
+async function foregroundProcesses(root: number) {
+  const rows = await processRows();
+  const group = foregroundGroup(root, rows);
+  const candidates = rows.filter(row => row.pgid === group && ancestorsOf(row.pid, rows).includes(root));
+  const argvs = await processArgvs(candidates.map(row => row.pid));
   return candidates.flatMap(row => {
     const argv = argvs.get(row.pid);
     return argv ? [{ row, argv, args: claudeArgs(row.command, argv) }] : [];
   });
 }
 
-function registeredConversation(pid: number): string | undefined {
-  const root = agentRoot('claude', processEnvironment(pid));
+async function registeredConversation(pid: number): Promise<string | undefined> {
+  const root = agentRoot('claude', await processEnvironment(pid));
   try {
     const record = JSON.parse(fs.readFileSync(path.join(root, 'sessions', pid + '.json'), 'utf8'));
     if (record.pid === pid && bindings.isValidConversationId(record.sessionId)) return record.sessionId;
@@ -66,10 +64,10 @@ function trustRequired(directory?: string) {
     { code: 'HARE_CLAUDE_TRUST_REQUIRED' });
 }
 
-function currentClaudeScreen(pane: string): string {
-  const r = spawnZmxSync(['history', '--screen', zmx.realOfPane(pane)]);
-  if (r.error || r.status !== 0) throw unverified('读取恢复窗格失败 / Cannot read the restore pane: ' + (r.error?.message || String(r.stderr).trim()));
-  return String(r.stdout);
+async function currentClaudeScreen(pane: string): Promise<string> {
+  try { return await zmx.screenText(pane); } catch (error) {
+    throw unverified('读取恢复窗格失败 / Cannot read the restore pane: ' + (error as Error).message);
+  }
 }
 
 /** A foreground process alone does not establish that Claude passed its startup dialogs. */
@@ -78,10 +76,10 @@ export async function waitForClaudeRestore({ paneId, rootPid, conversationId, ex
 }) {
   const deadline = Date.now() + 30_000;
   for (;;) {
-    const screen = currentClaudeScreen(paneId);
+    const screen = await currentClaudeScreen(paneId);
     const dialog = workspaceTrustDialog(screen);
     if (existing && !dialog) return;
-    const processes = foregroundProcesses(rootPid);
+    const processes = await foregroundProcesses(rootPid);
     const claude = processes.find(process => process.args);
     if (claude?.args) {
       const hasOperand = claude.args.some((arg, i, args) =>
@@ -89,7 +87,7 @@ export async function waitForClaudeRestore({ paneId, rootPid, conversationId, ex
       if (dialog && hasOperand) throw trustRequired(dialog.directory);
       // Registration can precede the first paint. Require the conversation composer as well.
       if (dialog || /^─+[^\n]*\n❯[ \u00a0][^\n]*\n─+/mu.test(screen)) {
-        const registration = registeredConversation(claude.row.pid);
+        const registration = await registeredConversation(claude.row.pid);
         if (registration === conversationId || (!registration && hasOperand)) {
           if (dialog) throw trustRequired(dialog.directory);
           return;

@@ -21,10 +21,10 @@ let rig: DaemonRig;
 type Row = { title?: string; titleSource?: string; agentTitle?: string };
 
 /** What the Claude process in this zmx session keeps about itself. since: how long ago it opened the conversation, in ms. */
-function claude(zmxName: string, conversation: string, name: string, nameSource: string, { since = MINUTE, startedAt = Date.now() - MINUTE } = {}): string {
+async function claude(zmxName: string, conversation: string, name: string, nameSource: string, { since = MINUTE, startedAt = Date.now() - MINUTE } = {}): Promise<string> {
   const dir = path.join(rig.home, '.claude', 'sessions');
   fs.mkdirSync(dir, { recursive: true });
-  const pid = processesIn(iso!, zmxName)[1]!;
+  const pid = (await processesIn(iso!, zmxName))[1]!;
   const file = path.join(dir, `${pid}.json`);
   fs.writeFileSync(file, JSON.stringify({ pid, sessionId: conversation, startedAt, sessionSince: Date.now() - since, name, nameSource }));
   return file;
@@ -48,7 +48,7 @@ async function shows(sessionId: string, expected: Row): Promise<void> {
 }
 
 const typed = (name: string): Row => ({ title: name, titleSource: 'user', agentTitle: name });
-const registry = (zmxName: string) => path.join(rig.home, '.claude', 'sessions', `${processesIn(iso!, zmxName)[1]}.json`);
+const registry = async (zmxName: string) => path.join(rig.home, '.claude', 'sessions', `${(await processesIn(iso!, zmxName))[1]}.json`);
 
 /** What the ledger keeps for a session, without the terminal it was noted in. */
 function state(name: string): object | undefined {
@@ -67,7 +67,7 @@ const terminal = (name: string, labels: string[] = []) => iso!.start(name, ['/bi
 /** Another terminal with the same name, made while the daemon is not running. */
 async function replaceTerminal(name: string, labels?: string[]): Promise<void> {
   await rig.stopDaemon();
-  fs.rmSync(registry(name));
+  fs.rmSync(await registry(name));
   iso!.zmx(['kill', name]);
   await until(() => !iso!.names().includes(name), `${name} is gone`);
   terminal(name, labels);
@@ -91,14 +91,14 @@ after(async () => {
 });
 
 test('a generated title reaches the row of an automatic id only; a name typed later reaches both', { skip }, async () => {
-  claude(`cc-${AUTO}`, 'c-auto', 'Fix the login page', 'auto');
-  claude('work', 'c-work', 'Review the patch', 'auto');
+  await claude(`cc-${AUTO}`, 'c-auto', 'Fix the login page', 'auto');
+  await claude('work', 'c-work', 'Review the patch', 'auto');
   hook(`cc-${AUTO}`, 'c-auto');
   hook('work', 'c-work');
   await shows(AUTO, { title: 'Fix the login page', titleSource: 'auto', agentTitle: 'Fix the login page' });
   await shows('work', { agentTitle: 'Review the patch' });
-  claude(`cc-${AUTO}`, 'c-auto', '登录页', 'user');
-  claude('work', 'c-work', 'foo', 'user');
+  await claude(`cc-${AUTO}`, 'c-auto', '登录页', 'user');
+  await claude('work', 'c-work', 'foo', 'user');
   await shows(AUTO, typed('登录页'));
   await shows('work', typed('foo'));
 });
@@ -119,14 +119,14 @@ test('a rename in Hare wins over the inner name, across a new daemon and a resum
   assert.deepEqual(state('api'), { conversationId: 'c-work', knownName: 'foo', named: true });
 
   hook('work', 'c-work', 'SessionEnd');
-  fs.rmSync(registry('work'));
+  fs.rmSync(await registry('work'));
   await shows('api', {});
   await rig.stopDaemon();
   await rig.startDaemon();
-  claude('work', 'c-work', 'foo', 'user');
+  await claude('work', 'c-work', 'foo', 'user');
   hook('work', 'c-work');
   await shows('api', { agentTitle: 'foo' });
-  claude('work', 'c-work', 'bar', 'user');
+  await claude('work', 'c-work', 'bar', 'user');
   await shows('api', typed('bar'));
 });
 
@@ -140,10 +140,10 @@ test('the menu choice is stored and can be taken back', { skip }, async () => {
 });
 
 test('typing the id of a session that shows the inner name brings the id back and renames nothing', { skip }, async () => {
-  claude('cc-beta', 'c-beta', 'default-1a', 'derived');
+  await claude('cc-beta', 'c-beta', 'default-1a', 'derived');
   hook('cc-beta', 'c-beta');
   await until(() => state('cc-beta'), 'first look at beta');
-  claude('cc-beta', 'c-beta', 'foo', 'user');
+  await claude('cc-beta', 'c-beta', 'foo', 'user');
   await shows('beta', typed('foo'));
   rig.toRelay({ type: 'rename_session', sessionId: 'beta', newName: 'beta' });
   await shows('beta', { agentTitle: 'foo' });
@@ -153,7 +153,7 @@ test('typing the id of a session that shows the inner name brings the id back an
 
 test('a half-written file changes nothing and its text stays out of the daemon log', { skip }, async () => {
   const mark = rig.logMark();
-  const file = registry(`cc-${AUTO}`);
+  const file = await registry(`cc-${AUTO}`);
   fs.writeFileSync(file, '{"sessionId":"c-auto","name":"private words');
   await until(() => rig.logSince(mark).includes(`${path.basename(file)}: SyntaxError`), 'the failed read is logged');
   assert.doesNotMatch(rig.logSince(mark), /private words/);
@@ -166,13 +166,13 @@ test('when the agent ends, its name goes', { skip }, async () => {
 });
 
 test('one conversation in two terminals: each keeps its own name and its own memory', { skip }, async () => {
-  claude('left', 'c-two', 'default-1a', 'derived');
+  await claude('left', 'c-two', 'default-1a', 'derived');
   hook('left', 'c-two');
   await until(() => state('left'), 'first look at left');
-  claude('left', 'c-two', 'foo', 'user');
+  await claude('left', 'c-two', 'foo', 'user');
   await shows('left', typed('foo'));
 
-  const newer = claude('right', 'c-two', 'bar', 'user', { startedAt: Date.now() - MINUTE / 2 });
+  const newer = await claude('right', 'c-two', 'bar', 'user', { startedAt: Date.now() - MINUTE / 2 });
   hook('right', 'c-two');
   await shows('right', { agentTitle: 'bar' });
   await shows('left', {});
@@ -189,7 +189,7 @@ test('one conversation in two terminals: each keeps its own name and its own mem
 });
 
 test('the menu choice outlasts a visit of the conversation to another terminal', { skip }, async () => {
-  claude(AUTO_TOO, 'c-visit', 'Plan the release', 'auto');
+  await claude(AUTO_TOO, 'c-visit', 'Plan the release', 'auto');
   hook(AUTO_TOO, 'c-visit');
   await shows(AUTO_TOO, { title: 'Plan the release', titleSource: 'auto', agentTitle: 'Plan the release' });
   rig.toRelay({ type: 'set_title_source', sessionId: AUTO_TOO, source: 'hare', requestId: 'r3' });
@@ -201,7 +201,7 @@ test('the menu choice outlasts a visit of the conversation to another terminal',
 });
 
 test('a name typed in Hare is no automatic one, whatever it looks like', { skip }, async () => {
-  claude(AUTO_TOO, 'c-named', 'Tidy the docs', 'auto');
+  await claude(AUTO_TOO, 'c-named', 'Tidy the docs', 'auto');
   hook(AUTO_TOO, 'c-named');
   rig.toRelay({ type: 'set_title_source', sessionId: AUTO_TOO, source: 'agent', requestId: 'r4' });
   await shows(AUTO_TOO, { title: 'Tidy the docs', titleSource: 'auto', agentTitle: 'Tidy the docs' });
@@ -209,40 +209,40 @@ test('a name typed in Hare is no automatic one, whatever it looks like', { skip 
   await shows(AUTO_TOO, { agentTitle: 'Tidy the docs' });
   rig.toRelay({ type: 'rename_session', sessionId: AUTO_TOO, newName: 'new-claude-mine' });
   await shows('new-claude-mine', { agentTitle: 'Tidy the docs' });
-  claude(AUTO_TOO, 'c-named', 'docs', 'user');
+  await claude(AUTO_TOO, 'c-named', 'docs', 'user');
   await shows('new-claude-mine', typed('docs'));
 });
 
 test('a rename while the agent still shows the name of the last conversation: the real one is only noted', { skip }, async () => {
-  claude('left', 'c-visit', 'foo', 'user');
+  await claude('left', 'c-visit', 'foo', 'user');
   hook('left', 'c-visit', 'UserPromptSubmit');
   await until(() => rig.bindings().left?.conversationId === 'c-visit' && !rig.bindings().left?.endedAt, 'the conversation is back');
   rig.toRelay({ type: 'set_title_source', sessionId: 'left', source: 'agent', requestId: 'r5' });
   await shows('left', typed('foo'));
-  claude('left', 'c-plan', 'foo', 'user', { since: -MINUTE });   // opened just now, for as long as the test needs
+  await claude('left', 'c-plan', 'foo', 'user', { since: -MINUTE });   // opened just now, for as long as the test needs
   hook('left', 'c-plan');
   await until(() => rig.bindings().left?.conversationId === 'c-plan', 'the new conversation');
   rig.toRelay({ type: 'rename_session', sessionId: 'left', newName: 'middle' });
   await shows('middle', { agentTitle: 'foo' });
-  claude('left', 'c-plan', 'old plan', 'user');
+  await claude('left', 'c-plan', 'old plan', 'user');
   await shows('middle', { agentTitle: 'old plan' });
-  claude('left', 'c-plan', 'new plan', 'user');
+  await claude('left', 'c-plan', 'new plan', 'user');
   await shows('middle', typed('new plan'));
 });
 
 test('a new terminal with the name of a dead one starts without its memory; one recreated after a reboot has it', { skip }, async () => {
-  claude('reused', 'c-old', 'Old work', 'auto');
+  await claude('reused', 'c-old', 'Old work', 'auto');
   hook('reused', 'c-old');
   await shows('reused', { agentTitle: 'Old work' });
   rig.toRelay({ type: 'set_title_source', sessionId: 'reused', source: 'agent', requestId: 'r6' });
   await shows('reused', { title: 'Old work', titleSource: 'auto', agentTitle: 'Old work' });
   await replaceTerminal('reused', ['hare.recovery=c-old']);
-  claude('reused', 'c-old', 'Old work', 'auto');
+  await claude('reused', 'c-old', 'Old work', 'auto');
   await shows('reused', { title: 'Old work', titleSource: 'auto', agentTitle: 'Old work' });
   hook('reused', 'c-old', 'SessionEnd');
   await shows('reused', {});
   await replaceTerminal('reused');
-  claude('reused', 'c-fresh', 'New work', 'auto');
+  await claude('reused', 'c-fresh', 'New work', 'auto');
   hook('reused', 'c-fresh');
   await shows('reused', { agentTitle: 'New work' });
 });

@@ -68,9 +68,9 @@ async function reportClaudeRecovery(target: terminal.zmx.ZmxEntry, conversationI
   return !problem;
 }
 
-function recoverySessions(log: Logger) {
+async function recoverySessions(log: Logger) {
   try {
-    const zmx = terminal.zmx.list({ requireAll: true });
+    const zmx = await terminal.zmx.list({ requireAll: true });
     const names = zmx.map(session => session.name);
     return { zmx, ids: new Set(names.map(protocol.tmuxNameToSessionId)) };
   } catch (error) {
@@ -88,11 +88,11 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
     release = (await agentRestore.acquireRestoreLock(Infinity))!;
   }
   try {
-    const sessions = recoverySessions(log);
+    const sessions = await recoverySessions(log);
     if (!sessions) return;
     const existing = sessions.zmx;
     const alive = new Set(existing.map(entry => entry.real));
-    const bootId = terminal.currentBootId();
+    const bootId = await terminal.currentBootId();
     ledger.reconcileZmx(alive, { bootId });
     // A previous startup may have created the socket before it could inspect Claude.
     // Report a still-visible trust prompt without starting the conversation a second time.
@@ -145,7 +145,7 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
         log(`zmx 会话的重启恢复：跳过 ${item.name}（${item.agent} ${item.conversationId}）：${inUse}`);
         continue;
       }
-      const current = recoverySessions(log);
+      const current = await recoverySessions(log);
       if (!current) return;
       if (current.ids.has(protocol.tmuxNameToSessionId(item.name))) {
         log(`zmx 会话的重启恢复：跳过 ${item.name}：已经有同名会话`);
@@ -161,7 +161,7 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
           log(`zmx 会话的重启恢复：建 ${item.name} 失败：${made.error}`);
           continue;
         }
-        const created = terminal.zmx.findByName(item.name);
+        const created = terminal.zmx.findByName(item.name, await terminal.zmx.list());
         if (created?.recoveryId !== item.conversationId) {
           log(`zmx 会话的重启恢复：建 ${item.name} 后校验失败：Lost recovery receipt for ${item.name}`);
           continue;
