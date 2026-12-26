@@ -272,6 +272,21 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     }
   });
 
+  test('the parts of the session list that did not load can be left: the files of a machine, the menu of a session, the load of the machines', async t => {
+    for (const [mobile, file, opener] of [[false, 'dir-row', 'Files'], [true, 'mobile.stopSessionHint', 'button[aria-label="Session actions"]'], [true, 'machine-load-row', 'button[aria-label="Machine load"]']] as const) {
+      f.instead.set(f.fileWith(file, '.js'), drop);
+      const p = await open(t, { mobile, empty: true });
+      await p.page.waitForEl('.sess-name');
+      if (mobile) await p.page.evaluate(`document.querySelector('${opener}').click(); true`);
+      else await p.page.clickEl('.tab-btn', opener);
+      await p.says(NOT_CONNECTED);
+      await p.page.clickEl('[role="alert"] button', 'Close');
+      await p.gone(NOT_CONNECTED);
+      assert.equal(await p.page.evaluate(`[...document.querySelectorAll('.sess-name')].some(name => name.checkVisibility())`), true, 'back at the sessions');
+      f.instead.clear();
+    }
+  });
+
   test('phone: a full page opened without a connection can be closed, and opens once it is back', async t => {
     const p = await open(t, { mobile: true });
     const usage = f.fileWith('.usage-toolbar', '.css');

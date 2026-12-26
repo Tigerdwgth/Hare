@@ -195,9 +195,9 @@ function LoadButton({ loads, onClick, style }) {
 
 const MachineLoadRow = lazyPanel(loadMachineLoad);
 prefetchChunk(loadMachineLoad);
-function MachineLoadRows({ loads, machines }) {
+function MachineLoadRows({ loads, machines, onClose }) {
   const { byMachine } = useMachineLoad(loads);
-  return <LazyPanel>{machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={byMachine[m.machineId]} />)}</LazyPanel>;
+  return <LazyPanel onClose={onClose}>{machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={byMachine[m.machineId]} />)}</LazyPanel>;
 }
 
 export default function MobileSessionList({
@@ -435,7 +435,7 @@ export default function MobileSessionList({
 
       {panel === 'load' && <div aria-label={t('settings.tabLoad')} style={{ padding: 12 }}>
         {rebalance}
-        <MachineLoadRows loads={machineLoad} machines={machines} />
+        <MachineLoadRows loads={machineLoad} machines={machines} onClose={() => setPanel(null)} />
       </div>}
       {panel === 'new' && (
         <NewSessionWithFolder
