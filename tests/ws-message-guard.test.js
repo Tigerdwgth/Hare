@@ -7,6 +7,7 @@ const { test, after } = require('node:test');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { setTimeout: sleep } = require('node:timers/promises');
 const { spawn, spawnSync } = require('node:child_process');
 const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 
@@ -354,6 +355,9 @@ test('灯变了只发 active_sessions，不重发 folders；周期轮询没变�
   // 等窗格命令在非 git 临时目录里启动后再扫描；new-session 返回时 cwd 还可能是 server 的仓库目录，
   // 那样异步 git 补全和后续 cwd 变化都会正确地触发额外的 active_sessions。
   iso.start(name, ['/bin/sh', '-i'], { cwd: root });
+  while (!iso.screen(name).trim()) await sleep(50);
+  // 先看过一眼屏幕：不然状态轮询（2.5 秒）第一次看到它在跑，会算成「刚刚还在动」，清单就真的变了
+  await terminal.zmx.activity(await terminal.sessionEntries(), [name]);
   const relay = await connectRelay();
   let n = 0;
   // 消息按发送顺序到达：list_dir 的回执到了，在它之前发出的消息就都已经到了
@@ -362,7 +366,7 @@ test('灯变了只发 active_sessions，不重发 folders；周期轮询没变�
     relay.send({ type: 'list_dir', path: p });
     await relay.waitFor((m) => m.type === 'dir_entries' && m.path === p);
   };
-  const since = (mark) => relay.received.slice(mark).filter((m) => m.type !== 'dir_entries').map((m) => m.type);
+  const since = (mark) => relay.received.slice(mark).map((m) => m.type).filter((type) => !['dir_entries', 'machine_stats'].includes(type));   // 机况 15 秒一次，与会话无关
   const lamp = (msg) => msg.sessions.find((s) => s.sessionId === name)?.isRunning;
   try {
     await relay.waitFor((m) => m.type === 'folders');   // 连上时的那一轮（强制，两样都发）
