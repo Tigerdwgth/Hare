@@ -234,7 +234,11 @@ const PROJECTIONS = {
   // 对话迁移：全量只给看得见的（本人；管理员未开「隐藏他人会话」时看全部）
   migrations: (relay, b, msg) => relay._migrations.projectList(b, msg),
   machine_list:  (relay, b, msg) => ({
-    ...msg, machines: msg.machines.map(m => ({ ...m, load: relay._visibleLoad(m.machineId, relay._browserCanSee(b)) })),
+    ...msg, removed: relay._removedFor(b.user),
+    machines: msg.machines.map(m => {
+      relay._noteListed(m.machineId, b.user);
+      return { ...m, load: relay._visibleLoad(m.machineId, relay._browserCanSee(b)) };
+    }),
     rebalanceSuggestions: relay._migrations.rebalanceSuggestions(b),
   }),
 };
@@ -366,6 +370,7 @@ class RelayServer {
     this.traffic = createTrafficMeter(traffic);
     this.machines = new Map();   // machineId → { ws, sessions, defaultWorkDir, legacyFoldersClaimed }
     this._removedMachines = new Set();   // 这次启动以来管理员移除了的机器（removeMachine）
+    this._machineListedTo = new Map();   // machineId → 在 machine_list 里收到过它的用户名：移除只告诉这些人和管理员
     // browserId → { ws, user, ownOnly, watching }
     // user = { username, role }，来自 JWT，决定该浏览器能看到/操作哪些会话
     // ownOnly = 管理员的「隐藏他人会话」开关，逐连接生效（同一 admin 换个浏览器互不影响）
@@ -1267,6 +1272,17 @@ class RelayServer {
     return true;
   }
 
+  _noteListed(machineId, user) {
+    let names = this._machineListedTo.get(machineId);
+    if (!names) this._machineListedTo.set(machineId, names = new Set());
+    names.add(user.username);
+  }
+
+  /** 移除了的机器里，这个人本来就知道的那些：没见过的机器，不能因为移除了反而把名字告诉他。 */
+  _removedFor(user) {
+    return [...this._removedMachines].filter(id => user.role === 'admin' || this._machineListedTo.get(id)?.has(user.username));
+  }
+
   /** 管理员移除了一台机器（token 已撤销）：踢掉它的连接。页面据此知道它不会回来，不再说它只是不在线。 */
   removeMachine(machineId) {
     this._removedMachines.add(machineId);
@@ -1302,7 +1318,7 @@ class RelayServer {
   _machineListMessage() {
     return {
       type: 'machine_list',
-      removed: [...this._removedMachines],
+      // removed 在 PROJECTIONS.machine_list 里按看的人现算
       // stats 随连接（断线即没）；load 在 PROJECTIONS.machine_list 里按看的人现算
       machines: Array.from(this.machines.entries()).map(([machineId, m]) => ({
         machineId, defaultWorkDir: m.defaultWorkDir || '', stats: m.stats || null, capabilities: [...(m.capabilities || [])],
