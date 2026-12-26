@@ -138,7 +138,7 @@ const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou
       }}>
       <div style={{ display: 'flex', alignItems: 'center' }}>
         <button type="button" aria-label={fullName} aria-current={isActive || undefined} title={`${fullName}\n${detail}`} style={{
-          flex: needsYou ? '1 1 auto' : 1, display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, minHeight: 44, border: 0, padding: 0,
+          flex: needsYou ? '1 1000000 auto' : 1, display: 'flex', alignItems: 'center', gap: 6, minWidth: needsYou ? '6em' : 0, minHeight: 44, border: 0, padding: 0,
           textAlign: 'left', background: 'none', color: T.textPrimary, font: 'inherit', fontWeight: 600,
         }}>
           <SessionLight phase={phase} />

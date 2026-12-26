@@ -68,6 +68,50 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await page.close();
   });
 
+  for (const [locale, mark] of [['en', 'Auto worker'], ['zh-CN', '自动工作会话']]) test(`phone: an automatic session under Needs you keeps to one line (${locale})`, async t => {
+    const title = '检查定价页文案里的错别字并逐条改正';
+    const workers = ['new-claude-1111', 'new-claude-2222'].map(sessionId => {
+      // What the relay knows of a session it has started for a task
+      relay.relay._workerSpawns.workers.set(`workbox\0${sessionId}`, { machineId: 'workbox', sessionId, owner: 'alice', taskId: null, agent: 'claude', cwd: '/w', seen: true });
+      return taskRelay.S(sessionId, { phase: 'waiting', title });
+    });
+    await machine.sessions([taskRelay.S('notes'), ...workers, taskRelay.S('claude-3333', { phase: 'waiting', title: title + '然后提交' })]);
+    t.after(() => machine.sessions([taskRelay.S('notes')]));
+    // The page speaks the language of the account
+    const speak = async (language: string) => assert.equal((await relay.request('PATCH', '/api/profile', { token: relay.jwts.alice, body: { language } })).status, 200);
+    await speak(locale);
+    t.after(() => speak('en'));
+    for (const id of ['new-claude-1111', 'new-claude-2222', 'claude-3333']) relay.owners.setOwner('workbox', id, 'alice');
+    for (const width of [360, 390]) {
+      const page = await open('/m', { ...PHONE, width }, t.signal, { 'hare:locale': locale });
+      const look = () => page.evaluate(`[...[...document.querySelectorAll('.mobile-session-list')].at(-1).querySelectorAll('.needs-you .mobile-session-row')].map(row => {
+        const box = e => e.getBoundingClientRect(), all = [...row.firstElementChild.querySelectorAll('.sess-name, .mobile-sess-badges > *, .mobile-sess-waits, [aria-label]:is(button):not(:first-child)')].map(box);
+        const auto = [...row.querySelectorAll('.mobile-sess-badges > *')].find(e => e.textContent === ${JSON.stringify(mark)});
+        return { height: row.offsetHeight, overlap: all.some((e, i) => i && e.left < all[i - 1].right - .5) || all.at(-1).right > box(row).right,
+          lines: auto && Math.round(auto.offsetHeight / 12), gap: auto && box(auto).left - all[0].right, auto: auto && auto.offsetWidth, cut: auto && (range => { range.selectNodeContents(auto); return range.getBoundingClientRect().width > box(auto).width + 1; })(document.createRange()), name: row.querySelector('.sess-name').offsetWidth };
+      })`) as Promise<{ height: number; overlap: boolean; lines?: number; gap?: number; auto?: number; cut?: boolean; name: number }[]>;
+      const check = async (where: string) => {
+        const rows = await look();
+        assert.equal(rows.length, 3, where);
+        for (const row of rows) {
+          assert.deepEqual([row.height, row.overlap], [48, false], `${where} ${width}: ${JSON.stringify(rows)}`);
+          assert.ok(row.lines === undefined || row.lines === 1 && row.gap! >= 5 && row.auto! >= 30, `${where} ${width}: ${JSON.stringify(rows)}`);
+          assert.ok(row.name >= 70, `${where} ${width}: ${JSON.stringify(rows)}`);
+        }
+        assert.equal(rows.filter(row => row.lines).length, 2, where);
+        if (where === 'list') assert.ok(rows.every(row => !row.cut), `${width}: ${JSON.stringify(rows)}`);
+      };
+      await page.waitForEl('.needs-you .mobile-session-row');
+      await check('list');
+      await page.evaluate(`[...document.querySelectorAll('.needs-you .mobile-session-row')].find(row => row.textContent.includes(${JSON.stringify(mark)})).click()`);
+      await page.waitForEl('.mobile-terminal-screen');
+      await page.evaluate(`document.querySelector('.mobile-header-details button').click()`);
+      await page.waitForEl('.needs-you .mobile-session-row');
+      await check('drawer');
+      await page.close();
+    }
+  });
+
   test('tablet: a row that was opened leaves Needs you when the terminal is tapped', async t => {
     await machine.sessions([taskRelay.S('notes'), ...[2000, 1000].map((timestamp, i) => taskRelay.S(`done${i}`, { createdAt: 500, statusHook: { hookEvent: 'Stop', timestamp } }))]);
     t.after(() => machine.sessions([taskRelay.S('notes')]));
