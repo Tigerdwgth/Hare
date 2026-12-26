@@ -640,8 +640,10 @@ describe('粘贴图片', () => {
     Object.defineProperty(ev, 'clipboardData', { value: clipboardWithImage(), configurable: true });
     act(() => { target.dispatchEvent(ev); });
 
+    const sent = () => ws.sent.filter(m => m.type === 'upload_file');
+    await vi.waitFor(() => expect(sent()).not.toHaveLength(0), { timeout: 10_000 });   // 读文件要多久看机器忙不忙
     await new Promise(r => setTimeout(r, 50));
-    const uploads = ws.sent.filter(m => m.type === 'upload_file');
+    const uploads = sent();
     expect(uploads).toHaveLength(1);           // ← 线上是 2
 
     act(() => {
