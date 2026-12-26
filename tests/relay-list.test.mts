@@ -121,3 +121,27 @@ test('真 WsClient：配置里那台连不上就换地址表里的下一台；�
     await new Promise((r) => wss.close(() => r(undefined)));
   }
 });
+
+test('真 WsClient：配置里那台接了连接却不应答握手（进程卡住），到时限就换下一台', { skip: iso ? false : '本机没有 zmx' }, async (t) => {
+  let asked = 0;
+  const silent = net.createServer((socket) => { asked++; socket.on('error', () => {}); t.after(() => socket.destroy()); }).listen(0, '127.0.0.1');
+  t.after(() => silent.close());
+  const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  t.after(() => { for (const ws of wss.clients) ws.terminate(); wss.close(); });
+  await Promise.all([once(silent, 'listening'), once(wss, 'listening')]);
+  const [configured, live] = [silent, wss].map(s => `ws://127.0.0.1:${(s.address() as net.AddressInfo).port}/ws`) as [string, string];
+  const file = path.join(process.env.HARE_HOME as string, 'silent-relays.json');
+  fs.writeFileSync(file, JSON.stringify({ configured, urls: [configured, live] }));
+
+  const pty = new PtyManager();
+  const client = new WsClient({
+    url: configured, machineToken: 't', machineId: 'workbox', defaultWorkDir: process.env.HOME, ptyManager: pty,
+    relayListFile: file, handshakeTimeout: 300,
+  });
+  t.after(() => { client.disconnect(); pty.destroyAll(); });
+  const connected = once(wss, 'connection', { signal: AbortSignal.timeout(20_000) });
+  client.connect();
+  await connected;
+  assert.equal(asked, 1);
+  assert.equal(client.relayUrl, live);
+});
