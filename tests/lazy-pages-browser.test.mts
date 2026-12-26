@@ -37,7 +37,7 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     await page.goto(f.origin + (mobile ? '/m' : empty ? '/' : '/?open=workbox%3A%3Anotes'), 0);
     if (empty) await page.waitForEl('.sess-name');
     if (!mobile && !empty) {
-      await page.waitForEl(BOX);
+      await page.waitForEl('.xterm-helper-textarea:focus');   // the terminal takes the focus once when it opens
       await page.evaluate(`document.querySelector('${BOX}').focus()`);
       await page.s('Input.insertText', { text: 'half a sentence' });
     }
