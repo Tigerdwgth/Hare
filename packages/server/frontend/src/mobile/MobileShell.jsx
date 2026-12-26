@@ -5,7 +5,7 @@ import ReconnectBanner from '../ReconnectBanner';
 import ConfirmDialog from '../ConfirmDialog';
 import ErrorText from '../ErrorText';
 import { ConfirmContext } from '../useConfirm';
-import { PAGE_LAYER, SAFE_AREA_PADDING } from '../layers';
+import { PAGE_LAYER, SIDE_INSETS } from '../layers';
 import { useAccountProfile } from '../useAccountProfile';
 import { FolderDocsProvider } from '../docs/FolderDocsProvider';
 import { launchSession } from '../launch-session';
@@ -36,7 +36,11 @@ import { AccountAccentSync } from '../account-accent-sync';
 import { lazyPanel, loadSessionDocuments, prefetchChunk } from '../lazy-chunk';
 import { LazyPage, LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
-import QuestionCards, { useQuestionCollapse } from '../QuestionCards';
+import QuestionCards from '../QuestionCards';
+import { useQuestionDock } from './question-dock';
+import { createListPlace } from './list-place';
+import { followKeyboard } from './keyboard-focus';
+import { createLastViewed } from '../last-viewed';
 import { useDocClient } from '../docs/doc-client';
 import { useSessionShow } from '../docs/useSessionShow';
 import { SessionShowProvider, ShowBanner } from '../docs/ShowIndicators';
@@ -79,6 +83,8 @@ const ACTIVE_KEY = MOBILE_ACTIVE_KEY;
 // 当前会话所在的机器。sessionId 在两台机器上可能重名，光记 sessionId 认不准是哪一个
 // （见 session-key.js）；分开存是为了不动 ACTIVE_KEY 的旧格式。
 const ACTIVE_MACHINE_KEY = MOBILE_ACTIVE_MACHINE_KEY;
+/** 外壳里的一层铺到屏幕两边：外壳的左右让出了摄像头 */
+const EDGE_TO_EDGE = '0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left))';
 
 /** 读回上次的当前会话 { machineId, sessionId }。旧版只存了 sessionId：按它在打开列表里找回机器。 */
 function readActive(openTerminals) {
@@ -110,6 +116,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   const [menuOpen, setMenuOpen] = useState(false);              // 顶栏 ⋯
   // 从哪个项目页来到这个终端：打开会话列表或按返回键先回到那一页。列表一画出来就用掉了，之后照常是列表
   const [returnTo, setReturnTo] = useState(null);
+  const [listPlace] = useState(createListPlace);                // 会话列表收起时停在哪儿
   useEffect(() => { if (drawerOpen || !openTerminals.length) setReturnTo(null); }, [drawerOpen, openTerminals.length]);
   // 应用内确认框（与桌面版同一个组件）：{ title, message, confirmLabel, onConfirm }；里面的组件用 useConfirm() 打开它
   const [confirming, setConfirming] = useState(null);
@@ -138,9 +145,12 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
 
   // 关闭一个标签（不杀进程）。relay 判定归属被拒时（pty_error）也走这里，
   // 而那是个 ws 回调，拿到的是首次渲染的旧闭包 —— 所以读的是 ref 而不是 state。
-  // 关掉的正好是当前那个时，接力给剩下的第一个还在跑的（都不在就第一个），别让界面空在那儿。
+  // 关掉的正好是当前那个时，回到上次看的那个还在跑的（都不在就第一个），别让界面空在那儿。
   const launchFolders = useRef(new Map());
   const [drafts] = useState(createDraftStore);   // 输入框里没发出去的字，跟着会话改名走
+  const [groupDraft] = useState(() => ({ current: { to: '@pinned', text: '' } }));   // 消息页里写了一半的群发
+  const [written] = useState(() => new Map());   // 问题 id → 写了一半的回答：换个会话看看再回来还在
+  const [lastViewed] = useState(createLastViewed);
   const openTerminalsRef = useRef(openTerminals);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
   const activeSessionsRef = useRef([]);
@@ -151,7 +161,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
     openTerminalsRef.current = remaining;
     setOpenTerminals(remaining);
-    const next = remaining.find(t => activeSessionsRef.current.some(s => isSameSession(s, t.machineId, t.sessionId))) ?? remaining[0];
+    const next = lastViewed.latest(remaining.filter(t => activeSessionsRef.current.some(s => isSameSession(s, t.machineId, t.sessionId)))) ?? remaining[0];
     setActive(cur => (!isSameSession(cur, machineId, sessionId) ? cur
       : (next ? { machineId: next.machineId, sessionId: next.sessionId } : null)));
   }, []);
@@ -164,6 +174,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   const handleSessionRenamed = useCallback((machineId, oldSessionId, newSessionId) => {
     if (!oldSessionId || !newSessionId || oldSessionId === newSessionId) return;
     drafts.rename(machineId, oldSessionId, newSessionId);
+    lastViewed.rename(machineId, oldSessionId, newSessionId);
     setOpenTerminals(renameOpenTerminals(openTerminalsRef.current, machineId, oldSessionId, newSessionId));
     setActive(cur => (isSameSession(cur, machineId, oldSessionId) ? { machineId, sessionId: newSessionId } : cur));
   }, []);
@@ -178,7 +189,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     onSessionRenamed: handleSessionRenamed,
   });
   const relayHas = feature => Array.isArray(relayFeatures) && relayFeatures.includes(feature);
-  const questionDock = useQuestionCollapse(messaging.questions);
+  useEffect(() => followKeyboard(), []);
 
   useEffect(() => {
     activeSessionsRef.current = activeSessions;
@@ -226,7 +237,19 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     openTerminals.find(t => isSameSession(t, active?.machineId, active?.sessionId)) || openTerminals[0] || null
   ), [openTerminals, active]);
   const visibleKey = activeTerminal ? sessionKey(activeTerminal.machineId, activeTerminal.sessionId) : null;
+  useEffect(() => { if (visibleKey) lastViewed.see(visibleKey); }, [visibleKey, lastViewed]);
+  const { area: questionArea, ...questionDock } = useQuestionDock(messaging.questions, activeTerminal);
+  /** 点数字是要看问题：盖着它的抽屉、用量页或消息页先收起来 */
+  function openQuestions() {
+    if (!usageOpen && !messagesOpen && !(drawerOpen && openTerminals.length)) { questionDock.toggle(); return; }
+    setDrawerOpen(false);
+    setUsageOpen(false);
+    setMessagesOpen(false);
+    questionDock.open();
+  }
+
   function selectTerminal(machineId, sessionId, command, cwd, folderId) {
+    listPlace.sessionOpened();
     const launchCommand = getLaunchCommand(command);
     if (folderId) launchFolders.current.set(sessionKey(machineId, sessionId), folderId);
     setOpenTerminals(prev => (
@@ -248,9 +271,12 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     return found;
   }
 
-  // 消息里点会话名 = 打开那个会话的终端
-  function openSessionFromMessage(ref) {
-    if (selectSession(ref)) closeOverlays();
+  /** 消息、问题、任务、迁移里点会话名 = 打开那个会话的终端。会话不在列表里就说一声，留在原处。 */
+  function openSessionFromMessage(ref, missing = 'dashboard.sessionGone') {
+    const found = selectSession(ref);
+    if (found) closeOverlays();
+    else notify(t(missing), 'error');
+    return found;
   }
 
   async function createSession(machineId, cwd, command, folderId) {
@@ -303,10 +329,10 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   const rebalance = migrations.available && <RebalanceSuggestions loads={machineLoad} onPick={setMigrateTarget} />;
   const { page, waiting } = useProjectPage(relayFeatures, {
     username, tasks, messaging, reported: reportedMachines,
-    openSession: (ref, folderId) => { if (selectSession(ref)) { closeOverlays(); setReturnTo(folderId); } },
+    openSession: (ref, folderId) => { if (openSessionFromMessage(ref)) setReturnTo(folderId); },
   }, activeSessions, projectFolders.folders);
   const sessionListProps = {
-    page, waiting, returnTo,
+    page, waiting, returnTo, place: listPlace,
     onRecentShow: sessionShow.enabled ? session => { setDrawerOpen(false); docTabs.select(sessionKey(session.machineId, session.sessionId), null); setDocsSession({...session,recent:true}); } : undefined,
     isAdmin,
     rebalance,
@@ -360,8 +386,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     },
   };
 
-  // 盖住列表 / 终端、留着顶栏的整页
-  const belowHeader = { position: 'absolute', height: 'auto', bottom: 0, background: T.bgBase };
+  // 盖住列表 / 终端、留着顶栏的整页。横屏时和下面那一层一样铺到屏幕两边，摄像头由它自己让
+  const belowHeader = { position: 'absolute', height: 'auto', inset: EDGE_TO_EDGE, padding: SIDE_INSETS, background: T.bgBase };
 
   return (
     <ConfirmContext.Provider value={setConfirming}>
@@ -378,7 +404,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     }}>
       <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} connected={wsReady}
         profile={profile || { username }} isDark={isDark} questions={messaging.questions.length}
-        collapsed={questionDock.collapsed} onQuestions={questionDock.toggle}
+        collapsed={!questionDock.shown.length} unseen={questionDock.unseen} onQuestions={openQuestions}
         menuOpen={menuOpen} onMenu={setMenuOpen}
         onDrawer={() => { setUsageOpen(false); setDrawerOpen(v => !v); }}
         onProfile={() => setProfileOpen(true)} onTheme={onToggleTheme}
@@ -393,12 +419,12 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
       <NoticeStack notices={notices} onDismiss={dismiss} mobile />
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
-        {!questionDock.collapsed && <section data-question-dock aria-label={t('messages.pendingQuestions', { count: messaging.questions.length })} style={{
-          flex: '0 999 auto', minHeight: 0, maxHeight: '42%', overflowY: 'auto',
-          display: 'grid', gap: 8, padding: 8, borderBottom: `1px solid ${T.border}`, background: T.bgPanel,
+        {questionDock.shown.length > 0 && <section ref={questionArea} onScroll={questionDock.look} data-question-dock aria-label={t('messages.pendingQuestions', { count: questionDock.shown.length })} style={{
+          flex: '0 999 auto', minHeight: 0, overflowY: 'auto',
+          display: 'grid', gap: 8, borderBottom: `1px solid ${T.border}`, background: T.bgPanel,
         }}>
-          <QuestionCards size="md" questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
-            sessionLabel={messaging.questionLabel} onOpenSession={ref => { questionDock.collapse(); openSessionFromMessage(ref); }}
+          <QuestionCards questions={questionDock.shown} written={written} answering={messaging.answering} onAnswer={messaging.answerQuestion}
+            sessionLabel={messaging.questionLabel} onOpenSession={ref => { if (openSessionFromMessage(ref)) questionDock.fold(); }}
           />
         </section>}
         {openTerminals.length === 0 ? (
@@ -428,11 +454,11 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
             <BackLayer onBack={() => setDrawerOpen(false)} />
             <div
               onClick={() => setDrawerOpen(false)}
-              style={{ position: 'absolute', inset: 0, background: T.scrim, zIndex: 45 }}
+              style={{ position: 'absolute', inset: EDGE_TO_EDGE, background: T.scrim, zIndex: 45 }}
             />
             <div style={{
               position: 'absolute', top: 0, bottom: 0, left: 0, zIndex: 46,
-              width: 'min(86%, 360px)',
+              width: 'min(86%, 360px)', '--list-right': '0px',   // 列表的右边是终端，不是屏幕边
               boxShadow: T.shadow,
               display: 'flex', flexDirection: 'column',
             }}>
@@ -441,7 +467,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
           </>
         )}
 
-        {usageOpen && <LazyPage onBack={() => setUsageOpen(false)} style={{ ...belowHeader, zIndex: 46, paddingBottom: 'var(--safe-bottom)' }}>
+        {usageOpen && <LazyPage onBack={() => setUsageOpen(false)} style={{ ...belowHeader, zIndex: 46, padding: '0 var(--safe-right) var(--safe-bottom) var(--safe-left)' }}>
           <MobileUsage token={token} isAdmin={isAdmin} selfUsername={username} onlineMachines={onlineMachines} onClose={() => setUsageOpen(false)} />
         </LazyPage>}
 
@@ -449,7 +475,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
         {messagesOpen && messaging.available && (
           <LazyPage onBack={() => setMessagesOpen(false)} style={{ ...belowHeader, zIndex: 45 }}>
             <MobileMessagesPage
-              groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions, notify }}
+              groupSend={{ draft: groupDraft, token, folders: projectFolders.folders, sessions: activeSessions, notify }}
               threads={messaging.threads}
               hasMore={messaging.hasMore}
               sessionLabel={messaging.sessionLabel}
@@ -488,10 +514,10 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
         </LazyPage>
       )}
 
-      {migrateTarget && <LazyPage onBack={() => setMigrateTarget(null)} style={{ zIndex: 90, padding: SAFE_AREA_PADDING, background: T.bgPanel }}>
+      {migrateTarget && <LazyPage onBack={() => setMigrateTarget(null)} style={{ zIndex: 90, padding: SIDE_INSETS, background: T.bgPanel }}>
         <MigrateDialog session={tasks.findSession(migrateTarget) ?? migrateTarget}
           migrations={migrations} initialTarget={migrateTarget.to} onClose={() => setMigrateTarget(null)}
-          onOpenSession={openSessionFromMessage} />
+          onOpenSession={ref => openSessionFromMessage(ref, 'dashboard.migratedNotListed')} />
       </LazyPage>}
       {docsSession && (
         <LazyPage onBack={() => setDocsSession(null)} style={{ background: T.bgBase }}>

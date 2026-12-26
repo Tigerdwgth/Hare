@@ -4,6 +4,7 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createListPlace } from '../src/mobile/list-place';
 import MobileShell from '../src/mobile/MobileShell.jsx';
 import { closeTop } from '../src/back-stack';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
@@ -39,7 +40,7 @@ const sent = (type) => ws().sent.filter(m => m.type === type);
 const buttons = () => Array.from(host.querySelectorAll('button'));
 const click = (el) => act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
 const rowByCwd = (cwd) => {
-  const el = Array.from(host.querySelectorAll('div')).find(d => d.style.borderLeft && d.textContent.includes(cwd));
+  const el = Array.from(host.querySelectorAll('div')).find(d => d.style.borderLeft && d.querySelector('.sess-name').parentElement.title.endsWith(`\n${cwd}`));
   if (!el) throw new Error(`找不到 cwd 为「${cwd}」的会话行`);
   return el;
 };
@@ -73,7 +74,7 @@ describe('会话 ⋯ 里的「项目文档」', () => {
 
   test('给了 onViewDocs 才有这一项；点了把整个会话交出去，面板收起', async () => {
     const viewed = [];
-    await act(async () => { root.render(<ThemeContext.Provider value={DARK}><MobileSessionList {...baseProps} onViewDocs={(s) => viewed.push(s)} /></ThemeContext.Provider>); });
+    await act(async () => { root.render(<ThemeContext.Provider value={DARK}><MobileSessionList place={createListPlace()} {...baseProps} onViewDocs={(s) => viewed.push(s)} /></ThemeContext.Provider>); });
     await click(rowByCwd('/work/alpha/pkg/web').querySelector('button[aria-label="会话操作"]'));
     const entry = sheetItem('项目文档');
     expect(entry.textContent).toContain('README、CLAUDE.md、docs/');
@@ -82,7 +83,7 @@ describe('会话 ⋯ 里的「项目文档」', () => {
     expect([viewed[0].machineId, viewed[0].sessionId, viewed[0].git.root]).toEqual(['workbox', 'cc-one', '/work/alpha']);
     expect(sheetItem('项目文档')).toBeUndefined();          // 底部面板已收起
 
-    await act(async () => { root.render(<ThemeContext.Provider value={DARK}><MobileSessionList {...baseProps} /></ThemeContext.Provider>); });
+    await act(async () => { root.render(<ThemeContext.Provider value={DARK}><MobileSessionList place={createListPlace()} {...baseProps} /></ThemeContext.Provider>); });
     await click(rowByCwd('/work/alpha/pkg/web').querySelector('button[aria-label="会话操作"]'));
     expect(sheetItem('重命名')).toBeTruthy();
     expect(sheetItem('项目文档')).toBeUndefined();
@@ -120,7 +121,7 @@ describe('MobileShell 里打开文档页', () => {
     expect(shellEl.style.height).toBe('var(--app-height)');
     expect(docsSheet().textContent).toContain('正在读取文档清单…');
 
-    await click(buttons().find(b => b.textContent === '回到终端'));
+    await click(buttons().find(b => b.textContent === '返回'));
     expect(docsSheet()).toBeNull();
 
     const second = await openDocs('/work/beta');

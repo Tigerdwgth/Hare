@@ -45,7 +45,8 @@ if (typeof window !== 'undefined') {
 
   // 线上列表画完后就预取好底部面板和右键菜单；用例里点开它们是同步断言的，先拉好
   const { loadContextMenu, loadMachineLoad, loadMobileSheet, preloadChunk } = await import('../src/lazy-chunk');
-  await Promise.all([loadContextMenu, loadMachineLoad, loadMobileSheet].map(preloadChunk));
+  const { loadListSheet } = await import('../src/mobile/list-sheet-chunk');
+  await Promise.all([loadContextMenu, loadMachineLoad, loadMobileSheet, loadListSheet].map(preloadChunk));
 
   if (!window.ResizeObserver) {
     window.ResizeObserver = class {

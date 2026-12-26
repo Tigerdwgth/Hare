@@ -223,7 +223,7 @@ test('Session titles: shown in the lists, taken and dropped in one menu entry, a
     assert.equal(await on.type(''), shown);
     await on.open(shown);
     await shot(page, 'phone-menu-drop');
-    assert.equal(await page.evaluate("document.querySelector('.hare-sheet-up header').innerText"), `${shown}\nworkbox/api`);
+    assert.match(await page.evaluate("document.querySelector('.hare-sheet-up header').innerText"), new RegExp(`^${shown}\nworkbox/api · /`));
     await on.choose('Don\'t use the name from the session');
     await on.shows(list);
     assert.deepEqual(on.renames, []);

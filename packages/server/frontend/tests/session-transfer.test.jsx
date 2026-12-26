@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, afterEach, test, expect, vi } from 'vitest';
+import { createListPlace } from '../src/mobile/list-place';
 import SessionTransfer from '../src/SessionTransfer.tsx';
 import SessionTabs from '../src/SessionTabs.jsx';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
@@ -93,11 +94,11 @@ test('桌面右键菜单：管理员有「转交给…」并打开对话框，�
 
 test('手机会话菜单：管理员有「转交给…」并打开对话框，普通用户没有', async () => {
   const props = { token: 'mobile-token', machines: [{ machineId: 'workbox' }], openSessionKeys: new Set(), sessions: [session] };
-  await act(async () => root.render(<MobileSessionList {...props} />));
+  await act(async () => root.render(<MobileSessionList place={createListPlace()} {...props} />));
   await click(host.querySelector('[aria-label="会话操作"]'));
   expect(byText('转交给…')).toBeUndefined();
 
-  await act(async () => root.render(<MobileSessionList {...props} isAdmin />));
+  await act(async () => root.render(<MobileSessionList place={createListPlace()} {...props} isAdmin />));
   await click(byText('转交给…'));
   await dialog();
   expect(fetch.mock.calls.at(-1)[1].headers.Authorization).toBe('Bearer mobile-token');

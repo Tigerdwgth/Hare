@@ -1,6 +1,7 @@
 import { act, type ComponentProps, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { test, expect } from 'vitest';
+import { createListPlace } from '../src/mobile/list-place';
 import MobileSessionList from '../src/mobile/MobileSessionList';
 import { ThemeContext, DARK } from '../src/theme';
 import type { ProjectFolder } from '../src/useProjectFolders';
@@ -15,7 +16,7 @@ test('mobile folder status includes pinned descendants, prioritizes questions an
   const host = document.createElement('div');
   const root = createRoot(host);
   try {
-    act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile sessions={[]} machines={[]}
+    act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile place={createListPlace()} sessions={[]} machines={[]}
       folders={[{ id: 'root', name: 'Root', parentId: null }, { id: 'child', name: 'Child', parentId: 'root', pinnedOrder: 0 }]}
       folderSessions={[{ machineId: 'workbox', sessionId: 'main', folderId: 'root', statusPhase: 'working' }]}
       pinnedSessions={[{ machineId: 'laptop-a', sessionId: 'main', folderId: 'child', pinnedAt: 1, statusPhase: 'question' }]}
@@ -34,7 +35,7 @@ test('mobile session count includes pinned and filed sessions and both row actio
   const host = document.createElement('div'); document.body.append(host);
   const root = createRoot(host);
   try {
-    act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile sessions={[]} machines={[]}
+    act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile place={createListPlace()} sessions={[]} machines={[]}
       folders={[{ id: 'project', name: 'Project', parentId: null }]}
       folderSessions={[{ machineId: 'workbox', sessionId: 'filed', folderId: 'project' }]}
       pinnedSessions={[{ machineId: 'workbox', sessionId: 'pinned', pinnedAt: 1 }]}
@@ -59,7 +60,7 @@ test('moving an ordinary folder down skips pinned siblings in the stored order',
       { id: 'pinned', name: 'Pinned', parentId: null, pinnedOrder: 0 },
       { id: 'beta', name: 'Beta', parentId: null },
     ];
-    act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile sessions={[]} machines={[]} folders={folders}
+    act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile place={createListPlace()} sessions={[]} machines={[]} folders={folders}
       folderSessions={[]} pinnedSessions={[]} openSessionKeys={new Set()} onMoveFolder={(...args: unknown[]) => moves.push(args)} /></ThemeContext.Provider>));
     act(() => host.querySelector<HTMLButtonElement>('button[aria-label*="Alpha"][aria-label*="操作"]')!.click());
     act(() => [...document.querySelectorAll('button')].find(b => b.textContent === '下移')!.click());
@@ -79,7 +80,7 @@ test('mobile folder pins precede pinned sessions and use pin ordering in the act
   ];
   const click = (el: Element) => act(() => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
   try {
-    act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile sessions={[]} machines={[]} folders={folders}
+    act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile place={createListPlace()} sessions={[]} machines={[]} folders={folders}
       folderSessions={[{ machineId: 'workbox', sessionId: 'nested', folderId: 'sub', cwd: '/nested' }]}
       pinnedSessions={[{ machineId: 'gpubox1', sessionId: 'pinned-session', pinnedAt: 1 }]}
       openSessionKeys={new Set()} onPinFolder={(...args: unknown[]) => calls.push(args)} /></ThemeContext.Provider>));
@@ -108,7 +109,7 @@ for (const pinned of [false, true]) test(`mobile folder plus opens shared form a
   ];
   const click = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
   try {
-    act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile sessions={[]} machines={[{ machineId: 'workbox', defaultWorkDir: '/home/alice' }]} folders={folders}
+    act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile place={createListPlace()} sessions={[]} machines={[{ machineId: 'workbox', defaultWorkDir: '/home/alice' }]} folders={folders}
       folderSessions={[]} pinnedSessions={[]} openSessionKeys={new Set()} onCreate={(...args: unknown[]) => calls.push(args)} /></ThemeContext.Provider>));
     for (const [name, id] of [['Parent', 'parent'], ['Child', 'child']]) {
       click(host.querySelector(`[aria-label="文件夹 ${name}"] button[aria-label="在这里新建会话"]`)!);

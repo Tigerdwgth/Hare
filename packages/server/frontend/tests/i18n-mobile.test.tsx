@@ -7,6 +7,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import type { ComponentType } from 'react';
+import { createListPlace } from '../src/mobile/list-place';
 import MobileSessionListJs from '../src/mobile/MobileSessionList.jsx';
 import MobileKeyBarJs from '../src/mobile/MobileKeyBar.jsx';
 import MobileShell from '../src/mobile/MobileShell.jsx';
@@ -79,7 +80,7 @@ function renderList(overrides: Record<string, unknown> = {}) {
     onMoveSession: noop, onCreateFolder: noop, onRenameFolder: noop, onDeleteFolder: noop, onMoveFolder: noop,
     ...overrides,
   };
-  act(() => { root.render(<ThemeContext.Provider value={DARK}><MobileSessionList {...props} /></ThemeContext.Provider>); });
+  act(() => { root.render(<ThemeContext.Provider value={DARK}><MobileSessionList place={createListPlace()} {...props} /></ThemeContext.Provider>); });
 }
 
 /** 会话行（带 borderLeft 的那层 div），按 cwd 找 */

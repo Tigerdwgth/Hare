@@ -211,6 +211,128 @@ describe('桌面版', () => {
 });
 
 describe('手机版', () => {
+  const later = { ...question({ id: 'q_2', question: '发布说明写不写？', options: [] }), createdAt: 1_700_000_100_000 };
+  const ours = question({ id: 'q_3', from: { machineId: 'mA', sessionId: 'api' }, question: '接口要不要改名？' });
+  const badge = () => host.querySelector('.mobile-question-count');
+  const texts = () => cards().map(card => card.textContent).map(text => ['先跑哪个', '发布说明', '接口要不要'].find(start => text.includes(start)));
+  const emit = message => act(async () => { ws().emit(message); });
+  const report = list => emit({ type: 'active_sessions', machineId: 'mA', sessions: list });
+  const row = name => Array.from(host.querySelectorAll('.mobile-session-row')).find(el => el.textContent.includes(name));
+  // jsdom 不排版：问题一个挨一个排下来，都在眼前。被别的页面盖住、在边缘下面的情形在 tests/phone-stays-put-browser.test.mts 里用真 Chrome 看
+  const questionTexts = () => [...host.querySelectorAll('[data-question-dock] [data-question]')];
+  const layout = Element.prototype.getBoundingClientRect;
+  beforeEach(() => {
+    Element.prototype.getBoundingClientRect = function () { return questionTexts().includes(this) ? new DOMRect(0, questionTexts().indexOf(this) * 100, 390, 100) : layout.call(this); };
+    document.elementFromPoint = (_x, y) => questionTexts()[Math.floor(y / 100)] ?? null;
+  });
+  afterEach(() => {
+    Element.prototype.getBoundingClientRect = layout;
+    delete document.elementFromPoint;
+  });
+  async function bootPhone(questions = []) {
+    await act(async () => {
+      root.render(
+        <ThemeContext.Provider value={DARK}>
+          <MobileShell token="tok" onAuthFailed={async () => null} isDark onToggleTheme={() => {}} />
+        </ThemeContext.Provider>
+      );
+    });
+    await act(async () => { ws().open(); });
+    await emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }] });
+    await report(sessions(true));
+    await emit({ type: 'session_questions', questions });
+  }
+
+  test('正看着一个终端：别的会话来的问题收着，数字变红；点开它在最前，看过就不红了', async () => {
+    await bootPhone([question()]);
+    await click(row('api'));
+    expect(texts()).toEqual([]);   // 列表页上看过的，也不跟到别的终端上来
+    expect(badge().getAttribute('aria-label')).toBe('1 个问题等你回答');
+    await emit({ type: 'session_question', question: later });
+    expect(texts()).toEqual([]);
+    expect(badge().getAttribute('aria-label')).toBe('2 个问题等你回答，有新的');
+    // 红的是没看过，不是没回答
+    const red = badge().firstChild.style.background;
+    await click(badge());
+    expect(texts()).toEqual(['发布说明', '先跑哪个']);
+    expect(badge().getAttribute('aria-label')).toBe('2 个问题等你回答');
+    expect(badge().firstChild.style.background).not.toBe(red);
+    await click(badge());
+    expect(texts()).toEqual([]);
+  });
+
+  test('正看着的会话自己的问题直接摊开，收着的旧问题不跟着出来；去到提问的会话，它的问题在那里', async () => {
+    await bootPhone();
+    await click(row('api'));
+    await emit({ type: 'session_question', question: question() });
+    await emit({ type: 'session_question', question: ours });
+    expect(texts()).toEqual(['接口要不要']);
+    await click(host.querySelector('header button[aria-label="会话列表"]'));
+    await click(row('train'));
+    expect(texts()).toEqual(['先跑哪个']);
+    expect(badge().getAttribute('aria-label')).toBe('2 个问题等你回答');
+  });
+
+  test('还有没看过的：点数字是打开，不是收起正摊着的那个', async () => {
+    await bootPhone();
+    await click(row('api'));
+    await emit({ type: 'session_question', question: ours });
+    await emit({ type: 'session_question', question: question() });
+    await click(badge());
+    expect(texts()).toEqual(['先跑哪个', '接口要不要']);
+  });
+
+  test('回答写了一半：收起再打开、换个会话看看再回来，字都还在；发送失败也留着', async () => {
+    await bootPhone([question()]);
+    const field = () => cards()[0].querySelector('input');
+    await typeInto(field(), '先跑基线');
+    await click(badge());
+    await click(badge());
+    expect(field().value).toBe('先跑基线');
+    await click(badge());
+    await click(row('api'));
+    await click(host.querySelector('header button[aria-label="会话列表"]'));
+    await click(row('train'));
+    await click(badge());
+    expect(field().value).toBe('先跑基线');
+    await click(buttonIn(cards()[0], '发送'));
+    await emit({ type: 'session_question_result', questionId: 'q_1', error: 'boom' });
+    await click(badge());
+    await click(badge());
+    expect(field().value).toBe('先跑基线');
+  });
+
+  test('手机放在口袋里时来的问题：拿出来看见了才不红', async () => {
+    await bootPhone();
+    const phoneIs = visibility => act(async () => {
+      Object.defineProperty(document, 'visibilityState', { value: visibility, configurable: true });
+      document.dispatchEvent(new window.Event('visibilitychange'));
+    });
+    await phoneIs('hidden');
+    await emit({ type: 'session_question', question: question() });
+    expect(badge().getAttribute('aria-label')).toBe('1 个问题等你回答，有新的');
+    await phoneIs('visible');
+    delete document.visibilityState;
+    expect(badge().getAttribute('aria-label')).toBe('1 个问题等你回答');
+  });
+
+  test('列表页上新来的照旧摊开，收起过的留着', async () => {
+    await bootPhone([question()]);
+    await click(badge());
+    expect(texts()).toEqual([]);
+    await emit({ type: 'session_question', question: later });
+    expect(texts()).toEqual(['发布说明']);
+  });
+
+  test('提问的会话已经结束：点它的名字说一声，问题留着', async () => {
+    await bootPhone([question()]);
+    await report(sessions(true).filter(s => s.sessionId !== 'train'));
+    await click(cards()[0].querySelector('button'));
+    expect(host.textContent).toContain('这个会话已经不在了');
+    expect(texts()).toEqual(['先跑哪个']);
+    expect(host.querySelector('.mobile-header[data-terminal="true"]')).toBeNull();
+  });
+
   test('顶栏徽标可收起和展开问题，点选项发回答；会话列表里灯变红', async () => {
     await act(async () => {
       root.render(

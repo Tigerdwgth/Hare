@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { blurWhenKeyboardCloses } from '../src/mobile/keyboard-focus';
+import { followKeyboard } from '../src/mobile/keyboard-focus';
 
 /** 尺寸能改的可视视口：jsdom 没有，真键盘只有真机有 */
 class Viewport extends EventTarget {
@@ -9,7 +9,7 @@ class Viewport extends EventTarget {
 let viewport: Viewport, box: HTMLTextAreaElement, stop: () => void;
 beforeEach(() => {
   viewport = new Viewport();
-  stop = blurWhenKeyboardCloses(viewport as unknown as VisualViewport);
+  stop = followKeyboard(viewport as unknown as VisualViewport);
   box = document.body.appendChild(document.createElement('textarea'));
   box.focus();
 });

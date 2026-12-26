@@ -6,9 +6,11 @@
   overflow: hidden;
 }
 /* 输入框和按键是同一块面板，颜色比终端亮一点，一直铺到屏幕底边。颜色由 MobileTerminal 给。
- * 底边留给手势条的那一段也算在按键里：手势条只有细细一条，字让到它上面就行，用不着整段空着。 */
+ * 底边留给手势条的那一段也算在按键里：手势条只有细细一条，字让到它上面就行，用不着整段空着。
+ * 横屏时左右也铺到屏幕边，摄像头由里面的每一排自己让。 */
 .mobile-terminal-dock {
   --key-foot: calc(var(--safe-bottom) * .7);
+  margin: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left));
   display: grid;
   grid-template: "composer" auto "permission" auto "keys" auto / minmax(0, 1fr);
   flex: 0 1 auto;

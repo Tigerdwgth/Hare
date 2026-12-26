@@ -1,6 +1,7 @@
 import { act, type ComponentProps, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test } from 'vitest';
+import { createListPlace } from '../src/mobile/list-place';
 import SessionTabs from '../src/SessionTabs';
 import MobileSessionList from '../src/mobile/MobileSessionList';
 import { ThemeContext, DARK } from '../src/theme';
@@ -54,7 +55,7 @@ for (const mobile of [false, true]) {
     const host = document.createElement('div');
     const root = createRoot(host);
     const render = (isAdmin: boolean) => act(() => root.render(mobile
-      ? <Mobile isAdmin={isAdmin} sessions={[]} machines={[]} openSessionKeys={new Set()} />
+      ? <Mobile place={createListPlace()} isAdmin={isAdmin} sessions={[]} machines={[]} openSessionKeys={new Set()} />
       : <Tabs isAdmin={isAdmin} activeSessions={[]} machines={[]} />));
     try {
       render(false);
@@ -80,7 +81,7 @@ for (const mobile of [false, true]) {
     const entries = [entry('recent-done', 'done', 400, true), entry('first', 'permission', 150),
       entry('question', 'question', 200), entry('second', 'permission', 100), entry('old-done', 'done', 80)];
     const render = (rows: typeof entries) => act(() => root.render(mobile
-      ? <Mobile folders={folders} folderSessions={rows} sessions={[]} machines={[]} openSessionKeys={new Set()} />
+      ? <Mobile place={createListPlace()} folders={folders} folderSessions={rows} sessions={[]} machines={[]} openSessionKeys={new Set()} />
       : <Tabs projectFolders={folders} activeSessions={rows} />));
     try {
       render(entries);
@@ -105,7 +106,7 @@ for (const mobile of [false, true]) {
     const root = createRoot(host);
     try {
       act(() => root.render(<ThemeContext.Provider value={DARK}>
-        {mobile ? <Mobile sessions={sessions} machines={[]} openSessionKeys={new Set()} />
+        {mobile ? <Mobile place={createListPlace()} sessions={sessions} machines={[]} openSessionKeys={new Set()} />
           : <Tabs activeSessions={sessions} />}
       </ThemeContext.Provider>));
       const labels = [...host.querySelectorAll('[title^="开发机 "]')];

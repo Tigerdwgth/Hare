@@ -12,21 +12,21 @@ import FolderLaunch, { DefaultFolderOption } from '../FolderLaunch';
 import { useDefaultFolderChoice } from '../useDefaultFolderChoice';
 import FolderSearchResults, { SearchHeading } from '../FolderSearchResults';
 import { RevealContext, useFolderReveal } from '../folder-reveal';
-import { memo, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useCommittedCallback } from '../useCommittedCallback';
 import { useTheme } from '../theme';
 import {
-  buildSessionTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, isDescendant,
+  buildSessionTree, splitPinnedFolders, sessionsInFolders,
   countSessionPhases, needsYouSessions, groupRunningByOwner, UNOWNED_OWNER_KEY, launchDefaultFolder,
 } from '../folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from '../useFolderCollapse';
 import useStoredCollapse from '../useStoredCollapse';
-import { isPinned } from '../session-pins';
 import { shortMachineId } from '../machine-name';
 import { sessionActions } from '../session-menu';
 import { sessionKey } from '../session-key';
-import LazySheet from './LazySheet';
+import { LazyListSheet } from './LazySheet';
+import { comeBackTo, spotOf } from './list-place';
 import SessionMessageBadge from '../SessionMessageBadge';
 import { ShowBadge } from '../docs/ShowIndicators';
 import MigrationBadge from '../MigrationBadge';
@@ -37,27 +37,23 @@ import { sessionLightTitle } from '../session-light';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { FolderStatus } from '../FolderStatus';
 import {
-  getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession, compareSessionActivity, distinctSessionTitles, sessionAddress,
+  getRunningSessionDetail, getRunningSessionTitle, getRunningSessionCommand, compareSessionActivity, distinctSessionTitles, sameNameMarks,
 } from '../session-list-utils';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
-import { useConfirm } from '../useConfirm';
 import { BackLayer } from '../back-stack';
-import { DIALOG_LAYER, PAGE_LAYER, SAFE_AREA_PADDING } from '../layers';
+import { PAGE_LAYER, SIDE_INSETS } from '../layers';
 import { SessionAge } from '../SessionAge';
 
 const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
-const SessionSharing = lazyPanel(() => import('../SessionSharing'));
-const SessionTransfer = lazyPanel(() => import('../SessionTransfer'));
 
 // 手机版显示全部开发机的会话；新建时在共享表单选择机器，文件夹用菜单操作。
 
 const ROW_MIN_HEIGHT = 56;   // 手指点得准的行高
-// 会话多时只排版、绘制屏幕附近的行；滚出屏幕的行按记住的高度占位（没量过时按 64px），滚动条不跳。
+// 会话多时只排版、绘制屏幕附近的行（contentVisibility）；滚出屏幕的行按记住的高度占位，没量过时按写在那里的高度，滚动条不跳。
+// 那个高度不含内边距和边框：加上它们正好是一行的 48px，和写两行时的 70px
 // 写成行内样式：手机入口没有自己的样式表，为两条规则多一次请求不划算
-const ROW_CONTAINMENT = { contentVisibility: 'auto', containIntrinsicBlockSize: 'auto 64px' };
 const INDENT_PX = 14;        // 每层缩进。手机屏窄，比桌面版小一档，免得深层会话只剩一条缝
-const ROOT_FOLDER_KEY = '__root__';
 
 const FolderRow = memo(function FolderRow({ node, total, permission, question, done, working, idle, waiting, depth, collapsed, onToggle, onOpen, onMenu, onLaunch, T }) {
   const t = useT();
@@ -68,6 +64,7 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
       onClick={() => onToggle(node.id)}
       aria-label={t('sessions.folderAria', { name: node.name })}
       data-folder-id={node.id}
+      data-row={node.id}
       data-revealed={revealed || undefined}
       style={{
         display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: '8px',
@@ -106,146 +103,80 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
   );
 });
 
+const ROW_BUTTON = {
+  minWidth: 44, minHeight: 44, flexShrink: 0, background: 'none', border: 'none',
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+};
+
 // machineLabel：置顶组、项目文件夹里的行要标出会话在哪台开发机上（里面混着几台机器的会话）
-// migrationBadge：迁移状态（只读，手机上不发起迁移）
-const SessionRow = memo(function SessionRow({ session, name, machineId, machineLabel, depth, inFolder = false, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
+// needsYou：「需要你」里的行只占一行，和桌面一样：灯、名字、有才出现的标记，再是等什么或者多久以前。其余在悬停提示和 ⋯ 里
+// mark：needsYou 的行与别的会话重名时跟在名字后面的灰字（sameNameMarks）。migrationBadge：迁移状态（只读，手机上不发起迁移）
+const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou, machineId, machineLabel, depth, inFolder = false, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
   const t = useT();
   const phase = effectiveSessionPhase(session);
   const detail = getRunningSessionDetail(session);
+  const fullName = mark ? `${name} · ${mark}` : name;
+  const age = <span style={{ flexShrink: 0, marginLeft: 8, color: T.textMuted, fontSize: 12 }}><SessionAge mtime={session.mtime} /></span>;
+  const stopping = session.stopping && <span className="sess-stopping" role="status" style={{ flexShrink: 0, color: T.danger, fontSize: 12 }}>{t('sessions.stopping')}</span>;
+  const badges = <>
+    {session.sharedBy && <span style={{ color: T.accent }}>{t('sessions.sharedBadge')}</span>}
+    <ShowBadge session={session} />
+    <SessionMessageBadge badge={msgBadge} size="md" onOpen={() => onViewMessages(machineId, session.sessionId)} />
+    <MigrationBadge badge={migrationBadge} size="md" />
+    {session.autoSpawned && <span style={{ color: T.accent }}>{t('tasks.autoWorker')}</span>}
+  </>;
+  const waits = phase === 'permission' || phase === 'question';
   return (
-    <div className="mobile-session-row"
+    <div className="mobile-session-row" data-row={row}
       onClick={() => onOpen(machineId, session.sessionId, getRunningSessionCommand(session), session.cwd)}
       style={{
-        display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center',
-        minHeight: ROW_MIN_HEIGHT, padding: `3px 4px 7px ${12 + depth * INDENT_PX}px`,
+        minHeight: needsYou ? 48 : ROW_MIN_HEIGHT, padding: `${needsYou ? '1px 4px 2px' : '3px 4px 7px'} ${12 + depth * INDENT_PX}px`,
         borderBottom: `1px solid ${T.border}`,
         background: isActive ? T.accentDim : (isOpen ? T.bgCard : 'transparent'),
         borderLeft: `3px solid ${isActive ? T.accent : 'transparent'}`,
-        ...ROW_CONTAINMENT,
+        contentVisibility: 'auto', containIntrinsicBlockSize: `auto ${needsYou ? 44 : 59}px`,
       }}>
-      <button type="button" aria-label={name} title={name} style={{
-        display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, minHeight: 44, border: 0, padding: 0,
-        textAlign: 'left', background: 'none', color: T.textPrimary, font: 'inherit', fontWeight: 600,
-      }}>
-        <SessionLight phase={phase} />
-        <span className="sess-name" style={{ minWidth: 0 }}><SessionName name={name} /></span>
-        {session.folderPinned && inFolder && (
-          <span role="img" title={t('sessions.pinnedInFolder')} aria-label={t('sessions.pinnedInFolder')} data-folder-pinned
-            style={{ color: T.textMuted, flexShrink: 0, display: 'inline-flex' }}><Icon name="pin" size={12} /></span>
+      <div style={{ display: 'flex', alignItems: 'center' }}>
+        <button type="button" aria-label={fullName} aria-current={isActive || undefined} title={`${fullName}\n${detail}`} style={{
+          flex: needsYou ? '1 1000000 auto' : 1, display: 'flex', alignItems: 'center', gap: 6, minWidth: needsYou ? '6em' : 0, minHeight: 44, border: 0, padding: 0,
+          textAlign: 'left', background: 'none', color: T.textPrimary, font: 'inherit', fontWeight: 600,
+        }}>
+          <SessionLight phase={phase} />
+          <span className="sess-name" style={{ minWidth: 0 }}><SessionName name={name} mark={mark} /></span>
+          {session.folderPinned && inFolder && (
+            <span role="img" title={t('sessions.pinnedInFolder')} aria-label={t('sessions.pinnedInFolder')} data-folder-pinned
+              style={{ color: T.textMuted, flexShrink: 0, display: 'inline-flex' }}><Icon name="pin" size={12} /></span>
+          )}
+        </button>
+        {needsYou && <span className="mobile-sess-badges">{badges}</span>}
+        {needsYou && stopping || (needsYou && waits ? <span className="mobile-sess-waits" style={{ color: T.danger, fontSize: 12 }}>{sessionLightTitle(phase)}</span> : age)}
+        {isOpen && (
+          <button type="button" title={t('mobile.closeTabKeepProcess')} aria-label={t('mobile.closeTab')}
+            onClick={(e) => { e.stopPropagation(); onCloseTab(machineId, session.sessionId); }}
+            style={{ ...ROW_BUTTON, color: T.textMuted }}><Icon name="close" size={17} /></button>
         )}
-      </button>
-      <div style={{ display: 'flex' }}>
-      {isOpen && (
-        <button
-          type="button"
-          title={t('mobile.closeTabKeepProcess')}
-          aria-label={t('mobile.closeTab')}
-          onClick={(e) => { e.stopPropagation(); onCloseTab(machineId, session.sessionId); }}
-          style={{
-            minWidth: 44, minHeight: 44, flexShrink: 0,
-            background: 'none', border: 'none', color: T.textMuted,
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-          }}
-        ><Icon name="close" size={17} /></button>
-      )}
-      {/* 「停止会话」挪进了这个面板：它会杀掉里面跑的进程，不该在手指常扫过的行尾
-          放一个一碰就中的按钮。「移动到文件夹」也在这里。 */}
-      <button
-        type="button"
-        aria-label={t('mobile.sessionActionsAria')}
-        onClick={(e) => { e.stopPropagation(); onMenu(session); }}
-        style={{
-          minWidth: 44, minHeight: 44, flexShrink: 0,
-          background: 'none', border: 'none', color: T.textMuted,
-          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        }}
-      ><Icon name="more" size={20} /></button>
+        {/* 「停止会话」挪进了这个面板：它会杀掉里面跑的进程，不该在手指常扫过的行尾
+            放一个一碰就中的按钮。「移动到文件夹」也在这里。 */}
+        <button type="button" aria-label={t('mobile.sessionActionsAria')}
+          onClick={(e) => { e.stopPropagation(); onMenu(session); }}
+          style={{ ...ROW_BUTTON, color: T.textMuted }}><Icon name="more" size={20} /></button>
       </div>
-      <div className="mobile-sess-meta" style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center',
+      {!needsYou && <div className="mobile-sess-meta" style={{ display: 'flex', alignItems: 'center',
         gap: '3px 8px', flexWrap: 'wrap', minWidth: 0, fontSize: 12, color: T.textSecondary }}>
-        {session.stopping && <span className="sess-stopping" role="status" style={{ color: T.danger }}>{t('sessions.stopping')}</span>}
+        {stopping}
         {phase !== 'idle' && <span>{sessionLightTitle(phase)}</span>}
-        {isOpen && <span style={{ color: isActive ? T.accent : T.textSecondary }}>{t(isActive ? 'sessions.selected' : 'sessions.opened')}</span>}
-        {session.sharedBy && <span style={{ color: T.accent }}>{t('sessions.sharedBadge')}</span>}
-        <ShowBadge session={session} />
-        <SessionMessageBadge badge={msgBadge} size="md" onOpen={() => onViewMessages(machineId, session.sessionId)} />
-        <MigrationBadge badge={migrationBadge} size="md" />
+        {badges}
         {machineLabel && <span title={t('mobile.machineTitle', { machineId })}>{machineLabel}</span>}
         <SessionHarnessBadge session={session} />
-        {session.autoSpawned && <span style={{ color: T.accent }}>{t('tasks.autoWorker')}</span>}
-        <SessionGitChip session={session} size="md" />
-        <span title={detail} dir="rtl" style={{ flex: '1 1 8ch', minWidth: 0, textAlign: 'left', color: T.textMuted,
+        {/* 有仓库就不写路径：仓库名和分支更认得出来，路径在悬停提示和 ⋯ 里 */}
+        {session.git ? <SessionGitChip session={session} size="md" /> : <span title={detail} dir="rtl" style={{ flex: '1 1 8ch', minWidth: 0, textAlign: 'left', color: T.textMuted,
           fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           <bdi>{detail}</bdi>
-        </span>
-        <span style={{ color: T.textMuted }}><SessionAge mtime={session.mtime} /></span>
-      </div>
+        </span>}
+      </div>}
     </div>
   );
 });
-
-// Shared ordering actions for the session, folder, and destination menus.
-function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolder, close, t }) {
-  function orderedSessions(folderId) {
-    return sessions.filter(s => s.folderId === folderId)
-      .sort((a, b) => a.folderOrder - b.folderOrder);
-  }
-
-  function moveBeside(session, target, after) {
-    let position = target.folderOrder + (after ? 1 : 0);
-    if (session.folderOrder != null && session.folderOrder < position) position--;
-    onMoveSession(session.machineId, session.sessionId, target.folderId, position);
-    close();
-  }
-
-  function sessionOrderItems(session) {
-    if (!session.folderId) return [];
-    const siblings = orderedSessions(session.folderId).filter(s => !isPinned(s));
-    const i = siblings.findIndex(s => sessionKey(s.machineId, s.sessionId) === sessionKey(session.machineId, session.sessionId));
-    return [
-      ...(i > 0 ? [{ key: 'up', label: t('sessions.moveUp'), icon: 'chevron-up', onSelect: () => moveBeside(session, siblings[i - 1], false) }] : []),
-      ...(i >= 0 && i < siblings.length - 1 ? [{ key: 'down', label: t('sessions.moveDown'), icon: 'chevron-down', onSelect: () => moveBeside(session, siblings[i + 1], true) }] : []),
-    ];
-  }
-
-  function folderOrderItems(node) {
-    const pinned = node.pinnedOrder !== undefined;
-    const siblings = pinned ? folders.filter(f => f.pinnedOrder !== undefined).sort((a, b) => a.pinnedOrder - b.pinnedOrder)
-      : folders.filter(f => f.parentId === node.parentId);
-    const visible = pinned ? siblings : siblings.filter(f => f.pinnedOrder === undefined);
-    const i = visible.findIndex(f => f.id === node.id);
-    const move = target => {
-      const position = siblings.indexOf(target);
-      if (pinned) onPinFolder(node.id, true, position);
-      else onMoveFolder(node.id, node.parentId, position);
-      close();
-    };
-    return [
-      ...(i > 0 ? [{ key: 'up', label: t('sessions.moveUp'), icon: 'chevron-up', onSelect: () => move(visible[i - 1]) }] : []),
-      ...(i < visible.length - 1 ? [{ key: 'down', label: t('sessions.moveDown'), icon: 'chevron-down', onSelect: () => move(visible[i + 1]) }] : []),
-    ];
-  }
-
-  function positionItems(sheet) {
-    const { destination, moving } = sheet;
-    if (moving === 'move-folder') {
-      const siblings = folders.filter(f => f.parentId === destination && f.id !== sheet.node.id);
-      return [...siblings.map((f, position) => ({ key: f.id, label: t('sessions.beforeItem', { name: f.name }),
-        onSelect: () => { onMoveFolder(sheet.node.id, destination, position); close(); } })),
-        { key: 'end', label: t('sessions.atEnd'), onSelect: () => { onMoveFolder(sheet.node.id, destination, siblings.length); close(); } }];
-    }
-    const siblings = orderedSessions(destination).filter(s => sessionKey(s.machineId, s.sessionId) !== sessionKey(sheet.session.machineId, sheet.session.sessionId));
-    const names = distinctSessionTitles(siblings, true);
-    return [...siblings.map(s => ({ key: sessionKey(s.machineId, s.sessionId), label: t('sessions.beforeItem', { name: names.get(sessionKey(s.machineId, s.sessionId)) }),
-      onSelect: () => moveBeside(sheet.session, s, false) })),
-      { key: 'end', label: t('sessions.atEnd'), onSelect: () => {
-        if (siblings.length) moveBeside(sheet.session, siblings[siblings.length - 1], true);
-        else { onMoveSession(sheet.session.machineId, sheet.session.sessionId, destination); close(); }
-      } }];
-  }
-
-  return { sessionOrderItems, folderOrderItems, positionItems };
-}
 
 // 新建会话面板：默认归到当前选中会话所在的文件夹（可以取消勾选），与桌面的新建会话对话框一致。只决定归类、不改目录。
 function NewSessionWithFolder({ defaultFolder, onCreate, ...panel }) {
@@ -273,6 +204,8 @@ export default function MobileSessionList({
   token, isAdmin, selfUsername,
   // 项目页（src/project/page-source.ts）：relay 不支持时都没有，点文件夹名照旧折叠。returnTo：列表一出来就打开的那一页
   page, waiting, returnTo,
+  // 上次收起时停在哪儿（list-place.ts 的 createListPlace）：抽屉每次打开都重新画一遍列表
+  place,
   machines, machineLoad,
   // 还没收到第一份开发机列表（首屏握手中）：显示「连接中」而不是空态
   loading = false,
@@ -296,13 +229,16 @@ export default function MobileSessionList({
 }) {
   const T = useTheme();
   const t = useT();
-  const confirm = useConfirm();
-  const [creating, setCreating] = useState(false);
+  // 列表顶上展开着什么：'new' 新建会话，'load' 开发机负载
+  const [panel, setPanel] = useState(null);
   const allSessions = useMemo(() => [...pinnedSessions, ...folderSessions, ...sessions], [sessions, pinnedSessions, folderSessions]);
   const names = useMemo(() => distinctSessionTitles(allSessions), [allSessions]);
-  const [query, setQuery] = useState('');
+  const marks = useMemo(() => sameNameMarks(allSessions), [allSessions]);
+  const attention = useMemo(() => needsYouSessions(allSessions, selfUsername), [allSessions, selfUsername]);
+  const needed = attention.map(s => `${sessionKey(s.machineId, s.sessionId)} ${s.statusAt}`);
+  const [start] = useState(() => place.start(needed));
+  const [query, setQuery] = useState(start.query);
   const searching = Boolean(query.trim());
-  const [showLoad, setShowLoad] = useState(false);
   const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection(returnTo);
   const project = projectId === UNFILED ? page && UNFILED_FOLDER : folders && folders.find(f => f.id === projectId && f.panel);
   const projectPage = useMemo(() => page && { ...page, openFolder: setProjectId }, [page, setProjectId]);
@@ -325,14 +261,38 @@ export default function MobileSessionList({
     [folders, folderSessions, pinnedSessions]
   );
 
-  const attention = useMemo(() => needsYouSessions(allSessions, selfUsername), [allSessions, selfUsername]);
+  // 新建、负载或搜索占用列表之前停在哪儿
+  const before = useRef(start.list);
+  function togglePanel(next) {
+    if (!panel && !searching) before.current = spotOf(scrollerRef.current);
+    setPanel(panel === next ? null : next);
+  }
+  function search(text) {
+    if (!panel && !searching) before.current = spotOf(scrollerRef.current);
+    setQuery(text);
+  }
+  // 表单、负载和搜索结果都从头看起；收起或清空后回到原处。点了结果里的文件夹时，useFolderReveal 会滚到那个文件夹
+  const wasTaken = useRef(false);
+  useLayoutEffect(() => {
+    const taken = Boolean(panel) || searching;
+    if (taken) scrollerRef.current.scrollTop = 0;
+    else if (wasTaken.current && !revealed) comeBackTo(scrollerRef.current, before.current);
+    wasTaken.current = taken;
+  }, [panel, query]); // eslint-disable-line react-hooks/exhaustive-deps
+  const leave = useCommittedCallback(() => {
+    const here = spotOf(scrollerRef.current);
+    place.leave({ query: searching ? query : '', results: here, list: panel || searching ? before.current : here, needed });
+  });
+  useLayoutEffect(() => {
+    place.shown();
+    if (start.spot) comeBackTo(scrollerRef.current, start.spot);
+    return leave;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const filed = [...folderSessions, ...pinnedSessions];
   const pinnedContents = [...sessionsInFolders(pinnedFolders), ...pinnedSessions];
-  const folderPaths = useMemo(() => flattenFolderPaths(folders || []), [folders]);
 
   const sortedSessions = useMemo(() => [...sessions].sort(compareSessionActivity), [sessions]);
   const ownerSections = useMemo(() => groupRunningByOwner(sortedSessions, selfUsername), [sortedSessions, selfUsername]);
-
-  const close = () => setSheet(null);
 
   // ── 会话行的 ⋯ ──
   const openSessionMenu = useCallback(session => {
@@ -340,147 +300,16 @@ export default function MobileSessionList({
   }, []);
   const openFolderMenu = useCallback((node, total) => setSheet({ kind: 'folder', node, total }), []);
   const openRow = useCommittedCallback(onOpen);
+  // 会话的 ⋯：与桌面右键菜单共用的那一段（session-menu.ts），只有手机版有的在 ListSheet.jsx 里接上
+  const sharedItems = session => sessionActions(session, {
+    filed: Boolean(folders?.some(f => f.id === session.folderId)), onTitleSource, onPinSession, onNeedsYouHidden, onPinInFolder, onViewMessages,
+    isTaskWorker: taskActions?.isWorker, onAssignTask: taskActions?.onAssignTask, onToggleWorker: taskActions?.onToggleWorker,
+    onRename: () => setSheet({ kind: 'rename-session', session }),
+    onShare: () => setSheet({ kind: 'share', session }),
+    onTransfer: isAdmin ? () => setSheet({ kind: 'transfer', session }) : undefined,
+  });
   const closeRowTab = useCommittedCallback(onCloseTab);
   const viewRowMessages = useCommittedCallback(onViewMessages);
-
-  function sessionMenuItems(session) {
-    const key = sessionKey(session.machineId, session.sessionId);
-    const unread = messageBadges?.get(key)?.unread;
-    const folder = folderPaths.find(f => f.id === session.folderId);
-    const hints = {
-      pin: t(isPinned(session) ? 'mobile.unpinHint' : 'mobile.pinHint'),
-      messages: unread ? t('mobile.unreadCount', { count: unread }) : t('mobile.messagesHint'),
-      'assign-task': t('mobile.assignTaskHint'),
-      'task-worker': t(taskActions?.isWorker(session.machineId, session.sessionId) ? 'mobile.workerOnHint' : 'mobile.workerOffHint'),
-    };
-    // 与桌面右键菜单共用的那一段（session-menu.ts），下面接只有手机版有的
-    const items = sessionActions(session, {
-      filed: Boolean(folder), onTitleSource, onPinSession, onNeedsYouHidden, onPinInFolder, onViewMessages,
-      isTaskWorker: taskActions?.isWorker, onAssignTask: taskActions?.onAssignTask, onToggleWorker: taskActions?.onToggleWorker,
-      onRename: () => setSheet({ kind: 'rename-session', session }),
-      onShare: () => setSheet({ kind: 'share', session }),
-      onTransfer: isAdmin ? () => setSheet({ kind: 'transfer', session }) : undefined,
-    }).map(({ onClick, ...item }) => ({ ...item, hint: hints[item.key], onSelect: () => { close(); onClick(); } }));
-    // 文件夹是自己的、不分机器：哪台开发机上的会话、在不在置顶组里，都能直接挪
-    if (foldersAvailable) {
-      items.push(...sessionOrderItems(session));
-      items.push({
-        key: 'move',
-        label: t('mobile.moveToFolderEllipsis'),
-        icon: 'folder',
-        hint: folder?.label || t('sessions.unfiled'),
-        onSelect: () => setSheet({ kind: 'move-session', session }),
-      });
-    }
-    if (onViewDocs) {
-      items.push({
-        key: 'docs',
-        label: t('mobile.projectDocs'),
-        icon: 'book',
-        hint: t('mobile.projectDocsHint'),
-        onSelect: () => { close(); onViewDocs(session); },
-      });
-    }
-    if (onRecentShow) items.push({ key: 'recent-show', label: t('docs.showRecent'), icon: 'restore',
-      onSelect: () => { close(); onRecentShow(session); } });
-    if (openSessionKeys.has(key)) {
-      items.push({
-        key: 'close',
-        label: t('mobile.closeTabKeepProcess'),
-        icon: 'close',
-        onSelect: () => { close(); onCloseTab(session.machineId, session.sessionId); },
-      });
-    }
-    // 别人共享进来的会话不给停止入口（与桌面版同一规则，见 canStopSession）；已经在停的不再给（行上写着「停止中…」）
-    if (canStopSession(session) && !session.stopping) {
-      items.push({
-        key: 'stop',
-        label: t('mobile.stopSession'),
-        icon: 'stop',
-        hint: t('mobile.stopSessionHint'),
-        danger: true,
-        onSelect: () => { close(); onStop(session.machineId, session.sessionId); },
-      });
-    }
-    return items;
-  }
-
-  // ── 文件夹行的 ⋯ ──
-  function folderMenuItems(node) {
-    return [
-      ...(node.panel ? [{ key: 'project', label: t('project.title'), icon: 'folder-open', onSelect: () => { close(); setProjectId(node.id); } }] : []),
-      { key: 'pin', label: t(node.pinnedOrder === undefined ? 'sessions.pinFolder' : 'sessions.unpinFolder'), icon: 'pin', onSelect: () => { onPinFolder(node.id, node.pinnedOrder === undefined); close(); } },
-      ...folderOrderItems(node),
-      { key: 'launch', label: t('sessions.launchInFolder'), icon: 'plus', onSelect: () => { close(); setLaunchFolder(node.id); } },
-      {
-        key: 'new-child',
-        label: t('mobile.newSubfolder'),
-        icon: 'folder-plus',
-        onSelect: () => setSheet({ kind: 'create-folder', parentId: node.id, parentName: node.name }),
-      },
-      {
-        key: 'rename',
-        label: t('common.rename'),
-        icon: 'pencil',
-        onSelect: () => setSheet({ kind: 'rename-folder', node }),
-      },
-      {
-        key: 'move',
-        label: t('mobile.moveToEllipsis'),
-        icon: 'folder-out',
-        onSelect: () => setSheet({ kind: 'move-folder', node }),
-      },
-      {
-        key: 'delete',
-        label: t('sessions.menuDeleteFolder'),
-        icon: 'trash',
-        hint: t('mobile.deleteFolderHint'),
-        danger: true,
-        onSelect: () => {
-          close();
-          // 删除不丢会话（服务端把子文件夹和会话提到上一层），但树结构变了要确认一下
-          confirm({
-            title: t('sessions.menuDeleteFolder'), message: t('sessions.deleteFolderConfirm', { name: node.name }),
-            confirmLabel: t('common.delete'), onConfirm: () => onDeleteFolder(node.id),
-          });
-        },
-      },
-    ];
-  }
-
-  // ── 目标选择：「不放进文件夹 / 根级」 + 全部文件夹（带层级路径）──
-  // rootLabel：会话的第一项是「拿出文件夹」，文件夹的第一项是「挪到最外层」，说法不同
-  function targetItems({ currentId, excludeId, rootLabel }) {
-    const items = [{
-      key: ROOT_FOLDER_KEY,
-      label: rootLabel,
-      checked: !folderPaths.some(f => f.id === currentId),
-      onSelect: () => pickTarget(null),
-    }];
-    for (const f of folderPaths) {
-      // 移动文件夹时要排掉自己和自己的子树，否则树会成环
-      if (excludeId && (f.id === excludeId || isDescendant(folders || [], f.id, excludeId))) continue;
-      items.push({
-        key: f.id,
-        label: f.name,
-        indent: f.depth,
-        checked: currentId === f.id,
-        onSelect: () => pickTarget(f.id),
-      });
-    }
-    return items;
-  }
-
-  const { sessionOrderItems, folderOrderItems, positionItems } = orderMenus({
-    folders, sessions: [...folderSessions, ...pinnedSessions], onMoveSession, onMoveFolder, onPinFolder, close, t,
-  });
-
-  function pickTarget(folderId) {
-    if (sheet.kind === 'move-session' && folderId === null) {
-      onMoveSession(sheet.session.machineId, sheet.session.sessionId, null); close(); return;
-    }
-    setSheet({ ...sheet, kind: 'position', moving: sheet.kind, destination: folderId });
-  }
 
   // ── 递归渲染一层 ──
   // 文件夹里的会话来自不同开发机，每行标出机器短名
@@ -513,13 +342,16 @@ export default function MobileSessionList({
     return rows;
   }
 
-  function renderSession(s, depth, machineLabel, inFolder = false) {
+  function renderSession(s, depth, machineLabel, inFolder = false, needsYou = false) {
     const key = sessionKey(s.machineId, s.sessionId);
     return (
       <SessionRow
         key={key}
         session={s}
-        name={names.get(key)}
+        row={needsYou ? `! ${key}` : key}
+        needsYou={needsYou}
+        name={needsYou ? getRunningSessionTitle(s) : names.get(key)}
+        mark={needsYou ? marks.get(key) : undefined}
         machineId={s.machineId}
         machineLabel={machineLabel}
         depth={depth}
@@ -574,7 +406,7 @@ export default function MobileSessionList({
             fontSize: 12, lineHeight: '14px',
           }}>{unreadMessages > 99 ? '99+' : unreadMessages}</span>}
         </button>}
-        {machineLoad && <LoadButton loads={machineLoad} onClick={() => setShowLoad(v => !v)} style={headerBtn()} />}
+        {machineLoad && <LoadButton loads={machineLoad} onClick={() => togglePanel('load')} style={headerBtn()} />}
         {foldersAvailable && (
           <button
             type="button"
@@ -585,30 +417,30 @@ export default function MobileSessionList({
         )}
         <button
           type="button"
-          onClick={() => setCreating(v => !v)}
+          onClick={() => togglePanel('new')}
           disabled={machines.length === 0}
-          aria-expanded={creating}
+          aria-expanded={panel === 'new'}
           style={headerBtn({ color: T.accent, background: T.accentDim })}
-        ><Icon name={creating ? 'chevron-up' : 'plus'} size={15} />{creating ? t('mobile.collapseNewSession') : t('mobile.newSessionButton')}</button>
+        ><Icon name={panel === 'new' ? 'chevron-up' : 'plus'} size={15} />{panel === 'new' ? t('mobile.collapseNewSession') : t('mobile.newSessionButton')}</button>
       </div>
 
       <div style={{ padding: '8px 12px', flexShrink: 0 }}>
         {(storageFailed || pinStorageFailed) && <ErrorText compact>{t('dashboard.machinePreferenceFailed')}</ErrorText>}
-        <SessionSearch query={query} onChange={setQuery} />
+        <SessionSearch query={query} onChange={search} />
       </div>
       <div ref={scrollerRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'var(--safe-bottom)' }}>
       <RevealContext.Provider value={revealed}>
 
-      {showLoad && <div aria-label={t('settings.tabLoad')} style={{ padding: 12 }}>
+      {panel === 'load' && <div aria-label={t('settings.tabLoad')} style={{ padding: 12 }}>
         {rebalance}
         <MachineLoadRows loads={machineLoad} machines={machines} />
       </div>}
-      {creating && (
+      {panel === 'new' && (
         <NewSessionWithFolder
           machines={machines}
           sessions={[...sessions, ...pinnedSessions, ...folderSessions]}
           defaultFolder={launchDefaultFolder(folders, allSessions.find(s => sessionKey(s.machineId, s.sessionId) === activeSessionKey))}
-          onCancel={() => setCreating(false)}
+          onCancel={() => setPanel(null)}
           onCreate={onCreate}
           T={T}
         />
@@ -621,7 +453,7 @@ export default function MobileSessionList({
         {matches.length === 0 && folderHits.length === 0 && <p role="status" style={{ textAlign: 'center', color: T.textSecondary }}>{t('sessions.noMatches')}</p>}
       </> : <>
         <NeedsYou count={attention.length}>
-          {attention.map(s => renderSession(s, 0, shortMachineId(s.machineId)))}
+          {attention.map(s => renderSession(s, 0, undefined, false, true))}
         </NeedsYou>
         {allSessions.length === 0 && (loading ? <SessionsLoading /> : <EmptySessions token={token} isAdmin={isAdmin} hasMachines={machines.length > 0} />)}
         {(pinnedSessions.length > 0 || pinnedFolders.length > 0) && (
@@ -688,84 +520,24 @@ export default function MobileSessionList({
       </div>
 
       {/* 列表画在抽屉里时，抽屉自己是一层（z-index 46），里面的 z-index 再大也在额度条下面：整页的东西挂到 body 上 */}
-      {sheet?.kind === 'share' && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionSharing token={token} session={sheet.session} onClose={close} /></LazyPanel>, document.body)}
-      {sheet?.kind === 'transfer' && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionTransfer token={token} session={sheet.session} onClose={close} /></LazyPanel>, document.body)}
-      {sheet?.kind === 'session' && (
-        <LazySheet
-          title={getRunningSessionTitle(sheet.session)}
-          subtitle={sheet.session.title ? sessionAddress(sheet.session) : sheet.session.cwd}
-          items={sessionMenuItems(sheet.session)}
-          onClose={close}
-        />
-      )}
-      {sheet?.kind === 'position' && <LazySheet title={t('sessions.choosePosition')} items={positionItems(sheet)} onClose={close} />}
-      {sheet?.kind === 'move-session' && (
-        <LazySheet
-          title={t('sessions.menuMoveToFolder')}
-          subtitle={getRunningSessionTitle(sheet.session)}
-          items={targetItems({ currentId: sheet.session.folderId, rootLabel: t('mobile.leaveFolder') })}
-          onClose={close}
-        />
-      )}
       {project && createPortal(<div data-project-page style={{
         color: T.textPrimary, fontFamily: T.fontSans,
         position: 'fixed', inset: 0, zIndex: PAGE_LAYER, display: 'flex', height: 'var(--app-height, 100dvh)',
-        padding: SAFE_AREA_PADDING, background: T.bgBase,
+        padding: SIDE_INSETS, background: T.bgBase,
       }}>
         <BackLayer onBack={() => setProjectId(null)} />
         <LazyPanel>
           <FolderProjectPanel key={project.id} page={projectPage} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
         </LazyPanel>
       </div>, document.body)}
-      {launchFolder && createPortal(<FolderLaunch folderId={launchFolder} machines={machines} sessions={[...folderSessions, ...pinnedSessions]} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />, document.body)}
-      {sheet?.kind === 'folder' && (
-        <LazySheet
-          title={sheet.node.name}
-          subtitle={t('mobile.folderSessionCount', { count: sheet.total })}
-          items={folderMenuItems(sheet.node)}
-          onClose={close}
-        />
-      )}
-      {sheet?.kind === 'move-folder' && (
-        <LazySheet
-          title={t('mobile.moveFolderTo')}
-          subtitle={sheet.node.name}
-          items={targetItems({ currentId: sheet.node.parentId, excludeId: sheet.node.id, rootLabel: t('mobile.topLevel') })}
-          onClose={close}
-        />
-      )}
-      {sheet?.kind === 'create-folder' && (
-        <LazySheet
-          title={t('sessions.newFolder')}
-          subtitle={sheet.parentName ? t('mobile.createInside', { name: sheet.parentName }) : t('mobile.createAtTop')}
-          placeholder={t('mobile.folderName')}
-          confirmLabel={t('mobile.createConfirm')}
-          onConfirm={(name) => { if (onCreateFolder(name, sheet.parentId)) close(); }}
-          onClose={close}
-        />
-      )}
-      {sheet?.kind === 'rename-session' && (
-        <LazySheet
-          title={t('mobile.renameSession')}
-          // 说清楚改的是什么：这不是给列表加个别名，是真去改开发机上的会话名，
-          // 名字里的 . : 空格会被换成 -，撞名会被开发机拒掉（错误走上面那条行内提示）。
-          subtitle={t('mobile.sessionIdLabel', { name: sheet.session.sessionId })}
-          initial={getRunningSessionTitle(sheet.session)}
-          placeholder={t('mobile.sessionName')}
-          // 没改过就不发：预填的可能是 agent 的标题，发出去会把会话真的改成那个名字
-          onConfirm={(name) => { if (name === getRunningSessionTitle(sheet.session) || onRenameSession(sheet.session.machineId, sheet.session.sessionId, name)) close(); }}
-          onClose={close}
-        />
-      )}
-      {sheet?.kind === 'rename-folder' && (
-        <LazySheet
-          title={t('mobile.renameFolder')}
-          initial={sheet.node.name}
-          placeholder={t('mobile.folderName')}
-          onConfirm={(name) => { if (onRenameFolder(sheet.node.id, name)) close(); }}
-          onClose={close}
-        />
-      )}
+      {launchFolder && createPortal(<FolderLaunch folderId={launchFolder} machines={machines} sessions={filed} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />, document.body)}
+      {sheet && <LazyListSheet
+        sheet={sheet} setSheet={setSheet} sharedItems={sheet.kind === 'session' && sharedItems(sheet.session)} token={token} folders={folders} sessions={filed}
+        openSessionKeys={openSessionKeys} messageBadges={messageBadges} taskActions={taskActions}
+        onOpenProject={setProjectId} onLaunch={setLaunchFolder}
+        {...{ onCloseTab, onStop, onRenameSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder,
+          onPinFolder, onViewDocs, onRecentShow }}
+      />}
     </div>
   );
 }

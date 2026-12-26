@@ -14,6 +14,10 @@
 | `MobileShell.jsx` | 布局：顶栏 + 会话抽屉 + 终端；已打开会话的增删与切换 |
 | `MobileSessionList.jsx` | 机器胶囊、置顶组、项目文件夹（跨开发机，不跟机器胶囊切换）、选中机器上没归类的会话、新建会话面板 |
 | `MobileSheet.jsx` | 底部动作面板 / 输入面板（触屏上替代右键菜单） |
+| `ListSheet.jsx` | 会话列表里 ⋯ 的菜单和它打开的面板（改名、移动、分享、转让） |
+| `list-place.ts` | 会话列表停在哪儿：抽屉关了再开、新建和负载面板收起、搜索清空后回到原处；搜的字留到打开一个会话为止 |
+| `question-dock.ts` | 顶上的问题哪些摊开、哪些收着；数字红到问题真的在眼前出现过 |
+| `keyboard-focus.ts` | 软键盘收起时让输入框失去焦点，弹出时把正在写的回答滚回来 |
 | `MobileTerminal.jsx` | xterm + 手势 + 上传 + composer + 工具条 |
 | `terminal-touch-select.ts` | 长按选一行，按住接着拖选几行或一行里的一段 |
 | `MobileKeyBar.jsx` | 输入框里的发送键、下面的一排按键、「更多」里的内容、权限确认的回答 |
@@ -35,6 +39,12 @@
 `../terminal-upload.js`、`../launch-config.js`、`../machine-prefs.js`、`../session-list-utils.js`、`../sound.js`、
 `../folder-tree.js`（建树 / 路径拍平 / 防环）、`../useFolderCollapse.js`（文件夹折叠状态，存 localStorage）、
 `../session-pins.js`（置顶组的切分与本地先改）、`../useStoredCollapse.js`（分组折叠状态）。
+
+## 整页和屏幕边
+
+项目页、打开的文档、个人信息、会话文档、迁移页和主界面共用一种顶栏（`../../mobile.html` 里的 `.page-header`、`.page-title`）：在 app 里和摄像头同一行。
+整页的外壳只让左右（`../layers.ts` 的 `SIDE_INSETS`）；底边由最后那一条或滚动区用 `--safe-bottom` 自己让，底色铺到屏幕边。新加一页照这样做，不要在外壳上让四边。
+盖在主界面顶栏下面的页面（用量、消息）也铺到屏幕两边（`MobileShell.jsx` 的 `EDGE_TO_EDGE`），再用 `SIDE_INSETS` 让出摄像头；底部面板在 `MobileSheet.jsx` 里自己让。
 
 ## 返回键
 

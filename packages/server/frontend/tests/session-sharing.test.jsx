@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, afterEach, test, expect, vi } from 'vitest';
+import { createListPlace } from '../src/mobile/list-place';
 import SessionSharing from '../src/SessionSharing.jsx';
 import SessionTabs from '../src/SessionTabs.jsx';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
@@ -60,14 +61,14 @@ test('桌面右键菜单连接共享面板', async () => {
 
 test('手机会话菜单连接共享面板，收件人看不到管理入口', async () => {
   const props = { token: 'mobile-token', machines: [{ machineId: 'workbox' }], openSessionKeys: new Set(), sessions: [session] };
-  await act(async () => root.render(<MobileSessionList {...props} />));
+  await act(async () => root.render(<MobileSessionList place={createListPlace()} {...props} />));
   await click(host.querySelector('[aria-label="会话操作"]'));
   await click(byText('共享会话…'));
   // 挂在 body 上：窄窗口的侧栏带 transform，留在里面会被关在 280px 的抽屉里
   expect(sharingDialog().closest('.hare-fade').parentElement).toBe(document.body);
   expect(fetch.mock.calls.at(-1)[1].headers.Authorization).toBe('Bearer mobile-token');
   await click(document.querySelector('[aria-label="关闭共享设置"]'));
-  await act(async () => root.render(<MobileSessionList {...props} sessions={[{ ...session, canShare: false, sharedBy: 'alice' }]} />));
+  await act(async () => root.render(<MobileSessionList place={createListPlace()} {...props} sessions={[{ ...session, canShare: false, sharedBy: 'alice' }]} />));
   await click(host.querySelector('[aria-label="会话操作"]'));
   expect(byText('共享会话…')).toBeUndefined();
   expect(host.textContent).toContain('共享');

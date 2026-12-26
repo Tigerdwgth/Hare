@@ -86,6 +86,8 @@ async function boot({ tabs = [{ machineId: 'workbox', sessionId: 'cc-one' }], st
     ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [session('cc-one', '/work/one'), session('cc-two', '/work/two')] });
     ws().emit({ type: 'project_folders', folders: [folder] });
     ws().emit({ type: 'tasks', tasks: [task], workers: [] });
+    ws().emit({ type: 'account_quota', accounts: [{ provider: 'claude', accountKey: 'alice', accountLabel: 'alice', machines: ['workbox'], fetchedAt: now,
+      windows: [{ id: 'five_hour', label: '', minutes: 300, remainingPercent: 40, resetsAt: now + 60_000 }], errors: [] }] });
     ws().emit({ type: 'session_messages', machineId: null, sessionId: null, messages: [message], hasMore: false, unread: [] });
   });
   await settle();
@@ -110,6 +112,7 @@ describe('按返回关掉最上面的一层', () => {
     消息整页: [async () => { await openDrawer(); await press(button('消息')); }, () => q('[role="dialog"][aria-label="会话间消息"]')],
     会话消息: [() => openSessionAction('查看消息'), () => q('[data-thread-id="t1"]')],
     任务: [() => openMenu('任务看板'), () => q('[data-task-id="T-1"]')],
+    额度: [async () => press(await until(() => q('.quota-strip'))), () => q('.quota-panel')],
     项目文档: [() => openSessionAction('项目文档'), () => q('[data-session-show]')],
   };
   test.each(Object.entries(layers))('%s', async (_, [open, shown]) => {
@@ -189,6 +192,43 @@ describe('一层里面还有一层', () => {
     expect(q('[role="region"][aria-label="任务列表"]')).not.toBeNull();
     await back();
     expect(q('[data-task-id="T-1"]')).toBeNull();
+  });
+
+  const page = { target: 'https://example.com/outline', title: '改版大纲', kind: 'web', at: now, pinned: false };
+  const emit = message => act(async () => { ws().emit(message); });
+  const docTab = () => q('[role="tab"][aria-selected="true"]')?.textContent;
+
+  test('会话文档：从清单点开的先退回清单，再关整页；页面上的「返回」一样', async () => {
+    await boot();
+    await openSessionAction('项目文档');
+    await until(() => q('.show-open'));
+    await emit({ type: 'show_state', machineId: 'workbox', sessionId: 'cc-one', entries: [page], presentationId: null });
+    await press(button('最近展示', q('.show-open')));
+    const open = async () => {
+      await press(q('.show-history-title'));
+      await emit({ type: 'show_result', requestId: ws().sent.findLast(m => m.type === 'show_open').requestId, presentationId: null, item: page });
+      expect(docTab()).toBe('改版大纲');
+    };
+    await open();
+    await back();
+    expect(docTab()).toBe('清单');
+    await open();
+    await press(q('.doc-tabs-back'));
+    expect(docTab()).toBe('清单');
+    await back();
+    expect(q('[data-session-show]')).toBeNull();
+    expect(depth()).toBe(0);
+  });
+
+  test('会话展示时从提示条打开的文档，一次退回终端', async () => {
+    await boot();
+    await until(() => q('.xterm'));
+    await emit({ type: 'show_state', machineId: 'workbox', sessionId: 'cc-one', entries: [page], presentationId: 'p1', presentationTarget: page.target });
+    await press(button('打开', await until(() => q('[data-show-banner]'))));
+    await until(() => docTab() === '改版大纲');
+    await back();
+    expect(q('[data-session-show]')).toBeNull();
+    expect(depth()).toBe(0);
   });
 
   test('文件夹的项目页：文档 → 清单 → 会话列表；列表是首页时不算一层', async () => {

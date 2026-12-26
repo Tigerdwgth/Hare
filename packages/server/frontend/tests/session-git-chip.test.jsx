@@ -5,6 +5,7 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createListPlace } from '../src/mobile/list-place';
 import SessionTabs from '../src/SessionTabs.jsx';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
@@ -206,6 +207,7 @@ function renderMobile(sessions = SESSIONS) {
   act(() => root.render(
     <ThemeContext.Provider value={DARK}>
       <MobileSessionList
+        place={createListPlace()}
         machines={[{ machineId: 'workbox', defaultWorkDir: '/Users/kai', sessionCount: sessions.length }]}
 
         sessions={sessions} openSessionKeys={new Set()} activeSessionKey={null}
@@ -215,9 +217,9 @@ function renderMobile(sessions = SESSIONS) {
     </ThemeContext.Provider>
   ));
 }
-/** 手机上的一行 = 带 borderLeft 的那层 div，按它显示的 cwd 整串相等来定位（工作树路径以仓库路径开头，不能用 includes）。 */
+/** 手机上的一行 = 带 borderLeft 的那层 div，按名字的悬停提示里的 cwd 整串相等来定位（工作树路径以仓库路径开头，不能用 includes）。 */
 const mobileRow = (cwd) => {
-  const el = [...host.querySelectorAll('.mobile-session-row')].find(row => row.querySelector('[dir=rtl][title]')?.textContent === cwd);
+  const el = [...host.querySelectorAll('.mobile-session-row')].find(row => row.querySelector('.sess-name').parentElement.title.endsWith(`\n${cwd}`));
   if (!el) throw new Error(`找不到 cwd 为「${cwd}」的会话行`);
   return el;
 };
@@ -234,7 +236,7 @@ describe('手机会话列表的会话行', () => {
     );
   });
 
-  test('标记可收缩省略，cwd 仍在；点标记照常打开会话', () => {
+  test('标记可收缩省略，不再写路径；点标记照常打开会话', () => {
     renderMobile();
     const row = mobileRow(`${WT_CODEX}/src`);
     const branch = row.querySelector('.sess-git-branch');
@@ -246,7 +248,8 @@ describe('手机会话列表的会话行', () => {
     for (const sel of ['.sess-git-repo', '.sess-git-ref', '.sess-git-worktree-name']) expectEllipsis(row.querySelector(sel));
     expect(branch.parentElement).toBe(worktree.parentElement);
     expect(branch.parentElement.style.flexWrap).toBe('wrap');
-    expect(row.textContent).toContain(`${WT_CODEX}/src`);
+    expect(row.textContent).not.toContain(WT_CODEX);
+    expect(mobileRow('/Users/kai/tmp/notes').textContent).toContain('/Users/kai/tmp/notes');
     click(row.querySelector('.sess-git-ref'));
     expect(calls).toEqual([['open', 'workbox', 'new-codex-2', ['codex'], `${WT_CODEX}/src`]]);
   });

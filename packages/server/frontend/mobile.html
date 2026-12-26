@@ -59,12 +59,38 @@
       /* 登录票没存好的说明（MobileApp）排在主界面或登录页上面，下面那一块让出它的高度：不然按键条被顶出屏幕 */
       #root:has(> [role=alert]) { display: flex; flex-direction: column; }
       #root > [role=alert] { padding: calc(var(--safe-top) + 6px) 12px 6px; background: var(--hare-panel); color: var(--hare-danger); font: 13px/1.4 var(--hare-font); }
-      #root > [role=alert] ~ :is(div, main) { flex: 1; min-height: 0; height: auto !important; --header-top: 0px; }
-      .mobile-header {
+      #root > [role=alert] ~ :is(div, main) { flex: 1; min-height: 0; height: auto !important; }
+      #root > [role=alert] ~ div > .mobile-header { --header-top: 0px; }
+      /* 主界面和每个整页（项目、文档、个人信息、迁移）的顶栏是同一种：app 里和摄像头同一行，底色铺到屏幕两边。
+         整页的外壳只让左右（layers.ts），底边由最后那一条或滚动区自己让。类名写两遍：盖过各页自己样式表里的内边距 */
+      .mobile-header, .page-header.page-header {
         min-height: var(--safe-top);
-        padding: calc(1px + var(--header-top)) calc(4px + var(--header-right, 0px)) 1px calc(4px + var(--header-left, 0px));
+        margin: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left));
+        padding: calc(1px + var(--header-top)) calc(4px + var(--safe-right) + var(--header-right, 0px)) 1px calc(4px + var(--safe-left) + var(--header-left, 0px));
       }
-      .mobile-header-details { max-width: calc(var(--header-title, 100vw) - 4px); margin-right: auto; }
+      .page-header > button { flex: none; min-width: 44px; min-height: 44px; }
+      .mobile-header-details, .page-title.page-title { max-width: calc(var(--header-title, 100vw) - 4px); margin-right: auto; }
+      /* 横屏时摄像头那一边的空当，底色归旁边的内容，不露出外壳 */
+      .mobile-terminal, [data-question-dock] { margin: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left)); }
+      .mobile-session-list { margin: 0 calc(-1 * var(--list-right, var(--safe-right))) 0 calc(-1 * var(--safe-left)); }
+      .mobile-session-list, .mobile-terminal { padding: 0 var(--list-right, var(--safe-right)) 0 var(--safe-left); }
+      /* 会话文档（src/docs/session-show.css 只管桌面）：标签条就是顶栏。摄像头在中间时返回在它左边，标签从它右边开始排 */
+      .session-show[data-mobile] { padding: 0 var(--safe-right) 0 var(--safe-left); }
+      .session-show[data-mobile] .doc-tabs { height: auto; }
+      .session-show[data-mobile] .doc-tabs-back { justify-content: flex-start; min-width: calc(var(--header-after, 4px) - 4px); height: 44px; color: var(--hare-accent); }
+      .session-show[data-mobile] .doc-tab { max-width: min(200px, 100%); }
+      .session-show[data-mobile] :is(.show-history:not(.show-attached), iframe) { padding-bottom: var(--safe-bottom); }
+      /* 别处来的问题不许占掉大半屏；开着软键盘写回答时才用足上面的高度。点「发送」或选项时焦点到了按钮上，也还算在写，不然它会从手指下面挪走 */
+      [data-question-dock] { max-height: 42%; padding: 8px calc(8px + var(--safe-right)) 8px calc(8px + var(--safe-left)); }
+      [data-keyboard] [data-question-dock]:has(:focus) { max-height: none; }
+      /* 「需要你」里的一行：等什么先让给名字，名字还放不下才省略；重名时后面那几个字留着 */
+      .sess-mark { flex: none; max-width: max(45%, min(5em, 100% - 3em)); margin-left: 5px; overflow: hidden; text-overflow: ellipsis; color: var(--hare-muted); font-weight: 400; }
+      .mobile-sess-badges { display: contents; font-size: 12px; white-space: nowrap; }
+      .mobile-sess-badges > * { margin-left: 8px; }
+      /* 先缩短名字；只剩头几个字了（抽屉里开着的会话）标记才跟着变短。不折行，也不把 ⋯ 顶出去 */
+      .mobile-sess-badges > :not(button) { flex-shrink: 1 !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      .mobile-sess-badges:has(button) ~ .mobile-sess-waits { min-width: 0; }
+      .mobile-sess-waits { flex: 0 1000000000000 auto; min-width: 4.5em; margin-left: 8px; text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .mobile-landscape-heading { display: none; }
       @media (orientation: landscape) and (max-height: 550px) {
         .mobile-header[data-terminal=true] .mobile-landscape-heading {

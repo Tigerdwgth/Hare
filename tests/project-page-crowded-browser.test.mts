@@ -117,6 +117,24 @@ describe('a project page with everything on it', { skip: !fs.existsSync(chrome) 
     await on.finish();
   });
 
+  for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: back from a document, the page stands where it was with the same blocks open`, async t => {
+    const on = await open(t, phone), { page } = on;
+    await on.openPage();
+    // On the phone the documents are folded as well
+    const folds = phone ? ['文档 1', '放着的会话 30'] : ['放着的会话 30'];
+    for (const fold of folds) await on.click('.pp-fold > button', fold);
+    await on.click('.pp-doc', '改版大纲');
+    await page.waitForEl('.folder-document-header');
+    const state = () => page.evaluate(`[document.querySelector('.project-page > .pp-scroll').scrollTop, [...document.querySelectorAll('.pp-fold > button[aria-expanded=true]')].map(b => b.textContent)]`);
+    const before = await state();
+    assert.ok(before[0] > 100 && before[1].length === folds.length, JSON.stringify(before));
+    assert.equal(await page.evaluate(`document.querySelector('.project-page').checkVisibility({ visibilityProperty: true })`), false, 'the page is out of sight');
+    await on.click('.folder-document-header button[aria-label="返回列表"]', null);
+    await on.reads('.project-page', /改版大纲/);
+    assert.deepEqual(await state(), before);
+    await on.finish();
+  });
+
   test('phone: fingers can hit everything and nothing sticks out; the old reviews close after one question', async t => {
     const on = await open(t, true), { page } = on;
     await page.waitForEl(`[data-folder-id="${site}"] [data-waiting="4"]`);

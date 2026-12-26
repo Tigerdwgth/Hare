@@ -20,7 +20,8 @@ function PageHeader({ title, onBack, backLabel }) {
   const T = useTheme();
   return (
     <div style={{
-      display: 'flex', alignItems: 'center', gap: '4px', padding: '2px 4px',
+      display: 'flex', alignItems: 'center', gap: '4px', margin: '0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left))',
+      padding: '2px calc(4px + var(--safe-right)) 2px calc(4px + var(--safe-left))',
       borderBottom: `1px solid ${T.border}`, background: T.bgPanel, flexShrink: 0,
     }}>
       <button

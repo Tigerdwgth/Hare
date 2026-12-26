@@ -1,22 +1,27 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 import { makeInputBase, useTheme } from './theme';
 import { describeReason } from './session-messages';
 import type { Notify } from './session-action-feedback';
 
+interface Draft { to: string; text: string }
+
 type Props = {
   token: string;
   notify: Notify;
   folders: { id: string; name: string }[] | null;
   sessions: { machineId: string; sessionId: string; folderId?: string | null }[];
+  /** Keeps what was written while the form is not on the page */
+  draft?: { current: Draft };
 };
 
-export default function GroupMessageForm({ token, folders, sessions, notify }: Props) {
+export default function GroupMessageForm({ token, folders, sessions, notify, draft }: Props) {
   const t = useT();
   const T = useTheme();
-  const [to, setTo] = useState('@pinned');
-  const [text, setText] = useState('');
+  const own = useRef<Draft>({ to: '@pinned', text: '' }), kept = draft ?? own;
+  const [{ to, text }, show] = useState(kept.current);
+  const write = (part: Partial<Draft>) => { kept.current = { ...kept.current, ...part }; show(kept.current); };
   const [pending, setPending] = useState(false);
   const options = new Map<string, string>();
   const names = new Map(folders?.map(folder => [folder.id, folder.name]));
@@ -45,7 +50,7 @@ export default function GroupMessageForm({ token, folders, sessions, notify }: P
         })).join(', ');
         notify(t('messages.groupPartial', { count: accepted, targets }), 'error');
       } else notify(t('messages.groupSent', { count: accepted }), 'info');
-      if (accepted) setText(current => current === text ? '' : current);
+      if (accepted && kept.current.text === text) write({ text: '' });
     } catch (err) {
       notify(err instanceof Error ? err.message : t('messages.sendFailed'), 'error');
     } finally {
@@ -56,13 +61,13 @@ export default function GroupMessageForm({ token, folders, sessions, notify }: P
   return <form onSubmit={submit} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: T.space2, padding: '8px 12px', borderBottom: `1px solid ${T.border}` }}>
     <label style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: T.space2, color: T.textSecondary, fontSize: T.fontCaption }}>
       {t('messages.recipient')}
-      <select aria-label={t('messages.recipient')} value={to} onChange={e => setTo(e.target.value)} style={{ ...field, flex: 1 }}>
+      <select aria-label={t('messages.recipient')} value={to} onChange={e => write({ to: e.target.value })} style={{ ...field, flex: 1 }}>
         <option value="@pinned">{t('messages.pinnedGroup')}</option>
         {[...options].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         {sessions.map(s => { const ref = `${s.machineId}/${s.sessionId}`; return <option key={ref} value={ref}>{ref}</option>; })}
       </select>
     </label>
-    <textarea aria-label={t('messages.messageText')} placeholder={t('messages.messageText')} value={text} onChange={e => setText(e.target.value)} rows={2} style={field} />
+    <textarea aria-label={t('messages.messageText')} placeholder={t('messages.messageText')} value={text} onChange={e => write({ text: e.target.value })} rows={2} style={field} />
     <button disabled={pending || !text.trim()} type="submit" style={{ ...field, cursor: 'pointer' }}>{t('messages.send')}</button>
   </form>;
 }
