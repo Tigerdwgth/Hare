@@ -8,6 +8,7 @@ import { after, before, describe, test, type TestContext } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import { assignSession, createFolder, init as initFolders, listFolders, updatePanel } from '../packages/server/session-folders.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { eventually } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { pageDriver, record } from './helpers/project-page.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
@@ -245,12 +246,12 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     }
     await on.page.evaluate("document.querySelector('.pp-layer').focus()");
     await on.key('Escape', 27);
-    await t.waitFor(async () => assert.equal(await focus(), 'pp-said'));
+    await eventually(t, async () => assert.equal(await focus(), 'pp-said'));
     await on.menu('没写谁来审', '来往');
     await on.page.waitForEl('.pp-layer');
     assert.equal(await focus(), 'layer');
     await on.key('Escape', 27);
-    await t.waitFor(async () => assert.equal(await focus(), 'pp-more'));
+    await eventually(t, async () => assert.equal(await focus(), 'pp-more'));
     await on.finish();
   });
 
@@ -260,7 +261,7 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     const [own, below] = [await count(site), await count(mobile)];
     assert.equal(below, 1);
     await on.click('button', '', `[document.querySelector('[data-folder-id="${site}"]')].map(el => ({ querySelectorAll: () => [el.querySelector('button')] }))`);
-    await t.waitFor(async () => assert.equal(await count(site), own + below));
+    await eventually(t, async () => assert.equal(await count(site), own + below));
     await on.shot('cases-phone-folded');
 
     // Every session is in a folder; only a finished task is not

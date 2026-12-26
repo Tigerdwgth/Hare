@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { eventually, terminalInItsFont } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 
@@ -34,6 +35,7 @@ test('HTTP terminal explains a blocked long-drag copy and the Copy button still 
   await page.goto(origin + '/?open=workbox%3A%3Anotes', 0);
   assert.deepEqual(await page.evaluate('[window.isSecureContext, typeof navigator.clipboard]'), [false, 'undefined']);
   await t.waitFor(async () => assert.ok(await page.evaluate(`document.querySelector('.xterm-rows')?.textContent.includes(${JSON.stringify(text)})`)), { timeout: 15000 });
+  await terminalInItsFont(t, page);
   const point = await page.evaluate(`(() => {
     const { left, top, height } = document.querySelector('.xterm-rows > div').getBoundingClientRect();
     return { x: left + 1, y: top + height / 2 };
@@ -45,7 +47,7 @@ test('HTTP terminal explains a blocked long-drag copy and the Copy button still 
   // Chromium grants transient activation on mouse-down. Let it expire during the drag.
   await t.waitFor(async () => assert.equal(await page.evaluate('navigator.userActivation.isActive'), false), { timeout: 15000 });
   await page.s('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...end });
-  await t.waitFor(async () => assert.match(await page.evaluate('document.body.innerText'), /Copy failed.*HTTPS/i));
+  await eventually(t, async () => assert.match(await page.evaluate('document.body.innerText'), /Copy failed.*HTTPS/i));
 
   const button = await page.evaluate(`(() => {
     const el = [...document.querySelectorAll('button')].find(b => b.textContent === 'Copy');
@@ -55,7 +57,7 @@ test('HTTP terminal explains a blocked long-drag copy and the Copy button still 
   })()`);
   await page.s('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...button });
   await page.s('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...button });
-  await t.waitFor(async () => assert.match(await page.evaluate('document.body.innerText'), /\bCopied\b/));
+  await eventually(t, async () => assert.match(await page.evaluate('document.body.innerText'), /\bCopied\b/));
   assert.equal(await page.evaluate('document.body.innerText.includes("Copy failed")'), false);
 
   // The HTTP page cannot read back the clipboard. Read it from a trusted loopback tab.

@@ -230,7 +230,7 @@ test('Session titles: shown in the lists, taken and dropped in one menu entry, a
 
     // A machine whose Hare is too old answers, and the page says so
     laptop.send(JSON.stringify({ type: 'register', machineId: 'laptop-a', capabilities: [] }));
-    await sub.waitFor(() => assert.deepEqual((rig.relay.relay.machines.get('laptop-a') as { capabilities?: string[] } | undefined)?.capabilities, []));
+    await on.eventually(() => assert.deepEqual((rig.relay.relay.machines.get('laptop-a') as { capabilities?: string[] } | undefined)?.capabilities, []));
     await on.open('Plan the release · laptop-a');
     await on.choose('Don\'t use the name from the session');
     await on.eventually(async () => assert.match(String(await page.evaluate('document.body.innerText')), /The Hare version on this machine is too old/));

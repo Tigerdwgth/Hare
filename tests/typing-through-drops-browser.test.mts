@@ -86,28 +86,31 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
     const reopened = async (count: number) => {
       await p.wait(() => assert.equal(opened().length, count));
       await sleep(800);
+      await p.wait(async () => assert.equal(await lines(), reading));   // a busy machine needs longer for the history
     };
-    f.proxy.cut();   // the first replay is made for another height and leaves blank lines, which the next one does not have
-    await reopened(2);
     const lines = () => p.evaluate(`[...document.querySelectorAll('.xterm-rows > div')].filter(row => row.checkVisibility()).map(row => row.textContent.trim()).filter(Boolean).join()`) as Promise<string>;
     const { x, y } = await p.evaluate(`(({ x, y }) => ({ x: x + 100, y: y + 100 }))(document.querySelector('.xterm-screen').getBoundingClientRect())`) as { x: number; y: number };
+    // The place is counted in lines from the end. When the font arrives in the middle of the first replay, that ends one line
+    // shorter than the next one: read in a terminal that has been opened at the size it keeps
+    const received = f.directProxy.toBrowsers();
+    f.proxy.cut();
+    await p.wait(() => assert.ok(opened().length === 2 && f.directProxy.toBrowsers() > received + 1000));
+    await p.ready();
+    await sleep(500);
     for (let i = 0; i < 8; i++) await p.page.s('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -120 });
     await sleep(500);
     const reading = await lines();
     assert.doesNotMatch(reading, /line 120;/);
     f.proxy.cut();
     await reopened(3);
-    assert.equal(await lines(), reading);
     f.directProxy.cut({ then: 'refuse' });
     await reopened(4);
-    assert.equal(await lines(), reading);
     f.directProxy.accept();
     await p.page.clickEl('.sess-name', 'steady-desktop');   // a terminal that is shown again tries the direct connection at once
     await sleep(300);
     await p.page.clickEl('.sess-name', 'reading');
     await reopened(5);
     assert.deepEqual(opened().map(frame => 'direct' in frame), [true, true, true, false, true]);
-    assert.equal(await lines(), reading);
   });
 
   test('half a sentence is still there after a reload, and gone once it was sent', async t => {
@@ -153,15 +156,15 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
       f.directProxy.cut({ then: 'ignore' });   // the terminal waits for it in vain, and until it has opened nobody knows how to send several lines
       await p.evaluate(`localStorage.removeItem('directFailed')`);   // an address known not to answer is not waited for
       await p.reload({ ready: false });
-      await p.evaluate(`new Promise(done => (function look() {
+      const held = await p.evaluate(`new Promise(done => (function look() {
         const box = document.querySelector('${BOX}');
         if (!box?.value || document.querySelector('.terminal-toolbar').disabled) { requestAnimationFrame(look); return; }
         box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-        done(true);
+        requestAnimationFrame(() => done(box.value));   // read here: on a slow machine the lines may be gone before the next question from outside
       })())`);
       if (session === 'long-history') f.proxy.setRates({ download: 60 * 1024 });
       t.after(() => f.proxy.setRates());
-      assert.equal(await p.value(), 'first\nsecond\nthird');
+      assert.equal(held, 'first\nsecond\nthird');
       const once = '\x1b[200~first\rsecond\rthird\x1b[201~\r';
       await p.wait(() => assert.equal(p.received(), once));
       await sleep(500);
@@ -197,7 +200,7 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
     await p.enter();
     await p.wait(() => assert.equal(p.received(), 'sent once\r'));
     await p.answered();
-    assert.equal(await second(), '');
+    await p.wait(async () => assert.equal(await second(), ''));   // it hears of it from the storage, in its own time
     await p.evaluate(`(() => {
       const { contentDocument: page } = document.querySelector('#second');
       page.querySelector('${BOX}').focus();

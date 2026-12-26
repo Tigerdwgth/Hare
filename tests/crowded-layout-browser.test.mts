@@ -8,6 +8,7 @@ import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import { createFolder, assignSession } from '../packages/server/session-folders.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { cutOff } from './helpers/cut-off.mts';
+import { eventually } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 
@@ -602,7 +603,7 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     })()` });
     await page.goto(`http://127.0.0.1:${relay.port}/`, 0);
     await page.waitForEl('[data-question-dock] button');
-    await t.waitFor(async () => assert.ok(await page.evaluate('tops.size') > 0));
+    await eventually(t, async () => assert.ok(await page.evaluate('tops.size') > 0));
     assert.equal(await page.evaluate('tops.size'), 1, 'the text moves while the page loads');
     await page.clickEl('.folder-name');
     await page.waitForEl('.project-todo-edit');

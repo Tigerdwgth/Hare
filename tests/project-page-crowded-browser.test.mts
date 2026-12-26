@@ -8,6 +8,7 @@ import { after, before, describe, test, type TestContext } from 'node:test';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import { assignSession, createFolder, updatePanel } from '../packages/server/session-folders.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { eventually } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { pageDriver, record } from './helpers/project-page.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
@@ -171,7 +172,7 @@ describe('a project page with everything on it', { skip: !fs.existsSync(chrome) 
   test('another person is told nothing about the project', async t => {
     const bob = await h.browser('bob');
     bob.send(JSON.stringify({ type: 'list_tasks', filter: { includeDone: true } }));
-    await t.waitFor(() => assert.ok(bob.msgs.filter(m => m.type === 'tasks').length > 1));
+    await eventually(t, () => assert.ok(bob.msgs.filter(m => m.type === 'tasks').length > 1));
     const told = JSON.stringify(bob.msgs);
     for (const secret of [site, mobile, '官网改版', '搭首页']) assert.equal(told.includes(secret), false);
   });

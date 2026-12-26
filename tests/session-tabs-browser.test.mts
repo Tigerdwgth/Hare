@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { createDaemonRig, sleep } from './helpers/daemon-rig.mts';
+import { terminalInItsFont } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
@@ -35,7 +36,7 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
   const page = await browser.newPage({ width: 1280, height: 800, signal: t.signal });
   await page.goto(rig.relay.httpBase + '/favicon-32.png', 0);
   await page.evaluate(`localStorage.clear(); localStorage.setItem('token', ${JSON.stringify(token)})`);
-  const sent: { type: string; sessionId: string; data?: string }[] = [], output = new Set<string>();
+  const sent: { type: string; sessionId: string; data?: string; declare?: boolean }[] = [], output = new Set<string>();
   const messages = (into: (message: { type: string; sessionId: string }) => void) => ({ response }: { response: { payloadData: string } }) => {
     if (response.payloadData.startsWith('{')) into(JSON.parse(response.payloadData));
   };
@@ -44,6 +45,14 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
   const count = (type: string) => sent.filter(message => message.type === type).length;
 
   const eventually = (check: () => Promise<void> | void) => t.waitFor(check, { timeout: 15_000 });
+  /** 面板显示出来约 100 ms 后把尺寸再报一次（网页字体晚到也会报）：等它报过再开始数，否则机器一慢就数进后面的步骤里 */
+  const sizeDeclared = (name: string) => eventually(() => assert.ok(sent.some(message => message.type === 'terminal_resize' && message.sessionId === name && message.declare), `no size from ${name}`));
+  const resizedOnce = async () => {
+    const sizes = () => sent.filter(message => message.type === 'terminal_resize');
+    await eventually(() => assert.ok(sizes().length));
+    await sleep(500);
+    assert.equal(sizes().length, 1, JSON.stringify(sizes()));
+  };
   const tabs = () => page.evaluate("[...document.querySelectorAll('[data-session-tabs] [role=tab]')].map(tab => tab.querySelector('.session-tab-name').textContent)") as Promise<string[]>;
   const selected = () => page.evaluate("document.querySelector('[data-session-tabs] [aria-selected=true] .session-tab-name')?.textContent ?? null");
   const focus = () => page.evaluate("document.activeElement.closest('.xterm') ? 'terminal' : document.activeElement.querySelector('.session-tab-name')?.textContent ?? document.activeElement.tagName");
@@ -73,6 +82,8 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
     await page.clickEl('.sess-name', name);
     await eventually(() => assert.ok(output.has(name), `no output from ${name}`));
   }
+  await terminalInItsFont(t, page);
+  await eventually(async () => assert.equal(await page.evaluate("!!document.activeElement.closest('.xterm')?.checkVisibility()"), true));   // 报完尺寸才拿焦点
   assert.equal(await page.evaluate("document.querySelector('[data-session-tabs]')"), null, 'left is the default');
 
   await t.test('choosing Top in Settings adds the strip, folds the sidebar and resizes the terminal once', async () => {
@@ -88,9 +99,7 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
     assert.deepEqual(await tabs(), NAMES);
     assert.equal(await selected(), 'gamma');
     await eventually(async () => assert.equal(await sidebarWidth(), 56));
-    await eventually(() => assert.equal(count('terminal_resize'), 1));
-    await sleep(500);
-    assert.equal(count('terminal_resize'), 1);
+    await resizedOnce();
     assert.equal(count('open_terminal'), 0);
     assert.equal(await sameTerminals(), true);
   });
@@ -102,6 +111,7 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
     const from = await center('gamma'), to = await center('alpha');
     await mouse('mousePressed', from);
     for (let step = 1; step <= 10; step++) await mouse('mouseMoved', { x: from.x + (to.x - 20 - from.x) * step / 10, y: from.y });
+    await eventually(async () => assert.ok((await center('alpha')).x > to.x));   // it makes room: a person lets go when that is to be seen
     await shot('tabs-dragging');
     await mouse('mouseReleased', { x: to.x - 20, y: from.y });
     await eventually(async () => assert.deepEqual(await tabs(), ['gamma', 'alpha', 'beta']));
@@ -156,10 +166,10 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
     assert.equal(await other.evaluate("document.querySelectorAll('[data-session-tabs] [aria-selected=true]').length"), 0, 'a new window starts empty');
     await other.close();
     await page.clickEl('button[title="Collapse sidebar"]');
-    await eventually(async () => assert.equal(await page.evaluate("document.querySelectorAll('.sess-name').length"), 0));
+    await eventually(async () => assert.equal(await sidebarWidth(), 56));   // until then the tabs move with it
     await clickTab('alpha');
+    await eventually(async () => assert.equal(await selected(), 'alpha'));
     await eventually(async () => assert.equal(await focus(), 'terminal'));
-    assert.equal(await selected(), 'alpha');
   });
 
   await t.test('arrow keys move the focus only, Enter selects, Alt+Shift+Down steps in tab order', async () => {
@@ -216,6 +226,7 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
     await press('Delete');
     await eventually(async () => assert.deepEqual(await tabs(), ['gamma']));
     assert.equal(await selected(), 'gamma');
+    await sizeDeclared('gamma');   // the moment at which a terminal takes the focus
     await sleep(300);
     assert.equal(await focus(), 'gamma', 'the next key does not go to the terminal');
     assert.deepEqual(sent.filter(message => /^(terminal_input|stop_terminal)$/.test(message.type)), []);
@@ -234,9 +245,7 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
     await eventually(async () => assert.equal(await page.evaluate("document.querySelector('[data-session-tabs]')"), null));
     await eventually(async () => assert.equal(await sidebarWidth(), 240));
     assert.equal(await page.evaluate("document.querySelectorAll('.sess-name').length"), 3);
-    await eventually(() => assert.equal(count('terminal_resize'), 1));
-    await sleep(500);
-    assert.equal(count('terminal_resize'), 1);
+    await resizedOnce();
     assert.equal(await sameTerminals(), true);
   });
   assert.deepEqual(page.logs.filter((entry: { type: string }) => entry.type === 'exception' || entry.type === 'error'), []);
