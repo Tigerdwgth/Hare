@@ -22,6 +22,9 @@ export const NOT_UPLOADED = 'A file did not upload. Retry or remove it, then sen
 export const DEVICES = ['desktop', 'phone'] as const;
 type Device = typeof DEVICES[number];
 
+/** The one on the screen: sessions opened before keep their terminal, hidden, and a hidden one is not drawn */
+const shown = (selector: string) => `[...document.querySelectorAll('${selector}')].find(el => el.checkVisibility())`;
+
 /** Takes pasted text in brackets, as agents do. Shows its history, 120 lines and a question; keeps every byte it is given */
 const receiver = `
   const fs = require('node:fs');
@@ -107,8 +110,8 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
       },
       /** The terminal shows the end of the program's output, has taken the focus as it does once on the desktop, and a line sent now would be followed up */
       ready: () => wait(async () => {
-        assert.match(await evaluate(`document.querySelector('.xterm-rows')?.textContent ?? ''`), /2\. No/);
-        assert.equal(await evaluate(`!!document.querySelector('.mobile-key-scroll-wrap:enabled, .terminal-toolbar:enabled')`), true);
+        assert.match(await evaluate(`${shown('.xterm-rows')}?.textContent ?? ''`), /2\. No/);
+        assert.equal(await evaluate(`!!${shown('.mobile-key-scroll-wrap:enabled, .terminal-toolbar:enabled')}`), true);
         assert.equal(mobile || await evaluate(`document.activeElement.matches('textarea')`), true);
       }),
       /** A new page in the same tab, at the session again */
