@@ -79,11 +79,12 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
 
   for (const device of DEVICES) {
     test(`${device}: a renewed sign-in ticket leaves the connections and the terminal alone, and the next connection is made with it`, async t => {
-      const p = await f.open(t, 'renewed-' + device, { device, direct: true, ready: false });
+      const p = await f.open(t, 'renewed-' + device, { device, direct: true });
       await p.page.s('Page.addScriptToEvaluateOnNewDocument', { source: `{ const now = Date.now; window.later = 0; Date.now = () => now() + later; }` });
       p.frames.length = 0;
       await p.reload();
-      assert.deepEqual(p.frames.filter(frame => frame.type === 'open_terminal').map(frame => 'direct' in frame), [true]);
+      // the phone opens a terminal it had before over the relay and changes to the direct connection right after
+      await p.wait(() => assert.ok('direct' in p.frames.findLast(frame => frame.type === 'open_terminal')!));
       const before = p.connections();
       const sockets: string[] = [];
       p.page.on('Network.webSocketCreated', ({ url }: { url: string }) => { sockets.push(url); });
