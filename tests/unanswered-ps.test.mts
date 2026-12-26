@@ -154,8 +154,12 @@ test('reading what a session shows: never from a blocked directory, and not at a
   silence(1);
   await assert.rejects(read('outside'), /ps failed/);
   if (process.platform !== 'darwin') return;
-  fs.writeFileSync(path.join(bin, 'lsof'), '#!/bin/sh\nkill -9 $$\n', { mode: 0o755 });
-  try { await assert.rejects(read('inside'), /lsof failed/); } finally { fs.rmSync(path.join(bin, 'lsof')); }
+  try {
+    for (const [answer, reason] of [['kill -9 $$', /lsof failed/], ['exit 1', /查不出会话所在的目录/]] as const) {
+      fs.writeFileSync(path.join(bin, 'lsof'), `#!/bin/sh\n${answer}\n`, { mode: 0o755 });
+      await assert.rejects(read('inside'), reason);
+    }
+  } finally { fs.rmSync(path.join(bin, 'lsof')); }
 });
 
 test('freezing the source: the agent has ended, and ps says so only later', { skip }, async () => {
