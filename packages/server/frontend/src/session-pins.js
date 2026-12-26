@@ -1,5 +1,5 @@
 // 会话置顶：把不同开发机上的会话聚到列表最上面的「置顶」组。桌面版（SessionTabs）与
-// 手机版（MobileShell / MobileSessionList / useRelay）共用。无 React 依赖，可单测。
+// 手机版（MobileShell / MobileSessionList）以及两边共用的 useRelay 都用它。无 React 依赖，可单测。
 //
 // 数据从哪来：置顶记在 relay 上、按登录用户存（packages/server/session-pins.js），
 // relay 下发 active_sessions 时给置顶的那几条带上 `pinnedAt`（置顶时刻的毫秒时间戳），

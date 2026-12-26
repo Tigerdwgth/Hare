@@ -1,5 +1,4 @@
 import AccountQuotaBar from './AccountQuota';
-import { useAccountQuota } from './useAccountQuota';
 import { useReadSessionCompletion } from './useReadSessionCompletion';
 import { hasSavedTabs, useOpenTerminals } from './useOpenTerminals';
 import ErrorText from './ErrorText';
@@ -8,25 +7,23 @@ import ConfirmDialog from './ConfirmDialog';
 import { ConfirmContext } from './useConfirm';
 import { useOverlayClose } from './useDialogFocus';
 import { MIGRATE_LAYER } from './layers';
-import { usePendingSessionActions } from './usePendingSessionActions';
-import { openRelayConnection } from './relay-reconnect';
+import useRelay from './useRelay';
 import { useAccountProfile } from './useAccountProfile';
 import { FolderDocsProvider } from './docs/FolderDocsProvider';
 import { flushSync, preload } from 'react-dom';
 import monoFont from './assets/fonts/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2';
-import { launchSession, isPendingLaunchError } from './launch-session';
+import { launchSession } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
 import { useDocumentTitle } from './useDocumentTitle';
 import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './feishu';
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { composerSession, useSessionList, useTerminalLink } from './composer-session';
+import { composerSession, useTerminalLink } from './composer-session';
 import { createDraftStore } from './composer-drafts';
 import NoticeStack from './NoticeStack';
 import { TerminalHeading } from './TerminalHeading';
 import { canMigrate, isOpenMigration } from './migrations';
 import QuestionStack from './QuestionStack';
-import useNotices from './useNotices';
 import useBuildWatch from './useBuildWatch';
 // 点小人打开会话时要拼启动命令（与侧栏点会话走同一套规则）
 import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt } from './session-list-utils';
@@ -35,21 +32,19 @@ import SessionTabs from './SessionTabs';
 import { useCommittedCallback } from './useCommittedCallback';
 import { useTheme } from './theme';
 import useResizable from './useResizable';
-import { playSound } from './sound';
 import { useQuotaHidden } from './quota-hidden';
 import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { loadActiveSession, loadHideOthers, loadTabsPosition, saveActiveSession, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
 import { compareMachineId } from './machine-name';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
-import { renameListedSession, mergeTownSessions } from './session-merge';
-import useProjectFolders from './useProjectFolders';
+import { mergeTownSessions } from './session-merge';
 import { foldersByMachine, launchDefaultFolder, needsYouSessions } from './folder-tree';
 import { useAttentionFavicon } from './useAttentionFavicon';
 import { useSessionShortcuts, visibleSessionRows, SESSION_SEARCH_ATTR } from './session-shortcuts';
 import { resizeKeyDelta } from './resize-keys';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
-import { applyPin, applyNeedsYouHidden } from './session-pins';
+import { createLastViewed } from './last-viewed';
 import { lazyPanel, loadSessionDocuments, prefetchChunk } from './lazy-chunk';
 import { LazyDialog, LazyPanel } from './LazyPanel';
 import { useDocClient } from './docs/doc-client';
@@ -59,16 +54,11 @@ import { useSessionShow } from './docs/useSessionShow';
 import { NO_SESSION, useDocTabs } from './docs/doc-tabs';
 import { SessionShowProvider, ShowBanner } from './docs/ShowIndicators';
 import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-input';
-import useSessionMessages from './useSessionMessages';
-import useTasks from './useTasks';
 import { useProjectPage } from './project/page-source';
 import { UNFILED, UNFILED_FOLDER } from './project/waiting';
 import RebalanceSuggestions from './RebalanceSuggestions';
-import { createMachineLoadStore } from './machine-load-store';
 import { AccountLanguageSync } from './account-language-sync';
 import { AccountAccentSync } from './account-accent-sync';
-import { isSessionActionReply, reportSessionAction, sendOrNotify, sendTitleSource } from './session-action-feedback';
-import useMigrations from './useMigrations';
 import { parseOpenTarget, useDeepLinkOpen } from './deep-link';
 import { chooseTabsPosition, useOpeningOrder, useSidebarFollowsTabs, useTabsPosition } from './session-tabs-position';
 import './sidebar.css';
@@ -107,7 +97,6 @@ const loadTabStrip = () => import('./SessionTabStrip');
 const SessionTabStrip = lazyPanel(loadTabStrip);
 if (loadTabsPosition() === 'top') prefetchChunk(loadTabStrip, true);
 
-const EMPTY_MACHINES = [];
 // 侧栏窄于这个宽度换紧凑排版（拖动侧栏时跨过它要立刻换，见 useResizable 的 breakpoints）
 const COMPACT_SIDEBAR_WIDTH = 240;
 
@@ -122,22 +111,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const docTabs = useDocTabs();   // 右侧面板里开着的标签，每个会话一组
   const [drafts] = useState(createDraftStore);
   const { panelHistories, projectId, initialDocumentId, initialUrl } = useFeishuProjectSelection();
-  const [machineSnapshot, setOnlineMachines] = useState(null);
-  const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
-  const { sessions: activeSessions, setSessions: setActiveSessions, awayMachines, reportedMachines, hasReported, recordReport } = useSessionList();
-  const [relayState, setRelayState] = useState('connecting');
-  const wsReady = relayState === 'open';
   const [showAddUser, setShowAddUser]       = useState(false);
   const [showMachines, setShowMachines]     = useState(() => new URLSearchParams(location.search).get('panel') === 'machines');   // 开发机台账（仅管理员）
   const [showSettings, setShowSettings]     = useState(() => new URLSearchParams(location.search).has('feishu') && !returningProject());   // 设置面板（开发机负载）
   const [viewMode, setViewMode]             = useState('terminal');
-  // 行内提示（替掉 alert：Dashboard 开一整天，弹窗会把整个标签页阻塞到有人点确定）
-  const { notices, notify, dismiss } = useNotices();
-  // 停止 / 改名发出后到开发机回话之间：行上的「停止中…」、先显示的新名（与手机版共用）
-  const pendingActions = usePendingSessionActions(activeSessions, notify);
-  const handlePendingAction = pendingActions.handleMessage;
-  const resetPendingActions = pendingActions.reset;
-  const shownSessions = pendingActions.sessions;
   // 应用内确认框：{ title, message, confirmLabel, onConfirm }；里面的组件用 useConfirm() 打开它
   const [confirming, setConfirming] = useState(null);
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_TERMINALS_KEY);
@@ -147,22 +124,46 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   useEffect(() => { saveActiveSession(active); }, [active]);
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
-  useEffect(() => {
-    for (const s of activeSessions) {
-      launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
-    }
-  }, [activeSessions]);
   const openTerminalsRef = useRef([]);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
   const activeSessionsRef = useRef([]);
-  useEffect(() => { activeSessionsRef.current = activeSessions; }, [activeSessions]);
-  // 看过的会话，最近的在最后：关掉眼前的标签后切到上一个还在跑的
-  const recentKeys = useRef([]);
+  const [lastViewed] = useState(createLastViewed);
+  useEffect(() => { if (active) lastViewed.see(sessionKey(active.machineId, active.sessionId)); }, [active, lastViewed]);
+
+  // 关闭一个 tab（不杀进程）。连续关几个时每个都要接着上一个的结果来，读的是 ref 而不是 state。
+  // 一律按 machineId + sessionId 认会话：两台机器上同名会话 很常见（见 session-key.js）。
+  function closeTerminal(machineId, sessionId) {
+    launchFolders.current.delete(sessionKey(machineId, sessionId));
+    drafts.drop(machineId, sessionId);
+    const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
+    openTerminalsRef.current = remaining;
+    setOpenTerminals(remaining);
+    // 已经不在的会话（上次留下的标签）不切过去：那里只有一片空终端
+    const next = lastViewed.latest(remaining.filter(t => activeSessionsRef.current.some(s => isSameSession(s, t.machineId, t.sessionId))));
+    setActive(cur => !isSameSession(cur, machineId, sessionId) ? cur
+      : (next ? { machineId: next.machineId, sessionId: next.sessionId } : null));
+  }
+
+  // 改名成功，开着的标签必须跟着换（与手机版同一份规则，见 session-key.js）
+  function followRename(machineId, oldSessionId, newSessionId) {
+    setOpenTerminals(prev => renameOpenTerminals(prev, machineId, oldSessionId, newSessionId));
+    docTabs.move(sessionKey(machineId, oldSessionId), sessionKey(machineId, newSessionId));
+    drafts.rename(machineId, oldSessionId, newSessionId);
+    lastViewed.rename(machineId, oldSessionId, newSessionId);
+    setActive(cur => (isSameSession(cur, machineId, oldSessionId) ? { machineId, sessionId: newSessionId } : cur));
+  }
+
+  const [openWs, setOpenWs] = useState(null);   // 已经连上的那条连接：断线时留着旧的，重连上了才换
+  const {
+    ws, wsReady, connection, send, machineSnapshot, machines: onlineMachines, machineLoad, awayMachines, reportedMachines, hasReported,
+    activeSessions, shownSessions, isStopping, isAdmin, username, relayFeatures, publicHttpsOrigin,
+    messaging, tasks, migrations, projectFolders, accounts, hasAccounts, refreshQuota, quotaRefreshing, notices, dismiss, notify,
+    stopSession, renameSession, setTitleSource, pinSession, setNeedsYouHidden,
+  } = useRelay(token, { onAuthFailed, onCloseSession: closeTerminal, onSessionRenamed: followRename, onOpen: setOpenWs });
   useEffect(() => {
-    if (!active) return;
-    const key = sessionKey(active.machineId, active.sessionId);
-    recentKeys.current = [...recentKeys.current.filter(k => k !== key), key];
-  }, [active]);
+    activeSessionsRef.current = activeSessions;
+    for (const s of activeSessions) launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
+  }, [activeSessions]);
 
   // 线上换了前端产物（部署只 rsync dist、不重启服务）→ 提示这个开着好几天的标签页去刷新。
   // 不自动刷：页面上可能有没发出去的输入框内容，什么时候重载由用户决定。
@@ -190,59 +191,18 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 个人信息（昵称 / 头像）。走 HTTP 而不是 whoami：昵称改完要立刻生效，
   // 而 whoami 来自要隔很久才续期的 JWT，那里塞不进会变的字段。
   const { profile, setProfile, error: profileError } = useAccountProfile(token);
-  const [isAdmin, setIsAdmin] = useState(false);   // 由 relay 连接时下发的 whoami 决定
-  const [username, setUsername] = useState('');    // 同上，用量面板「仅我」要用
-  const [relayFeatures, setRelayFeatures] = useState(null);   // 同上：relay 支持的功能（旧 relay 不带，为 null）
-  const [publicHttpsOrigin, setPublicHttpsOrigin] = useState(null);
   // 管理员的「隐藏他人会话」开关：默认开着 —— 管理员日常只关心自己的窗口。
   // 真正的隐藏在服务端（relay 不再下发他人会话的列表 / PTY 流 / hook 事件），
   // 这里只是记住选择并同步给 relay。
   const [hideOthers, setHideOthers] = useState(loadHideOthers);
-  const wsRef = useRef(null);
-  // 重连要用最新的票：续期会换票，而连接的 effect 只建一次（换票不能让终端断线重连），
-  // 闭包里的 token 会过时。
-  const tokenRef = useRef(token);
-  useEffect(() => { tokenRef.current = token; }, [token]);
-  const authCallbacksRef = useRef({ onAuthFailed });
-  useEffect(() => { authCallbacksRef.current = { onAuthFailed }; });
   // 读文档清单 / 正文 / 文档里的图片（docs/doc-client.js）。回执按请求配对，别的标签页、别人点开的文件不会串进来
-  const [openWs, setOpenWs] = useState(null);   // 已经连上的那条连接（重连后换成新的）
   const docClient = useDocClient(openWs);
-
-  // ── 会话 ──
-  /** 连接开着才发；返回是否发出去了。只读 ref，引用稳定（会话间消息的 hook 拿它在连上时拉列表）。 */
-  const sendWs = useCallback((payload) => {
-    const ws = wsRef.current;
-    if (ws?.readyState !== WebSocket.OPEN) return false;
-    ws.send(JSON.stringify(payload));
-    return true;
-  }, []);
-  // 会话间消息（docs/session-messaging.md 6.1）。relay 没回过 session_messages（旧版本）时
-  // available 为假：不显示入口、徽标和右键菜单项 —— 新前端配旧后端不能有「点了没反应」的按钮。
-  const { accounts, hasAccounts, handleQuotaMessage, refreshQuota, quotaRefreshing } = useAccountQuota(sendWs, notify);
-  const messaging = useSessionMessages(sendWs, wsReady, activeSessions);
-  const handleSessionMessage = messaging.handleMessage;   // 引用稳定，放进连接 effect 的依赖不会重连
   const [messagesOpen, setMessagesOpen] = useState(false);
   const [messageFilter, setMessageFilter] = useState(null);   // { machineId, sessionId } | null
-  // 任务看板（docs/agent-tasks.md 6.1）。relay 没推过 tasks（旧版本）时 available 为假：
-  // 没有「看板」标签、会话行没有任务号、右键菜单没有任务项。看板请求的错误走 task_error → 行内提示。
-  const tasks = useTasks(sendWs, wsReady, activeSessions, { onNotice: notify });
-  const handleTaskMessage = tasks.handleMessage;          // 引用稳定，同上
   const [openTaskId, setOpenTaskId] = useState(null);     // 看板抽屉里开着的任务
   const [assignTarget, setAssignTarget] = useState(null); // 右键「派任务给它…」的会话 { machineId, sessionId }
-  // agent 跨机迁移（docs/agent-tasks.md 5 / 6.1）。relay 没推过 migrations（旧版本）时 available 为假：
-  // 右键没有「迁移到…」、会话行没有迁移标记。迁移请求的错误走 migration_error → 对话框里行内显示。
-  const migrations = useMigrations(sendWs, wsReady, { onNotice: notify });
-  // 项目文件夹（跨开发机，docs/session-folders.md）：树记在 relay 上、按用户存；relay 没推过 project_folders
-  // （旧版本）时 available 为假，侧栏不显示文件夹这一层，右键菜单里也没有「移到文件夹」
-  const projectFolders = useProjectFolders(sendWs, setActiveSessions, notify);
-  const handleFolderMessage = projectFolders.handleMessage;
-  const handleMigrationMessage = migrations.handleMessage;   // 引用稳定，同上
   const [migrateTarget, setMigrateTarget] = useState(null);  // 迁移对话框 { machineId, sessionId, migrationId }
-  // 机器负载（machine_list 的 stats/load 与 machine_stats）。旧 relay 没有这些字段时 available 为假，界面照旧
-  const [machineLoad] = useState(createMachineLoadStore);
   const rebalance = migrations.available && <RebalanceSuggestions loads={machineLoad} onPick={setMigrateTarget} />;
-  const handleLoadMessage = machineLoad.handleMessage;
 
   // relay 的 session_list 只含在线机器的会话（getAllSessions 遍历的就是在线机器），机器表只看 machine_list
   const machines = useMemo(() => onlineMachines
@@ -278,97 +238,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     return () => mq.removeEventListener('change', handler);
   }, []);
 
-  // 关闭一个 tab（不杀进程）。不读闭包里的 openTerminals/active —— ws 消息回调
-  // （归属被拒时自动关窗）拿到的是首次渲染的旧闭包，必须走 ref + 函数式更新。
-  // 一律按 machineId + sessionId 认会话：两台机器上同名会话 很常见（见 session-key.js）。
-  function closeTerminal(machineId, sessionId) {
-    launchFolders.current.delete(sessionKey(machineId, sessionId));
-    drafts.drop(machineId, sessionId);
-    const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
-    openTerminalsRef.current = remaining;
-    setOpenTerminals(remaining);
-    // 已经不在的会话（上次留下的标签）不切过去：那里只有一片空终端
-    const lastSeen = (t) => recentKeys.current.indexOf(sessionKey(t.machineId, t.sessionId));
-    const [next] = remaining
-      .filter(t => activeSessionsRef.current.some(s => isSameSession(s, t.machineId, t.sessionId)))
-      .sort((a, b) => lastSeen(b) - lastSeen(a));
-    setActive(cur => !isSameSession(cur, machineId, sessionId) ? cur
-      : (next ? { machineId: next.machineId, sessionId: next.sessionId } : null));
-  }
-
-  // 断线后下一次自动重连的时刻（横幅倒计时）；「立即重连」按钮调 relayRef.current.now()
-  const [retryAt, setRetryAt] = useState(null);
-  const relayRef = useRef(null);
-  useEffect(() => {
-    function handleMessage(msg, ws) {
-      if (isPendingLaunchError(ws, msg)) return;
-      if (handleQuotaMessage(msg)) return;
-      if (handleSessionMessage(msg)) return;   // session_messages / session_message
-      if (handleTaskMessage(msg)) return;      // tasks / task / task_workers / task_result / task_error / *_suggestions
-      if (handleMigrationMessage(msg)) return; // migrations / migration / migration_candidates / migration_error
-      if (handleLoadMessage(msg)) return;      // machine_stats（machine_list 只旁听，下面照常处理）
-      if (handleFolderMessage(msg)) return;    // project_folders
-      if (msg.type === 'whoami') {
-        setIsAdmin(msg.role === 'admin');
-        setUsername(msg.username || '');
-        setRelayFeatures(msg.features || null);
-        setPublicHttpsOrigin(msg.publicHttpsOrigin);
-      }
-      handlePendingAction(msg);
-      if (msg.type === 'machine_list') {
-        setOnlineMachines(msg.machines);
-        recordReport(msg);
-      }
-      if (msg.type === 'active_sessions') recordReport(msg);
-      if (msg.type === 'session_renamed') {
-        // 改名成功，开着的标签必须跟着换（与手机版同一份规则，见 session-key.js）。
-        // 这是建连时的闭包，只能用函数式更新，不读 state。
-        const { machineId: mid, oldSessionId, newSessionId } = msg;
-        setActiveSessions(prev => renameListedSession(prev, mid, oldSessionId, newSessionId));
-        setOpenTerminals(prev => renameOpenTerminals(prev, mid, oldSessionId, newSessionId));
-        docTabs.move(sessionKey(mid, oldSessionId), sessionKey(mid, newSessionId));
-        drafts.rename(mid, oldSessionId, newSessionId);
-        const oldKey = sessionKey(mid, oldSessionId);
-        recentKeys.current = recentKeys.current.map(k => (k === oldKey ? sessionKey(mid, newSessionId) : k));
-        setActive(cur => (isSameSession(cur, mid, oldSessionId) && newSessionId
-          ? { machineId: mid, sessionId: newSessionId } : cur));
-      }
-      if (msg.type === 'session_stopped') {
-        setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
-        closeTerminal(msg.machineId, msg.sessionId);
-      }
-      if (msg.type === 'hook_event') {
-        playSound(msg.hookEvent);
-      }
-      if (isSessionActionReply(msg)) {
-        reportSessionAction(msg, notify);
-        if (msg.type === 'pty_error' && (msg.action === 'scope' || msg.action === 'open_terminal')) {
-          closeTerminal(msg.machineId, msg.sessionId);
-        }
-      }
-    }
-
-    // 建连、认出已经断掉的连接、断线重连，与手机版共用（relay-reconnect.ts）
-    const relay = openRelayConnection({
-      ticketRef: tokenRef,
-      onSocket: (ws) => { wsRef.current = ws; },
-      onOpen: (ws) => {
-        setRelayState('open');
-        setOpenWs(ws);
-      },
-      onMessage: handleMessage,
-      onDown: () => {
-        setRelayState('disconnected');
-        recordReport('disconnected');
-        resetPendingActions();
-      },
-      renewTicket: () => authCallbacksRef.current.onAuthFailed(),
-      onRetryAt: setRetryAt,
-    });
-    relayRef.current = relay;
-    return () => relay.dispose();
-  }, [handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, recordReport, setActiveSessions, notify]);
-
   // 管理员切换「隐藏他人会话」。服务端才是权威：relay 收到后会摘掉他人会话的订阅、
   // 回 pty_error 关掉已打开的他人窗口，并按新范围重推列表（按机器分区合并，见 session-merge.js）。
   // 本地不先清空：清空后侧栏会闪一下「没有会话」的空态，而行没变的机器 relay 不会再推一遍，清掉就回不来了。
@@ -376,7 +245,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     const next = !hideOthers;
     setHideOthers(next);
     saveHideOthers(next);
-    sendWs({ type: 'set_visibility_scope', ownOnly: next });
+    send({ type: 'set_visibility_scope', ownOnly: next });
     // 会话间消息同样按可见范围投影，但 relay 切范围时只重推会话列表：这里按新范围重拉一份
     // （同一条连接上按序处理，这条一定在范围切换之后）
     messaging.refresh();
@@ -460,16 +329,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   async function launchInDir(cwd, command, mid, folderId) {
     const launchCommand = getLaunchCommand(command);
     const sessionId = createSessionId(launchCommand);
-    await launchSession(wsRef.current, { machineId: mid, sessionId, command: launchCommand, cwd, folderId });
+    await launchSession(ws, { machineId: mid, sessionId, command: launchCommand, cwd, folderId });
     openTerminal(mid, sessionId, launchCommand, cwd, folderId);
   }
 
   // 断线重连期间这几个操作发不出去：直接说清楚，不能装作做成了（列表里先摘掉，
   // 下一轮 active_sessions 又冒出来），更不能把还在握手的连接拿去 send —— 那会抛异常
   const notConnected = () => notify(t('dashboard.notConnected'), 'error');
-  const request = (msg) => sendOrNotify(sendWs, notify, msg);
-  // 停止、改名要开发机来做：它还没报过会话时行上的可能是断线之前的，不发
-  const requestMachine = (msg) => sendOrNotify(m => hasReported(m.machineId) && sendWs(m), notify, msg);
 
   // ── 右侧面板（docs/project-docs.md 第 1 节）─────────────────
   // 每个会话一组标签，跟着当前会话走；没有打开会话时另有一组。
@@ -505,14 +371,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }
   // 断线说在哪里：屏幕上有终端就写在它的标题行里，终端不变高矮；文档铺满时盖住了标题，写在文档上面；其余视图用横幅
   const docsCover = docsShown && docsExpanded;
-  const reconnectNow = useCallback(() => relayRef.current?.now(), []);
-  const link = useTerminalLink(activeTerminal, activeSessions, machineSnapshot,
-    { wsReady, disconnected: relayState === 'disconnected', retryAt, onRetry: reconnectNow }, reportedMachines);
+  const link = useTerminalLink(activeTerminal, activeSessions, machineSnapshot, connection, reportedMachines);
   const offlineBar = link.offline && <ReconnectBanner {...link.offline} />;
   const readingTerminal = viewMode === 'terminal' && !docsCover
     && !(isMobile && mobileMenuOpen) && !messagesOpen && !migrateTarget && !launchFolder && !newSession
     && !showSettings && !(isAdmin && showMachines) && !showAddUser && !showPasswordModal;
-  useReadSessionCompletion(listedSession, readingTerminal && link.connected, sendWs);
+  useReadSessionCompletion(listedSession, readingTerminal && link.connected, send);
 
   function toggleDocsPanel() {
     // 在别的视图（像素 / 用量 / 看板）里点「文档」：回到终端视图并把面板打开，而不是把看不见的面板关掉
@@ -563,7 +427,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   // 「把路径给 agent」：路径进当前会话的终端输入（不回车），焦点交回终端，接着就能打字
   function insertDocPath(path) {
-    if (!insertPathIntoSession(sendWs, activeTerminal, path)) { notConnected(); return false; }
+    if (!insertPathIntoSession(send, activeTerminal, path)) { notConnected(); return false; }
     window.dispatchEvent(new CustomEvent(FOCUS_TERMINAL_EVENT, { detail: { machineId: activeTerminal.machineId, sessionId: activeTerminal.sessionId } }));
     return true;
   }
@@ -580,9 +444,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     onError: (message) => notify(message, 'error'),
   });
 
-  function stopSession(machineId, sessionId) {
+  function askToStop(machineId, sessionId) {
     // 已经在停了（右键菜单还能点到）：不再问、不再发第二次
-    if (pendingActions.isStopping(machineId, sessionId)) return;
+    if (isStopping(machineId, sessionId)) return;
     if (!hasReported(machineId)) { notConnected(); return; }
     // 确认语写清楚是哪台机器的哪个会话、在跑什么（原来固定写「claude 进程」，bash 会话也这么说）
     const session = activeSessions.find(s => isSameSession(s, machineId, sessionId));
@@ -590,9 +454,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       title: t('sessions.stopConfirmTitle'),
       message: stopSessionPrompt(machineId, session, sessionId),
       confirmLabel: t('sessions.stopConfirmButton'),
-      onConfirm: () => {
-        if (requestMachine({ type: 'stop_terminal', machineId, sessionId })) pendingActions.markStopping(machineId, sessionId);
-      },
+      onConfirm: () => stopSession(machineId, sessionId),
     });
   }
 
@@ -658,23 +520,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     };
   }
 
-  // ── 会话重命名 + 置顶（项目文件夹的操作在 useProjectFolders 里）──────
-  function renameSession(machineId, sessionId, newName) {
-    const name = String(newName || '').trim();
-    if (!name) return;
-    // 真改会话名 → sessionId 会变：本地不改 sessionId，只在行上先显示新名，失败 / 断线 / 超时就显示回原名
-    if (requestMachine({ type: 'rename_session', machineId, sessionId, newName: name })) pendingActions.markRenaming(machineId, sessionId, name);
-  }
-  const setTitleSource = (machineId, sessionId, source) => sendTitleSource(request, machineId, sessionId, source);
-  function setNeedsYouHidden(machineId, sessionId, hidden) {
-    if (request({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) setActiveSessions(prev => applyNeedsYouHidden(prev, machineId, sessionId, hidden));
-  }
-
-  // 置顶 / 取消置顶：记在 relay 上（按用户），本地先改，relay 随后回推这台机器的列表
-  function pinSession(machineId, sessionId, pinned) {
-    if (request({ type: 'pin_session', machineId, sessionId, pinned })) setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
-  }
-
   // 标题栏的 Opus / Fable。切换前要先 Ctrl+C：正在干活、或停着等你回答时会把它打断，先问一句
   function switchModel(model) {
     const busy = ['working', 'permission', 'question'].includes(effectiveSessionPhase(listedSession));
@@ -687,15 +532,16 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   // 向这个终端发送 /model <model>，快速切换模型省 token。
   // 先 Ctrl+C 打断当前输出回到输入框（和 /clear、/compact 按钮同一套路），再发命令。
-  function sendModelCommand(term, model) {
-    const socket = wsRef.current;
+  // 问那一句的时候可能断过线：按下去用的是那一刻的连接。命令分几次发，中途重连了不接到新的那条上。
+  const sendModelCommand = useCommittedCallback((term, model) => {
+    const socket = ws;
     if (socket?.readyState !== WebSocket.OPEN || !hasReported(term.machineId)) { notConnected(); return; }
     sendSlashCommand(text => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({
         type: 'terminal_input', machineId: term.machineId, sessionId: term.sessionId, data: encodeInput(text),
       }));
     }, `/model ${model.toLowerCase()}`);
-  }
+  });
 
   // 像素小镇的会话列表。必须记住引用：PixelView 的主 effect 以它为依赖，每换一个新数组就
   // 重算一遍楼层规划、重读一遍 localStorage 里的座位表 —— 而 Dashboard 的重渲染多得很
@@ -884,7 +730,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 active={active}
                 onOpen={openTerminal}
                 onClose={closeTerminal}
-                onStop={stopSession}
+                onStop={askToStop}
                 onCreateFolder={projectFolders.createFolder}
                 folderDraft={projectFolders.draft}
                 onStartCreateFolder={projectFolders.startCreateFolder}
@@ -896,7 +742,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onOpenProject={openProject}
                 onLaunchFolder={setLaunchFolder}
                 waiting={waiting}
-                ws={wsRef.current}
+                ws={ws}
                 machines={onlineMachines}
                 loading={machineSnapshot === null}
                 onLaunch={(cwd, command, machineId) => setNewSession({ sourceDirectory: { cwd, machineId }, initialCommand: command })}
@@ -987,7 +833,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <div {...(tabStrip && activeTerminal && { role: 'tabpanel', 'aria-labelledby': 'session-tab-current' })}
               style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden' }}>
               {activeTerminal && <TerminalHeading terminal={activeTerminal} session={listedSession} link={link}
-                onModel={switchModel} onStop={() => stopSession(activeTerminal.machineId, activeTerminal.sessionId)}
+                onModel={switchModel} onStop={() => askToStop(activeTerminal.machineId, activeTerminal.sessionId)}
                 onMigrate={migrations.available && (openMigration || canMigrate(listedSession))
                   ? () => setMigrateTarget({ ...active, migrationId: openMigration?.id }) : undefined}
               />}

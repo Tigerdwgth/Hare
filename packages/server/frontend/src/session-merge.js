@@ -1,4 +1,4 @@
-// 多机会话列表的合并规则。桌面版（Dashboard.jsx）与手机版（src/mobile/useRelay.js）共用。
+// 多机会话列表的合并规则。桌面版与手机版都经 useRelay.js 用它。
 //
 // 为什么不能直接 setSessions(msg.sessions)：relay 的 `active_sessions` 是**按机器**下发的，
 // 每条消息只带一台机器的全量会话。整表替换会把其它机器的会话一起清空

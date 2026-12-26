@@ -7,7 +7,7 @@ import {
   migrationErrorText,
 } from './migrations';
 
-// agent 跨机迁移的连接侧：桌面版 Dashboard 与手机版 useRelay 共用（纯逻辑在 migrations.js）。
+// agent 跨机迁移的连接侧，接在 useRelay.js 上（纯逻辑在 migrations.js）。
 //
 // 用法同 useTasks：连接回调里先把消息交给 handleMessage（认识就吃掉、返回 true）。
 // relay 在浏览器连上时主动推一次 migrations，所以首次连上不发请求；重连（之前收到过 migrations）时

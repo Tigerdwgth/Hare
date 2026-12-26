@@ -2236,7 +2236,7 @@ class RelayServer {
       }
       const auth = this._authenticateUpgrade(req, url);
       if (!auth) {
-        // 浏览器看不到这个 401（只看到没连上就 1006），前端据此去续期（Dashboard.jsx / mobile/useRelay.js）；
+        // 浏览器看不到这个 401（只看到没连上就 1006），前端据此去续期（relay-reconnect.ts）；
         // daemon 认 HTTP 401（lib/reconnect-backoff.mts 的 rejected）
         rejectUpgrade(socket, 401);
         return;
