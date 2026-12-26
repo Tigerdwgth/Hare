@@ -23,14 +23,18 @@ const skip = zmxSkipReason();
 const iso = skip ? null : createIsolatedZmx('hsc-');
 let rig: DaemonRig;
 
-/** 会按键和注册用到的 zmx 命令（set / get / attach）不慢：慢的是反复要跑的查询。 */
+const slowFor = (command: 'ps' | 'lsof' | 'zmx', seconds: number): void => fs.writeFileSync(path.join(rig.data, 'bin', `${command}.seconds`), `${seconds}\n`);
+
+/** zmx 只有 list / history 慢：慢的是反复要跑的查询，不是新建和改名。 */
 function slowCommands(): string {
   const bin = path.join(rig.data, 'bin');
   fs.mkdirSync(bin);
-  for (const name of ['ps', 'lsof', 'zmx']) {
+  for (const name of ['ps', 'lsof', 'zmx'] as const) {
     const real = spawnSync('/bin/sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim();
     if (!real) continue;   // Linux 上用不到 lsof
-    const wait = name === 'zmx' ? `case "$1" in list|history) sleep ${SLOW_SECONDS};; esac` : `sleep ${SLOW_SECONDS}`;
+    slowFor(name, SLOW_SECONDS);
+    const sleep = `sleep "$(cat '${bin}/${name}.seconds')"`;
+    const wait = name === 'zmx' ? `case "$1" in list|history) ${sleep};; esac` : sleep;
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${wait}\nexec "${real}" "$@"\n`, { mode: 0o755 });
   }
   return bin;
@@ -71,7 +75,7 @@ async function echo(sessionId: string, word: string): Promise<number> {
 
 before(async () => {
   if (!iso) return;
-  rig = await createDaemonRig({ machine: MACHINE, prefix: 'hare-slow-', zmx: iso, owned: SESSIONS });
+  rig = await createDaemonRig({ machine: MACHINE, prefix: 'hare-slow-', zmx: iso, owned: [...SESSIONS, 'late'] });
   for (const name of SESSIONS) iso.start(name, ['/bin/cat'], { cwd: rig.home, env: rig.env() });
   rig.writeConfig();
   // startDaemon 等第一份清单只等 20 秒，这里可以更久
@@ -128,4 +132,17 @@ test('扫描途中改名：先到的是改名，后面的清单里只有新名�
     ? (m as unknown as { sessions: { sessionId: string }[] }).sessions.map(s => s.sessionId) : []);
   assert.ok(!seen.slice(0, renamed).some(m => names(m).includes('manual')), '改名的消息排在新名字的清单前面');
   assert.ok(!seen.slice(renamed).some(m => names(m).includes('docs')), '旧名字没有回来');
+});
+
+test('ps 和 lsof 慢到超时：会话照样上报，当前目录用上次的，新会话的先空着，之后补上', { skip }, async () => {
+  const cwd = rig.sessionOf('notes')!.cwd;
+  assert.equal(cwd, fs.realpathSync(rig.home));
+  for (const command of ['ps', 'lsof'] as const) slowFor(command, 15);
+  iso!.start('late', ['/bin/cat'], { cwd: rig.home, env: rig.env() });
+  await until(() => rig.sessionOf('late'), '新会话', 60_000, rig.logSince);
+  assert.equal(rig.sessionOf('notes')!.cwd, cwd);
+  assert.match(rig.logSince(), /last known directories: (ps|lsof) failed/);
+  for (const command of ['ps', 'lsof'] as const) slowFor(command, 0);
+  rig.toRelay({ type: 'scan_active' });
+  await until(() => rig.sessionOf('late')?.cwd === cwd, '新会话的当前目录', 60_000, rig.logSince);
 });

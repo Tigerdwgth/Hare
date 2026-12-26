@@ -256,13 +256,16 @@ async function withProcInfo(entries: readonly ZmxEntry[]): Promise<ZmxProcEntry[
 
 /** 会话列表（形状与 tmux 后端的 getTmuxSessions 一致，多一个 backend）。活动时间是最近一次取屏幕时记下的（见下面的「活跃度」）。 */
 export async function listSessions(sessions?: readonly ZmxEntry[]): Promise<ListedSession[]> {
-  const entries = await withProcInfo(sessions ?? await list());
-  return entries.map((e) => ({
+  return (await withProcInfo(sessions ?? await list())).map((e) => toRow(e, e.cwd));
+}
+
+function toRow(e: ZmxEntry, cwd: string): ListedSession {
+  return {
     tmuxName: e.name,
     sessionIdPrefix: protocol.tmuxNameToSessionId(e.name),
     zmxName: e.real,
     pid: e.pid,
-    cwd: e.cwd,
+    cwd,
     // 新建时记的 hare.tool 优先：list 的 cmd 最多 256 字节，外层包着 bash -l -c，真正的程序名可能被截掉
     startCommand: e.tool || e.cmd,
     activityMs: seen.get(e.real)?.at ?? e.createdMs,
@@ -270,7 +273,7 @@ export async function listSessions(sessions?: readonly ZmxEntry[]): Promise<List
     backend: id,
     ...(e.workerLaunchId && { workerLaunchId: e.workerLaunchId }),
     ...(e.recoveryId && { recoveryId: e.recoveryId }),
-  }));
+  };
 }
 
 // Keep cached process metadata out of operations that require a live pane or cwd.
@@ -296,10 +299,23 @@ export class SessionInventory {
     } });
     const fresh = entries.filter(entry => !next.has(entry.real));
     if (watchScreens) await watch(fresh, e => e.createdMs);
-    const rows = await listSessions(fresh);
-    fresh.forEach((entry, i) => next.set(entry.real, { entry, row: rows[i]! }));
+    const cwds = await this.#cwds(fresh);
+    for (const entry of fresh) next.set(entry.real, { entry, row: toRow(entry, cwds.get(entry.real)!) });
     this.#previous = new Map(entries.map(entry => [entry.real, next.get(entry.real)!]));
     return { sessions: Array.from(this.#previous.values(), reported => reported.row), alive };
+  }
+
+  /** 机器忙得查不出当前目录时，用上次的（没有就空着）：不能因此看不到会话。 */
+  async #cwds(entries: readonly ZmxEntry[]): Promise<Map<string, string>> {
+    try {
+      return new Map((await withProcInfo(entries)).map(e => [e.real, e.cwd]));
+    } catch (error) {
+      console.error(`[zmx] Reporting sessions with their last known directories: ${(error as Error).message}`);
+      return new Map(entries.map(({ real, pid }) => {
+        const before = this.#previous?.get(real);
+        return [real, before?.entry.pid === pid ? before.row.cwd : ''];
+      }));
+    }
   }
 }
 

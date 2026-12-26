@@ -19,8 +19,16 @@ export { capturePane, cursorLine, killSession,
 
 const require = createRequire(import.meta.url);
 let boot: Promise<string> | undefined;
-/** 这次开机的标识，一个进程里只查一次。 */
-export const currentBootId = (): Promise<string> => boot ??= bootId();
+/** 这次开机的标识，查到以后不再查。机器忙得查不出来时是空串（调用方当成「不知道」），下次再查。 */
+export async function currentBootId(): Promise<string> {
+  try {
+    return await (boot ??= bootId());
+  } catch (error) {
+    boot = undefined;
+    console.error(`[terminal] ${(error as Error).message}`);
+    return '';
+  }
+}
 
 // Unit test processes without a private socket directory cannot enumerate terminals.
 export const zmxActive = (): boolean => zx.socketDirOrNull() !== null;

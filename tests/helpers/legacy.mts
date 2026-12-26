@@ -158,11 +158,12 @@ export interface HookEventRecord {
   timestamp: number;
   hookEvent?: string;
   transcriptPath?: string;
+  session?: { workerLaunchId?: string };
 }
 
 /** The part of the ledger lib/agent-titles.mts works with is typed there. */
 export interface BindingLedger extends TitleBindings {
-  recordHookEvent(evt: HookEventRecord, workerLaunchForPane?: (pane: string, name: string) => string | undefined): boolean;
+  recordHookEvent(evt: HookEventRecord): boolean;
   rename(oldName: string, newName: string): boolean;
   markMigrated(name: string, to: { machineId: string; migrationId: string }): boolean;
   flushSeenAt(): boolean;

@@ -24,8 +24,8 @@ export interface ProcessRow {
 }
 
 /** 退出码非 0 不算失败：ps / lsof 有一个 pid 查不到就返回 1，其余的照样列出来。 */
-async function output(command: string, args: string[]): Promise<string> {
-  const r = await subprocess.run(command, args, { timeout: TIMEOUT_MS });
+async function output(command: string, args: string[], timeout = TIMEOUT_MS): Promise<string> {
+  const r = await subprocess.run(command, args, { timeout });
   if (r.code === null) throw new Error(`${command} failed: ${subprocess.failText(r)}`);
   return String(r.stdout);
 }
@@ -53,9 +53,9 @@ export function isShellName(command: unknown): boolean {
 }
 
 /** 全部进程（一次 ps）。 */
-export async function processRows(): Promise<ProcessRow[]> {
+export async function processRows({ timeout }: { timeout?: number } = {}): Promise<ProcessRow[]> {
   const rows: ProcessRow[] = [];
-  for (const line of (await output('ps', ['-A', '-o', 'pid=,ppid=,pgid=,tpgid=,comm='])).split('\n')) {
+  for (const line of (await output('ps', ['-A', '-o', 'pid=,ppid=,pgid=,tpgid=,comm='], timeout)).split('\n')) {
     const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s+(.*\S)\s*$/.exec(line);
     if (!m) continue;
     const [pid, ppid, pgid, tpgid] = m.slice(1, 5).map(Number) as [number, number, number, number];

@@ -162,7 +162,8 @@ async function hookAncestors() {
   const dir = require('../lib/terminal/zmx-exec.mts').socketDirOrNull();
   if (!dir || !require('node:fs').existsSync(dir)) return [];
   const { ancestorsOf, processRows } = require('../lib/terminal/proc.mts');
-  const rows = await processRows().catch(() => []);   // ps 跑不起来时还能按环境变量认出会话，别丢了这条事件
+  // ps 太慢或跑不起来时还能按环境变量认出会话，别丢了这条事件。Codex 和 agy 停下来等 hook，agy 最多等 10 秒
+  const rows = await processRows({ timeout: 5000 }).catch(() => []);
   const names = new Map(rows.map(row => [row.pid, row.command]));
   return ancestorsOf(process.pid, rows).map(pid => ({ pid, command: names.get(pid) || '' }));
 }
