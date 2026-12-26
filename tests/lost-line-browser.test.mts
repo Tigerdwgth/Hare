@@ -91,6 +91,7 @@ describe('lines sent into a doubtful connection', { skip: typingSkipReason() }, 
     await p.enter();
     await p.wait(() => assert.equal(p.received(), 'over the relay or not\r'));
     assert.equal(p.frames.filter(f => 'subId' in f && f.type === 'terminal_input').length, 2, 'the terminal is direct');
+    await p.answered();
     f.directProxy.freeze();
     await p.write('lost on the way');
     await p.enter();
