@@ -172,6 +172,20 @@ describe('终端在屏幕上时的断线提示', () => {
     await feed([MACHINE], [{ ...asking, statusPhase: 'idle' }]);
     expect(answers()).toBeNull();
   });
+
+  test.each([['一直连着', false], ['开发机离开又回来', true]])('等批准的会话结束了（%s）：回答的按钮收起，只剩「会话已结束」', async (_name, absence) => {
+    await openSession();
+    await feed([MACHINE], [{ ...SESSION, statusPhase: 'permission' }]);
+    expect(host.querySelector('.terminal-permission-answers')).not.toBeNull();
+    if (absence) {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+      await feed([]);
+      await act(async () => { vi.advanceTimersByTime(5000); });
+    }
+    await feed([MACHINE], []);
+    expect(host.querySelector('.session-ended-banner')).not.toBeNull();
+    expect(host.querySelector('.terminal-permission-answers')).toBeNull();
+  });
 });
 
 describe('断线期间的输入', () => {

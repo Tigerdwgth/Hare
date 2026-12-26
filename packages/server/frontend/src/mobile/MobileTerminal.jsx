@@ -74,7 +74,7 @@ function MobileTerminalTab(props) {
 function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: listedHarness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible, permissionPending: listedPermission, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, onClose }) {
   const t = useT();
   // 开发机不在线时会话不在列表里：照最后知道的画，按键行和输入框就不会收起一块又长回来
-  const harness = useLastKnown(listedHarness), permissionPending = useLastKnown(listedPermission);
+  const harness = useLastKnown(listedHarness), permissionPending = useLastKnown(ended ? false : listedPermission);
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notify(message, true));
   // 终端区永远是深底；强调色（光标、选区、发送按钮、提示条）取 term* 令牌，跟着用户选的强调色变
   const T = useTheme();

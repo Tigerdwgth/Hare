@@ -20,14 +20,17 @@ const ASKING = SESSIONS.map(s => s.sessionId === 'job-3' ? { ...s, phase: 'waiti
 const READY = '.terminal-toolbar:enabled, .mobile-key-scroll-wrap:enabled';
 const ROWS = '.sess-item, .mobile-session-row';
 
-/** From now on writes down every state of the page that a frame showed: the rows, where the list stands if it is open, and the terminal's place */
+/** The line above the terminal on the screen */
+const TITLE = `[...document.querySelectorAll('[data-terminal-heading], .mobile-header')].find(el => el.checkVisibility()).innerText`;
+
+/** From now on writes down every state of the page that a frame showed: the rows, where the list stands if it is open, the terminal's place, and whether the title waits for the session */
 const WATCH = `(() => {
   const list = document.querySelector('.session-scroller') ?? document.querySelector('.mobile-session-row')?.closest('[style*=overflow]');
   if (list) list.scrollTop = 500;
   window.seen = [];
   (function look() {
     const { top, height } = [...document.querySelectorAll('.xterm')].find(el => el.checkVisibility()).getBoundingClientRect();
-    const state = JSON.stringify({ rows: document.querySelectorAll('${ROWS}').length, list: list?.scrollTop, terminal: [top, height] });
+    const state = JSON.stringify({ rows: document.querySelectorAll('${ROWS}').length, list: list?.scrollTop, terminal: [top, height], waits: /Connecting to session/.test(${TITLE}) });
     if (seen.at(-1) !== state) seen.push(state);
     requestAnimationFrame(look);
   })();
@@ -75,8 +78,8 @@ describe('the session list after a restart of the relay', { skip: !existsSync(ch
     return {
       page, wait, resizes: () => resizes,
       away: () => page.evaluate(`[...document.querySelectorAll('.away-machine')].map(el => el.textContent)`),
-      seen: async () => (JSON.parse(await read('JSON.stringify(seen)')) as string[]).map(state => JSON.parse(state) as { rows: number; list: number; terminal: number[] }),
-      title: () => read(`[...document.querySelectorAll('[data-terminal-heading], .mobile-header')].find(el => el.checkVisibility()).innerText`),
+      seen: async () => (JSON.parse(await read('JSON.stringify(seen)')) as string[]).map(state => JSON.parse(state) as { rows: number; list: number; terminal: number[]; waits: boolean }),
+      title: () => read(TITLE),
       text: () => read('document.body.innerText'),
       /** Everything goes down; the page is back first and has been told that no machine is there */
       restart: async () => {
@@ -101,21 +104,17 @@ describe('the session list after a restart of the relay', { skip: !existsSync(ch
       await p.page.waitForEl(READY);
       await sleep(5500);   // the wait for a missing machine is over: it ended when they came back
       const seen = await p.seen();
-      assert.deepEqual(seen, [seen[0]]);
-      assert.equal(seen[0].rows, 25);
-      assert.equal(seen[0].list, 500);
+      for (const { rows, list, terminal } of seen) assert.deepEqual([rows, list, terminal], [25, 500, seen[0].terminal]);
     });
 
     test(`${name}: a machine that stays away leaves the list, says so in the title line, and the other one's session of the same name stays`, async t => {
       const p = await open(t, mobile);
       await p.restart();
       await start('laptop-a');
-      await sleep(1000);
-      assert.equal((await p.seen()).at(-1)!.rows, 25);
-      assert.doesNotMatch(await p.title(), /is offline/);
       await p.wait(async () => assert.equal((await p.seen()).at(-1)!.rows, 1));
       await p.wait(async () => assert.match(await p.title(), /workbox is offline/));
       const seen = await p.seen();
+      assert.ok(seen.some(state => state.rows === 25 && state.waits), 'its rows stayed for a while');
       assert.deepEqual([...new Set(seen.map(state => String(state.terminal)))], [String(seen[0].terminal)]);
       assert.deepEqual(await p.away(), ['workbox is offline; its sessions are hidden for now']);
       await start('workbox');
@@ -131,10 +130,10 @@ describe('the session list after a restart of the relay', { skip: !existsSync(ch
       machines.set('workbox', silent as Awaited<ReturnType<typeof relay.machine>>);
       await once(silent, 'open');
       silent.send(JSON.stringify({ type: 'register', machineId: 'workbox', capabilities: [] }));
-      await p.wait(async () => assert.match(await p.title(), /Connecting to session/));
-      assert.equal((await p.seen()).at(-1)!.rows, 25);
       await p.wait(async () => assert.equal((await p.seen()).at(-1)!.rows, 0));
-      assert.match(await p.title(), /Connecting to session/);
+      const seen = await p.seen();
+      assert.ok(seen.some(state => state.rows === 25 && state.waits), 'the title said it while the rows were there');
+      assert.equal(seen.at(-1)!.waits, true);
       assert.deepEqual((await p.away() as string[]).sort(), ['laptop-a is offline; its sessions are hidden for now', 'workbox · Connecting to session']);
       silent.send(JSON.stringify({ type: 'active_sessions', sessions: SESSIONS }));
       await start('laptop-a');
@@ -152,7 +151,6 @@ describe('the session list after a restart of the relay', { skip: !existsSync(ch
       await p.page.waitForEl('.terminal-permission-answers');
       const buttons = await answers();
       await p.restart();
-      await p.wait(async () => assert.match(await p.title(), /Connecting to session/));
       await p.wait(async () => assert.match(await p.title(), /workbox is offline/));
       assert.equal(await answers(), buttons);
       await sleep(500);
@@ -160,8 +158,9 @@ describe('the session list after a restart of the relay', { skip: !existsSync(ch
       await p.page.waitForEl(READY);
       await sleep(1000);   // a size that settled late would be sent by now
       assert.doesNotMatch(await p.title(), /offline|Connecting/);
-      const places = (await p.seen()).map(state => String(state.terminal));
-      assert.deepEqual([...new Set(places)], [places[0]]);
+      const seen = await p.seen();
+      assert.ok(seen.some(state => state.waits), 'the header said that the session is not there yet');
+      assert.deepEqual([...new Set(seen.map(state => String(state.terminal)))], [String(seen[0].terminal)]);
       assert.equal(p.resizes(), 0);
     });
   }
