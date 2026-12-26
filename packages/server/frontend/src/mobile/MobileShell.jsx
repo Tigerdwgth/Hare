@@ -548,7 +548,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
       {confirming && <ConfirmDialog {...confirming} onClose={() => setConfirming(null)} />}
 
       {profileOpen && (
-        <LazyPanel overlayZIndex={PAGE_LAYER}>
+        <LazyPanel overlayZIndex={PAGE_LAYER} onClose={() => setProfileOpen(false)}>
           <ProfileModal
             token={token}
             profile={profile || { username }}

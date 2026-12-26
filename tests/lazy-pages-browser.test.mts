@@ -204,6 +204,26 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
       await (await f.relay.browser('bob')).req('create_task', { title: '画定价页', folderId: folder.id });
     });
 
+    test('phone: a project page and the profile that did not load can be left, and open once the connection is back', async t => {
+      t.after(() => f.instead.clear());
+      const on = await pageDriver(t, browser, { origin: f.origin, token: f.relay.jwts.bob, phone: true, folder: '官网改版' });
+      t.after(() => on.page.close());
+      const PROJECT = 'button[aria-label="文件夹 官网改版"]', LOST = '没连上，稍后再试';
+      await on.page.waitForEl(PROJECT);
+      f.instead.set(/^\/assets\//, drop);
+      const project = () => on.click(PROJECT, null);
+      const profile = () => on.click('button[aria-label="个人信息"]', null);
+      for (const openIt of [project, profile]) for (const leave of [() => on.click('button', '关闭'), () => on.key('Escape', 27)]) {
+        await openIt();
+        await on.reads('body', new RegExp(LOST));
+        await leave();
+        await t.waitFor(async () => assert.doesNotMatch(await on.page.evaluate('document.body.innerText') as string, new RegExp(LOST)), { timeout: 5000, interval: 40 });
+      }
+      f.instead.clear();
+      await project();
+      await on.page.waitForEl('.project-page');
+    });
+
     for (const phone of [false, true]) {
       test(`${phone ? 'phone' : 'desktop'}: details that did not load can be left by the arrow and by Escape`, async t => {
         t.after(() => f.instead.clear());

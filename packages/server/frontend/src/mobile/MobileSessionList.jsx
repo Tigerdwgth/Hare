@@ -526,7 +526,7 @@ export default function MobileSessionList({
         padding: SIDE_INSETS, background: T.bgBase,
       }}>
         <BackLayer onBack={() => setProjectId(null)} />
-        <LazyPanel>
+        <LazyPanel onClose={() => setProjectId(null)}>
           <FolderProjectPanel key={project.id} page={projectPage} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
         </LazyPanel>
       </div>, document.body)}

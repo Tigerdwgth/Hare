@@ -2,14 +2,13 @@
 import { useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { lazyPanel } from '../lazy-chunk';
-import { LazyPanel } from '../LazyPanel';
+import { LazyDialog } from '../LazyPanel';
 import { flattenFolderPaths, isDescendant } from '../folder-tree';
 import { isPinned } from '../session-pins';
 import { sessionKey } from '../session-key';
 import { canStopSession, distinctSessionTitles, getRunningSessionTitle, sessionAddress } from '../session-list-utils';
 import { useT } from '../i18n/react';
 import { useConfirm } from '../useConfirm';
-import { DIALOG_LAYER } from '../layers';
 import MobileSheet from './MobileSheet';
 
 const SessionSharing = lazyPanel(() => import('../SessionSharing'));
@@ -225,8 +224,8 @@ export default function ListSheet({
   return (
     <>
       {/* 列表画在抽屉里时，抽屉自己是一层（z-index 46），里面的 z-index 再大也在额度条下面：整页的东西挂到 body 上 */}
-      {sheet.kind === 'share' && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionSharing token={token} session={sheet.session} onClose={close} /></LazyPanel>, document.body)}
-      {sheet.kind === 'transfer' && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionTransfer token={token} session={sheet.session} onClose={close} /></LazyPanel>, document.body)}
+      {sheet.kind === 'share' && createPortal(<LazyDialog dialog={SessionSharing} token={token} session={sheet.session} onClose={close} />, document.body)}
+      {sheet.kind === 'transfer' && createPortal(<LazyDialog dialog={SessionTransfer} token={token} session={sheet.session} onClose={close} />, document.body)}
       {sheet.kind === 'session' && (
         <MobileSheet
           title={getRunningSessionTitle(sheet.session)}
