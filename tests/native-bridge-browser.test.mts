@@ -388,8 +388,50 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
       assert.deepEqual(await sides('.mobile-session-list'), whole);
       assert.deepEqual(await sides('.mobile-session-row'), { left, right: 844 - right });
     });
+    // A page that covers what lies below the header takes its place up to both edges
+    const covers = async (close: string) => {
+      const page = `[...document.querySelectorAll('button[aria-label="${close}"]')].find(e => e.checkVisibility())`;
+      await each(async ({ left, right }) => {
+        const [inside, ...edges] = await p.page.evaluate(`(() => {
+          let cover = ${page};
+          while (getComputedStyle(cover).position !== 'absolute') cover = cover.parentElement;
+          const { left, right } = ${page}.getBoundingClientRect();
+          return [left >= ${left} && right <= ${844 - right}, ...[2, 842].map(x => cover.contains(document.elementFromPoint(x, 200)))];
+        })()`) as boolean[];
+        assert.deepEqual([inside, ...edges], [true, true, true], close);
+      });
+      await p.tap(close);
+    };
+    const usage = async () => {
+      await p.tap('More', '.mobile-header');
+      await p.tap('Usage', '.hare-sheet-up');
+      await p.page.waitForEl('.usage-panel');
+      await covers('Close');
+    };
+    await usage();
+    await p.tap('Messages');
+    await covers('Close messages');
+
+    // The sheets at the bottom reach both edges too, and what stands in them keeps clear of the camera
+    const sheet = async () => {
+      await p.page.evaluate(`[...document.querySelectorAll('.mobile-session-list [aria-label="Session actions"]')].at(-1).click()`);
+      await p.page.waitForEl('.hare-sheet-up button');
+      await each(async ({ left, right }) => {
+        assert.deepEqual(await sides('.hare-sheet-up'), whole);
+        const [icon, item] = [await sides('.hare-sheet-up [data-menu-icon]'), await sides('.hare-sheet-up button')];
+        assert.ok(icon.left >= left + 16 && item.right <= 844 - right, JSON.stringify([left, right, icon, item]));
+      });
+      await p.emit(app.event('back'));
+    };
+    await sheet();
     await p.tap('notes');
     await p.page.waitForEl('.mobile-terminal-keys');
+    await p.tap('Expand header', '.mobile-header');
+    await usage();
+    await p.tap('Sessions', '.mobile-header');
+    await sheet();
+    await each(async ({ left }) => assert.deepEqual([(await sides('.mobile-session-list')).left, (await sides('.mobile-session-row')).left], [0, left]));
+    await p.tap('Sessions', '.mobile-header');
     await each(async ({ left, right }) => {
       for (const part of ['.mobile-terminal', '.mobile-terminal-dock']) assert.deepEqual(await sides(part), whole);
       assert.deepEqual(await sides('.mobile-terminal-screen'), { left, right: 844 - right });

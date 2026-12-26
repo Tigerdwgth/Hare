@@ -83,6 +83,8 @@ const ACTIVE_KEY = MOBILE_ACTIVE_KEY;
 // 当前会话所在的机器。sessionId 在两台机器上可能重名，光记 sessionId 认不准是哪一个
 // （见 session-key.js）；分开存是为了不动 ACTIVE_KEY 的旧格式。
 const ACTIVE_MACHINE_KEY = MOBILE_ACTIVE_MACHINE_KEY;
+/** 外壳里的一层铺到屏幕两边：外壳的左右让出了摄像头 */
+const EDGE_TO_EDGE = '0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left))';
 
 /** 读回上次的当前会话 { machineId, sessionId }。旧版只存了 sessionId：按它在打开列表里找回机器。 */
 function readActive(openTerminals) {
@@ -384,8 +386,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     },
   };
 
-  // 盖住列表 / 终端、留着顶栏的整页
-  const belowHeader = { position: 'absolute', height: 'auto', bottom: 0, background: T.bgBase };
+  // 盖住列表 / 终端、留着顶栏的整页。横屏时和下面那一层一样铺到屏幕两边，摄像头由它自己让
+  const belowHeader = { position: 'absolute', height: 'auto', inset: EDGE_TO_EDGE, padding: SIDE_INSETS, background: T.bgBase };
 
   return (
     <ConfirmContext.Provider value={setConfirming}>
@@ -452,11 +454,11 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
             <BackLayer onBack={() => setDrawerOpen(false)} />
             <div
               onClick={() => setDrawerOpen(false)}
-              style={{ position: 'absolute', inset: '0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left))', background: T.scrim, zIndex: 45 }}
+              style={{ position: 'absolute', inset: EDGE_TO_EDGE, background: T.scrim, zIndex: 45 }}
             />
             <div style={{
               position: 'absolute', top: 0, bottom: 0, left: 0, zIndex: 46,
-              width: 'min(86%, 360px)', '--safe-right': '0px',   // 列表的右边是终端，不是屏幕边
+              width: 'min(86%, 360px)', '--list-right': '0px',   // 列表的右边是终端，不是屏幕边
               boxShadow: T.shadow,
               display: 'flex', flexDirection: 'column',
             }}>
@@ -465,7 +467,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
           </>
         )}
 
-        {usageOpen && <LazyPage onBack={() => setUsageOpen(false)} style={{ ...belowHeader, zIndex: 46, paddingBottom: 'var(--safe-bottom)' }}>
+        {usageOpen && <LazyPage onBack={() => setUsageOpen(false)} style={{ ...belowHeader, zIndex: 46, padding: '0 var(--safe-right) var(--safe-bottom) var(--safe-left)' }}>
           <MobileUsage token={token} isAdmin={isAdmin} selfUsername={username} onlineMachines={onlineMachines} onClose={() => setUsageOpen(false)} />
         </LazyPage>}
 

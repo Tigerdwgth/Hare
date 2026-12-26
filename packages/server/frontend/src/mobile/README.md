@@ -44,6 +44,7 @@
 
 项目页、打开的文档、个人信息、会话文档、迁移页和主界面共用一种顶栏（`../../mobile.html` 里的 `.page-header`、`.page-title`）：在 app 里和摄像头同一行。
 整页的外壳只让左右（`../layers.ts` 的 `SIDE_INSETS`）；底边由最后那一条或滚动区用 `--safe-bottom` 自己让，底色铺到屏幕边。新加一页照这样做，不要在外壳上让四边。
+盖在主界面顶栏下面的页面（用量、消息）也铺到屏幕两边（`MobileShell.jsx` 的 `EDGE_TO_EDGE`），再用 `SIDE_INSETS` 让出摄像头；底部面板在 `MobileSheet.jsx` 里自己让。
 
 ## 返回键
 

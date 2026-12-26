@@ -41,8 +41,8 @@ function Shell({ title, subtitle, onClose, children, closeButton = true }) {
           background: T.material, backdropFilter: 'blur(16px)', boxShadow: T.shadow,
           borderTopLeftRadius: T.radiusLg, borderTopRightRadius: T.radiusLg,
           borderTop: `1px solid ${T.border}`,
-          // 底部横条区域要让位，否则最后一行按钮被系统手势条压住
-          paddingBottom: 'calc(8px + var(--safe-bottom))',
+          // 底部横条区域要让位，否则最后一行按钮被系统手势条压住；横屏时摄像头那一边也一样
+          padding: '0 var(--safe-right) calc(8px + var(--safe-bottom)) var(--safe-left)',
           maxHeight: 'min(84%, var(--app-height))', display: 'flex', flexDirection: 'column', overflowY: 'auto',
           outline: 'none',
         }}
