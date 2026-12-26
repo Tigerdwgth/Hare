@@ -1,5 +1,5 @@
 // 会话间消息（docs/session-messaging.md 第 6 节）在前端的纯逻辑：桌面版（Dashboard / MessagesPanel /
-// SessionTabs）与手机版（useRelay / MobileMessages / MobileSessionList）共用。无 React 依赖，可单测。
+// SessionTabs）与手机版（MobileMessages / MobileSessionList）共用。无 React 依赖，可单测。
 //
 // 前端**不保存消息状态的真值**：列表、已读都由 relay 按登录用户投影下发（与置顶同一思路），
 // 这里只把 relay 推来的两种消息归并成一份本地视图：

@@ -13,6 +13,7 @@ const en: DomainShape<typeof zh> = {
   taskBoard: 'Task board',
   boardShort: 'Board',
   toggleTheme: 'Toggle theme',
+  tapToReconnect: 'Tap to reconnect',
   notConnectedRetry: 'Not connected to the server yet. Try again shortly.',
 
 

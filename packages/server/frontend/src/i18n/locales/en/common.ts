@@ -12,6 +12,10 @@ const en: DomainShape<typeof zh> = {
   reconnecting: 'Connection lost, reconnecting…',
   retryIn: 'Retrying in {seconds}s',
   reconnectNow: 'Reconnect now',
+  // In the title line of a terminal: a screen reader announces the first half, not the countdown
+  reconnectingNow: 'Reconnecting…',
+  offline: 'Offline',
+  offlineRetryIn: ', retrying in {seconds}s',
   connecting: 'Connecting…',
   ok: 'OK',
   cancel: 'Cancel',

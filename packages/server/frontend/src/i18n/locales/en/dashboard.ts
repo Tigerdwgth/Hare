@@ -45,6 +45,7 @@ const en: DomainShape<typeof zh> = {
 
   openSidebar: 'Open sidebar',
 
+  machineAway: '{machine} is offline',
   awaitingSession: 'Connecting to session',
   modelSwitch: 'Switch to {model} (interrupts with Ctrl+C first)',
   modelInterruptTitle: 'Interrupt it first?',

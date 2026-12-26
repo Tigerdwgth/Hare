@@ -12,6 +12,7 @@ import { serveFrontend } from './helpers/serve-frontend.mts';
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const editor = 'textarea[aria-label="Terminal input box"]';
 const box = `document.querySelector('${editor}')`;
+const title = "document.querySelector('[data-terminal-heading], .mobile-header').innerText";
 
 test('Chromium retains a desktop draft and attaches a saved mobile tab opened while its machine was offline', {
   skip: zmxSkipReason() || (!fs.existsSync(chrome) && 'Chromium unavailable'),
@@ -74,7 +75,7 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
   for (const page of [desktop, mobile]) {
     await page.waitForEl(editor);
     await eventually(t, async () => assert.equal(await page.evaluate("!!document.querySelector('.terminal-toolbar:disabled, .mobile-key-scroll-wrap:disabled')"), true, 'machine offline, browser still connected'));
-    assert.match(await page.evaluate("document.querySelector('.reconnect-banner').textContent"), /workbox.*offline/i);
+    await t.waitFor(async () => assert.match(await page.evaluate(title), /workbox is offline/), { timeout: 20_000 });   // the sessions of a machine that has just gone stay for a moment
   }
   assert.equal(await desktop.evaluate(box + '.value'), 'saved draft');
 
@@ -91,7 +92,7 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
     await eventually(t, () => assert.equal(fs.readFileSync(path.join(rig.data, session), 'utf8'), line + '\r'));
     await eventually(t, async () => assert.match(await page.evaluate("document.querySelector('.xterm-rows').textContent"), new RegExp('received ' + session)));
     assert.equal(await page.evaluate(box + '.value'), '');
-    assert.equal(await page.evaluate("document.querySelector('.reconnect-banner') === null"), true);
+    assert.doesNotMatch(await page.evaluate(title), /is offline/);
   }
   assert.equal(await historyCopies(), 1, 'the new daemon replays the whole history into a terminal that already had it');
 });

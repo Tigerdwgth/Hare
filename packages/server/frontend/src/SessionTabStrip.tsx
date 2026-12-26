@@ -83,12 +83,12 @@ function useTabViews({ terminals, sessions, connection, selfUsername }: Props): 
   });
   const hints = tabHints(named);
   return named.map(({ term, session, title }, i) => {
-    const { connected, ended, machineOffline } = composerSession(term, sessions, connection.machines, connection.ready, connection.reported);
+    const { connected, ended, away } = composerSession(term, sessions, connection.machines, connection.ready, connection.reported);
     const phase = connected ? effectiveSessionPhase(session!) : null;
     return {
-      term, key: keyOf(term), session, title, hint: hints[i], phase, ended, offline: machineOffline,
+      term, key: keyOf(term), session, title, hint: hints[i], phase, ended, offline: away,
       status: phase ? sessionLightTitle(phase)
-        : t(ended ? 'sessions.tabEnded' : machineOffline ? 'pixel.phaseOffline' : 'dashboard.awaitingSession'),
+        : t(ended ? 'sessions.tabEnded' : away ? 'pixel.phaseOffline' : 'dashboard.awaitingSession'),
       waiting: connected && waiting.has(keyOf(term)),
     };
   });

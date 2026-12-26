@@ -1,4 +1,4 @@
-// 终端上方一行横幅的样子（ReconnectBanner、TerminalBanners）
+// 终端上方一行横幅的样子（ReconnectBanner、SessionEndedBanner）
 import type { CSSProperties } from 'react';
 import type { useTheme } from './theme';
 

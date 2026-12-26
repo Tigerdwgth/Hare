@@ -91,7 +91,11 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
       answered: () => wait(() => assert.ok(unanswered <= 0 && unansweredDirect <= 0)),
       value: () => evaluate(`document.querySelector('${BOX}').value`) as Promise<string>,
       notice: () => evaluate(`document.querySelector('[data-composer-notice]')?.textContent ?? ''`) as Promise<string>,
-      banner: () => evaluate(`!!document.querySelector('.reconnect-banner')`) as Promise<boolean>,
+      /** What the line above the terminal reads. A bar of its own would take height from the terminal, so there must be none */
+      title: async () => {
+        assert.equal(await evaluate(`!!document.querySelector('.reconnect-banner')`), false);
+        return await evaluate(`${shown('[data-terminal-heading], .mobile-header')}.innerText`) as string;
+      },
       received: () => fs.existsSync(path.join(rig.data, session + '.in')) ? fs.readFileSync(path.join(rig.data, session + '.in'), 'utf8') : '',
       write: async (text: string) => {
         await evaluate(`document.querySelector('${BOX}').focus()`);

@@ -4,7 +4,7 @@
 // 它是宿主 API，替的不是被测对象：useRelay / MobileShell / MobileSessionList /
 // MobileTerminal 全是真组件，事件也都是真派发。
 
-import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest';
 import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileShell from '../src/mobile/MobileShell.jsx';
@@ -939,7 +939,9 @@ describe('保存的标签按需建终端', () => {
 });
 
 describe('机器下线', () => {
-  test('machine_list 里没有了的机器，它的会话从列表摘掉', () => {
+  test('machine_list 里没有了的机器，等了五秒它的会话从列表摘掉', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => { vi.useRealTimers(); });
     mount();
     act(() => { ws().onopen?.(); });
     act(() => {
@@ -950,6 +952,8 @@ describe('机器下线', () => {
     expect(host.textContent).toContain('/b');
 
     act(() => { ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }] }); });
+    expect(host.textContent).toContain('/b');
+    act(() => { vi.advanceTimersByTime(5000); });
     // 下线机器的会话不再显示
     expect(host.textContent).not.toContain('/b');
   });

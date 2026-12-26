@@ -3,7 +3,7 @@ import HareTicketStore
 
 /// 与 relay 的浏览器协议连接（`ws://host/ws?token=<JWT>&ownOnly=1`），用 URLSessionWebSocketTask，不引第三方依赖。
 ///
-///  · 断线按指数退避重连（1s 起、翻倍、30s 封顶；与前端 mobile/useRelay.js 同一组常数），收到 whoami 即复位；
+///  · 断线按指数退避重连（1s 起、翻倍、30s 封顶；与前端 relay-reconnect.ts 同一组常数），收到 whoami 即复位；
 ///  · 握手后还没收到 whoami 就断了 = 可能是票失效（relay 以 4001 关闭，URLSession 报不出自定义关闭码），
 ///    此时先续期一次：服务端明确回 401 才判定登录失效，其余照常退避重连（前端 onAuthFailed 同一流程）；
 ///  · 续期时机照 frontend/src/session-refresh.js：启动一次、每 6 小时一次、唤醒后距上次成功超过 1 小时再一次；

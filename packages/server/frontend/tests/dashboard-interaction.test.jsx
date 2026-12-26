@@ -45,6 +45,7 @@ async function render() {
 const sent = (type, socket = ws()) => socket.sent.filter(m => m.type === type);
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const item = (text) => [...host.querySelectorAll('.sess-item')].find(row => row.textContent.includes(text));
+const heading = () => host.querySelector('[data-terminal-heading]');
 const decode = (m) => new TextDecoder().decode(Uint8Array.from(atob(m.data), c => c.charCodeAt(0)));
 const MACHINE = { machineId: 'workbox', defaultWorkDir: '/w' };
 const SESSION = { sessionId: 'main', cwd: '/w/a', tool: 'bash' };
@@ -123,6 +124,95 @@ describe('重连横幅', () => {
   });
 });
 
+describe('终端在屏幕上时的断线提示', () => {
+  const light = () => heading().querySelector('[role=img]');
+  const announced = () => heading().querySelector('[role=status]').textContent;
+  /** 断开，之后的重连都停在握手里 */
+  async function drop() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    FakeWebSocket.startConnecting = true;
+    await act(async () => { ws().close(); });
+  }
+  const pass = ms => act(async () => { vi.advanceTimersByTime(ms); });
+
+  test('两秒之内只有灯变灰；之后写在标题行里，可以立即重连；没有横幅。换到用量页时马上换成横幅', async () => {
+    await openSession();
+    expect([light().style.background, light().getAttribute('aria-label')]).not.toEqual(['', null]);
+    const [lit, said] = [light().outerHTML, light().getAttribute('aria-label')];
+    await drop();
+    await pass(1000);
+    await act(async () => { ws().close(); });
+    expect(light().outerHTML).not.toBe(lit);
+    expect(light().getAttribute('aria-label')).toBe(said);
+    expect(heading().textContent).toContain(said);
+    expect(heading().textContent).not.toContain('没连上');
+    await pass(1000);
+    expect(heading().textContent).toContain('没连上，1 秒后重试');
+    expect(announced()).toBe('没连上');   // 倒数不念
+    expect(host.querySelector('.reconnect-banner')).toBeNull();
+
+    const before = FakeWebSocket.instances.length;
+    await act(async () => { [...heading().querySelectorAll('button')].find(b => b.textContent === '立即重连').click(); });
+    expect(FakeWebSocket.instances.length).toBe(before + 1);
+    expect(heading().textContent).toContain('正在重连…');
+    expect([...heading().querySelectorAll('button')].find(b => b.textContent === '立即重连').disabled).toBe(true);
+
+    await act(async () => { host.querySelector('.view-switcher button[aria-label="用量"]').click(); });
+    expect(host.querySelector('.reconnect-banner').textContent).toContain('连接中断，正在重连…');
+    await act(async () => { host.querySelector('.view-switcher button[aria-label="终端"]').click(); });
+    expect(host.querySelector('.reconnect-banner')).toBeNull();
+    expect(heading().textContent).toContain('正在重连…');
+    await act(async () => { ws().open(); });
+    expect(heading().textContent).not.toContain('正在重连…');
+  });
+
+  test('开发机离线：五秒之内不说它不在线，之后写在标题行里，终端上面没有横幅', async () => {
+    await openSession();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    const said = light().getAttribute('aria-label');
+    await act(async () => { ws().emit({ type: 'machine_list', machines: [] }); });
+    expect(light().getAttribute('aria-label')).toBe(said);
+    await pass(2000);
+    expect(heading().textContent).toContain('正在连接会话');
+    await pass(3000);
+    expect(heading().textContent).toContain('workbox 不在线');
+    expect(announced()).toBe('workbox 不在线');
+    expect(host.querySelector('.reconnect-banner')).toBeNull();
+    expect(item('/w/a')).toBeUndefined();
+  });
+
+  test('开发机没报会话之前，停止和改名都不发，说一声没连上；断线前打开的确认框也一样', async () => {
+    await openSession();
+    const refused = () => [...host.querySelectorAll('[role=status]')].filter(el => el.textContent.includes('还没连上服务器，稍后再试')).length;
+    await act(async () => { heading().querySelector('button[aria-label="停止会话"]').click(); });
+    await act(async () => { ws().emit({ type: 'machine_list', machines: [] }); });
+    await act(async () => { confirmDialogButton('confirm').click(); });
+    expect(refused()).toBe(1);
+    await act(async () => { item('/w/a').querySelector('button[title="停止此会话"]').click(); });
+    expect(confirmDialog()).toBeNull();
+    await act(async () => { item('/w/a').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    await act(async () => { await vi.dynamicImportSettled(); });
+    await act(async () => { [...document.querySelectorAll('.hare-pop > div')].find(el => el.textContent === '重命名').click(); });
+    const name = item('/w/a').querySelector('input');
+    name.value = 'api';
+    await act(async () => { name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+    expect([sent('stop_terminal'), sent('rename_session')]).toEqual([[], []]);
+    expect(refused()).toBeGreaterThan(0);
+  });
+
+  test('开发机没报会话之前，切换模型、停止和迁移都按不了', async () => {
+    await openSession();
+    const stop = () => heading().querySelector('button[aria-label="停止会话"]');
+    expect(stop().disabled).toBe(false);
+    await drop();
+    await pass(1000);
+    await act(async () => { ws().open(); ws().emit({ type: 'machine_list', machines: [MACHINE] }); });
+    expect(stop().disabled).toBe(true);
+    await act(async () => { ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [SESSION] }); });
+    expect(stop().disabled).toBe(false);
+  });
+});
+
 describe('断线期间的输入', () => {
   test('开发机掉线时终端里敲的字先暂存并提示，回来后按原顺序只发一次；输入框照样能打字', async () => {
     await openSession();
@@ -168,7 +258,7 @@ describe('断线期间的输入', () => {
     expect(sent('terminal_input', first)).toEqual([]);
   });
 
-  test('会话结束后：横幅写明，掉线时存下的和之后敲的字都不留，同名会话回来也不补发', async () => {
+  test('会话结束后：标题行写明，掉线时存下的和之后敲的字都不留，同名会话回来也不补发', async () => {
     await openSession();
     const list = async sessions => act(async () => {
       ws().emit({ type: 'machine_list', machines: [MACHINE] });
@@ -178,13 +268,14 @@ describe('断线期间的输入', () => {
     typeInTerminal('ls');
     expect(host.querySelector('.pending-input-notice')).not.toBeNull();
     await list([]);
-    expect(host.querySelector('.session-ended-banner').textContent).toContain('会话已结束或不可见');
+    expect(heading().textContent).toContain('已结束');
+    expect(host.querySelector('textarea[aria-label="终端输入框"]').placeholder).toBe('会话已结束或不可见');
     expect(host.querySelector('textarea[aria-label="终端输入框"]').readOnly).toBe(true);
     expect(host.querySelector('.pending-input-notice')).toBeNull();
     typeInTerminal('rm');
     expect(host.querySelector('.pending-input-notice')).toBeNull();
     await list([SESSION]);
-    expect(host.querySelector('.session-ended-banner')).toBeNull();
+    expect(heading().textContent).not.toContain('已结束');
     typeInTerminal('x');
     expect(sent('terminal_input').map(decode)).toEqual(['x']);
   });

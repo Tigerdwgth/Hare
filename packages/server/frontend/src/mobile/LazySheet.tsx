@@ -16,5 +16,5 @@ export default function LazySheet(props: ComponentProps<typeof import('./MobileS
 
 /** 会话列表的 ⋯ 菜单和它打开的面板（ListSheet.jsx）。 */
 export function LazyListSheet(props: ComponentProps<typeof import('./ListSheet')['default']>) {
-  return <LazyPanel><ListSheet {...props} /></LazyPanel>;
+  return <LazyPanel overlayZIndex={60} onClose={() => props.setSheet(null)}><ListSheet {...props} /></LazyPanel>;
 }

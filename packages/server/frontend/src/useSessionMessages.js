@@ -7,7 +7,7 @@ import {
   sessionBadges, totalUnread, readReceipts, applyQuestionEvent, sortedQuestions,
 } from './session-messages';
 
-// 会话间消息的连接侧：桌面版 Dashboard 与手机版 useRelay 共用（逻辑本体在 session-messages.js）。
+// 会话间消息的连接侧，接在 useRelay.js 上（逻辑本体在 session-messages.js）。
 //
 // 用法：连接回调里先把消息交给 handleMessage（认识就吃掉、返回 true）；连上（wsReady 变真）时
 // 这里自己发一次 list_session_messages —— 重连后也会重拉一份全量，断线期间漏掉的推送就补回来了。

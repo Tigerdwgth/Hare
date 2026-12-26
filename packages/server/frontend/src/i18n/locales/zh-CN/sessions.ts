@@ -116,6 +116,7 @@ export default {
   search: '搜索会话或文件夹',
   searchShortcutTitle: '搜索会话（{searchKey}）。回车打开第一条，上下方向键在结果间移动；Alt+Shift+上 / 下方向键切换上一个 / 下一个会话，Alt+J 跳到下一个需要你处理的会话',
   noMatches: '没有匹配的会话或文件夹，请更换关键词',
+  machineAway: '{machine} 不在线，它的会话暂时看不到',
 
 
   // ── git 标记的悬停提示 ──

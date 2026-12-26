@@ -6,7 +6,7 @@ import {
   EMPTY_TASK_STATE, applyTaskMessage, sessionTaskIds, isTaskWorker, taskErrorText, taskStatusLabel, topCandidate,
 } from './tasks';
 
-// 任务看板的连接侧：桌面版 Dashboard 与手机版 useRelay 共用（纯逻辑在 tasks.js）。
+// 任务看板的连接侧，接在 useRelay.js 上（纯逻辑在 tasks.js）。
 //
 // 用法同 useSessionMessages：连接回调里先把消息交给 handleMessage（认识就吃掉、返回 true）。
 // relay 在浏览器连上时主动推一次 tasks，所以这里连上时不发请求；可见范围切换后调 refresh() 重拉。
