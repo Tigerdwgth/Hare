@@ -2,7 +2,7 @@
 import { describe, test, expect } from 'vitest';
 import {
   docKindOf, normalizePath, docAbsPath, displayPath, resolveDocHref, formatRelativeTime, formatSize,
-  groupDocs, docLabel, describeCaps, GIT_MARKS,
+  groupDocs, docLabel, docTitle, describeCaps, GIT_MARKS,
 } from '../src/docs/doc-paths.js';
 import { splitFrontmatter } from '../src/docs/frontmatter.js';
 
@@ -76,6 +76,10 @@ describe('清单', () => {
     expect(groupDocs(docs, 'API').map(g => [g.key, g.docs.map(d => d.path)])).toEqual([['docs', ['docs/api/v1.md']]]);
     expect(groupDocs(docs, '  claude ').map(g => g.key)).toEqual(['core', '.claude']);
     expect(groupDocs(docs, 'zzz')).toEqual([]);
+    // 标题也能找；标题说的就是文件名时不重复写
+    const titled = [{ path: 'docs/outline.md', group: 'docs', title: '短片大纲' }, { path: 'docs/api_v1.md', group: 'docs', title: 'API v1' }, { path: 'README.md', group: 'core', title: 'docs' }, { path: 'a.md', group: 'core' }];
+    expect(groupDocs(titled, '大纲').map(g => g.docs.map(d => d.path))).toEqual([['docs/outline.md']]);
+    expect(titled.map(docTitle)).toEqual(['短片大纲', undefined, 'docs', undefined]);
   });
 
   test('git 状态标记：改过未提交 / 新文件（未跟踪与已暂存都算）/ 已忽略，干净的不标', () => {

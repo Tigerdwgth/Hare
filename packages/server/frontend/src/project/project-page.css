@@ -68,6 +68,7 @@
 .pp-item .project-todo-edit { display: block; width: 100%; margin-left: -9px; }
 .pp-child { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 6px 0; border: 0; border-top: 1px solid var(--hare-border); background: none; text-align: left; }
 .pp-child > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-child > span small { color: var(--hare-muted); font-size: var(--hare-caption); }
 .pp-child > strong { color: var(--hare-accent); font-weight: 500; }
 .pp-child > small { color: var(--hare-muted); font-size: var(--hare-caption); }
 .pp-child > .pp-light { margin: 0 3px; }
