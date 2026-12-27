@@ -242,7 +242,7 @@ relay 为每次向 daemon 发出的读取分配独立编号，向浏览器返回
 旧版 daemon 不认识 `knownMtime`，每次都回全文，面板照常工作（只是多传了正文）。
 `read_project_asset` 的 `knownMtime` 同样如此：旧版 relay 不转、旧版 daemon 不认，都照回整份。
 开发机不在线时，relay 对 `list_project_docs`、`read_project_asset`、`read_file` 立即回 `code: 'machine_unavailable'`；旧版 relay 对前两个不回，面板等到超时。
-旧版 daemon 不认识两个新消息，面板 15 秒后提示「开发机没有回应（可能不在线，或那台机器的 daemon 还没升级…）」。
+旧版 daemon 不认识两个新消息，面板 15 秒后提示「开发机没有回应（可能不在线，或daemon 版本太旧）」。
 
 直接浏览用的 `site_grant` / `site_changes`（浏览器 ↔ relay）与 `site_root` / `site_open` / `site_pull` / `site_close` / `site_stat`
 （relay ↔ 开发机）见第 11.4 节。

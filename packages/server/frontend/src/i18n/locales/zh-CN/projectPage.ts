@@ -128,6 +128,7 @@ export default {
   workFromText: '按「{name}」做',
   workWanted: '要它做什么',
   workWho: '交给谁',
+  workUnsure: '连接断了，不知道交出去没有。先回去看「谁在做什么」里有没有它，没有再交一次。',
   workBasis: '依据 {name}',
   documentWorker: '{name} 在按它做',
   documentDoing: { other: '{count} 件在按它做' },

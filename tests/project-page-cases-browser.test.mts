@@ -199,6 +199,44 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     await on.finish();
   });
 
+  test('work from a document: when the answer is lost it says so before a second press; an answer after leaving closes nothing', async t => {
+    updatePanel('alice', site, { collection: 'documents', action: 'add', kind: 'web', url: 'https://example.com/plan', name: '发布计划' });
+    const on = await open(t), relay = h.relay as unknown as { _sendTo(to: { ws: { terminate(): void } }, message: { type: string }): void }, send = relay._sendTo;
+    const begin = async (text: string) => {
+      await on.menu('发布计划', '按这份做…');
+      await on.page.waitForEl('.pp-layer textarea');
+      await on.page.evaluate("document.querySelector('.pp-layer textarea').select()");
+      await on.type('.pp-layer textarea', text);
+    };
+    await on.openPage();
+    try {
+      // The relay takes the task, and the connection ends before it can say so
+      relay._sendTo = function (to, message) { if (message.type === 'task_result') to.ws.terminate(); else send.call(this, to, message); };
+      await begin('先发内测版');
+      await on.choose('文案');
+      await on.reads('.pp-layer [role="alert"]', /不知道交出去没有/);
+      assert.equal(await on.page.evaluate("document.querySelector('.pp-layer textarea').value"), '先发内测版');
+      await on.shot('cases-work-unsure');
+      relay._sendTo = send;
+      await on.click('.pp-layer .pp-more', '');
+      await on.reads('.project-page', /先发内测版/);
+      assert.equal(stored('先发内测版').length, 1);
+
+      // Left while it is on its way: whatever is open by then stays open
+      let late = () => {};
+      relay._sendTo = function (to, message) { if (message.type === 'task_result') late = () => send.call(this, to, message); else send.call(this, to, message); };
+      await begin('再写公告');
+      await on.choose('设计');
+      await waitFor(() => stored('再写公告').length === 1, 'the task');
+      await on.click('.pp-layer .pp-more', '');
+      await begin('下一件');
+      late();
+      await cdp.sleep(500);
+      assert.equal(await on.page.evaluate("document.querySelector('.pp-layer textarea')?.value"), '下一件');
+    } finally { relay._sendTo = send; }
+    await on.finish();
+  });
+
   test('an open document of a session stays as it is while the connection drops', async t => {
     const url = 'https://example.com/outline';
     assert.equal((await workbox.call('文案', 'agent_show', { item: { target: url, title: '改版大纲', kind: 'web' } })).error, undefined);

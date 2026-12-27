@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Docs } from '../docs/FolderDocsProvider';
 import { TASK_DOCUMENT } from '../docs/task-document';
 import { basename } from '../path-utils';
@@ -32,18 +32,27 @@ export function useWorkFrom() {
     ? [{ label: p('workFrom'), icon: 'arrow-right', onClick: () => show({ kind: 'work-from', document }) }] : [];
 }
 
-/** One field that says what to do, and the sessions: a press on one hands it over. Stays open until the relay has it. */
+/** One field that says what to do, and the sessions: a press on one hands it over. Stays open until the relay has it.
+ * Without an answer nobody knows whether it has: a second press could give the same work to two sessions, so it says so first. */
 export function WorkFrom({ document, onDone }: { document: TaskDocument; onDone: () => void }) {
   const { p, mobile, folderId, source: { tasks } } = usePage();
-  const [text, setText] = useState(() => p('workFromText', { name: document.name })), [sending, setSending] = useState(false);
+  const [text, setText] = useState(() => p('workFromText', { name: document.name })), [state, setState] = useState<'idle' | 'sending' | 'unsure'>('idle');
+  const open = useRef(true), sending = state === 'sending';
+  // Left before the answer came: it is no longer this layer that would be closed
+  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
   const send = (assign: SessionRef) => {
     const wanted = text.trim(), title = wanted.split('\n')[0].slice(0, TASK_TITLE_MAX);
-    setSending(!!tasks.create({ title, ...(title === wanted ? {} : { body: wanted }), doc: document, folderId: folderId === UNFILED ? null : folderId, assign },
-      { onDone, onFail: () => setSending(false) }));
+    const sent = tasks.create({ title, ...(title === wanted ? {} : { body: wanted }), doc: document, folderId: folderId === UNFILED ? null : folderId, assign },
+      {
+        onDone: () => { if (open.current) onDone(); },
+        onFail: error => { if (open.current) setState(error.code === 'unconfirmed' ? 'unsure' : 'idle'); },
+      });
+    if (sent) setState('sending');
   };
   return <SessionPicker onPick={send} disabled={sending || !text.trim()}>
     {/* What it says will often do: on a phone the keyboard would only cover the sessions */}
     <textarea autoFocus={!mobile} className="pp-input" rows={3} maxLength={4000} readOnly={sending} aria-label={p('workWanted')} value={text} onChange={event => setText(event.target.value)} />
+    {state === 'unsure' && <p className="pp-error" role="alert">{p('workUnsure')}</p>}
     <h3>{p(sending ? 'giving' : 'workWho')}</h3>
   </SessionPicker>;
 }
@@ -63,7 +72,7 @@ export function Basis({ document }: { document?: TaskDocument | null }) {
 /** Beside a document: who is working from it, how much is done. */
 export function documentWork({ p, documentTasks, nameOf }: Pick<PageValue, 'p' | 'documentTasks' | 'nameOf'>, document: { machineId: string; path: string } | { url: string }): string {
   const { doing = [], done = 0 } = documentTasks.get(documentKey(document)) ?? {};
-  const worker = doing.length === 1 && doing[0].assignee;
+  const worker = doing.length === 1 && doing[0].assignee!;
   return [
     doing.length > 0 && (worker ? p('documentWorker', { name: nameOf(worker) }) : p('documentDoing', { count: doing.length })),
     done > 0 && p('documentDone', { count: done }),

@@ -343,11 +343,15 @@ test('不在了的会话用任务记着的名字', () => {
   expect([...names]).toEqual([[keyOf(ref('maker')), '排活'], [keyOf(ref('giver')), '统筹']]);
 });
 
-test('what is done from a document: open and finished tasks of the user, a file per machine, closed ones left out', () => {
+test('what is done from a document: only what a session has now, and what is finished; a file per machine', () => {
   const doc = { machineId: 'workbox', path: '/w/plan.md', name: 'plan.md' }, url = { url: 'https://example.com/plan', name: 'Outline' };
-  const make = (id: string, status: string, of: object | null, folderId: string | null | undefined = null) => ({ id, status, doc: of, folderId }) as unknown as Parameters<typeof workFromDocuments>[0][number];
-  const work = workFromDocuments([make('T-1', 'in_progress', doc), make('T-2', 'in_review', doc), make('T-3', 'done', doc), make('T-4', 'canceled', doc), make('T-5', 'todo', { ...doc, machineId: 'laptop-a' }),
-    make('T-6', 'done', url), make('T-7', 'todo', null), { ...make('T-8', 'todo', doc), folderId: undefined }]);
+  const ref = (sessionId: string) => ({ machineId: 'workbox', sessionId });
+  const make = (id: string, status: string, of: object | null, assignee: object | null = ref('cut'), rest = {}) => ({ id, status, doc: of, folderId: null, assignee, ...rest }) as unknown as Parameters<typeof workFromDocuments>[0][number];
+  const work = workFromDocuments([
+    make('T-1', 'in_progress', doc), make('T-2', 'in_review', doc), make('T-3', 'done', doc), make('T-4', 'canceled', doc),
+    make('T-5', 'todo', { ...doc, machineId: 'laptop-a' }), make('T-6', 'done', url), make('T-7', 'todo', null),
+    make('T-8', 'todo', doc, ref('cut'), { folderId: undefined }), make('T-9', 'todo', doc, null), make('T-10', 'in_progress', doc, ref('gone')),
+  ], of => of.sessionId === 'gone');
   const seen = (of: Parameters<typeof documentKey>[0]) => { const found = work.get(documentKey(of))!; return [found.doing.map(task => task.id), found.done]; };
-  expect([seen(doc), seen({ ...doc, machineId: 'laptop-a' }), seen(url), work.size]).toEqual([[['T-1', 'T-2'], 1], [['T-5'], 0], [[], 1], 3]);
+  expect([seen(doc), seen({ ...doc, machineId: 'laptop-a' }), seen(url), work.size]).toEqual([[['T-1'], 1], [['T-5'], 0], [[], 1], 3]);
 });

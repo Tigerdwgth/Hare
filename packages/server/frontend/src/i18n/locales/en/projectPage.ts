@@ -123,6 +123,7 @@ export default {
   workFromText: 'Do what “{name}” says',
   workWanted: 'What is to be done',
   workWho: 'Who does it',
+  workUnsure: 'The connection was lost, so it may already have been handed over. Go back and look for it among the work before you hand it over again.',
   workBasis: 'Based on {name}',
   documentWorker: '{name} works from it',
   documentDoing: { one: '{count} task from it under way', other: '{count} tasks from it under way' },

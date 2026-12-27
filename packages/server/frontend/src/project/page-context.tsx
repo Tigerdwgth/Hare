@@ -85,7 +85,7 @@ export function usePageValue(folderId: string, source: PageSource, token: string
   const work = useMemo(() => projectWork(folderId === UNFILED ? null : folderId, {
     folders, sessions, tasks: list, messages, username, now, shows: shows ?? {}, online, reported, kept,
   }), [kept, folderId, folders, sessions, list, messages, username, now, shows, online, reported]);
-  const documentTasks = useMemo(() => workFromDocuments(list), [list]);
+  const documentTasks = useMemo(() => workFromDocuments(list, goneFrom(sessions, reported)), [list, sessions, reported]);
   const names = useMemo(() => {
     const live = new Map(sessions.map(s => [keyOf(s), s])), gone = goneFrom(sessions, reported);
     const titles = distinctSessionTitles(sessions), full = distinctSessionTitles(sessions, true), old = rememberedNames(list);
