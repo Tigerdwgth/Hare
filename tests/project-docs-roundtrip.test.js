@@ -123,7 +123,7 @@ test('list_project_docs：从仓库子目录问，拿到工作区顶层的文档
     ['docs/report.html', 'html', 'docs', 'clean'],
   ]);
   assert.deepEqual(r.capsHit, []);
-  assert.deepEqual(r.limits, { maxDocs: 400, maxDepth: 6, maxEntries: 20000 });
+  assert.deepEqual(r.limits, { maxDocs: 1000, maxEntries: 50000 });
   assert.equal(r.docs[0].size, fs.statSync(path.join(REPO, 'README.md')).size);
   await sleep(100);
   assert.equal(bystander.msgs.some((m) => m.type === 'project_docs'), false, '别的浏览器不该收到');

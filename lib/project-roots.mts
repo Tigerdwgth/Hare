@@ -79,7 +79,7 @@ export async function findRoot(cwd: string, { home = os.homedir(), access = {} }
 
 /** Whether the page would have anything to show of it. */
 function hasDocument(root: string, access: object): boolean {
-  try { return projectDocs.scanProjectDocs(root, { access, limits: { maxDocs: 1, maxEntries: 2000 } }).docs.length > 0; } catch { return false; }
+  try { return projectDocs.hasDocument(root, { access, maxEntries: 2000 }); } catch { return false; }
 }
 
 interface Options {

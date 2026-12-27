@@ -246,13 +246,13 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await on.reads(section, /README\.md[^]*大纲\.md[^]*分镜\.md[^]*配乐\.md[^]*字幕\.md[^]*全部 7 篇/);
     assert.deepEqual(listed(), [repo]);
     write('docs/旧稿.md', '# 雨夜那场戏\n\n改过了。\n', 0);
-    await on.reads(section, /雨夜那场戏\s*旧稿\.md[^]*README\.md/);   // without touching the page, by its title
+    await on.reads(section, /雨夜那场戏\s*docs\/旧稿\.md[^]*README\.md[^]*大纲\.md docs\n/);   // without touching the page, by its title
     await on.shot('desktop-documents');
     await on.click(section + ' .pp-all', '全部 7 篇');
     await on.reads('.pp-layer [data-doc-list]', /预算\.md/);
     await on.shot('desktop-all-documents');
     await on.click('.pp-layer .pp-more', '');
-    await on.click(section + ' .pp-child > span', '雨夜那场戏 旧稿.md');
+    await on.click(section + ' .pp-child > span', '雨夜那场戏 docs/旧稿.md');
     await on.reads('.folder-doc-viewer .md-body', /改过了/);
     await on.click('.folder-doc-viewer button[aria-label="返回列表"]', null);
     await on.reads(section, /旧稿\.md/);

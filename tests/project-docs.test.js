@@ -84,7 +84,7 @@ test('核心文档：根目录置顶的几篇按固定顺序在前，其余根�
   const root = project('order');
   for (const f of ['zeta.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'LESSONS_LEARNED.md', 'AGENTS.md', 'CLAUDE.md', 'README.md', 'alpha.md', 'index.html']) write(root, f);
   write(root, 'notes.txt', 'x');
-  write(root, 'src/README.md');                 // 不在文档目录里：不列
+  write(root, 'src/README.md');                 // 不在约定俗成的目录里：由 listProjectDocs 补
   write(root, 'docs/guide.md');
   write(root, 'docs/api/v1.md');
   write(root, 'docs/report.html', '<h1>r</h1>');
@@ -136,7 +136,7 @@ test('依赖、构建产物、点开头的目录与文件、.claude/worktrees �
   ]);
 });
 
-test('HTML 看板目录：常见的看板 / 报告目录只收 html、最多往下 3 层（更深的不报）；其它顶层目录有入口页就收入口页', () => {
+test('被 git 忽略也列的看板：常见的看板 / 报告目录里往下 3 层以内的 html；其它顶层目录的入口页', () => {
   const root = project('sites');
   write(root, 'README.md');
   write(root, 'docs/guide.md');
@@ -227,17 +227,77 @@ test('上限：到了就停，并在 capsHit 里说清楚是哪条', () => {
   assert.ok(scanned.docs.length < 14);
 });
 
-test('深度上限：太深的目录不进去，报出没进去的目录名', () => {
+test('目录再深也进去', () => {
   const root = project('depth');
-  write(root, 'docs/l1.md');
-  write(root, 'docs/a/l2.md');
-  write(root, 'docs/a/b/l3.md');
-  write(root, 'docs/a/b/c/l4.md');
-  write(root, 'docs/x/y/z/l4.md');
-  const r = docs.scanProjectDocs(root, { limits: { maxDepth: 3 } });
-  assert.deepEqual(paths(r.docs), ['docs/l1.md', 'docs/a/l2.md', 'docs/a/b/l3.md']);
-  assert.deepEqual(r.capsHit, [{ cap: 'maxDepth', limit: 3, dirs: ['docs/a/b/c', 'docs/x/y/z'], dirCount: 2 }]);
-  assert.deepEqual(docs.scanProjectDocs(root).capsHit, [], '默认 6 层够用');
+  write(root, 'docs/a/b/c/d/e/f/g/l8.md');
+  const r = docs.scanProjectDocs(root);
+  assert.deepEqual([paths(r.docs), r.capsHit], [['docs/a/b/c/d/e/f/g/l8.md'], []]);
+});
+
+// ── 约定俗成的目录之外 ────────────────────────────────────────
+
+const ELSEWHERE = ['README.md', 'docs/guide.md', 'reports/round.md', 'reports/2026/q4/raw/deep.html', 'out/page.html', '20261210_具身智能/论文 资料.md', 'packages/app/README.md', 'packages/app/notes/later.html', '.claude/agents/a.md'];
+const NOT_DOCUMENTS = ['node_modules/x/README.md', 'packages/app/node_modules/y/README.md', 'packages/app/dist/index.html', 'third_party/lib/README.md', 'packages/.cache/a.md', 'src/main.js', 'src/keys/server.pem'];
+
+test('项目里别处的 markdown / html 也都列，按顶层目录分组；依赖、构建产物、环境和另一个仓库不进去', async () => {
+  const root = project('elsewhere');
+  for (const f of [...ELSEWHERE, ...NOT_DOCUMENTS, 'py/env/README.md', 'py/conda/README.md', 'clones/other/README.md']) write(root, f);
+  write(root, 'py/env/pyvenv.cfg'); write(root, 'py/conda/conda-meta/history'); write(root, 'clones/other/.git/HEAD');
+  const outside = project('elsewhere-outside');
+  write(outside, 'far.md');
+  fs.symlinkSync(outside, path.join(root, 'packages', 'linked'));
+  const blocked = project('elsewhere/private');
+  write(blocked, 'secret.md');
+  const r = await docs.listProjectDocs({ root, git: false, access: { blockedDirs: [path.relative(process.env.HOME, blocked)] } });
+  assert.deepEqual([paths(r.docs), r.capsHit], [[
+    'README.md', 'docs/guide.md', 'reports/round.md', 'reports/2026/q4/raw/deep.html', 'out/page.html',
+    '20261210_具身智能/论文 资料.md', 'packages/app/README.md', 'packages/app/notes/later.html', '.claude/agents/a.md',
+  ], []]);
+  assert.deepEqual(r.docs.slice(5, 8).map((d) => [d.group, d.kind]), [['20261210_具身智能', 'md'], ['packages', 'md'], ['packages', 'html']]);
+});
+
+test('在 git 仓库里：提交过的、新写的都列；被忽略的只列看板和 agent 目录里的', { skip: skipGit }, async () => {
+  const root = project('elsewhere-git');
+  for (const f of [...ELSEWHERE, ...NOT_DOCUMENTS, 'engine-docs/manual.md', 'dashboard/index.html', 'gone/away.md']) write(root, f);
+  write(root, '.gitignore', 'node_modules\nengine-docs\ndashboard\n');
+  git(root, 'init', '-q', '-b', 'main'); git(root, 'add', '-A'); git(root, 'commit', '-q', '-m', 'init');
+  write(root, 'ideas/新想法.md');
+  fs.rmSync(path.join(root, 'gone'), { recursive: true });
+  const r = await docs.listProjectDocs({ root, git: true });
+  assert.equal(r.gitError, undefined);
+  assert.deepEqual(new Set(paths(r.docs)), new Set([...ELSEWHERE, 'dashboard/index.html', 'ideas/新想法.md']));
+  assert.deepEqual(['ideas/新想法.md', 'packages/app/README.md', 'dashboard/index.html'].map((f) => r.docs.find((d) => d.path === f).git), ['untracked', 'clean', 'ignored']);
+});
+
+test('太多时留下根目录的和最近改过的，照样按目录排；看不完的说明白', async () => {
+  const root = project('many');
+  write(root, 'README.md');
+  for (let i = 0; i < 6; i++) {
+    write(root, `docs/p${i}.md`);
+    fs.utimesSync(path.join(root, `docs/p${i}.md`), 1000 + i, 1000 + i);
+  }
+  write(root, 'zeta/just-written.md');
+  fs.utimesSync(path.join(root, 'README.md'), 1, 1);
+  const r = await docs.listProjectDocs({ root, git: false, limits: { maxDocs: 4 } });
+  assert.deepEqual([paths(r.docs), r.capsHit], [['README.md', 'docs/p4.md', 'docs/p5.md', 'zeta/just-written.md'], [{ cap: 'maxDocs', limit: 4 }]]);
+  const some = await docs.listProjectDocs({ root, git: false, limits: { maxEntries: 5 } });
+  assert.deepEqual(some.capsHit, [{ cap: 'maxEntries', limit: 5 }]);
+});
+
+test('主目录和它的上级：只列最上面一层，不往下走', async () => {
+  const home = process.env.HOME;
+  write(home, 'notes.md'); write(home, 'work/a.md'); write(home, 'docs/b.md'); write(home, '.claude/jobs/c.md');
+  const above = await docs.listProjectDocs({ root: path.dirname(home), git: false });
+  assert.deepEqual([paths((await docs.listProjectDocs({ root: home, git: false })).docs), above.docs.filter((d) => d.path.includes('/'))], [['notes.md'], []]);
+});
+
+test('有没有文档：约定俗成的目录之外的也算', () => {
+  const root = project('has');
+  write(root, 'src/main.js');
+  assert.equal(docs.hasDocument(root, { maxEntries: 100 }), false);
+  write(root, 'src/deep/er/plan.html');
+  assert.equal(docs.hasDocument(root, { maxEntries: 100 }), true);
+  assert.equal(docs.hasDocument(root, { maxEntries: 2 }), false, '看完这么多就停');
 });
 
 test('读不了的目录：报出来，其它目录照常列', { skip: process.getuid?.() === 0 ? 'root 不受目录权限限制' : false }, () => {
@@ -301,20 +361,24 @@ test('真实仓库：干净 / 改过没提交 / 新文件 / 已暂存的新文�
   assert.equal(fs.existsSync(path.join(root, '.git', 'index.lock')), false);
 });
 
-test('标题：正文开头的第一个标题，去掉 Markdown 记号；改了重读，没改不重读', async () => {
-  const { firstHeading } = require('../lib/doc-titles.mts');
+test('标题：Markdown 正文开头的第一个标题、HTML 的 <title>；改了重读，没改不重读', async () => {
+  const { firstHeading, pageTitle } = require('../lib/doc-titles.mts');
   for (const [text, title] of [
     ['# 大纲\n', '大纲'], ['\uFEFF前言。\r\n\r\n## 第二稿 ##\r\n', '第二稿'],
     ['---\ntitle: x\n# 注释\n---\n# 正文', '正文'], ['```sh\n# 不是标题\n```\n# 用 `hare` **看** [文档](a.md)', '用 hare 看 文档'],
     ['~~~~\n~~~\n# 还在代码里\n~~~~\n### <a id="x"></a>到这里', '到这里'], ['    # 缩进的代码\n#没有空格\n#\n# ', undefined], ['', undefined],
     ['# ' + '长'.repeat(200), '长'.repeat(120)],
   ]) assert.equal(firstHeading(text), title, text);
+  for (const [text, title] of [
+    ['<!doctype html><html><head><TITLE lang="zh">\n 销量 &amp; 毛利\n&#x4e00;&#26376; </TITLE>', '销量 & 毛利 一月'], ['<!-- <title>旧的</title> --><title>新的</title>', '新的'],
+    ['<title></title>', undefined], ['<title>被切断的标', undefined], ['<h1>没有</h1>', undefined], ['<title>&#x110000; &nosuch;</title>', '&#x110000; &nosuch;'],
+  ]) assert.equal(pageTitle(text), title, text);
 
   const root = project('titles');
-  write(root, 'README.md', '# 商店\n'); write(root, 'docs/plan.md', '没有标题\n'); write(root, 'docs/page.html', '<h1># x</h1>');
+  write(root, 'README.md', '# 商店\n'); write(root, 'docs/plan.md', '没有标题\n'); write(root, 'docs/page.html', '<h1># x</h1>'); write(root, 'docs/board.html', '<title>周报看板</title>');
   write(root, 'docs/late.md', `${'字'.repeat(1300)}\n\n${'x'.repeat(185)}\n# 太靠后被切断的标题\n`);
   const titles = async () => Object.fromEntries((await docs.listProjectDocs({ root, git: false })).docs.map(d => [d.path, d.title]));
-  assert.deepEqual(await titles(), { 'README.md': '商店', 'docs/late.md': undefined, 'docs/page.html': undefined, 'docs/plan.md': undefined });
+  assert.deepEqual(await titles(), { 'README.md': '商店', 'docs/board.html': '周报看板', 'docs/late.md': undefined, 'docs/page.html': undefined, 'docs/plan.md': undefined });
   const file = path.join(root, 'README.md'), { mtime } = fs.statSync(file);
   fs.writeFileSync(file, '# 书店\n'); fs.utimesSync(file, mtime, mtime);   // 同样大小、同样时间：不重读
   assert.equal((await titles())['README.md'], '商店');
@@ -473,6 +537,15 @@ test('清单哈希与合并扫描（project-docs-list.mts）：同一项目根�
   const committed = await req(edited.hash);
   assert.notEqual(committed.hash, edited.hash);
   assert.equal(committed.docs.find((d) => d.path === 'docs/plan.md').git, 'clean');
+
+  // 扫一遍要很久的目录留得更久：扫了 2 秒，40 秒内不重扫
+  const clock = [0, 2_000], slow = new ProjectDocsLister({ now: () => clock.length > 1 ? clock.shift() : clock[0] });
+  const before = await slow.list({ root, git: true, access: {} });
+  write(root, 'docs/new.md');
+  clock[0] = 41_999;
+  assert.equal((await slow.list({ root, git: true, access: {} })).hash, before.hash);
+  clock[0] = 42_000;
+  assert.notEqual((await slow.list({ root, git: true, access: {} })).hash, before.hash);
 
   // 扫描失败不留缓存：目录建好后同一时刻再问就能列出来
   const later = path.join(TMP, 'not-yet');

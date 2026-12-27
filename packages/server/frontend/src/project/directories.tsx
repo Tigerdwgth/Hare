@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { useLaunchMachine } from '../DefaultMachine';
 import { Docs } from '../docs/FolderDocsProvider';
-import { GIT_MARKS, docAbsPath, docLabel, docTitle, formatRelativeTime } from '../docs/doc-paths';
+import { GIT_MARKS, docAbsPath, docTitle, formatRelativeTime } from '../docs/doc-paths';
 import useProjectDocs from '../docs/useProjectDocs';
 import { hasNews } from '../docs/doc-seen';
 import { isHome } from '../docs/home';
@@ -52,10 +52,11 @@ export function MountedRoot({ root, open: initial }: { root: Root; open: boolean
           : !list ? <p className="pp-note" role="status">{p('loading')}</p>
             : !recent.length && <p className="pp-note">{p('directoryEmpty')}</p>}
       {list && recent.map(doc => {
-        const path = docAbsPath(list.root, doc.path), news = hasNews(root.machineId, path, doc.mtime), work = documentWork(page, { machineId: root.machineId, path });
+        const path = docAbsPath(list.root, doc.path), news = hasNews(root.machineId, path, doc.mtime), work = documentWork(page, { machineId: root.machineId, path }), title = docTitle(doc), file = basename(doc.path);
+        const place = title ? doc.path : doc.path.slice(0, -file.length - 1);   // several directories may each have a README.md
         const mark = news ? undefined : GIT_MARKS[doc.git as keyof typeof GIT_MARKS];
         return <button key={doc.path} type="button" className="pp-child" title={path} onClick={() => openDocument(directoryDocumentId(root.machineId, path))}>
-          <span>{docTitle(doc) ?? docLabel(doc)}{docTitle(doc) && <small> {docLabel(doc)}</small>}</span>
+          <span>{title ?? file}{place && <small> {place}</small>}</span>
           {work && <small>{work}</small>}
           {news && <small style={{ color: T.accent }}>{t('docs.hasNews')}</small>}
           {mark && <small style={{ color: T[mark.tone as 'warning' | 'success'] ?? T.textMuted }}>{mark.label}</small>}
