@@ -43,6 +43,36 @@ function collectHeadings(node: HastNode, headings: BlockHeading[]) {
   for (const child of node.children ?? []) collectHeadings(child, headings);
 }
 
+/** Text of a node, with where its links and pictures lead. `own`: without the lists inside, whose items count for themselves. */
+function contentOf(node: HastNode, own: boolean): string {
+  if (node.type === 'text' || node.type === 'raw') return node.value!;
+  if (own && (node.tagName === 'ul' || node.tagName === 'ol')) return '';
+  const { href, src, checked } = node.properties ?? {};
+  return [href, src, checked].filter(Boolean).join() + (node.children ?? []).map(child => contentOf(child, own)).join('');
+}
+/** Short and stable; two different paragraphs of one document that share it are next to impossible. */
+function hash(text: string): string {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  return ((a ^ (b >>> 13)) >>> 0).toString(36) + ((b ^ (a >>> 16)) >>> 24).toString(36);
+}
+/** What can be new by itself (doc-seen.ts): a paragraph, a heading, an item, a row, a code block. */
+function stampUnits(node: HastNode) {
+  for (const child of node.children ?? []) {
+    if (child.type !== 'element') continue;
+    if (['ul', 'ol', 'table', 'thead', 'tbody'].includes(child.tagName!)) stampUnits(child);
+    else {
+      const item = child.tagName === 'li';
+      (child.properties ??= {}).dataP = hash(child.tagName + contentOf(child, item).trim());
+      if (item) child.children!.filter(inner => inner.tagName === 'ul' || inner.tagName === 'ol').forEach(list => stampUnits(list));
+    }
+  }
+}
+
 const REMARK_PLUGINS = [remarkGfm];
 // 语言表只建一次。mermaid 块留给 MermaidBlock 画；text / plain 明说了不要高亮
 const highlight = rehypeHighlight({ plainText: ['mermaid', 'text', 'txt', 'plain', 'plaintext'] });
@@ -81,7 +111,7 @@ function parseBlock(definitions: string, source: string, components: Components)
   if (block) parsed.delete(key);
   else {
     const headings: BlockHeading[] = [];
-    const collect = () => (tree: HastNode) => collectHeadings(tree, headings);
+    const collect = () => (tree: HastNode) => { stampUnits(tree); collectHeadings(tree, headings); };
     // react-markdown 的默认导出是同步的纯函数（没有 hook），直接调用就得到元素
     const element = Markdown({
       children: definitions ? `${definitions}\n\n${source}` : source,

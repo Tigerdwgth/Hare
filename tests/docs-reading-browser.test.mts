@@ -114,11 +114,84 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
     } finally { fs.writeFileSync(file, long); }
   });
 
+  it('shows what has changed since it was last read here, and leads from one place to the next', async t => {
+    const page = await open(t, 'long.md');
+    await until(page, heading(`Part ${SECTIONS}`));
+    const pill = '.docs-panel[data-active=true] .doc-tab-panel[data-active=true] .doc-changes';
+    const told = () => page.evaluate(`document.querySelector('${pill} > span')?.textContent ?? null`);
+    const changed = () => page.evaluate(`[...document.querySelectorAll('.md-body [data-changed]')].map(el => el.textContent.slice(0, 18).trim())`);
+    const left = `(() => { const range = document.createRange(); range.selectNodeContents(${active('.md-body p:nth-of-type(1)')}); return range.getBoundingClientRect().left; })()`;
+    await cdp.sleep(300);
+    assert.deepEqual([await told(), await changed()], [null, []], 'nothing to compare with the first time');
+    const place = await page.evaluate(left);
+    try {
+      await page.clickEl('.docs-panel[data-active=true] .doc-tab-close');
+      await until(page, active('[data-doc-path="long.md"]'));
+      await page.goto(origin + '/favicon-32.png', 0);
+      const once = long.replace('| 1 | 2 |', '| 1 | 3 |').replace('Part 60 opens here.', 'Part 60 begins here.').replace('## Part 120\n', 'Two new paragraphs.\n\nThe second of them.\n\n## Part 120\n')
+        .replace(/## Part 40\n[^]*?(?=## Part 41\n)/, '');
+      fs.writeFileSync(file, once);
+      fs.utimesSync(file, new Date(), new Date(Date.now() + 2000));
+      await page.goto(`${origin}/?open=${encodeURIComponent('workbox::review')}`, 0);
+      await until(page, active('[data-doc-path="long.md"]'));
+      await until(page, active('[data-doc-path="long.md"] [data-doc-news]'));
+      assert.equal(await page.evaluate("document.querySelectorAll('[data-doc-news]').length"), 1, 'only what was read here and has changed');
+      await page.clickEl('[data-doc-path="long.md"]');
+      await until(page, `document.querySelector('${pill}')`);
+      assert.equal(await told(), '上次看过之后改了 3 处');
+      assert.deepEqual(await changed(), ['13', 'Part 60 begins her', 'Two new paragraphs', 'The second of them'], 'what was taken out is not marked');
+      assert.equal(await page.evaluate(left), place, 'the text has not moved sideways');
+      if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, 'changes-desktop.png'));
+      for (const text of ['13', 'Part 60 begins her', 'Two new paragraphs', '13']) {
+        await page.clickEl(`${pill} button`, '下一处');
+        await cdp.sleep(500);
+        const at = await page.evaluate(`(() => { const box = ${active('[data-doc-scroll]')}, area = box.getBoundingClientRect(), el = [...box.querySelectorAll('[data-changed]')].find(el => el.textContent.startsWith(${JSON.stringify(text)}));
+          return (el.getBoundingClientRect().top - area.top) / area.height; })()`) as number;
+        assert.ok(at > 0 && at < 0.5, `${text} is at ${at} of the height`);
+        if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `changes-${text.slice(0, 7)}.png`));
+      }
+      // Closed, it stays away until something else changes; that is then marked as well
+      await page.clickEl(`${pill} button[aria-label="关闭"]`);
+      await until(page, `!document.querySelector('${pill}')`);
+      fs.writeFileSync(file, once.replace('Part 90 opens here.', 'Part 90 starts here.'));
+      fs.utimesSync(file, new Date(), new Date(Date.now() + 4000));
+      await until(page, `document.querySelector('${pill}')`);
+      assert.equal(await told(), '上次看过之后改了 4 处');
+      // Read now: nothing is new the next time
+      await page.goto(`${origin}/?open=${encodeURIComponent('workbox::review')}`, 0);
+      await until(page, heading(`Part ${SECTIONS}`));
+      await cdp.sleep(500);
+      assert.deepEqual([await told(), await changed()], [null, []]);
+    } finally { fs.writeFileSync(file, long); }
+  });
+
   it('copies the whole document, including parts that were never on screen', async t => {
     const page = await open(t, 'long.md');
     await until(page, heading(`Part ${SECTIONS}`));
     const text = await page.evaluate(`(() => { getSelection().selectAllChildren(${active('.md-body')}); return getSelection().toString(); })()`) as string;
     for (const part of [1, 80, SECTIONS]) assert.ok(text.includes(`Part ${part} opens here.`), `Part ${part} is missing from the copied text`);
+  });
+
+  it('takes comments on a document opened from its session; the column is there only when there is something in it', async t => {
+    const page = await open(t, 'review.md');
+    await until(page, `${active('.md-body')}?.textContent.includes('before Friday')`);
+    await cdp.sleep(500);
+    const column = active('.annotation-list');
+    assert.equal(await page.evaluate(`!!${column}`), false);
+    await t.waitFor(async () => {
+      await page.evaluate(`(() => { const node = [...document.querySelectorAll('.md-body p')].find(p => p.textContent.includes('before Friday')).firstChild, range = document.createRange();
+        range.setStart(node, 4); range.setEnd(node, 16); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
+      await cdp.sleep(100);
+      assert.ok(await page.evaluate("!!document.querySelector('.annotation-float')"));
+    }, { timeout: 8000 });
+    await page.clickEl('.annotation-float');
+    await until(page, active('.annotation-list form blockquote'));
+    await page.s('Input.insertText', { text: 'Which team?' });
+    await page.clickEl('.annotation-list form:has(blockquote) button', '添加');
+    await until(page, `${active('.annotation-list article')}?.textContent.includes('Which team?')`);
+    if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, 'session-comment.png'));
+    await page.evaluate("[...document.querySelectorAll('.annotation-list article button')].find(b => b.textContent === '删除条目').click()");
+    await until(page, `!${column}`);
   });
 
   it('says which linked file is missing, and the message can be closed', async t => {

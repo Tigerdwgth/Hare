@@ -72,7 +72,7 @@ export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, 
         {onClose && <button type="button" onClick={onClose} aria-label={t('mobile.closeDocs')} style={topBtn(T)}>{t('common.close')}</button>}
       </div>
 
-      {!cwd && <div style={{ padding: '1.2rem', color: T.textMuted, fontSize: T.fontBody }}>{t('mobile.docsNoCwd')}</div>}
+      {!cwd && <div style={{ padding: '1.2rem', color: T.textMuted, fontSize: T.fontBody }}>{t('docs.noCwd')}</div>}
       {cwd && !list && !error && <div style={{ padding: '1.2rem', color: T.textMuted, fontSize: T.fontBody }}>{t('mobile.docsLoading')}</div>}
       {cwd && error && <DocError compact={!!list} onRetry={retry}>{t('mobile.docsListFailed', { error })}</DocError>}
 

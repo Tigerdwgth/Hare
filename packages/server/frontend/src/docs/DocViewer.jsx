@@ -15,6 +15,7 @@ import { Icon } from '../icons';
 import { FeishuToolbar } from '../FeishuSync';
 import useDocContent from './useDocContent';
 import useDocScroll from './doc-scroll';
+import { useDocChanges } from './doc-seen';
 import { prefetchDoc } from './doc-store';
 import { DocProgress, DocError } from './DocFeedback';
 
@@ -96,7 +97,7 @@ function Document({
   useEffect(() => { if (siteUrl && onSiteUrl) onSiteUrl(siteUrl); }, [siteUrl, onSiteUrl]);
   const [ownReload, setOwnReload] = useState(0);
   const reloadSeq = ownReload + reload;
-  const { doc, error, refreshError, setRefreshError, updated, setUpdated, busy: reading, loadAsset } = useDocContent({
+  const { doc, verified, error, refreshError, setRefreshError, updated, setUpdated, busy: reading, loadAsset } = useDocContent({
     client, machineId, path, sessionId, assetCwd, includeProjectRoot, skip: direct, visible, reloadSeq,
   });
   const root = sessionRoot ?? doc?.projectRoot;
@@ -109,6 +110,9 @@ function Document({
   const scrollRef = useRef(null);
   const ready = direct || doc !== null;
   const { scrollToAnchor, settle } = useDocScroll(scrollRef, { ready: ready && !direct, hash, seq, visit });
+  const { count: changes, mark, next: nextChange } = useDocChanges(scrollRef, { machineId, path, mtime: doc?.mtime, confirmed: verified, visible });
+  useEffect(mark, [mark, verified, visible, doc?.mtime]);
+  const [changesClosed, setChangesClosed] = useState(null);   // 关掉时是哪一版：又改了就再出现
 
   // 键盘点开的文档：原来的焦点跟着清单一起藏起来了，由标签面板接着（SessionDocuments），正文一出来就交给它，方向键、PageDown 直接能滚
   useEffect(() => {
@@ -247,7 +251,7 @@ function Document({
             flex: 1, minHeight: 0, overflow: 'auto', WebkitOverflowScrolling: 'touch', padding: folderToolbar ? '0 12px' : touch ? '1rem' : '1.2rem 1.6rem',
             color: T.textPrimary, fontFamily: T.fontSans, fontSize: '0.9rem', lineHeight: 1.7,
           }}>
-            <MarkdownDoc onDocumentLink={onDocumentLink} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} onGrow={settle} onPrefetch={prefetch} />
+            <MarkdownDoc onDocumentLink={onDocumentLink} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} onGrow={settle} onPrefetch={prefetch} onDrawn={mark} />
           </div>
         )}
 
@@ -276,6 +280,14 @@ function Document({
               >{item.text}</button>
             ))}
           </nav>
+        )}
+
+        {changes > 0 && changesClosed !== doc?.version && (
+          <div role="status" className="doc-changes" data-touch={touch}>
+            <span>{t('docs.changed', { count: changes })}</span>
+            <button type="button" onClick={nextChange}>{t('docs.nextChange')}</button>
+            <button type="button" onClick={() => setChangesClosed(doc.version)} aria-label={t('common.close')} title={t('common.close')}><Icon name="close" size={14} /></button>
+          </div>
         )}
 
         {flash && (

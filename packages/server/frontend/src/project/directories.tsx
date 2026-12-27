@@ -3,6 +3,9 @@ import { useLaunchMachine } from '../DefaultMachine';
 import { Docs } from '../docs/FolderDocsProvider';
 import { GIT_MARKS, docAbsPath, docLabel, formatRelativeTime } from '../docs/doc-paths';
 import useProjectDocs from '../docs/useProjectDocs';
+import { hasNews } from '../docs/doc-seen';
+import { isHome } from '../docs/home';
+import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { lazyPanel } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
@@ -19,8 +22,6 @@ import { directoryDocumentId } from './session-documents';
 
 const DocList = lazyPanel(() => import('../docs/DocList'));
 const RECENT = 5;
-/** Never one directory of a project: too much, most of it private, and slow to list again and again. */
-const HOME = /^(\/(home|Users)\/[^/]+|\/root|\/)$/;
 interface Doc { path: string; kind: string; group: string; mtime: number; git?: string }
 interface Entry { name: string; path: string; type: string }
 
@@ -33,7 +34,7 @@ function useDirectory(root: Root, active: boolean) {
 
 /** Its documents, newest first. Read only while it is open and can be seen. */
 export function MountedRoot({ root, open: initial }: { root: Root; open: boolean }) {
-  const { p, visible, show, openDocument, pageDocuments } = usePage(), [open, setOpen] = useState(initial), T = useTheme();
+  const { p, visible, show, openDocument, pageDocuments } = usePage(), [open, setOpen] = useState(initial), T = useTheme(), t = useT();
   const { online, list, error, retry } = useDirectory(root, visible && open), name = basename(root.path);
   const recent = [...list?.docs ?? []].sort((a, b) => b.mtime - a.mtime).slice(0, RECENT);
   return <section aria-label={name}>
@@ -50,9 +51,11 @@ export function MountedRoot({ root, open: initial }: { root: Root; open: boolean
           : !list ? <p className="pp-note" role="status">{p('loading')}</p>
             : !recent.length && <p className="pp-note">{p('directoryEmpty')}</p>}
       {list && recent.map(doc => {
-        const mark = GIT_MARKS[doc.git as keyof typeof GIT_MARKS];
-        return <button key={doc.path} type="button" className="pp-child" title={docAbsPath(list.root, doc.path)} onClick={() => openDocument(directoryDocumentId(root.machineId, docAbsPath(list.root, doc.path)))}>
+        const path = docAbsPath(list.root, doc.path), news = hasNews(root.machineId, path, doc.mtime);
+        const mark = news ? undefined : GIT_MARKS[doc.git as keyof typeof GIT_MARKS];
+        return <button key={doc.path} type="button" className="pp-child" title={path} onClick={() => openDocument(directoryDocumentId(root.machineId, path))}>
           <span>{docLabel(doc)}</span>
+          {news && <small style={{ color: T.accent }}>{t('docs.hasNews')}</small>}
           {mark && <small style={{ color: T[mark.tone as 'warning' | 'success'] ?? T.textMuted }}>{mark.label}</small>}
           <small>{formatRelativeTime(doc.mtime, list.receivedAt)}</small>
         </button>;
@@ -80,14 +83,14 @@ export function DirectoryPicker({ onDone }: { onDone: () => void }) {
   const { machineId, choose } = useLaunchMachine(machines), online = new Set(machines.map(m => m.machineId));
   const [adding, setAdding] = useState(false), [problem, setProblem] = useState('');
   // On whatever machine the sessions are, not only on the one chosen below
-  const used = [...new Map(sessions.filter(s => s.folderId === folderId && online.has(s.machineId) && s.cwd && !HOME.test(s.cwd)).map(s => [`${s.machineId}\n${s.cwd}`, { machineId: s.machineId, path: s.cwd! }])).values()];
+  const used = [...new Map(sessions.filter(s => s.folderId === folderId && online.has(s.machineId) && s.cwd && !isHome(s.cwd)).map(s => [`${s.machineId}\n${s.cwd}`, { machineId: s.machineId, path: s.cwd! }])).values()];
   /** The machine says which directory the documents are listed of: inside a repository its top. */
   async function add(machineId: string, path: string) {
     if (adding) return;
     setAdding(true); setProblem('');
     try {
       const { root } = await client.listDocs(machineId, path) as { root: string };
-      if (HOME.test(root)) setProblem(p('homeDirectory'));
+      if (isHome(root)) setProblem(p('homeDirectory'));
       else if (await pageDocuments.edit({ action: 'mount', machineId, path: root })) return onDone();
     } catch (error) { setProblem((error as Error).message); }
     setAdding(false);
@@ -133,8 +136,8 @@ function Browse({ machineId, adding, add }: { machineId: string; adding: boolean
       <button type="button" className="pp-more" aria-label={p('parentDirectory')} title={p('parentDirectory')} onClick={() => go(parentDir(path))}><Icon name="arrow-up" size={16} /></button>
       <input ref={field} className="pp-input" aria-label={p('directoryPath')} value={draft ?? path} autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={event => setDraft(event.target.value)} />
     </form>
-    <div className="pp-acts pp-add-directory"><Act main disabled={adding || !shown?.entries || draft !== null || HOME.test(path)} onClick={() => add(path)}>{p('addDirectory', { name: basename(path) })}</Act></div>
-    {HOME.test(path) && <p className="pp-note">{p('homeDirectory')}</p>}
+    <div className="pp-acts pp-add-directory"><Act main disabled={adding || !shown?.entries || draft !== null || isHome(path)} onClick={() => add(path)}>{p('addDirectory', { name: basename(path) })}</Act></div>
+    {isHome(path) && <p className="pp-note">{p('homeDirectory')}</p>}
     {!shown ? <p className="pp-note" role="status">{p('loading')}</p>
       : shown.error ? <p className="pp-error" role="alert">{shown.error}</p>
         : !shown.entries!.length && <p className="pp-note">{p('noDirectories')}</p>}

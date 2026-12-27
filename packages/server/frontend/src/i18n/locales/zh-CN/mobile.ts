@@ -164,7 +164,6 @@ export default {
   // ── 项目文档（MobileDocs） ──
   docsBackToList: '‹ 清单',
   closeDocs: '关闭项目文档',
-  docsNoCwd: '这个会话没有工作目录信息，定位不到它的项目',
   docsLoading: '加载中…',
   docsListFailed: '文档清单读取失败：{error}',
 } as const satisfies Domain;

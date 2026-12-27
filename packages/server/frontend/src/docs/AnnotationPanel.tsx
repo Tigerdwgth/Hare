@@ -183,6 +183,7 @@ export function AnnotationPanel({
   path,
   folderId,
   sessions,
+  quiet,
   children,
 }: {
   ws: WebSocket | null;
@@ -192,6 +193,8 @@ export function AnnotationPanel({
   path: string;
   folderId: string | null;
   sessions: DocSession[];
+  /** 一条批注都没有时不留批注栏 */
+  quiet?: boolean;
   children: ReactNode;
 }) {
   const t = useT(),
@@ -426,7 +429,7 @@ export function AnnotationPanel({
         Number(b.folderId === folderId) - Number(a.folderId === folderId) ||
         new Date(b.mtime || 0).getTime() - new Date(a.mtime || 0).getTime(),
     );
-  const closed = forbidden && !composing && !threads.length;
+  const closed = (forbidden || quiet) && !composing && !threads.length;
   return (
     <div
       className="annotated-document"
@@ -443,7 +446,7 @@ export function AnnotationPanel({
           {children}
         </AnnotationRefresh.Provider>
       </div>
-      {quote && !composing && !closed && (
+      {quote && !composing && !(closed && subscriptionError) && (
         <button
           className="annotation-float"
           onPointerDown={(e) => e.preventDefault()}

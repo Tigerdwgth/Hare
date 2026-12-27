@@ -31,6 +31,7 @@ export default function useDocContent({ client, machineId, path, sessionId, asse
   const [busy, setBusy] = useState(false);
   const docRef = useRef(doc);
   const confirmed = useRef(false);   // 开发机这次答过了；没答过时手里那份只是上次留下的
+  const [verified, setVerified] = useState(false);   // 同上，给界面用
   const handledReload = useRef(reloadSeq);
 
   useEffect(() => {
@@ -47,6 +48,7 @@ export default function useDocContent({ client, machineId, path, sessionId, asse
   const apply = useCallback((read: ReadDoc, reloadAssets = false) => {
     const prev = docRef.current;
     confirmed.current = true;
+    setVerified(true);
     setError(null);
     setRefreshError(null);
     const changed = prev !== null && read.content !== prev.content;
@@ -74,6 +76,7 @@ export default function useDocContent({ client, machineId, path, sessionId, asse
     const held = docRef.current;
     if (held && !confirmed.current && !manual && justRead(held) && (held.projectRoot || !includeProjectRoot)) {
       confirmed.current = true;
+      setVerified(true);
       return undefined;
     }
     setBusy(true);
@@ -116,5 +119,5 @@ export default function useDocContent({ client, machineId, path, sessionId, asse
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version / path 不在函数体里用，但它们一变就要再问一遍
   }, [client, machineId, assetCwd, path, version, sessionId]);
 
-  return { doc, error, refreshError, setRefreshError, updated, setUpdated, busy, loadAsset };
+  return { doc, verified, error, refreshError, setRefreshError, updated, setUpdated, busy, loadAsset };
 }

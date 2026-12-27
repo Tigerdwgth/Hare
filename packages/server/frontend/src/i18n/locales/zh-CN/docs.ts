@@ -50,7 +50,7 @@ export default {
   tabs: '标签',
   closeTab: '关闭标签',
   closeTabNamed: '关闭标签「{title}」',
-  noCwd: '这个会话没有工作目录信息，定位不到它的项目',
+  noCwd: '这个会话没有在项目目录里',
   listLoading: '加载中…',
   listFailed: '文档清单读取失败：{error}',
   // ── 查看器（DocViewer.jsx） ──
@@ -58,6 +58,9 @@ export default {
   notDocCopied: '不是文档，已复制它的路径：{path}',
   back: '回到上一篇',
   updated: '已更新',
+  changed: { other: '上次看过之后改了 {count} 处' },
+  nextChange: '下一处',
+  hasNews: '有新改动',
   refreshFailed: '刷新失败：{error}',
   toc: '目录',
   tocTitle: '这篇文档的标题目录',

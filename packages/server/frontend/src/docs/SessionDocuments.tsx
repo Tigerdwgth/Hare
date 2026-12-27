@@ -10,10 +10,12 @@ import { basename } from '../path-utils';
 import { sessionKey } from '../session-key';
 import { Docs } from './FolderDocsProvider';
 import { AddToFolder } from './FolderDocuments';
+import { AnnotationPanel } from './AnnotationPanel';
 import DocViewer from './DocViewer';
 import MobileDocs from '../mobile/MobileDocs';
 import ProjectDocsPanel from './ProjectDocsPanel';
 import ExternalPage from './ExternalPage';
+import { isHome } from './home';
 import { siteSupport } from './site-preview';
 import { UNFILED } from '../project/waiting';
 import { NO_SESSION, type DocTab, type ShowTab, type TabGroup } from './doc-tabs';
@@ -180,7 +182,7 @@ function DocumentList(props: Props & { session: ShowSession; scope: string }) {
     setError('');
     void show.change({ machineId, sessionId }, row.target, pinned).catch((err: Error) => setError(err.message));
   };
-  const library = { client, machineId, sessionId, cwd, onInsertPath, visible: visible && !historyOpen,
+  const library = { client, machineId, sessionId, cwd: isHome(cwd) ? '' : cwd, onInsertPath, visible: visible && !historyOpen,
     sitePreview, onShowDoc: show.enabled ? present : undefined, pendingPath: pending };
   return <>
     {show.enabled && <form className="show-open" onSubmit={e => { e.preventDefault(); if (draft.trim()) present(draft.trim()); }}>
@@ -218,6 +220,15 @@ function Row({ row, present, change, busy }: {
   </div>;
 }
 
+/** Markdown 可以写批注（和从项目里打开时是同一份）。没有批注时不占地方，选中文字才出现「批注」。 */
+function Annotated({ on, machineId, sessionId, path, client, children }: { on: boolean; machineId: string; sessionId: string; path: string; client: Client; children: ReactNode }) {
+  const { machines, sessions } = useContext(Docs)!;
+  if (!on) return children;
+  return <AnnotationPanel quiet ws={client.ws} machineId={machineId} path={path} sessions={sessions}
+    online={!!machines.find(m => m.machineId === machineId)?.capabilities?.includes('local-docs/1')}
+    folderId={sessions.find(s => s.machineId === machineId && s.sessionId === sessionId)?.folderId ?? null}>{children}</AnnotationPanel>;
+}
+
 /** 一份开着的文档、看板或网页。 */
 function ShownDocument({ session: { machineId, sessionId }, scope, tab, visible, mobile, client, cwd, onInsertPath }: Props & { session: ShowSession; scope: string; tab: ShowTab }) {
   const t = useT(), ctx = useContext(Docs)!;
@@ -252,11 +263,11 @@ function ShownDocument({ session: { machineId, sessionId }, scope, tab, visible,
     {error && <ErrorText><span className="show-error">{error}<Tool label={t('common.close')} icon="close" click={() => setError('')} /></span></ErrorText>}
     {/* 本机文档的「刷新」由查看器自己重读，不重新挂：滚动位置还在，也不闪 */}
     <div className="show-body" key={JSON.stringify([item.target, local ? 0 : reload])} data-show-content={item.kind}>
-      {local && <DocViewer client={client} machineId={machineId} path={item.target} sessionId={sessionId}
+      {local && <Annotated on={item.kind === 'md'} machineId={machineId} sessionId={sessionId} path={item.target} client={client}><DocViewer client={client} machineId={machineId} path={item.target} sessionId={sessionId}
         hash={visit.hash} seq={visit.seq} search={visit.search} assetCwd={item.target.slice(0, item.target.lastIndexOf('/')) || '/'}
         includeProjectRoot visible={visible} touch={mobile} sitePreview={sitePreview} visit={visit} reload={reload} busy={pending !== null}
         sessionToolbar={toolbar} onSiteUrl={saveSiteUrl}
-        onOpenDoc={onLink} onDocumentLink={onLink} onInsertPath={onInsertPath} />}
+        onOpenDoc={onLink} onDocumentLink={onLink} onInsertPath={onInsertPath} /></Annotated>}
       {item.kind === 'web' && <ExternalPage url={item.target} title={item.title} token={ctx.token} />}
       {item.kind === 'feishu' && <FeishuEmbed session={{ machineId, sessionId }} hideHeader url={item.target} name={item.title}
         token={ctx.token} onBack={goBack} onDocumentLink={onLink} />}

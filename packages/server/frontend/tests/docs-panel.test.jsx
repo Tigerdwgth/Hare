@@ -214,7 +214,7 @@ describe('文档清单', { skip }, () => {
     root.unmount();
     root = createRoot(host);
     mount({ cwd: '' });
-    await waitFor(() => host.textContent.includes('这个会话没有工作目录信息'), '没有目录的说明');
+    await waitFor(() => host.textContent.includes('这个会话没有在项目目录里'), '没有目录的说明');
   });
 });
 
@@ -667,7 +667,7 @@ describe('手机版的文档页（会话 ⋯ →「项目文档」）', { skip }
     const origSend = ws.send.bind(ws);
     ws.send = (raw) => { sent.push(JSON.parse(raw).type); origSend(raw); };
     mountSheet({ cwd: '' });
-    await waitFor(() => host.textContent.includes('这个会话没有工作目录信息'), '说明');
+    await waitFor(() => host.textContent.includes('这个会话没有在项目目录里'), '说明');
     await sleep(200);
     expect(sent).toEqual([]);
   });

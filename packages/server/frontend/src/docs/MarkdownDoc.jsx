@@ -64,6 +64,11 @@ function markdownCss(T) {
     .md-body .md-mermaid { margin: 1em 0; overflow-x: auto; text-align: center; }
     .md-body .md-mermaid pre { text-align: left; }
     .md-body .md-mermaid-error { color: ${T.danger}; font-size: ${T.fontCaption}; text-align: left; margin-bottom: 0.4em; }
+    .md-body [data-changed]:not(li):not(tr) { box-shadow: -6px 0 0 ${T.bgBase}, -9px 0 0 ${T.accent}; }
+    .md-body li[data-changed] { position: relative; }
+    .md-body li[data-changed]::before { content: ''; position: absolute; top: 0.2em; bottom: 0.2em; left: calc(-1.5em - 9px); width: 3px; background: ${T.accent}; }
+    .md-body .contains-task-list > li[data-changed]::before { left: calc(-0.4em - 9px); }
+    .md-body tr[data-changed] > :first-child { box-shadow: inset 3px 0 0 ${T.accent}; }
     .md-body .hljs-comment, .md-body .hljs-quote, .md-body .hljs-meta { color: ${S.comment}; }
     .md-body .hljs-keyword, .md-body .hljs-selector-tag, .md-body .hljs-doctag, .md-body .hljs-section { color: ${S.keyword}; }
     .md-body .hljs-string, .md-body .hljs-regexp, .md-body .hljs-meta .hljs-string { color: ${S.string}; }
@@ -144,7 +149,7 @@ function DocImage(props) {
 function CodeBlock(props) {
   const code = props.node?.children?.[0];
   if (code?.tagName === 'code' && (code.properties?.className || []).includes('language-mermaid')) {
-    return <MermaidBlock code={hastText(code).replace(/\n$/, '')} />;
+    return <MermaidBlock unit={props['data-p']} code={hastText(code).replace(/\n$/, '')} />;
   }
   return <pre {...domProps(props)} />;
 }
@@ -189,8 +194,9 @@ const MarkdownBlock = memo(function MarkdownBlock({ block, ids }) {
  * @param {(toc: Array<{ id: string, text: string, level: number }>) => void} [props.onToc]  正文里的标题目录（整篇都画出来之后给）
  * @param {(target: object) => void} [props.onPrefetch]  指针移到（或焦点落到）指向文件的链接上
  * @param {() => void} [props.onGrow]  又画出来一截（长文第一次打开时分批画）；每次正文变化后也会叫一次
+ * @param {() => void} [props.onDrawn]  整篇都画出来了，或者画出来的内容又变了
  */
-function MarkdownDoc({ content, docPath, root, onNavigate, loadAsset, onToc, onDocumentLink, onGrow, onPrefetch }) {
+function MarkdownDoc({ content, docPath, root, onNavigate, loadAsset, onToc, onDocumentLink, onGrow, onPrefetch, onDrawn }) {
   const T = useTheme();
   const { entries, body } = useMemo(() => splitFrontmatter(content), [content]);
   const ctx = useMemo(() => ({ docPath, root, onNavigate, loadAsset, onDocumentLink, onPrefetch }), [docPath, root, onNavigate, loadAsset, onDocumentLink, onPrefetch]);
@@ -200,6 +206,7 @@ function MarkdownDoc({ content, docPath, root, onNavigate, loadAsset, onToc, onD
   const { items, toc } = useMarkdownBlocks(body, COMPONENTS);
   useLayoutEffect(() => { onGrow?.(); }, [items, onGrow]);
   useEffect(() => { if (toc) onToc?.(toc); }, [toc, onToc]);
+  useLayoutEffect(() => { if (toc) onDrawn?.(); }, [toc, items, onDrawn]);
 
   return (
     <>

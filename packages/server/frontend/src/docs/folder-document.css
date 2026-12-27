@@ -98,7 +98,8 @@
 /* 长文分段画（markdown-blocks.ts），屏幕外的段不排版：切标签、拖面板宽度、换会话时只排看得见的几段。
    没有滚动锚定的浏览器（Safari）不开：估计高度换成真实高度时，正在看的地方会跳。 */
 @supports (content-visibility: auto) and (overflow-anchor: auto) {
-  .md-body .md-block { content-visibility: auto; }
+  /* 屏幕外的段只画自己框里的东西：左边留出画竖线的地方（改过的段），字的位置不变 */
+  .md-body .md-block { content-visibility: auto; margin-left: -10px; padding-left: 10px; }
 }
 /* 每段自成一个排版区，段与段之间的外边距不再合并：只留后一段标题的上边距，间距与连着排时一样 */
 .md-body .md-block > :last-child, .md-body .md-block > :is(ul, ol):last-child > li:last-child,
@@ -120,3 +121,10 @@
 .doc-opening[aria-busy="true"] { background: var(--hare-hover) !important; }
 .doc-opening[aria-busy="true"]::after { content: ''; position: absolute; left: 0; bottom: 0; width: 40%; height: 2px; background: var(--hare-accent); animation: doc-progress-run 1s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .doc-opening[aria-busy="true"]::after { width: 100%; animation: none; } }
+
+/* 「上次看过之后改了 3 处」：浮在正文底边上，不占正文的位置 */
+.doc-changes { position: absolute; z-index: 5; right: 14px; bottom: calc(10px + var(--safe-bottom, 0px)); display: flex; align-items: center; gap: 4px; max-width: calc(100% - 28px); box-sizing: border-box; padding: 3px 4px 3px 12px; border: 1px solid var(--hare-border); border-radius: var(--hare-radius); background: var(--hare-panel); color: var(--hare-primary); font-size: var(--hare-caption); box-shadow: 0 4px 14px rgba(0, 0, 0, .25); }
+.doc-changes button { display: grid; place-items: center; min-width: 28px; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--hare-radius-sm); background: none; color: var(--hare-accent); font: inherit; cursor: pointer; }
+.doc-changes button:last-child { padding: 0; color: var(--hare-muted); }
+.doc-changes button:hover { background: var(--hare-hover); }
+.doc-changes[data-touch="true"] button { min-width: 44px; min-height: 44px; }

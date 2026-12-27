@@ -23,9 +23,9 @@ const drawn = new Map();
 const DRAWN_LIMIT = 60;
 
 /**
- * @param {{ code: string }} props mermaid 图的定义
+ * @param {{ code: string, unit?: string }} props mermaid 图的定义；unit 见 doc-seen.ts
  */
-export default function MermaidBlock({ code }) {
+export default function MermaidBlock({ code, unit }) {
   const T = useTheme();
   const t = useT();
   const key = `${T.mode}\0${code}`;
@@ -56,11 +56,11 @@ export default function MermaidBlock({ code }) {
   }, [key, code, T.mode]);
 
   if (state.status === 'ok') {
-    return <div className="md-mermaid" data-mermaid="ok" dangerouslySetInnerHTML={state.html} />;
+    return <div className="md-mermaid" data-p={unit} data-mermaid="ok" dangerouslySetInnerHTML={state.html} />;
   }
   // 还在加载 / 画不出来（多半是图的语法写错了）：把源码原样给出来，画不出来时说明原因
   return (
-    <div className="md-mermaid" data-mermaid={state.status}>
+    <div className="md-mermaid" data-p={unit} data-mermaid={state.status}>
       {state.status === 'error' && <div className="md-mermaid-error">{t('docs.mermaidFailed', { error: state.error })}</div>}
       <pre><code>{code}</code></pre>
     </div>

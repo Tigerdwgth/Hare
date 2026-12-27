@@ -4,6 +4,7 @@ import { groupDocs, docLabel, docAbsPath, formatRelativeTime, formatSize, descri
 import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
 import { prefetchDoc } from './doc-store';
+import { hasNews } from './doc-seen';
 import './folder-document.css';
 
 // 项目文档清单：按「核心 / docs/ / 其它目录」分组，每篇带 git 状态标记与修改时间，可按路径过滤。
@@ -100,7 +101,8 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, c
             {group.docs.map((doc) => {
               const abs = docAbsPath(list.root, doc.path);
               const active = abs === currentPath;
-              const mark = GIT_MARKS[doc.git];
+              const news = hasNews(machineId, abs, doc.mtime);
+              const mark = news ? undefined : GIT_MARKS[doc.git];
               return (
                 <button
                   key={doc.path}
@@ -128,6 +130,7 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, c
                   {doc.kind === 'html' && (
                     <span data-doc-kind="html" style={{ flexShrink: 0, fontSize: T.fontCaption, color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: '3px', padding: '0 4px' }}>HTML</span>
                   )}
+                  {news && <span data-doc-news style={{ flexShrink: 0, fontSize: T.fontCaption, color: T.accent }}>{t('docs.hasNews')}</span>}
                   {mark && (
                     <span data-doc-git={doc.git} style={{ flexShrink: 0, fontSize: T.fontCaption, color: toneColor(T, mark.tone) }}>{mark.label}</span>
                   )}
