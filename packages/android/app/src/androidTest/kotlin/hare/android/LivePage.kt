@@ -29,13 +29,13 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
         scenario.recreate()
     }
 
-    // The native screens
+    // The native screens. For what is in the page: assertInPage, tap
 
     fun assertShown(text: String) {
         if (device.wait(Until.findObject(By.textContains(text)), TIMEOUT_MS) == null) {
             val name = "missing-${text.replace(Regex("[^A-Za-z0-9]+"), "-").take(40)}"
             screenshot(name)
-            device.dumpWindowHierarchy(output("$name.xml"))   // now and then a text is in the picture and still not found
+            device.dumpWindowHierarchy(output("$name.xml"))
             throw AssertionError("not on screen: $text")
         }
     }
@@ -139,6 +139,9 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
     private fun WebView.evaluate(script: String, result: CompletableFuture<String>) = evaluateJavascript(script) { result.complete(it) }
 
     fun waitForPage(what: String, condition: String) = waitFor(what) { evaluate("!!($condition)") == "true" }
+
+    /** Asks the page itself: now and then UiAutomator never gets to see what is in a page that does not change. */
+    fun assertInPage(text: String) = waitForPage("$text in the page", "document.body?.innerText.includes(${JsonPrimitive(text)})")
 
     fun signIn(relay: LiveRelay) {
         evaluate(script("sign-in") + "; 0")
