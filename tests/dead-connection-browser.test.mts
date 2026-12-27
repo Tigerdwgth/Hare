@@ -53,7 +53,7 @@ describe('the page notices a dead relay connection', { skip: !existsSync(chrome)
       const shows = (text: string) => page.evaluate(`document.body.innerText.includes(${JSON.stringify(text)})`);
       await t.waitFor(async () => assert.ok(await shows('notes')), { timeout: 10_000 });
       assert.equal(connections(), 1);
-      proxy.freeze();
+      proxy.freeze();   // the page may not have had its first answer yet: it has to notice even so
       await machine.sessions([taskRelay.S('notes'), taskRelay.S('missed-' + name)]);
       relay.owners.setOwner('workbox', 'missed-' + name, 'alice');
       await page.evaluate(`window.dispatchEvent(new Event('online')); true`);

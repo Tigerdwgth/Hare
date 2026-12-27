@@ -113,6 +113,34 @@ test('an old relay that never answers is not probed, so its connection stays', (
   expect(sockets).toHaveLength(1);
 });
 
+test('a connection that dies before the first answer is noticed when the relay said it can answer', () => {
+  const welcome = { type: 'whoami', features: ['project-page/1'] };
+  sockets[0].open();
+  sockets[0].receive(welcome);
+  wake();
+  expect(sockets[0].probes()).toBe(1);
+  vi.advanceTimersByTime(PROBE_TIMEOUT_MS);
+  expect(sockets).toHaveLength(2);
+  // The next relay may be an older one
+  sockets[1].open();
+  sockets[1].receive({ type: 'whoami', features: [] });
+  wake();
+  expect(sockets[1].probes()).toBe(0);
+});
+
+test('the first answer is the one to the question of the page itself, not to a probe sent meanwhile', () => {
+  sockets[0].open();
+  sockets[0].receive({ type: 'whoami', features: ['project-page/1'] });
+  wake();
+  const { check } = outcomes(sockets[0]);
+  sockets[0].receive(answer);
+  expect(check.whenConfirmed(() => {})).toBe(true);
+  sockets[0].receive(answer);
+  expect(check.whenConfirmed(() => {})).toBe(false);
+  vi.advanceTimersByTime(PROBE_TIMEOUT_MS);
+  expect(sockets).toHaveLength(1);
+});
+
 test('waits as long as the send buffer keeps shrinking', () => {
   const s = live();
   s.bufferedAmount = 5_000_000;

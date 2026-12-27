@@ -25,7 +25,10 @@ export async function pageDriver(t: TestContext, browser: Browser, { origin, tok
   await page.goto(origin + (phone ? '/m' : '/'), 0);
   const js = JSON.stringify;
   const eventually = (check: () => Promise<void>) => t.waitFor(check, { timeout: 20_000, interval: 60 })
-    .catch(async error => { if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, 'failed.png')); throw error; });
+    .catch(async error => {
+      if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, 'failed.png'));
+      throw new Error(`${error.message}; the page says:\n${await page.evaluate("document.querySelector('.project-page')?.innerText")}`, { cause: error.cause });
+    });
   const text = (selector: string) => page.evaluate(`[...document.querySelectorAll(${js(selector)})].filter(el => el.checkVisibility({ visibilityProperty: true })).map(el => el.innerText).join('\\n')`) as Promise<string>;
   /** Clicks what is on top at the middle of the only visible match, so a covered button fails the test. */
   const click = (selector: string, label: string | null, within?: string) => eventually(async () => {

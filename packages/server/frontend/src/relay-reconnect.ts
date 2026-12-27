@@ -9,7 +9,7 @@
 // - 探测排在没发完的上传后面：还在往外发就继续等，不能把上传掐断。
 // - 上传还在等回执、要来的文件还没到、刚发了一大段文字时等得更久（awaited-replies.ts）：交给系统的那几百 KB、
 //   正收到一半的消息，页面都看不见。
-// - 旧 relay 不认这条消息，静默丢掉：只有这条连接回过一次，才探它。
+// - 旧 relay 不认这条消息，静默丢掉：relay 在开头的 whoami 里报了它认得，或者这条连接回过一次，才探它。
 // - 别的消息只说明刚才还通着（切后台前就收在缓冲里的也会这时送到），重新计时，不算回话。
 // - 判死不等 close 事件（网断着时它几分钟后才来）：按断开收拾，马上建新的，旧连接迟到的事件一律不理。
 //
@@ -105,8 +105,10 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   let startedAt = 0;
   let connectTimer: ReturnType<typeof setTimeout> | undefined;
   let lastMessageAt = 0;
-  /** 最近一次回话的原文；null = 这条连接还没回过，不能探 */
+  /** 最近一次回话的原文；null = 这条连接还没回过 */
   let answer: string | null = null;
+  /** relay 会回话，可以探。刚连上、一次都还没回就断了的，也要认得出来 */
+  let answers = false;
   let probe: { timer: ReturnType<typeof setTimeout>; since: number; limit: number; unsent: number } | null = null;
   let checks = createChecks();
   /** 醒来时的那次探测；它没回话之前不能当连接还在 */
@@ -118,6 +120,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
     o.onSocket(mine);
     startedAt = Date.now();
     answer = null;
+    answers = false;
     checks = createChecks();
     relayChecks.set(mine, {
       whenConfirmed: settle => checks.pending().includes(wakeCheck) && !!wakeCheck.push(settle),
@@ -152,8 +155,11 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
       lastMessageAt = Date.now();
       const msg = parseWsMessage(event);
       if (msg) replyArrived(mine, msg);
+      if (msg?.type === 'whoami' && msg.features?.includes('project-page/1')) answers = true;   // 有项目页的 relay 都认得
       if (msg?.type === 'session_questions') {
-        const repeated = checks.answer() && event.data === answer;
+        answers = true;
+        // 第一句答的是页面自己连上就问的那次（useSessionMessages.js），不是答探测
+        const repeated = answer !== null && checks.answer() && event.data === answer;
         answer = event.data;
         stopProbe();
         if (checks.pending().length) waitForAnswer(mine.bufferedAmount);
@@ -232,7 +238,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   }
 
   function startProbe() {
-    if (answer === null || socket?.readyState !== WebSocket.OPEN) return;
+    if (!answers || socket?.readyState !== WebSocket.OPEN) return;
     // 等着的若是跟在一行后面的那次查问，不算：它的回话可能在睡着、断网之前就已经在路上了
     if (!checks.pending().includes(wakeCheck)) wakeCheck = ask();
   }
