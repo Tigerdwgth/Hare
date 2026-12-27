@@ -125,6 +125,18 @@ class PageTest {
         assertEquals(session, live.onPage { it.session })
     }
 
+    /** On the way out the window goes first. Until Android says that the app is stopped, the page already knows it is hidden. */
+    @Test
+    fun theSessionStaysWhenThePageIsHiddenBeforeTheAppIsStopped() = LivePage.open(relay) { live ->
+        live.signIn(relay)
+        live.openSession(relay)
+        live.onActivity { it.setVisible(false) }
+        waitFor("the page to say that no terminal is in sight") { !live.onPage { it.showsTerminal } }
+        assertEquals("still the session to come back to", session, live.onPage { it.session })
+        live.onActivity { it.setVisible(true) }
+        waitFor("the terminal to be in sight again") { live.onPage { it.showsTerminal } }
+    }
+
     @Test
     fun aPageThatKeepsCrashingIsExplained() = LivePage.open(relay) { live ->
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
