@@ -148,7 +148,7 @@ describe('文档清单', { skip }, () => {
     ]);
     // 目录组里显示去掉目录名的路径
     expect(row('docs/design.md').firstChild.textContent).toBe('设计 design.md');
-    expect(row('.claude/commands/ship.md').firstChild.textContent).toBe('commands/ship.md');
+    expect(row('.claude/commands/ship.md').firstChild.textContent).toBe('发版 commands/ship.md');
     expect(host.textContent).toContain('项目文档');
     expect(host.textContent).toContain('repo');
   });
