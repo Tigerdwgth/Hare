@@ -25,7 +25,7 @@ export default {
   copyCommand: '复制命令',
   /** `hare join` 命令里 --machine-id 的占位：照着贴的人要换成自己的机器名 */
   machineIdPlaceholder: '<这台开发机的名字>',
-  loading: '读取中…',
+  loading: '加载中…',
   empty: '还没有开发机用邀请码装过机。点上面「添加开发机」发一个码。',
   /** named 为空或 pendingNamed */
   pendingInvites: { other: '还有 {count} 个邀请码没被用掉{named}—— 用掉或过期后自动消失' },

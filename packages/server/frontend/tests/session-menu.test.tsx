@@ -1,5 +1,5 @@
-// The session menu on the desktop (right click) and the phone (⋯ sheet) starts with the same entries in the same
-// order and does the same things. Both real lists, real events.
+// The session menu on the desktop (right click) and the phone (⋯ sheet) has the same entries and does the same things.
+// The desktop starts with them; the phone puts what is used most on its first screen. Both real lists, real events.
 import { act } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -62,32 +62,45 @@ function desktop(session: object = SESSION) {
 
 function phone(session: object = SESSION) {
   mount(<MobileSessionList place={createListPlace()} {...common()} sessions={[]} folderSessions={[session]} folders={FOLDERS}
-    openSessionKeys={new Set([sessionKey('workbox', 'api')])} taskActions={{ ...tasks(), isWorker: () => true }} />);
+    openSessionKeys={new Set([sessionKey('workbox', 'api')])} onViewDocs={call('docs')} taskActions={{ ...tasks(), isWorker: () => true }} />);
   return () => {
     click($(host, '.mobile-session-row button[aria-label="会话操作"]'));
     return $$(host, '.hare-sheet-up button').filter(b => b.getAttribute('aria-label') !== '关闭');
   };
 }
 
-test.each([['desktop', desktop], ['phone', phone]] as const)('%s: shared entries first, in one order, each calling its own action', (_name, open) => {
-  const menu = open();
-  const labels = menu().map(row => row.textContent ?? '');
-  SHARED.forEach((label, i) => expect(labels[i], `entry ${i + 1}`).toContain(label));
-  click(must(menu()[0], 'first entry'));
+const PHONE = ['重命名', '移动到文件夹', '项目文档', '查看消息', '置顶', '不上浮到「需要你」', '在文件夹内置顶', '派任务给它…', '接活', '共享会话…', '转交给…',
+  '复制对话 ID（c-1）', '复制地址', '关闭标签', '停止会话', '取消'];
 
-  const target = ['workbox', 'api'];
-  const expected = [
-    ['pin', ...target, true], ['needs-you', ...target, true], ['pin-in-folder', ...target, true],
-    ['messages', ...target], ['assign', ...target], ['worker', ...target, false],
-  ];
-  expected.forEach((wanted, i) => {
-    calls = [];
-    click(must(menu()[i], `entry ${i + 1}`));
-    expect(calls).toEqual([wanted]);
-  });
+test('desktop: the shared entries come first', () => {
+  const labels = desktop()().map(row => row.textContent ?? '');
+  SHARED.forEach((label, i) => expect(labels[i], `entry ${i + 1}`).toContain(label));
 });
 
-test.each([['desktop', desktop], ['phone', phone]] as const)('%s: one entry takes or drops the name from the session, after 重命名', (_name, open) => {
+test('phone: rename, move, documents, messages and pin come first, stop comes last', () => {
+  const labels = phone()().map(row => row.textContent ?? '');
+  expect(labels).toHaveLength(PHONE.length);
+  PHONE.forEach((label, i) => expect(labels[i], `entry ${i + 1}`).toContain(label));
+});
+
+test.each([['desktop', desktop], ['phone', phone]] as const)('%s: each shared entry calls its own action', (_name, open) => {
+  const menu = open();
+  const entry = (label: string) => must(menu().find(row => row.textContent?.startsWith(label)), label);
+  click(entry('置顶'));
+
+  const target = ['workbox', 'api'];
+  const expected: [string, unknown[]][] = [
+    ['置顶', ['pin', ...target, true]], ['不上浮', ['needs-you', ...target, true]], ['在文件夹内置顶', ['pin-in-folder', ...target, true]],
+    ['查看消息', ['messages', ...target]], ['派任务给它', ['assign', ...target]], ['接活', ['worker', ...target, false]],
+  ];
+  for (const [label, wanted] of expected) {
+    calls = [];
+    click(entry(label));
+    expect(calls).toEqual([wanted]);
+  }
+});
+
+test.each([['desktop', desktop], ['phone', phone]] as const)('%s: one entry takes or drops the name from the session', (_name, open) => {
   const long = '把登录页的报错信息改成用户能看懂的话并补上测试再发布到两台机器上';
   for (const [fields, label, source] of [
     [{ title: 'Fix login', agentTitle: 'Fix login' }, '不用会话里的名字', 'hare'],
@@ -96,10 +109,8 @@ test.each([['desktop', desktop], ['phone', phone]] as const)('%s: one entry take
   ] as const) {
     const menu = open({ ...SESSION, ...fields });
     const rows = menu();
-    const at = SHARED.indexOf('重命名') + 1;
-    expect(rows[at].textContent).toBe(label);
     calls = [];
-    click(rows[at]);
+    click(must(rows.find(row => row.textContent === label), label));
     expect(calls).toEqual([['title-source', 'workbox', 'api', source]]);
   }
   expect(open()().some(row => row.textContent?.includes('会话里的名字'))).toBe(false);

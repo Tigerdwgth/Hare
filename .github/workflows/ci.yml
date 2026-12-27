@@ -191,7 +191,7 @@ jobs:
         run: npm test
 
   lint:
-    name: Lint（暂不阻断）
+    name: Lint（只有没用到的变量挡合并）
     runs-on: ubuntu-latest
     # 正常半分钟
     timeout-minutes: 10
@@ -206,7 +206,7 @@ jobs:
           cache: npm
           cache-dependency-path: packages/server/frontend/package-lock.json
       - run: npm ci
-      # 存量文件里还有一批 no-unused-vars 等历史问题（本次未逐一清理，避免改动无关文件）。
-      # 先让结果可见但不挡合并；存量清零后把 continue-on-error 去掉，改成硬门禁。
+      - run: npm run lint:unused
+      # 其余规则（多是 react-hooks 7 的）存量没清完，只让结果可见，不挡合并（docs/roadmap.md）
       - run: npm run lint
         continue-on-error: true

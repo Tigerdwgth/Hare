@@ -61,7 +61,7 @@ export default {
   taskCancelHint: '取消当前会话创建的任务。',
   taskApprove: '通过审查',
   taskApproveHint: '以审查者身份接受结果并完成任务。',
-  taskReject: '打回修改',
+  taskReject: '退回修改',
   taskRejectHint: '以审查者身份提出修改意见并退回任务。',
   taskSuggest: '推荐执行会话',
   taskSuggestHint: '按任务要求推荐会话和机器。',

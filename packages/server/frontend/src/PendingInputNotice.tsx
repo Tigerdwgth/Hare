@@ -11,6 +11,6 @@ export default function PendingInputNotice({ state, count }: { state: PendingInp
   return <div role={full ? 'alert' : 'status'} className="pending-input-notice" style={{
     position: 'absolute', top: 8, left: 8, zIndex: 21, maxWidth: '80%', pointerEvents: 'none',
     background: T.termPanel, color: full ? T.termDanger : T.termText, border: `1px solid ${T.termBorder}`,
-    borderRadius: T.radiusSm, padding: '4px 10px', fontSize: '0.75rem', fontFamily: T.fontSans,
+    borderRadius: T.radiusSm, padding: '4px 10px', fontSize: T.fontCaption, fontFamily: T.fontSans,
   }}>{full ? t('terminal.pendingInputFull') : t('terminal.pendingInput', { count })}</div>;
 }

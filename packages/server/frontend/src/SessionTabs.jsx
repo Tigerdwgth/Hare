@@ -78,7 +78,7 @@ const itemStyle = (T, selected) => ({
   padding: '0.35rem 0.6rem',
   cursor: 'pointer',
   borderRadius: T.radiusSm,
-  fontSize: '0.78rem',
+  fontSize: T.fontCaption,
   background: selected ? T.accentDim : 'transparent',
   color: selected ? T.accent : T.textSecondary,
   borderLeft: `2px solid ${selected ? T.accent : 'transparent'}`,
@@ -129,7 +129,7 @@ export function EditableText({ value, onSubmit, onCancel, onBlur = /** @type {((
       }}
       onBlur={e => (onBlur || onSubmit)(e.currentTarget.value, e.currentTarget.defaultValue)}
       style={{
-        flex: 1, minWidth: 0, fontSize: '0.78rem',
+        flex: 1, minWidth: 0, fontSize: T.fontCaption,
         background: T.bgBase, color: T.textPrimary,
         border: `1px solid ${T.accent}`, borderRadius: '4px',
         padding: '1px 4px', fontFamily: T.fontSans,
@@ -243,7 +243,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
         {editing ? (
           <EditableText value={getRunningSessionTitle(session)} onSubmit={(v, prefilled) => { if (v.trim() !== prefilled) actions.current.onRenameSession(machineId, session.sessionId, v); setEditingKey(null); }} onCancel={() => setEditingKey(null)} T={T} />
         ) : (
-          <button type="button" className="sess-name" title={tooltip.filter(Boolean).join('\n')} aria-current={selected || undefined} style={{ background: 'none', padding: 0, border: 0, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', color: T.textPrimary, fontSize: '0.78rem', fontWeight: 500, flex: attention ? '1 1 auto' : 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <button type="button" className="sess-name" title={tooltip.filter(Boolean).join('\n')} aria-current={selected || undefined} style={{ background: 'none', padding: 0, border: 0, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', color: T.textPrimary, fontSize: T.fontCaption, fontWeight: 500, flex: attention ? '1 1 auto' : 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <SessionName name={name} mark={mark} />
           </button>
         )}
@@ -482,7 +482,7 @@ function PinnedGroup({ sessions, folders, collapse, pinnedCollapse, active, open
           contentId={contentId} highlighted={containsActive} T={T}
         >
           <Icon name="pin" size={13} />
-          <span style={{ flex: 1, minWidth: 0, fontSize: '0.75rem', fontWeight: 600 }}>{t('sessions.pinnedHeading')}</span>
+          <span style={{ flex: 1, minWidth: 0, fontSize: T.fontCaption, fontWeight: 600 }}>{t('sessions.pinnedHeading')}</span>
           <GroupCounts sessions={allSessions} current={containsActive} T={T} />
         </GroupToggle>
       </div>
@@ -530,7 +530,7 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
         style={{
           display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: '4px',
           padding: '0.3rem 0.6rem', paddingLeft: `${0.6 + depth * 0.85}rem`,
-          cursor: 'pointer', fontSize: '0.76rem', color: T.textSecondary,
+          cursor: 'pointer', fontSize: T.fontCaption, color: T.textSecondary,
           opacity: drag.isDragging ? 0.4 : 1,
           background: revealed ? T.accentDim : 'transparent', borderRadius: T.radiusSm, transition: 'background 0.4s',
           touchAction: DRAGGABLE_TOUCH_ACTION,
@@ -580,7 +580,7 @@ function DraftFolderRow({ parentId, depth, callbacks, T }) {
   return (
     <div className="folder-row folder-draft" style={{
       display: 'flex', alignItems: 'center', columnGap: '4px',
-      padding: '0.3rem 0.6rem', paddingLeft: `${0.6 + depth * 0.85}rem`, fontSize: '0.76rem', color: T.textSecondary,
+      padding: '0.3rem 0.6rem', paddingLeft: `${0.6 + depth * 0.85}rem`, fontSize: T.fontCaption, color: T.textSecondary,
     }}>
       <span style={{ width: 12, flexShrink: 0 }} />
       <Icon name="folder" size={14} />
@@ -696,7 +696,7 @@ function UnfiledList({ children, sessions, callbacks: { waiting, onOpenProject }
   const drop = useDroppable({ id: 'drop-unfiled', data: { kind: 'unfile' } });
   return <section ref={drop.setNodeRef} className="unfiled-list" aria-label={t('sessions.unfiled')}
     style={{ background: drop.isOver ? T.bgHover : 'transparent', borderRadius: T.radiusSm, minHeight: '40px' }}>
-    <div className="unfiled-title" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, padding: '6px', color: T.textMuted, fontSize: '0.75rem', fontWeight: 600 }}><UnfiledHeading counts={countSessionPhases(sessions)} waiting={waiting && (waiting.get(null) ?? 0)} onOpen={() => onOpenProject(UNFILED)} /></div>
+    <div className="unfiled-title" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, padding: '6px', color: T.textMuted, fontSize: T.fontCaption, fontWeight: 600 }}><UnfiledHeading counts={countSessionPhases(sessions)} waiting={waiting && (waiting.get(null) ?? 0)} onOpen={() => onOpenProject(UNFILED)} /></div>
     {children}
   </section>;
 }
@@ -741,7 +741,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
       >
         <Icon name="chevron-right" size={12} style={{ transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s' }} />
         <Icon name="user" size={13} />
-        <span title={label} style={{ flex: 1, minWidth: GROUP_NAME_MIN, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.78rem', fontWeight: 700 }}>{label}</span>
+        <span title={label} style={{ flex: 1, minWidth: GROUP_NAME_MIN, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: T.fontCaption, fontWeight: 700 }}>{label}</span>
         {collapsed && containsActive && <span title={t('sessions.currentInGroup')} style={{ fontSize: T.fontCaption, color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
         <GroupCounts sessions={sessions} T={T} />
       </button>
@@ -920,7 +920,7 @@ function RunningTab({ token, isAdmin, machines, loading, query, onClearSearch, c
 function EmptyState({ text }) {
   const T = useTheme();
   return (
-    <div style={{ textAlign: 'center', padding: '1.5rem 0.5rem', color: T.textMuted, fontSize: '0.75rem' }}>
+    <div style={{ textAlign: 'center', padding: '1.5rem 0.5rem', color: T.textMuted, fontSize: T.fontCaption }}>
       {text}
     </div>
   );

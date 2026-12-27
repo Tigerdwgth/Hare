@@ -116,8 +116,8 @@ const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou
   const phase = effectiveSessionPhase(session);
   const detail = getRunningSessionDetail(session);
   const fullName = mark ? `${name} · ${mark}` : name;
-  const age = <span style={{ flexShrink: 0, marginLeft: 8, color: T.textMuted, fontSize: 12 }}><SessionAge mtime={session.mtime} /></span>;
-  const stopping = session.stopping && <span className="sess-stopping" role="status" style={{ flexShrink: 0, color: T.danger, fontSize: 12 }}>{t('sessions.stopping')}</span>;
+  const age = <span style={{ flexShrink: 0, marginLeft: 8, color: T.textMuted, fontSize: T.fontCaption }}><SessionAge mtime={session.mtime} /></span>;
+  const stopping = session.stopping && <span className="sess-stopping" role="status" style={{ flexShrink: 0, color: T.danger, fontSize: T.fontCaption }}>{t('sessions.stopping')}</span>;
   const badges = <>
     {session.sharedBy && <span style={{ color: T.accent }}>{t('sessions.sharedBadge')}</span>}
     <ShowBadge session={session} />
@@ -149,7 +149,7 @@ const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou
           )}
         </button>
         {needsYou && <span className="mobile-sess-badges">{badges}</span>}
-        {needsYou && stopping || (needsYou && waits ? <span className="mobile-sess-waits" style={{ color: T.danger, fontSize: 12 }}>{sessionLightTitle(phase)}</span> : age)}
+        {needsYou && stopping || (needsYou && waits ? <span className="mobile-sess-waits" style={{ color: T.danger, fontSize: T.fontCaption }}>{sessionLightTitle(phase)}</span> : age)}
         {isOpen && (
           <button type="button" title={t('mobile.closeTabKeepProcess')} aria-label={t('mobile.closeTab')}
             onClick={(e) => { e.stopPropagation(); onCloseTab(machineId, session.sessionId); }}
@@ -162,7 +162,7 @@ const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou
           style={{ ...ROW_BUTTON, color: T.textMuted }}><Icon name="more" size={20} /></button>
       </div>
       {!needsYou && <div className="mobile-sess-meta" style={{ display: 'flex', alignItems: 'center',
-        gap: '3px 8px', flexWrap: 'wrap', minWidth: 0, fontSize: 12, color: T.textSecondary }}>
+        gap: '3px 8px', flexWrap: 'wrap', minWidth: 0, fontSize: T.fontCaption, color: T.textSecondary }}>
         {stopping}
         {phase !== 'idle' && <span>{sessionLightTitle(phase)}</span>}
         {badges}
@@ -336,7 +336,7 @@ export default function MobileSessionList({
       rows.push(
         <div key={`e:${node.id}`} style={{
           padding: `8px 12px 8px ${12 + (depth + 1) * INDENT_PX}px`,
-          color: T.textMuted, fontSize: 12,
+          color: T.textMuted, fontSize: T.fontCaption,
           borderBottom: `1px solid ${T.border}`,
         }}>{t('mobile.emptyFolder')}</div>
       );
@@ -393,7 +393,7 @@ export default function MobileSessionList({
         padding: '8px 12px', borderBottom: `1px solid ${T.border}`, flexShrink: 0,
       }}>
         <span style={{
-          flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600, color: T.textMuted,
+          flex: 1, minWidth: 0, fontSize: T.fontCaption, fontWeight: 600, color: T.textMuted,
           whiteSpace: 'nowrap',
         }}>{t('mobile.sessionsHeader', { count: allSessions.length })}</span>
         {onViewAllMessages && <button
@@ -405,7 +405,7 @@ export default function MobileSessionList({
           {unreadMessages > 0 && <span style={{
             position: 'absolute', top: '-4px', right: '-4px', padding: '0 3px',
             borderRadius: T.radiusPill, background: T.accentFill, color: T.onAccent,
-            fontSize: 12, lineHeight: '14px',
+            fontSize: T.fontCaption, lineHeight: '14px',
           }}>{unreadMessages > 99 ? '99+' : unreadMessages}</span>}
         </button>}
         {machineLoad && <LoadButton loads={machineLoad} onClick={() => togglePanel('load')} style={headerBtn()} />}
@@ -470,7 +470,7 @@ export default function MobileSessionList({
                 display: 'flex', alignItems: 'center', gap: '4px 8px', flexWrap: 'wrap', width: '100%',
                 minHeight: '46px', padding: '8px 12px 8px 10px', textAlign: 'left',
                 background: T.bgCard, border: 'none', borderBottom: `1px solid ${T.border}`,
-                color: T.textPrimary, fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
+                color: T.textPrimary, fontSize: T.fontBody, fontWeight: 600, fontFamily: T.fontSans,
               }}
             >
               <Icon name="chevron-right" size={14} style={{
@@ -478,7 +478,7 @@ export default function MobileSessionList({
               }} />
               <Icon name="pin" size={18} style={{ color: T.textSecondary }} />
               <span style={{ flex: 1, minWidth: 0 }}>{t('sessions.pinnedHeading')}</span>
-              <span style={{ color: T.textMuted, fontSize: 12 }}>{t('sessions.groupSessions', { count: pinnedContents.length })}</span>
+              <span style={{ color: T.textMuted, fontSize: T.fontCaption }}>{t('sessions.groupSessions', { count: pinnedContents.length })}</span>
               <FolderStatus counts={countSessionPhases(pinnedContents)} />
             </button>
             {!pinnedCollapsed && pinnedFolders.flatMap(node => renderFolder(node, 1))}
@@ -488,7 +488,7 @@ export default function MobileSessionList({
         {foldersAvailable && (
           <>
             {rootFolders.flatMap(node => renderFolder(node, 0))}
-            {folders.length === 0 && allSessions.length > 0 && <div className="project-empty" style={{ padding: '8px 12px', color: T.textMuted, fontSize: '0.75rem' }}>
+            {folders.length === 0 && allSessions.length > 0 && <div className="project-empty" style={{ padding: '8px 12px', color: T.textMuted, fontSize: T.fontCaption }}>
               {t('sessions.projectsEmpty')}
               <button type="button" onClick={() => setSheet({ kind: 'create-folder', parentId: null })} style={headerBtn({ marginLeft: '6px' })}>
                 {t('sessions.newFolder')}
@@ -497,7 +497,7 @@ export default function MobileSessionList({
             {/* 未归类会话也显示所有开发机，每行标出机器短名 */}
             {(sessions.length > 0 || waiting?.has(null)) && <div className="machine-section" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5,
               minHeight: page && 44, padding: '6px 12px', borderBottom: `1px solid ${T.border}`,
-              color: T.textMuted, fontSize: 12, fontFamily: T.fontSans,
+              color: T.textMuted, fontSize: T.fontCaption, fontFamily: T.fontSans,
             }}><UnfiledHeading counts={countSessionPhases(sessions)} waiting={waiting && (waiting.get(null) ?? 0)} onOpen={() => setProjectId(UNFILED)} /></div>}
           </>
         )}
@@ -507,13 +507,13 @@ export default function MobileSessionList({
             padding: '8px 12px', background: T.bgCard,
             borderBottom: `1px solid ${T.border}`,
             color: sec.owner === UNOWNED_OWNER_KEY ? T.warning : T.textPrimary,
-            fontSize: '0.78rem', fontWeight: 700, fontFamily: T.fontSans,
+            fontSize: T.fontCaption, fontWeight: 700, fontFamily: T.fontSans,
           }}>
             <Icon name="user" size={15} />
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {sec.owner === UNOWNED_OWNER_KEY ? t('sessions.unowned') : sec.owner === selfUsername ? t('sessions.ownerSelf', { owner: sec.owner }) : sec.owner}
             </span>
-            <span style={{ fontSize: 12, fontWeight: 400, color: T.textMuted }}>{t('sessions.groupSessions', { count: sec.sessions.length })}</span>
+            <span style={{ fontSize: T.fontCaption, fontWeight: 400, color: T.textMuted }}>{t('sessions.groupSessions', { count: sec.sessions.length })}</span>
             <FolderStatus counts={countSessionPhases(sec.sessions)} />
           </div>,
           ...sec.sessions.map(s => renderSession(s, 0, shortMachineId(s.machineId))),

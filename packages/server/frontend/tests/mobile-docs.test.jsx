@@ -119,7 +119,7 @@ describe('MobileShell 里打开文档页', () => {
     const shellEl = docsSheet().closest('[data-session-show]').parentElement;
     expect(shellEl.style.position).toBe('fixed');
     expect(shellEl.style.height).toBe('var(--app-height)');
-    expect(docsSheet().textContent).toContain('正在读取文档清单…');
+    expect(docsSheet().textContent).toContain('加载中…');
 
     await click(buttons().find(b => b.textContent === '返回'));
     expect(docsSheet()).toBeNull();

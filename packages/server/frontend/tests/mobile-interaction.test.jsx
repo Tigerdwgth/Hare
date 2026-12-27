@@ -49,7 +49,6 @@ const SESSION = { sessionId: 'main', cwd: '/work/alpha', tool: 'bash' };
 const sent = (type) => ws().sent.filter(m => m.type === type);
 const decode = (m) => new TextDecoder().decode(Uint8Array.from(atob(m.data), c => c.charCodeAt(0)));
 const click = (el) => act(() => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
-const button = (text) => [...host.querySelectorAll('button')].find(b => b.textContent === text);
 
 async function feed(machines = [MACHINE], sessions = [SESSION]) {
   await act(async () => {

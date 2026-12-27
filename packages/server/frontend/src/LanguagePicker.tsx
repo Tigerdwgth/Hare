@@ -22,7 +22,7 @@ export function FirstRunLanguage() {
       <div id="hare-first-language" style={{ color: T.textPrimary, fontSize: '0.9rem', fontWeight: 600, marginBottom: '0.35rem' }}>
         {t('language.chooseTitle')}
       </div>
-      <div style={{ color: T.textMuted, fontSize: '0.75rem', marginBottom: '0.9rem' }}>{t('language.chooseHint')}</div>
+      <div style={{ color: T.textMuted, fontSize: T.fontCaption, marginBottom: '0.9rem' }}>{t('language.chooseHint')}</div>
       <LanguageChoice autoFocus preselected={locale} onChoose={chooseLocale} />
     </section>
   );
@@ -40,7 +40,7 @@ export function LanguageSwitch() {
       title={t('language.switchTo')} aria-label={`${t('language.switchTo')}: ${LOCALE_NAMES[other]}`}
       style={{
         background: 'none', border: `1px solid ${T.border}`, color: T.textMuted, borderRadius: T.radiusSm,
-        cursor: 'pointer', padding: '3px 8px', fontSize: '0.75rem', fontFamily: T.fontSans,
+        cursor: 'pointer', padding: '3px 8px', fontSize: T.fontCaption, fontFamily: T.fontSans,
       }}
     >{LOCALE_NAMES[other]}</button>
   );

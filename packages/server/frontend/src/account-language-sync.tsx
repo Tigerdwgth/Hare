@@ -107,7 +107,7 @@ function LanguageDialog({ locale, onChoose }: { locale: Locale; onChoose: (local
         <div id="hare-account-language" style={{ color: T.textPrimary, fontSize: '0.9rem', fontWeight: 600, marginBottom: '0.35rem' }}>
           {t('language.chooseTitle')}
         </div>
-        <div style={{ color: T.textMuted, fontSize: '0.75rem', marginBottom: '0.9rem' }}>{t('language.chooseHint')}</div>
+        <div style={{ color: T.textMuted, fontSize: T.fontCaption, marginBottom: '0.9rem' }}>{t('language.chooseHint')}</div>
         <LanguageChoice preselected={locale} onChoose={onChoose} />
       </div>
     </div>

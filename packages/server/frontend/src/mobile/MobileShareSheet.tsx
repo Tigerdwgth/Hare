@@ -79,7 +79,7 @@ export default function MobileShareSheet({ share, sessions, drafts, onOpen }: {
             }}>
             <SessionLight phase={effectiveSessionPhase(session)} />
             <SessionName name={names.get(sessionKey(session.machineId, session.sessionId))!} />
-            <span style={{ gridColumn: 2, fontSize: 12, color: T.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span style={{ gridColumn: 2, fontSize: T.fontCaption, color: T.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {shortMachineId(session.machineId)} · {getRunningSessionDetail(session)}
             </span>
           </button>)}

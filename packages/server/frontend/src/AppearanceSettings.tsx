@@ -183,7 +183,7 @@ export function AccentSetting({ token, profile, onProfileSaved }: AccountProps) 
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.6rem', flexWrap: 'wrap' }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.76rem', color: custom ? T.accent : T.textSecondary, fontWeight: custom ? 600 : 500 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: T.fontCaption, color: custom ? T.accent : T.textSecondary, fontWeight: custom ? 600 : 500 }}>
           {custom && <Icon name="check" size={13} />}{t('appearance.custom')}
         </span>
         <input
@@ -202,7 +202,7 @@ export function AccentSetting({ token, profile, onProfileSaved }: AccountProps) 
           style={{
             width: '96px', minHeight: T.controlSize, padding: '3px 8px', borderRadius: T.radiusSm,
             border: `1px solid ${invalid !== null ? T.danger : T.border}`, background: T.bgInput, color: T.textPrimary,
-            fontSize: '0.78rem', fontFamily: T.fontMono, outline: 'none', boxSizing: 'border-box',
+            fontSize: T.fontCaption, fontFamily: T.fontMono, outline: 'none', boxSizing: 'border-box',
           }}
         />
       </div>

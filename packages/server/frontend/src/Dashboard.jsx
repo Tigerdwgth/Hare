@@ -668,7 +668,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <>
               <div className="sidebar-create-actions" style={{ display: 'flex', alignItems: 'center', gap: compact ? '4px' : '6px', margin: '6px 8px' }}>
                 <button aria-label={t('mobile.newSessionButton')} onClick={() => setNewSession({})}
-                  style={{ flex: '1 1 0', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: T.space1, padding: compact ? '6px 4px' : '6px', background: T.accentFill, color: T.onAccent, border: '1px solid transparent', borderRadius: T.radiusSm }}>
+                  style={{ flex: '1 1 0', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: T.space1, padding: compact ? '6px 4px' : '6px', background: T.accentFill, color: T.onAccent, border: '1px solid transparent', borderRadius: T.radiusSm, fontSize: T.fontBody }}>
                   <Icon name="plus" size={14} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('mobile.newSessionButton')}</span>
                 </button>
                 {projectFolders.available && <button type="button" aria-label={t('sessions.newFolder')} title={t('sessions.newFolder')}
@@ -849,7 +849,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   <div style={{ fontSize: '0.9rem', color: T.textSecondary, fontWeight: 500 }}>
                     {t('dashboard.emptyTitle')}
                   </div>
-                  <div style={{ fontSize: '0.78rem', color: T.textMuted }}>
+                  <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>
                     {t(tabStrip ? 'dashboard.emptyHintTabs' : 'dashboard.emptyHint')}
                     <button onClick={() => setNewSession({})} style={{ display: 'block', margin: '12px auto', color: T.accent, background: T.bgCard, border: `1px solid ${T.border}`, padding: '8px 16px', borderRadius: T.radiusSm }}>{t('mobile.newSessionButton')}</button>
                   </div>

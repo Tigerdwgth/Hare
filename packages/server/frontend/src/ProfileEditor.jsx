@@ -133,7 +133,7 @@ export function ProfileEditor({ token, profile, onSaved, onBusyChange, dirtyRef 
             }}
           >
             <Avatar profile={draft} size={88} radius="50%" style={{ border: `1px solid ${T.border}` }} />
-            <span style={{ fontSize: '0.75rem', color: T.textMuted }}>
+            <span style={{ fontSize: T.fontCaption, color: T.textMuted }}>
               {t('profile.pickImageHint')}
             </span>
           </button>
@@ -154,7 +154,7 @@ export function ProfileEditor({ token, profile, onSaved, onBusyChange, dirtyRef 
               width: '100%', padding: '0.4rem', marginBottom: '1.1rem',
               background: 'none', color: T.textSecondary,
               border: `1px solid ${T.border}`, borderRadius: T.radiusSm,
-              fontSize: '0.78rem', fontFamily: T.fontSans,
+              fontSize: T.fontCaption, fontFamily: T.fontSans,
               cursor: usesDefaultAvatar(draft) ? 'not-allowed' : 'pointer',
               opacity: usesDefaultAvatar(draft) ? 0.5 : 1,
             }}
@@ -192,11 +192,11 @@ export function ProfileEditor({ token, profile, onSaved, onBusyChange, dirtyRef 
               type="submit"
               disabled={busy || !!nicknameError || !dirty}
               style={{
-                flex: 1, padding: '0.5rem',
+                flex: 1, minHeight: T.dialogButton, padding: '4px 8px',
                 background: (busy || nicknameError || !dirty) ? T.bgHover : T.accentFill,
                 color: (busy || nicknameError || !dirty) ? T.textMuted : T.onAccent, border: 'none', borderRadius: T.radiusSm,
                 cursor: (busy || nicknameError || !dirty) ? 'not-allowed' : 'pointer',
-                fontSize: '0.875rem', fontWeight: 600, fontFamily: T.fontSans,
+                fontSize: T.fontBody, fontWeight: 600, fontFamily: T.fontSans,
                 opacity: busy ? 0.7 : 1,
               }}
             >{busy ? t('common.processing') : (saved && !dirty ? t('common.saved') : t('common.save'))}</button>

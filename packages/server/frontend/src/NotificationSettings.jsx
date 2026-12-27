@@ -80,16 +80,16 @@ export default function NotificationSettings({ token }) {
       <Label T={T}>{t('notify.deviceLabel')}</Label>
       {nativeApp ? (
         // app 里没有网页推送：系统通知归 app 自己管，它还没有时说明现在能用什么
-        <div style={{ fontSize: '0.76rem', color: T.textSecondary, marginBottom: '0.9rem' }}>
+        <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '0.9rem' }}>
           {nativeApp.can('notifications.open')
             ? <button type="button" style={btn(true)} onClick={() => nativeApp.tell('notifications.open', {})}>{t('notify.appSettings')}</button>
             : t('notify.appNoPush')}
         </div>
       ) : !support.ok ? (
-        <div style={{ fontSize: '0.76rem', color: T.textSecondary, marginBottom: '0.9rem' }}>{PUSH_UNSUPPORTED[support.reason]}</div>
+        <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '0.9rem' }}>{PUSH_UNSUPPORTED[support.reason]}</div>
       ) : (
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '0.9rem' }}>
-          <span style={{ fontSize: '0.78rem', color: pushOn ? T.success : T.textMuted, flex: 1 }}>{pushOn ? t('notify.pushOn') : t('notify.pushOff')}</span>
+          <span style={{ fontSize: T.fontCaption, color: pushOn ? T.success : T.textMuted, flex: 1 }}>{pushOn ? t('notify.pushOn') : t('notify.pushOff')}</span>
           {pushOn ? (
             <>
               <button type="button" disabled={!!busy} style={btn(false)}
@@ -116,7 +116,7 @@ export default function NotificationSettings({ token }) {
       <Label T={T}>{t('notify.feishuLabel')}</Label>
       {settings.feishu ? (
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '0.9rem' }}>
-          <span style={{ fontSize: '0.78rem', color: T.success, flex: 1 }}>
+          <span style={{ fontSize: T.fontCaption, color: T.success, flex: 1 }}>
             {t('notify.feishuConfigured', {
               tail: settings.feishu.webhookTail,
               signed: settings.feishu.signed ? t('notify.feishuSigned') : '',
@@ -178,7 +178,7 @@ function Label({ T, children }) {
 function Note({ T, msg }) {
   const t = useT();
   return (
-    <div role={msg.ok ? 'status' : 'alert'} style={{ marginTop: '0.75rem', fontSize: '0.76rem', color: msg.ok ? T.success : T.danger }}>
+    <div role={msg.ok ? 'status' : 'alert'} style={{ marginTop: '0.75rem', fontSize: T.fontCaption, color: msg.ok ? T.success : T.danger }}>
       {msg.key ? t(msg.key) : msg.text}
     </div>
   );

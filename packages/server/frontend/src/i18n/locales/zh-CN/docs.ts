@@ -51,7 +51,7 @@ export default {
   closeTab: '关闭标签',
   closeTabNamed: '关闭标签「{title}」',
   noCwd: '这个会话没有工作目录信息，定位不到它的项目',
-  listLoading: '正在读取文档清单…',
+  listLoading: '加载中…',
   listFailed: '文档清单读取失败：{error}',
   // ── 查看器（DocViewer.jsx） ──
   copyBlocked: '浏览器不让复制，路径是 {path}',

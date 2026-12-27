@@ -96,7 +96,7 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
               background: 'none', border: 'none',
               borderTop: `1px solid ${T.border}`,
               color: item.danger ? T.danger : T.textPrimary,
-              fontSize: '0.88rem', fontFamily: T.fontSans, textAlign: 'left',
+              fontSize: T.fontBody, fontFamily: T.fontSans, textAlign: 'left',
             }}
           >
             {withIcons && (
@@ -125,7 +125,7 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
         style={{
           margin: '8px 16px 0', minHeight: '46px', borderRadius: T.radiusSm,
           border: `1px solid ${T.border}`, background: 'transparent',
-          color: T.textSecondary, fontSize: '0.88rem', fontFamily: T.fontSans, flexShrink: 0,
+          color: T.textSecondary, fontSize: T.fontBody, fontFamily: T.fontSans, flexShrink: 0,
         }}
       >{t('common.cancel')}</button>
     </Shell>
@@ -186,7 +186,7 @@ export function MobilePromptSheet({ title, subtitle, initial = '', placeholder, 
             style={{
               flex: 1, minHeight: '46px', borderRadius: T.radiusSm,
               border: `1px solid ${T.border}`, background: 'transparent',
-              color: T.textSecondary, fontSize: '0.88rem', fontFamily: T.fontSans,
+              color: T.textSecondary, fontSize: T.fontBody, fontFamily: T.fontSans,
             }}
           >{t('common.cancel')}</button>
           <button
@@ -197,7 +197,7 @@ export function MobilePromptSheet({ title, subtitle, initial = '', placeholder, 
               flex: 2, minHeight: '46px', borderRadius: T.radiusSm, border: 'none',
               background: value.trim() ? T.accentFill : T.bgHover,
               color: value.trim() ? T.onAccent : T.textMuted,
-              fontSize: '0.88rem', fontWeight: 600, fontFamily: T.fontSans,
+              fontSize: T.fontBody, fontWeight: 600, fontFamily: T.fontSans,
             }}
           >{confirmLabel ?? t('common.ok')}</button>
         </div>

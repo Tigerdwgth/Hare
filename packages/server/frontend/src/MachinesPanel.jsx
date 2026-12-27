@@ -165,7 +165,7 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
   const btn = (extra = {}) => ({
     minHeight: '30px', padding: '5px 12px', borderRadius: T.radiusSm,
     border: `1px solid ${T.border}`, background: 'transparent',
-    color: T.textSecondary, fontSize: '0.78rem', cursor: 'pointer', ...extra,
+    color: T.textSecondary, fontSize: T.fontCaption, cursor: 'pointer', ...extra,
   });
 
   return (
@@ -183,7 +183,7 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
         color: T.textPrimary, fontFamily: T.fontSans,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: '12px' }}>
-          <strong style={{ flex: 1, fontSize: '0.95rem' }}>{t('machines.title')}</strong>
+          <strong style={{ flex: 1, fontSize: T.fontTitle }}>{t('machines.title')}</strong>
           <button type="button" onClick={onClose} style={btn()}>{t('common.close')}</button>
         </div>
 
@@ -215,7 +215,7 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
             marginBottom: '16px', padding: '12px', borderRadius: T.radiusSm,
             border: `1px solid ${T.borderAccent}`, background: T.accentDim,
           }}>
-            <div style={{ fontSize: '0.78rem', color: T.textSecondary, marginBottom: '6px' }}>
+            <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '6px' }}>
               {t('machines.inviteHeading', {
                 time: formatDateTime(invite.expiresAt, { timeStyle: 'short' }),
                 scope: invite.machineId ? t('machines.inviteScope', { machineId: invite.machineId }) : '',
@@ -227,10 +227,10 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
                 {copied === 'code' ? t('common.copied') : t('common.copy')}
               </button>
             </div>
-            <div style={{ fontSize: '0.78rem', color: T.textSecondary, marginBottom: '4px' }}>{t('machines.runOnNewMachine')}</div>
+            <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '4px' }}>{t('machines.runOnNewMachine')}</div>
             <pre style={{
               margin: 0, padding: '8px 10px', borderRadius: T.radiusSm, background: T.bgInput,
-              fontFamily: T.fontMono, fontSize: '0.76rem', whiteSpace: 'pre-wrap', wordBreak: 'break-all',
+              fontFamily: T.fontMono, fontSize: T.fontCaption, whiteSpace: 'pre-wrap', wordBreak: 'break-all',
             }}>{`${joinCommand}\nhare service install`}</pre>
             <button type="button" onClick={() => copy(`${joinCommand}\nhare service install`, 'cmd')} style={btn({ marginTop: '8px' })}>
               {copied === 'cmd' ? t('common.copied') : t('machines.copyCommand')}
@@ -252,7 +252,7 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
             )}
             {/* 待用邀请码：签发完没人用、或者码丢了，这里是唯一能看出「外面还有一个有效码」的地方 */}
             {data.pendingInvites?.length > 0 && (
-              <div style={{ marginBottom: '8px', fontSize: '0.76rem', color: T.textMuted }}>
+              <div style={{ marginBottom: '8px', fontSize: T.fontCaption, color: T.textMuted }}>
                 {t('machines.pendingInvites', {
                   count: data.pendingInvites.length,
                   named: data.pendingInvites.some(i => i.machineId)
@@ -290,7 +290,7 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
             {/* 还在用旧的全局 token 的机器：它们不在台账里，但确实连着 */}
             {data.legacyMachines?.length > 0 && (
               <div style={{ marginTop: '14px', paddingTop: '10px', borderTop: `1px solid ${T.border}` }}>
-                <div style={{ fontSize: '0.78rem', color: T.textMuted, marginBottom: '6px' }}>
+                <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '6px' }}>
                   {t('machines.legacyHeading')}
                 </div>
                 {data.legacyMachines.map(m => (

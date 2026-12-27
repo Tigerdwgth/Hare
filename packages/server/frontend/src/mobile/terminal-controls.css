@@ -71,7 +71,7 @@ fieldset:where(.mobile-terminal-dock *, .mobile-more-panel *) { min-width: 0; ma
   height: 32px;
   border-radius: 9px;
   background: var(--dock-key);
-  font-size: 12px;
+  font-size: var(--hare-caption);
   white-space: nowrap;
 }
 /* 按下时缩一点、淡一点：主题色可以是任何颜色，已经最亮的再调亮看不出来 */
@@ -152,7 +152,7 @@ fieldset:where(.mobile-terminal-dock *, .mobile-more-panel *) { min-width: 0; ma
   background: var(--dock-key);
 }
 .mobile-more-panel .mobile-key[data-pressed] { background: var(--dock-line); }
-.mobile-more-grid > .mobile-key { flex-direction: column; min-width: 0; min-height: 58px; padding: 6px 2px; font-size: 12px; font-weight: 400; text-align: center; }
+.mobile-more-grid > .mobile-key { flex-direction: column; min-width: 0; min-height: 58px; padding: 6px 2px; font-size: var(--hare-caption); font-weight: 400; text-align: center; }
 .mobile-more-panel .mobile-direct { justify-content: flex-start; gap: 12px; min-height: 52px; padding: 6px 12px; text-align: start; }
 .mobile-direct-text { flex: 1; min-width: 0; }
 .mobile-direct-text > small { display: block; color: var(--dock-muted); font: 12px/16px var(--dock-font); }

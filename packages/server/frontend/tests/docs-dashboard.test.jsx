@@ -180,7 +180,7 @@ describe('「文档」按钮', () => {
     // 上一个项目的文档不留在面板里
     const panel = () => host.querySelector('.docs-panel[data-active="true"]');
     expect(panel().querySelector('.md-body')).toBeNull();
-    expect(panel().textContent).toContain('正在读取文档清单…');
+    expect(panel().textContent).toContain('加载中…');
     // 切回来：还是刚才那份，没有重新读
     const reads = sent('read_file').length;
     await click(item('/proj/a/src'));

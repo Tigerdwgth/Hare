@@ -87,7 +87,7 @@ function Bubble({ message, leftSide, sessionLabel, onOpenSession }) {
         maxWidth: '92%', padding: '6px 9px', borderRadius: '10px',
         background: leftSide ? T.bgCard : T.accentDim,
         border: `1px solid ${tone === 'failed' ? T.danger : T.border}`,
-        color: T.textPrimary, fontSize: '0.76rem', lineHeight: 1.45,
+        color: T.textPrimary, fontSize: T.fontCaption, lineHeight: 1.45,
         whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere',
       }}>{message.text}</div>
       <div
@@ -164,7 +164,7 @@ export function UnseenDot({ show }) {
 
 export function EmptyThreads({ text }) {
   const T = useTheme();
-  return <div style={{ padding: '2rem 1rem', textAlign: 'center', color: T.textMuted, fontSize: '0.78rem' }}>{text}</div>;
+  return <div style={{ padding: '2rem 1rem', textAlign: 'center', color: T.textMuted, fontSize: T.fontCaption }}>{text}</div>;
 }
 
 /** 列表被 relay 截断时的说明（只拉最近的一页）。 */

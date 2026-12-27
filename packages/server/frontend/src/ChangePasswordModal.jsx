@@ -67,7 +67,7 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
         width: '100%', maxWidth: '400px',
         boxShadow: T.shadow
       }}>
-        <h3 style={{ margin: '0 0 1rem 0', color: T.textPrimary, fontSize: '1.1rem' }}>
+        <h3 style={{ margin: '0 0 1rem 0', color: T.textPrimary, fontSize: T.fontTitle }}>
           {t('auth.changePasswordTitle')}
         </h3>
 
@@ -123,10 +123,10 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
               type="button"
               onClick={onClose}
               style={{
-                flex: 1, padding: '0.5rem',
+                flex: 1, minHeight: T.dialogButton, padding: '4px 8px',
                 background: T.bgHover, color: T.textPrimary,
                 border: `1px solid ${T.border}`, borderRadius: T.radiusSm,
-                cursor: 'pointer', fontSize: '0.875rem'
+                cursor: 'pointer', fontSize: T.fontBody
               }}
             >
               {t('common.cancel')}
@@ -135,11 +135,11 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
               type="submit"
               disabled={loading}
               style={{
-                flex: 1, padding: '0.5rem',
+                flex: 1, minHeight: T.dialogButton, padding: '4px 8px',
                 background: loading ? T.bgHover : T.accentFill,
                 color: loading ? T.textMuted : T.onAccent, border: 'none', borderRadius: T.radiusSm,
                 cursor: loading ? 'not-allowed' : 'pointer',
-                fontSize: '0.875rem', fontWeight: 600,
+                fontSize: T.fontBody, fontWeight: 600,
                 opacity: loading ? 0.7 : 1
               }}
             >

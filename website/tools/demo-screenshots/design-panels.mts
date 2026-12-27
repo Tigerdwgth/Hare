@@ -118,7 +118,7 @@ async function machines(ctx: DesignContext) {
   await page.s('Fetch.enable', {patterns:[{urlPattern:ctx.base + '/api/machines'}]});
   await openMachines(ctx);
   const requestId = await paused;
-  await wait('document.body.innerText.includes("读取中…")');
+  await wait('/(读取|加载)中…/.test(document.body.innerText)');
   await shot('machines-loading');
   await page.s('Fetch.failRequest', {requestId,errorReason:'InternetDisconnected'});
   await page.s('Fetch.disable');

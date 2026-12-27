@@ -1,5 +1,5 @@
 // 手机版任务看板 + 机器负载（docs/agent-tasks.md 6.2）的端到端接线：useRelay → MobileShell 顶栏「看板」→
-// 懒加载的底部面板（按状态分组的列表 → 详情：正文、时间线、编辑、指派 / 交接 / 自动派、移到、通过 / 打回 / 取消 / 重开；
+// 懒加载的底部面板（按状态分组的列表 → 详情：正文、时间线、编辑、指派 / 交接 / 自动派、移到、通过 / 退回 / 取消 / 重开；
 // 新建任务；会话 ⋯ 的「派任务给它… / 接活」）；负载面板。每个写操作都断言发出去的 WS 消息原样，
 // 以及 relay 回 task / task_result / task_error 之后界面怎么变。
 // useRelay / MobileShell / MobileSessionList / MobileTasks 全是真组件；替身只有宿主 API（tests/support/dashboard-harness.js）。
@@ -152,8 +152,8 @@ describe('新 relay', () => {
     const tree = host.querySelector('[aria-label="编排详情"]');
     expect(tree.textContent).toContain('Ready');
     await click(tree.querySelector('[data-tree-task="T-21"] [data-open-task]'));
-    await click(byText('打回', detail('T-21')));
-    await click(byText('确认打回', detail('T-21')));
+    await click(byText('退回', detail('T-21')));
+    await click(byText('确认退回', detail('T-21')));
     expect(sent('review_task').at(-1)).toMatchObject({ taskId: 'T-21', verdict: 'changes' });
   });
   test('负载面板：有数据的画 CPU / 内存与跑 / 闲 / 等，旧 daemon 写「—」', async () => {
@@ -167,7 +167,7 @@ describe('新 relay', () => {
     expect(chips[0].querySelector('.load-none').textContent).toBe('—');
   });
 
-  test('看板：按状态分组（待审在最前）→ 详情 → 通过 / 打回 / 取消', async () => {
+  test('看板：按状态分组（待审在最前）→ 详情 → 通过 / 退回 / 取消', async () => {
     await boot();
     await click(entry());
     await waitFor(() => list(), '任务列表');
@@ -188,14 +188,14 @@ describe('新 relay', () => {
     await act(async () => { ws().emit({ type: 'task', task: { ...fixtures()[2], lastEvent: ev('review_requested', 'alice@workbox/cc-two', '请看', NOW - 200_000), version: fixtures()[2].version + 1 } }); });
     expect(d.querySelectorAll('[data-event-kind]')).toHaveLength(3);
     expect(sent('get_task')).toHaveLength(2);
-    // 待审的任务：没有「移到」（通过 / 打回就是那两个迁移），有交接入口（与桌面抽屉一致）
+    // 待审的任务：没有「移到」（通过 / 退回就是那两个迁移），有交接入口（与桌面抽屉一致）
     expect(d.querySelector('[aria-label="移到"]')).toBeNull();
     expect(byText('交接给…', d)).toBeTruthy();
 
     await click(byText('通过', d));
     expect(sent('review_task')).toEqual([{ type: 'review_task', requestId: expect.any(String), taskId: 'T-3', verdict: 'approve' }]);
-    await click(byText('打回', d));
-    await click(byText('确认打回', d));
+    await click(byText('退回', d));
+    await click(byText('确认退回', d));
     expect(sent('review_task')[1]).toEqual({ type: 'review_task', requestId: expect.any(String), taskId: 'T-3', verdict: 'changes' });
     await click(byText('取消任务', d));
     await click(confirmDialogButton('confirm'));

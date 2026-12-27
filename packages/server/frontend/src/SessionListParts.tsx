@@ -72,7 +72,7 @@ export function EmptySessions({ hasMachines, isAdmin, token }: { hasMachines: bo
   const T = useTheme();
   const t = useT();
   const [adding, setAdding] = useState(false);
-  return <div className="empty-sessions" style={{ padding: '20px 12px', color: T.textSecondary, fontSize: '0.85rem' }}>
+  return <div className="empty-sessions" style={{ padding: '20px 12px', color: T.textSecondary, fontSize: T.fontBody }}>
     <strong style={{ color: T.textPrimary }}>{t(hasMachines ? 'sessions.noRunning' : 'mobile.noOnlineMachines')}</strong>
     <p>{t(hasMachines ? 'sessions.emptyStartHint' : isAdmin ? 'sessions.emptyAdminHint' : 'sessions.emptyInviteHint')}</p>
     {isAdmin && <button type="button" onClick={() => setAdding(true)} style={{ background: T.accentDim, color: T.accent,

@@ -22,9 +22,9 @@ import { Icon } from '../icons';
 // 桌面看板上人能对任务做的事手机上都能做，部件与桌面共用（TaskParts / TaskCreateForm 的 large 形态）：
 //  · 列表顶上「＋ 新建」：同桌面的新建表单（标题、正文、优先级、需要我审、指派 / 自动派 / 先不派、cwd 与 agent 要求）；
 //  · 详情：编辑（标题 / 正文 / 优先级 / 审核人 / 备注，见 MobileTaskEdit）、指派 / 交接（含「推荐」）、自动派、
-//    通过 / 打回、取消、重开；认领者点了打开那个会话的终端；
+//    通过 / 退回、取消、重开；认领者点了打开那个会话的终端；
 //  · 桌面的拖列换成「移到 …」按钮：同样只列人能做的迁移（tasks.js 的 moveTargets），同样乐观、冲突时弹回。
-//    通过 / 打回、重开已经各有按钮，那几个迁移不再重复列；
+//    通过 / 退回、重开已经各有按钮，那几个迁移不再重复列；
 //  · 会话 ⋯ 里的「派任务给它…」进来时（assignTarget），先列待办任务挑一个派过去，或新建一个直接派给它。
 // 不做的：看板顶部的按机器 / agent /「我的」过滤（手机列表按状态分组，任务量上来再加）。
 
@@ -42,7 +42,7 @@ const sheetBtn = (T, tone) => ({
   border: `1px solid ${tone === 'accent' ? T.accentFill : T.border}`,
 });
 
-// TaskStatusActions 已经有按钮的迁移：待审 → 完成 / 进行中 是通过 / 打回，已结束 → 待办 是重开
+// TaskStatusActions 已经有按钮的迁移：待审 → 完成 / 进行中 是通过 / 退回，已结束 → 待办 是重开
 function coveredByStatusActions(task, to) {
   if (task.status === 'in_review') return to === 'done' || to === 'in_progress';
   return isTerminalStatus(task.status) && to === 'todo';
@@ -121,7 +121,7 @@ function TaskDetail({ task, tasks, username, activeSessions, now, onBack, onEdit
       </div>
       <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
         <div style={{ fontSize: '0.95rem', fontWeight: 700, wordBreak: 'break-word' }}>{task.title}</div>
-        <div style={{ fontSize: '0.76rem', color: T.textSecondary, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+        <div style={{ fontSize: T.fontCaption, color: T.textSecondary, display: 'flex', flexDirection: 'column', gap: '4px' }}>
           <span>{t.rich('mobile.assigneeLine', {
             assignee: task.assignee ? <SessionChip target={task.assignee} session={tasks.findSession(task.assignee)} label={tasks.sessionLabel(task.assignee)} onOpenSession={onOpenSession} />
               : task.auto ? <span style={{ color: T.warning }}>{t('mobile.autoWaitingForWorker')}</span> : t('mobile.unassigned'),

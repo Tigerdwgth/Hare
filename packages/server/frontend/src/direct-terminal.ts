@@ -187,7 +187,7 @@ function acquire(url: string, createSocket: (url: string) => WebSocket): Link {
   return created;
 }
 
-function release(url: string, link: Link): void {
+function release(link: Link): void {
   link.users -= 1;
   if (link.users > 0 || link.idleTimer) return;
   link.idleTimer = setTimeout(() => {
@@ -205,7 +205,7 @@ async function check(url: string, createSocket: (url: string) => WebSocket): Pro
     ping(link);
     answer = await waitFor(link.socket, m => m.type === 'pong', SUBSCRIBE_TIMEOUT_MS);
   }
-  release(url, link);
+  release(link);
   noteResult(url, !!answer);
 }
 
@@ -231,7 +231,7 @@ export async function openDirectSession({
   for (const url of candidates) {
     const link = acquire(url, createSocket);
     if (!(await link.ready) || link.socket.readyState !== OPEN) {
-      release(url, link);
+      release(link);
       noteResult(url, false);
       continue;
     }
@@ -242,7 +242,7 @@ export async function openDirectSession({
     // 票被拒不是这个地址的问题（比如签票之后 relay 重启换了钥匙）；连上了却不回话才算
     noteResult(url, !!result);
     if (result?.type !== 'subscribed') {
-      release(url, link);
+      release(link);
       return null;
     }
     for (const other of usable) if (skipped.includes(other)) void check(other, createSocket);
@@ -265,7 +265,7 @@ function attachSession(url: string, link: Link, subId: string): DirectSession {
     active = false;
     socket.removeEventListener('message', onMessage);
     link.onDead.delete(onDead);
-    release(url, link);
+    release(link);
     if (!notify) return;   // 自己不用了：连接还在，行有没有送到照旧等 pong
     for (const cb of callbacks) cb();
     for (const settle of [...unconfirmed]) settleLine(settle, 'lost');

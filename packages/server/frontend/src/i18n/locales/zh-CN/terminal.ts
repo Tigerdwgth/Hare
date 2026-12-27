@@ -39,7 +39,7 @@ export default {
   skillsMachines: '选择开发机',
   skillsOldDaemon: '请更新开发机上的 Hare 以查看助手技能。',
   skillsShell: '当前会话使用命令行。Hare 工具指令需要由助手执行。',
-  skillsLoading: '正在读取…',
+  skillsLoading: '加载中…',
   skillsNoMatches: '没有匹配项',
   composerPlaceholder: '输入内容，回车发送',
   sendOffline: '没连上，连上后再发',

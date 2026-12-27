@@ -419,7 +419,7 @@ describe('看板', () => {
     expect(card('T-2').dataset.pending).toBeUndefined();
   });
 
-  test('抽屉：get_task 拿全部事件；report 可展开；通过 / 打回 / 取消 / 重开', async () => {
+  test('抽屉：get_task 拿全部事件；report 可展开；通过 / 退回 / 取消 / 重开', async () => {
     await boot();
     await openBoard();
     await click(card('T-3'));
@@ -447,14 +447,14 @@ describe('看板', () => {
 
     await click(byText('通过', d));
     expect(sent('review_task')).toEqual([{ type: 'review_task', requestId: expect.any(String), taskId: 'T-3', verdict: 'approve' }]);
-    await click(byText('打回', d));
-    await typeInto(d.querySelector('textarea[aria-label="打回说明"]'), 'cookie 要加 SameSite');
-    await click(byText('确认打回', d));
+    await click(byText('退回', d));
+    await typeInto(d.querySelector('textarea[aria-label="退回说明"]'), 'cookie 要加 SameSite');
+    await click(byText('确认退回', d));
     expect(sent('review_task')[1]).toEqual({ type: 'review_task', requestId: expect.any(String), taskId: 'T-3', verdict: 'changes', note: 'cookie 要加 SameSite' });
     await click(byText('取消任务', d));
     await click(confirmDialogButton('confirm'));
     expect(sent('update_task')).toEqual([{ type: 'update_task', requestId: expect.any(String), taskId: 'T-3', ifVersion: 5, status: 'canceled' }]);
-    // 已完成的任务：没有通过 / 打回 / 取消，只有重开
+    // 已完成的任务：没有通过 / 退回 / 取消，只有重开
     await click(card('T-4'));
     const d4 = drawer('T-4');
     expect(byText('通过', d4)).toBeUndefined();
