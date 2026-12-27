@@ -5,7 +5,7 @@ import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { FAILED_STATUSES, PENDING_STATUSES, involves, isAwaitingReply } from '../session-messages';
 import {
   DAY, goneFrom, heldTasks, isOldReview, keyOf, waitingCounts, waitingRows, waitsForUser,
-  type Session, type SessionRef, type Task, type WaitingRow,
+  type IsGone, type Session, type SessionRef, type Task, type WaitingRow,
 } from './waiting';
 
 // Everything one project page shows, merged from what the relay has already sent: sessions, tasks, live messages,
@@ -114,6 +114,22 @@ function sessionDocuments(sessions: Session[], shows: ProjectData['shows'], own:
     if (!known.has(key) && !found.has(key)) found.set(key, { item: { ...item, pinned: false }, from: { machineId, sessionId } });
   }
   return [...found.values()].sort((a, b) => b.item.at - a.item.at);
+}
+
+/** A file is one per machine, a page is the same everywhere. */
+export const documentKey = (doc: { machineId: string; path: string } | { url: string }) => 'url' in doc ? doc.url : `${doc.machineId}\n${doc.path}`;
+
+/** What a session is doing from each document, and how much has been done. What nobody has, or waits for an OK, is neither. */
+export function workFromDocuments(tasks: Task[], isGone: IsGone): Map<string, { doing: Task[]; done: number }> {
+  const work = new Map<string, { doing: Task[]; done: number }>();
+  for (const task of tasks) {
+    const doing = (task.status === 'todo' || task.status === 'in_progress') && task.assignee && !isGone(task.assignee);
+    if (!task.doc || task.folderId === undefined || !(doing || task.status === 'done')) continue;
+    const key = documentKey(task.doc), found = work.get(key) ?? { doing: [], done: 0 };
+    if (doing) found.doing.push(task); else found.done++;
+    work.set(key, found);
+  }
+  return work;
 }
 
 /** Names of sessions that are gone, as their tasks remember them. */

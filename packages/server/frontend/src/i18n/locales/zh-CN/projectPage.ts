@@ -123,6 +123,16 @@ export default {
   fromSession: '来自会话 {name}',
   fromEnded: '来自一个已经结束的会话',
   keepDocument: '留在这个项目里',
+  workFrom: '按这份做…',
+  workFromTitle: '按「{name}」做',
+  workFromText: '按「{name}」做',
+  workWanted: '要它做什么',
+  workWho: '交给谁',
+  workUnsure: '连接断了，不知道交出去没有。先回去看「谁在做什么」里有没有它，没有再交一次。',
+  workBasis: '依据 {name}',
+  documentWorker: '{name} 在按它做',
+  documentDoing: { other: '{count} 件在按它做' },
+  documentDone: { other: '{count} 件做完' },
   takeOff: '从这里拿掉',
 
   // 目录

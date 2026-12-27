@@ -339,9 +339,15 @@ test('失败注入：B 上 agent 起不来 → 回滚：B 的 worktree / 分支 
   let m;
   try {
     const running = migrateCli(A, ['mig-a/fail', '--to', 'mig-b']);
+    let early;   // 命令还没到启动那一步就退出了：马上报它说了什么，不干等
+    void running.then((r) => { early = r.out; });
     // 冻结之后（租约 migrating）派活给源会话 → migrating
-    await until(() => [...alice.msgs].reverse().find((x) => x.type === 'migration' && x.migration.source.sessionId === 'fail'
-      && ['starting', 'verifying'].includes(x.migration.state)), '迁移进入启动 / 验证', 60_000);
+    await until(() => {
+      const reached = alice.msgs.find((x) => x.type === 'migration' && x.migration.source.sessionId === 'fail'
+        && ['starting', 'verifying'].includes(x.migration.state));
+      assert.ok(reached || early === undefined, `迁移没到启动就结束了：${early}`);
+      return reached;
+    }, '迁移进入启动 / 验证', 60_000);
     alice.request({ type: 'create_task', requestId: 'tk2', title: '租约', assign: { machineId: 'mig-a', sessionId: 'fail' }, reviewer: null });
     const te = await until(() => alice.msgs.find((x) => (x.type === 'task_error' || x.type === 'task_result') && x.requestId === 'tk2'), '派活回执');
     assert.equal(te.type, 'task_error');

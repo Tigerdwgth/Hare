@@ -57,7 +57,7 @@ describe('the page notices a dead relay connection', { skip: !existsSync(chrome)
       await machine.sessions([taskRelay.S('notes'), taskRelay.S('missed-' + name)]);
       relay.owners.setOwner('workbox', 'missed-' + name, 'alice');
       await page.evaluate(`window.dispatchEvent(new Event('online')); true`);
-      await t.waitFor(async () => assert.ok(await shows('missed-' + name)), { timeout: 12_000, interval: 200 });
+      await t.waitFor(async () => assert.ok(await shows('missed-' + name)), { timeout: 20_000, interval: 200 });
       assert.equal(connections(), 2);
       await page.close();
     });

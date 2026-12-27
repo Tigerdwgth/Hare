@@ -34,7 +34,7 @@ export default {
   capsUnreadable: '这些目录读不了：{dirs}{more}',
   filterPlaceholder: { other: '过滤 {count} 篇文档…' },
   filterLabel: '过滤文档',
-  noCoreDocs: '这个项目里没有找到核心文档（根目录的 markdown / html，以及 docs/、spec/、design/ 这些目录）',
+  noCoreDocs: '这个项目里没有找到核心文档（根目录的 markdown / html，以及 docs/、spec/、design/）',
   noMatch: '没有匹配「{filter}」的文档',
   gitStatusFailed: 'git 状态没取到：{error}',
   // ── 面板（ProjectDocsPanel.jsx） ──
@@ -50,7 +50,7 @@ export default {
   tabs: '标签',
   closeTab: '关闭标签',
   closeTabNamed: '关闭标签「{title}」',
-  noCwd: '这个会话没有工作目录信息，定位不到它的项目',
+  noCwd: '这个会话没有在项目目录里',
   listLoading: '加载中…',
   listFailed: '文档清单读取失败：{error}',
   // ── 查看器（DocViewer.jsx） ──
@@ -58,6 +58,9 @@ export default {
   notDocCopied: '不是文档，已复制它的路径：{path}',
   back: '回到上一篇',
   updated: '已更新',
+  changed: { other: '上次看过之后改了 {count} 处' },
+  nextChange: '下一处',
+  hasNews: '有新改动',
   refreshFailed: '刷新失败：{error}',
   toc: '目录',
   tocTitle: '这篇文档的标题目录',
@@ -87,5 +90,5 @@ export default {
   // ── 与开发机通信（doc-client.js） ──
   disconnected: '连接已断开',
   notConnected: '还没连上服务器',
-  noResponse: '开发机没有回应（可能不在线，或那台机器的 daemon 还没升级到支持项目文档的版本）',
+  noResponse: '开发机没有回应（可能不在线，或 daemon 版本太旧）',
 } as const satisfies Domain;

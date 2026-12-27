@@ -14,6 +14,9 @@ import ProjectPage from './project/ProjectPage';
 import { usePanelItems } from './project/panel-items';
 import { sessionDocumentRow } from './project/session-documents';
 import type { PageSource } from './project/page-context';
+import { fileToWorkFrom } from './project/document-work';
+import type { TaskDocument } from './project/waiting';
+import { usePageText } from './project/text';
 export interface Todo { id: string; text: string; createdAt: number; completedAt: number | null }
 interface LocalDocument { kind: 'local'; id: string; machineId: string; path: string; name: string }
 export type FolderDocument = FeishuDocument | LocalDocument;
@@ -50,6 +53,7 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
     remember({ folderId: folder.id, visit });
     return () => remember(null);
   }, [visible, visit, folder.id, selected?.id]);
+  const [handing, setHanding] = useState<TaskDocument | null>(null), p = usePageText();
   function openRow(documentId: string) {
     setNavigation({ visits: [{ documentId }], index: 0 });
   }
@@ -72,15 +76,15 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
       <button type="button" style={{ ...button, minHeight: mobile ? 44 : 32, color: T.accent }} onClick={() => onLaunch(folder.id)}>{t('sessions.newSession')}</button>
       {onClose && <button style={button} onClick={onClose} aria-label={t('project.close')}><Icon name="close" size={14} /></button>}
     </header>}
-    {selected?.kind === 'local' ? (
-      <FolderDocumentViewer key={JSON.stringify(visit)} visible={visible} visit={visit} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} seq={visit.hash ? navigation.index : 0} initialSearch={visit.search} onLocalLink={(path, hash, search) => follow({path, hash, search})} folderId={opened ? null : folder.id} sessionId={opened?.from?.sessionId} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
-    ) : selected ? (
+    {selected?.kind === 'local' ? (<div style={{ display: handing ? 'none' : 'contents' }}>
+      <FolderDocumentViewer key={JSON.stringify(visit)} visible={visible && !handing} workFrom={page ? { label: p('workFrom'), start: path => setHanding(fileToWorkFrom(selected.machineId, path)) } : undefined} visit={visit} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} seq={visit.hash ? navigation.index : 0} initialSearch={visit.search} onLocalLink={(path, hash, search) => follow({path, hash, search})} folderId={opened ? null : folder.id} sessionId={opened?.from?.sessionId} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
+    </div>) : selected ? (
       selected.kind === 'web' && !/(^|\.)(feishu\.cn|larksuite\.com)$/.test(new URL(selected.url).hostname)
         ? <><FolderDocumentHeader name={selected.name || selected.url} url={selected.url} externalLabel={t('docs.newTab')} onBack={backToList} actions={panelActions}/><ExternalPage key={selected.url} url={selected.url} title={selected.name} token={token}/></>
         : <FeishuEmbed key={selected.url} {...(opened ? { session: opened.from! } : { project: { folderId: folder.id, documentId: selected.id, url: visit.url } })} account={feishu.state} url={selected.url} name={selected.name} token={token} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     ) : !page && <FolderLists folderId={folder.id} panel={folder.panel} items={items} feishu={feishu} mobile={mobile} openRow={openRow} />}
     {/* Stays while a document is read: the way back leads to the same place, with the same blocks open */}
-    {page && <ProjectPage folder={folder} source={page} items={items} feishu={feishu} token={token} mobile={mobile} visible={visible && !selected} onClose={onClose} onLaunch={onLaunch} openDocument={openRow} />}
+    {page && <ProjectPage folder={folder} source={page} items={items} feishu={feishu} token={token} mobile={mobile} visible={visible && (!selected || !!handing)} handing={handing} onHanded={sent => { setHanding(null); if (sent) backToList(); }} onClose={onClose} onLaunch={onLaunch} openDocument={openRow} />}
   </section>;
 }
 

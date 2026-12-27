@@ -164,7 +164,6 @@ const en: DomainShape<typeof zh> = {
   // ── project docs ──
   docsBackToList: '‹ List',
   closeDocs: 'Close project docs',
-  docsNoCwd: 'This session has no working directory, so its project can\'t be found',
   docsLoading: 'Loading the docs list…',
   docsListFailed: 'Couldn\'t load the docs list: {error}',
 };

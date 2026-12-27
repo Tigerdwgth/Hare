@@ -15,6 +15,8 @@ export const MOBILE_OPEN_KEY = 'mobileOpenTerminals';
 export const MOBILE_ACTIVE_KEY = 'mobileActiveSession';
 export const MOBILE_ACTIVE_MACHINE_KEY = 'mobileActiveMachine';
 /** 这台设备连不上的直连地址，读写在 direct-terminal.ts */
+/** 看过的文档（docs/doc-seen.ts）：后面接 `机器\0路径`。 */
+export const SEEN_PREFIX = 'docSeen:';
 export const DIRECT_FAILED_KEY = 'directFailed';
 
 // 桌面版眼前的会话，存 sessionStorage：刷新后还在原来的会话，新开的窗口仍从空页开始
@@ -89,10 +91,10 @@ export function clearSignedInState() {
   if (!s) return;
   for (const k of [OPEN_TERMINALS_KEY, MOBILE_OPEN_KEY, MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY, DIRECT_FAILED_KEY]) s.removeItem(k);
   saveActiveSession(null);
-  const dirKeys = [];
+  const dirKeys = [];   // 看过的目录、看过的文档
   for (let i = 0; i < s.length; i++) {
     const k = s.key(i);
-    if (k && k.startsWith(DIR_KEY)) dirKeys.push(k);
+    if (k && (k.startsWith(DIR_KEY) || k.startsWith(SEEN_PREFIX))) dirKeys.push(k);
   }
   for (const k of dirKeys) s.removeItem(k);
 }

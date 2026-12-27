@@ -12,6 +12,8 @@ export interface Session extends SessionRef {
   title?: string; owner?: string; sharedBy?: string; hideFromNeedsYou?: boolean; completionUnread?: boolean; autoSpawned?: boolean;
 }
 export interface TaskEvent { at: number; actor: string; kind: string; text?: string; code?: string; params?: Record<string, unknown> }
+/** The document a task is to be done from. */
+export type TaskDocument = { machineId: string; path: string; name: string } | { url: string; name: string };
 export interface Task {
   id: string; title: string; status: 'todo' | 'in_progress' | 'in_review' | 'done' | 'canceled'; version: number;
   /** Missing: another person's task, or a relay without project-page/1. null: in no project. */
@@ -20,7 +22,7 @@ export interface Task {
   handedBy?: { user: string; ref?: SessionRef; title?: string } | null;
   createdBy: { user?: string; ref?: SessionRef | null };
   reviewer: 'human' | SessionRef | null; statusSince: number; doneAt: number | null; createdAt: number;
-  lastEvent: TaskEvent; latestReport: string | null; result?: string | null; body?: string;
+  lastEvent: TaskEvent; latestReport: string | null; result?: string | null; body?: string; doc?: TaskDocument | null;
   progress: { done: number; total: number }; parentId: string | null; blockedBy: string[]; auto?: boolean;
   /** The last message with the task or with what to change in it. */
   dispatch?: { kind: string; delivered: boolean } | null;

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flattenFolderPaths } from '../folder-tree';
 import { formatRelativeTime } from '../i18n';
 import { Icon } from '../icons';
@@ -8,6 +8,7 @@ import { LazyPanel } from '../LazyPanel';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { assignableSessions } from '../tasks';
 import { AllDocuments, DirectoryPicker } from './directories';
+import { WorkFrom } from './document-work';
 import { basename } from '../path-utils';
 import { Act, LayerBox, Light, PageLayer } from './parts';
 import { usePage, type Layer } from './page-context';
@@ -52,16 +53,17 @@ function Exchange({ session, task }: { session?: SessionRef; task?: Task }) {
 }
 
 /** Sessions that can take work, the ones of this project first. */
-function SessionPicker({ onPick }: { onPick: (ref: SessionRef) => void }) {
+export function SessionPicker({ onPick, disabled, children }: { onPick: (ref: SessionRef) => void; disabled?: boolean; children?: ReactNode }) {
   const { p, sessions, source: { username }, folderId, nameOf, whoOf } = usePage(), [query, setQuery] = useState('');
   const here = (s: Session) => folderId !== UNFILED && s.folderId === folderId;
   const able = (assignableSessions(sessions) as Session[]).filter(s => !s.owner || s.owner === username);
   const wanted = query.trim().toLowerCase();
   const shown = able.filter(s => whoOf(s).toLowerCase().includes(wanted)).sort((a, b) => Number(here(b)) - Number(here(a)) || (b.statusAt ?? 0) - (a.statusAt ?? 0));
   return <div className="pp-scroll">
+    {children}
     {able.length > SEARCH_FROM && <input className="pp-input" type="search" aria-label={p('findSession')} placeholder={p('findSession')} value={query} onChange={e => setQuery(e.target.value)} />}
     {!able.length && <p className="pp-note">{p('noSession')}</p>}
-    {shown.map(s => <button key={keyOf(s)} type="button" className="pp-child" title={`${s.machineId}/${s.sessionId}`} onClick={() => onPick({ machineId: s.machineId, sessionId: s.sessionId })}>
+    {shown.map(s => <button key={keyOf(s)} type="button" className="pp-child" title={`${s.machineId}/${s.sessionId}`} disabled={disabled} onClick={() => onPick({ machineId: s.machineId, sessionId: s.sessionId })}>
       <Light phase={effectiveSessionPhase(s)} /><span>{nameOf(s)}</span>
       <small>{whoOf(s).split(' / ')[0]}{here(s) && ` · ${p('inThisProject')}`}</small>
     </button>)}
@@ -119,6 +121,7 @@ export function PageLayers({ layer, onClose }: { layer: Layer | null; onClose: (
     case 'exchange': return <PageLayer title={p('exchangeTitle', { name: layer.title })} onClose={onClose}><Exchange session={layer.session} task={layer.task} /></PageLayer>;
     case 'detail': return <Detail taskId={layer.taskId} onClose={onClose} />;
     case 'pick-session': return <PageLayer title={layer.title} onClose={onClose}><SessionPicker onPick={ref => { onClose(); layer.onPick(ref); }} /></PageLayer>;
+    case 'work-from': return <PageLayer title={p('workFromTitle', { name: layer.document.name })} onClose={onClose}><WorkFrom document={layer.document} onDone={layer.onDone ?? onClose} /></PageLayer>;
     case 'pick-directory': return <PageLayer title={p('pickDirectory')} onClose={onClose}><DirectoryPicker onDone={onClose} /></PageLayer>;
     case 'documents': return <PageLayer title={basename(layer.root.path)} onClose={onClose}><AllDocuments root={layer.root} /></PageLayer>;
     case 'pick-folder': return <PageLayer title={layer.title} onClose={onClose}><FolderPicker onPick={id => { onClose(); layer.onPick(id); }} /></PageLayer>;

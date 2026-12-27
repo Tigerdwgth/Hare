@@ -114,7 +114,7 @@ export default {
   currentInGroup: '当前会话在这组里',
   noRunning: '暂无会话',
   search: '搜索会话或文件夹',
-  searchShortcutTitle: '搜索会话（{searchKey}）。回车打开第一条，上下方向键在结果间移动；Alt+Shift+上 / 下方向键切换上一个 / 下一个会话，Alt+J 跳到下一个需要你处理的会话',
+  searchShortcutTitle: '搜索会话（{searchKey}）。回车打开第一条，上下键选择；Alt+Shift+上 / 下切换会话，Alt+J 去下一个需要你处理的',
   noMatches: '没有匹配的会话或文件夹，请更换关键词',
   machineAway: '{machine} 不在线，它的会话暂时看不到',
 

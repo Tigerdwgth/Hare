@@ -39,6 +39,13 @@ function viewDocument(ws: WebSocket, machineId: string, path: string) {
       ws.send(JSON.stringify({ type: 'doc_annotation', action: 'unsubscribe', requestId: 'leave', machineId, path }));
   };
 }
+/** 高亮是整页共用的一份，开着的每篇文档各有自己的批注：合起来画，关掉一篇只去掉它的。 */
+const highlighted = new Map<object, Range[]>();
+function highlight(panel: object, ranges: Range[] | null) {
+  if (ranges) highlighted.set(panel, ranges);
+  else highlighted.delete(panel);
+  if (globalThis.CSS?.highlights) CSS.highlights.set('hare-annotations', new Highlight(...[...highlighted.values()].flat()));
+}
 export const AnnotationRefresh = createContext<(() => void) | null>(null);
 
 function ThreadCard({
@@ -183,6 +190,7 @@ export function AnnotationPanel({
   path,
   folderId,
   sessions,
+  quiet,
   children,
 }: {
   ws: WebSocket | null;
@@ -192,6 +200,8 @@ export function AnnotationPanel({
   path: string;
   folderId: string | null;
   sessions: DocSession[];
+  /** 一条批注都没有时不留批注栏 */
+  quiet?: boolean;
   children: ReactNode;
 }) {
   const t = useT(),
@@ -328,7 +338,7 @@ export function AnnotationPanel({
     });
     ranges.current = found;
     updateMissing(absent);
-    if (globalThis.CSS?.highlights) CSS.highlights.set('hare-annotations', new Highlight(...found.values()));
+    highlight(pending, [...found.values()]);
   }, [updateMissing]);
   const sendAnchors = useCallback(() => {
     postFrame({ type: 'threads', threads: threadsRef.current.map(({ id, quote }) => ({ id, quote })) });
@@ -412,7 +422,7 @@ export function AnnotationPanel({
       window.removeEventListener('message', frame);
       framePort.current?.close();
       framePort.current = null;
-      globalThis.CSS?.highlights?.delete('hare-annotations');
+      highlight(pending, null);
     };
   }, [paint, sendAnchors, updateMissing]);
   useEffect(() => {
@@ -426,7 +436,7 @@ export function AnnotationPanel({
         Number(b.folderId === folderId) - Number(a.folderId === folderId) ||
         new Date(b.mtime || 0).getTime() - new Date(a.mtime || 0).getTime(),
     );
-  const closed = forbidden && !composing && !threads.length;
+  const closed = (forbidden || quiet) && !composing && !threads.length;
   return (
     <div
       className="annotated-document"
@@ -443,7 +453,7 @@ export function AnnotationPanel({
           {children}
         </AnnotationRefresh.Provider>
       </div>
-      {quote && !composing && !closed && (
+      {quote && !composing && !(closed && subscriptionError) && (
         <button
           className="annotation-float"
           onPointerDown={(e) => e.preventDefault()}
