@@ -130,6 +130,10 @@ export default {
   documentDone: { one: '{count} task done', other: '{count} tasks done' },
   takeOff: 'Take off this page',
 
+  autoRoot: 'Added by itself: sessions of this project work here. Taken off, it does not come back by itself',
+  suggestedRoot: 'Sessions have worked here · {machine}',
+  mountRoot: 'Add',
+  refuseRoot: 'Don’t add',
   pickDirectory: 'Directory…',
   pickHint: 'Its Markdown files and web pages stay listed on this page and follow every change. Inside a git repository the whole repository is added.',
   usedHere: 'Used by the sessions of this project',

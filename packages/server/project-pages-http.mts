@@ -1,6 +1,6 @@
 import owners from './session-owners.js';
 import { folderSessions, ownsFolder } from './session-folders.mts';
-import { editPage, newestOnce, pageOf, parsePageEdit, type ProjectPage } from './project-pages.mts';
+import { editPage, newestOnce, pageOf, parsePageEdit, suggestedRoots, type ProjectPage, type ReportedRoot } from './project-pages.mts';
 import type { SessionShows } from './session-show.mts';
 import { SyncError, syncErrorFields } from '../../lib/doc-sync-files.mts';
 
@@ -12,17 +12,17 @@ interface Request { user: User; params: { folderId: string }; body: unknown }
 interface Response { set(name: string, value: string): Response; status(code: number): Response; json(body: object): void }
 type Handler = (req: Request, res: Response, next: (error?: unknown) => void) => void;
 interface App { get(path: string, ...handlers: Handler[]): void; post(path: string, ...handlers: Handler[]): void }
-interface Relay { shows: SessionShows; _machineHasSession(machineId: string, sessionId: string): boolean; _pushProjectPage(username: string, folderId: string): void }
+interface Relay { shows: SessionShows; _rootsOf(username: string, folderId: string): { machineId: string; roots: ReportedRoot[] }[]; _machineHasSession(machineId: string, sessionId: string): boolean; _pushProjectPage(username: string, folderId: string): void }
 
 /**
  * What the browser cannot put together itself. The documents of sessions it can see are pushed to it anyway (show_state);
  * of a session that has ended it does not know the folder. Whoever lost access to the session no longer gets them.
  */
-export function pageView(relay: Relay, user: User, folderId: string): ProjectPage {
-  const { roots, docs, hidden } = pageOf(folderId);
+export function pageView(relay: Relay, user: User, folderId: string): Omit<ProjectPage, 'refused'> & { suggested: { machineId: string; path: string }[] } {
+  const { roots, docs, hidden } = pageOf(folderId), suggested = suggestedRoots(folderId, relay._rootsOf(user.username, folderId));
   const ended = folderSessions(user.username, folderId).filter(s => !relay._machineHasSession(s.machineId, s.sessionId))
     .flatMap(s => relay.shows.shownIn(s).map(item => ({ ...item, ...s })));
-  return { roots, docs: newestOnce([...docs, ...ended], hidden).filter(doc => owners.canAccess(user, doc.machineId, doc.sessionId)), hidden };
+  return { roots, docs: newestOnce([...docs, ...ended], hidden).filter(doc => owners.canAccess(user, doc.machineId, doc.sessionId)), hidden, suggested };
 }
 
 export function registerProjectPageRoutes(app: App, authenticated: Handler, current: () => Relay): void {

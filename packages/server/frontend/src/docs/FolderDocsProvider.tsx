@@ -22,6 +22,8 @@ export interface DocSession {
 interface Folder {
   id: string;
   name: string;
+  /** The directories on its project page */
+  roots?: { machineId: string; path: string }[];
 }
 export interface FolderDocsContext {
   isAdmin: boolean;

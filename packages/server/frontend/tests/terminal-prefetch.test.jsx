@@ -26,10 +26,10 @@ afterEach(async () => {
 const listArrives = async () => (await import('../src/lazy-chunk.js')).sessionListArrived();
 const tab = JSON.stringify([{ machineId: 'workbox', sessionId: 'main', cwd: '/w', command: ['bash'] }]);
 
-// resting：除了终端，还有几块也等空闲（桌面的右键菜单和设置、手机的底部面板和开发机负载）
+// resting：除了终端，还有几块也等空闲（桌面的右键菜单、设置和新建对话框，手机的底部面板、开发机负载、新建对话框和新建面板）
 describe.each([
-  ['desktop', '../src/Dashboard.jsx', 'openTerminals', 2],
-  ['mobile', '../src/mobile/MobileShell.jsx', 'mobileOpenTerminals', 2],
+  ['desktop', '../src/Dashboard.jsx', 'openTerminals', 3],
+  ['mobile', '../src/mobile/MobileShell.jsx', 'mobileOpenTerminals', 4],
 ])('%s', (name, entry, key, resting) => {
   test('上次有开着的终端：模块一加载就拉终端分块，不等渲染', async () => {
     localStorage.setItem(key, tab);

@@ -40,7 +40,7 @@ export function MountedRoot({ root, open: initial }: { root: Root; open: boolean
   const recent = [...list?.docs ?? []].sort((a, b) => b.mtime - a.mtime).slice(0, RECENT);
   return <section aria-label={name}>
     <div className="pp-item">
-      <button type="button" className="pp-root" aria-expanded={open} title={root.path} onClick={() => setOpen(!open)}>
+      <button type="button" className="pp-root" aria-expanded={open} title={root.auto ? `${root.path}\n${p('autoRoot')}` : root.path} onClick={() => setOpen(!open)}>
         <Icon name={open ? 'folder-open' : 'folder'} size={16} /><span>{name}</span><small>{shortMachineId(root.machineId)}</small>
         <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />
       </button>
@@ -65,6 +65,18 @@ export function MountedRoot({ root, open: initial }: { root: Root; open: boolean
       {list && list.docs.length > RECENT && <button type="button" className="pp-all" onClick={() => show({ kind: 'documents', root })}>{p('allDocuments', { count: list.docs.length })}</button>}
     </div>}
   </section>;
+}
+
+/** Sessions of the project work there now and then: one press adds it, another takes the offer away for good. */
+export function SuggestedRoot({ root: { machineId, path } }: { root: Pick<Root, 'machineId' | 'path'> }) {
+  const { p, pageDocuments } = usePage(), [sending, setSending] = useState(false);
+  const decide = (action: 'mount' | 'refuse') => { setSending(true); void pageDocuments.edit({ action, machineId, path }).then(() => setSending(false)); };
+  return <article className="pp-item" aria-label={basename(path)}>
+    <Icon name="folder" size={16} />
+    <div className="pp-row-main" title={path}><span>{basename(path)}</span><p className="pp-who"><span>{p('suggestedRoot', { machine: shortMachineId(machineId) })}</span></p></div>
+    <Act sends disabled={sending} onClick={() => decide('mount')}>{p('mountRoot')}</Act>
+    <Act sends disabled={sending} onClick={() => decide('refuse')}>{p('refuseRoot')}</Act>
+  </article>;
 }
 
 export function AllDocuments({ root }: { root: Root }) {

@@ -218,7 +218,11 @@ const PROJECTIONS = {
   show_state: (_relay, b, { seenBy, ...msg }) => ({ ...msg, seen: seenBy.includes(b.user.username) }),
   active_sessions: (relay, b, msg) => ({ ...msg, sessions: relay._filterSessions(b, msg.sessions, msg.machineId) }),
   // 项目文件夹：每个人只收到自己的那棵树（管理员也一样，见 session-folders.mts）
-  project_folders: (relay, b, msg) => ({ ...msg, folders: projectFolders.listFolders(b.user.username) }),
+  // 带上项目页上的目录：在文件夹里新建会话时默认开在那里
+  project_folders: (relay, b, msg) => ({ ...msg, folders: projectFolders.listFolders(b.user.username).map(f => {
+    const roots = projectPages.pageOf(f.id).roots.map(root => ({ machineId: root.machineId, path: root.path }));
+    return roots.length ? { ...f, roots } : f;
+  }) }),
   // 会话间消息：列表逐条按可见性过滤、按用户算未读；单条推送换上这个用户的 seen（内部的 _seenBy 不出 relay）
   session_messages: (relay, b, msg) => relay._agents.projectList(b, msg),
   session_message:  (relay, b, msg) => ({ ...msg, message: projectOne(msg.message, b.user.username) }),
@@ -932,6 +936,30 @@ class RelayServer {
     for (const b of this.browsers.values()) {
       if (b.user.username === username) this._sendTo(b, { type: 'project_page_changed', folderId });
     }
+    this._pushProjectFolders(username);
+  }
+
+  /** 这个人直接归在这个文件夹里、又是他自己的会话，各自报上来的项目目录。 */
+  _rootsOf(username, folderId) {
+    return projectFolders.folderSessions(username, folderId).flatMap(({ machineId, sessionId }) => {
+      const roots = this.machines.get(machineId)?.sessions.find(s => (s.sessionId || s.id) === sessionId)?.roots;
+      return roots && identity.effectiveOwner(machineId, sessionId)?.owner === username ? [{ machineId, roots }] : [];
+    });
+  }
+
+  /** 会话在哪个项目目录里干活（lib/project-roots.mts）：主人把它归进了哪个文件夹，那个目录就自动出现在哪个项目页上。 */
+  _mountRoots(machineId, sessions, earlier = []) {
+    const before = new Map(earlier.map(s => [s.sessionId || s.id, JSON.stringify(s.roots)])), changed = new Map();
+    for (const s of sessions) {
+      const sessionId = s.sessionId || s.id, same = before.get(sessionId) === JSON.stringify(s.roots);
+      if (same && !s.roots) continue;
+      const username = identity.effectiveOwner(machineId, sessionId)?.owner;
+      const folderId = username && projectFolders.folderOf(username, machineId, sessionId);
+      if (!folderId) continue;
+      const added = s.roots && projectPages.takeReported(folderId, machineId, s.roots);
+      if (added || !same) changed.set(folderId, username);   // 只多了一条建议、页面存的没变，开着的页面也要重新来取
+    }
+    for (const [folderId, username] of changed) this._pushProjectPage(username, folderId);
   }
 
   /**
@@ -953,6 +981,7 @@ class RelayServer {
   _moveSession(browser, msg) {
     projectFolders.assignSession(browser.user.username, msg.machineId, msg.sessionId, msg.folderId || null, msg.position);
     pins.unpin(browser.user.username, msg.machineId, msg.sessionId);
+    this._safely('自动挂项目目录', () => this._mountRoots(msg.machineId, this.machines.get(msg.machineId)?.sessions.filter(s => (s.sessionId || s.id) === msg.sessionId) ?? []));
     this._pushSessions(browser.user.username);
     this._sendTo(browser, { type: 'session_action_succeeded', action: 'move_session' });
   }
@@ -1734,6 +1763,7 @@ class RelayServer {
       if (m) {
         if (!Array.isArray(msg.sessions)) return;
         this._notifier.onActiveSessions(machineId, msg.sessions);
+        const earlier = m.sessions;
         m.sessions = msg.sessions;
         m.sessionsKnown = true;
         this._workerSpawns.sessions(machineId);
@@ -1753,6 +1783,7 @@ class RelayServer {
         }
         // 旧归属补导：旧文件夹导入时没在跑、现在才出现的会话（崩溃恢复）。要在广播之前，投影才带得上
         this._safely('项目文件夹 importLegacyAssignments', () => projectFolders.importLegacyAssignments(machineId, m.sessions));
+        this._safely('自动挂项目目录', () => this._mountRoots(machineId, m.sessions, earlier));
       }
       this._broadcast({ ...msg, machineId });
       this._scheduleSessionStatusFlush();

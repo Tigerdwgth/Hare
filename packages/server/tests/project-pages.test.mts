@@ -24,7 +24,7 @@ const titles = (body: { docs: { title: string }[] }) => body.docs.map(d => d.tit
 test('directories: one row per machine and path, ten at most, every page of the owner is told', async () => {
   const folder = folders.createFolder('alice', '官网')!, browser = await h.browser('alice'), other = await h.browser('bob');
   assert.ok(browser.msgs.find(m => m.type === 'whoami').features.includes('project-docs/1'));
-  assert.deepEqual((await read('alice', folder.id)).body, { roots: [], docs: [], hidden: [] });
+  assert.deepEqual((await read('alice', folder.id)).body, { roots: [], docs: [], hidden: [], suggested: [] });
   const added = await edit('alice', folder.id, { action: 'mount', machineId: 'workbox', path: '/home/alice/site/' });
   assert.equal(added.status, 200, JSON.stringify(added.body));
   assert.deepEqual(added.body.roots.map((r: pages.Root) => [r.machineId, r.path]), [['workbox', '/home/alice/site']]);
@@ -125,4 +125,55 @@ test('deleting the folder deletes its page; a full disk changes nothing', async 
   browser.send(JSON.stringify({ type: 'delete_folder', folderId: folder.id }));
   await helper.waitFor(() => !folders.ownsFolder('alice', folder.id), 'the folder is gone');
   assert.deepEqual([await rows(), pages.pageOf(folder.id).roots], [[], []]);
+});
+
+test('where sessions of the project work: certain ones come by themselves, others are offered, what the user decides stays', async () => {
+  const folder = folders.createFolder('alice', '网站')!, browser = await h.browser('alice');
+  for (const id of ['build', 'write']) h.owners.claimOwner('workbox', id, 'alice');
+  h.owners.claimOwner('workbox', 'his', 'bob');
+  folders.assignSession('alice', 'workbox', 'build', folder.id);
+  folders.assignSession('alice', 'workbox', 'his', folder.id);   // shared with alice, or claimed since: not hers
+  const root = (path: string, level = 'mount') => ({ path, git: true, level });
+  const rows = (build: object[], write: object[] = []) => [helper.S('build', { roots: build }), helper.S('write', { roots: write }), helper.S('his', { roots: [root('/w/his')] })];
+  const machine = await h.machine('workbox', rows([root('/w/site'), root('/w/ideas', 'suggest'), root('/w/all', 'several'), root('w/odd'), root('/w/a/../b')]));
+  const view = async () => { const { body } = await read('alice', folder.id); return [body.roots.map((r: pages.Root) => r.path), body.suggested.map((r: { path: string }) => r.path)]; };
+  assert.deepEqual(await view(), [['/w/site'], ['/w/ideas']]);
+  await helper.waitFor(() => browser.msgs.some(m => m.type === 'project_page_changed' && m.folderId === folder.id), 'the open page is told');
+
+  // The same report again writes nothing
+  const kept = pages.pageOf(folder.id);
+  await machine.sessions(rows([root('/w/site')]));
+  assert.equal(pages.pageOf(folder.id), kept);
+
+  // One more offer changes nothing that is stored, but the open page has to fetch it
+  const told = () => browser.msgs.filter(m => m.type === 'project_page_changed' && m.folderId === folder.id).length, before = told();
+  await machine.sessions(rows([root('/w/site'), root('/w/new', 'suggest')]));
+  await helper.waitFor(() => told() === before + 1, 'the open page is told of the offer');
+  await machine.sessions(rows([root('/w/site'), root('/w/new', 'suggest')]));
+  assert.deepEqual([await view(), told()], [[['/w/site'], ['/w/new']], before + 1]);
+  await machine.sessions(rows([root('/w/site')]));
+
+  // Taken off it stays off; asked for it comes back and is then the user's
+  const id = kept.roots[0].id;
+  await edit('alice', folder.id, { action: 'unmount', id });
+  await edit('alice', folder.id, { action: 'refuse', machineId: 'workbox', path: '/w/ideas' });
+  await machine.sessions(rows([root('/w/site'), root('/w/ideas')]));
+  assert.deepEqual(await view(), [[], []]);
+  await edit('alice', folder.id, { action: 'mount', machineId: 'workbox', path: '/w/site' });
+  await machine.sessions(rows([root('/w/site', 'several')]));
+  assert.deepEqual(await view(), [['/w/site'], []]);
+
+  // Filing a session brings its directories, three by themselves at most; one that holds several projects leaves again
+  await machine.sessions(rows([], ['/w/1', '/w/2', '/w/3', '/w/4'].map(path => root(path))));
+  assert.deepEqual(await view(), [['/w/site'], []]);
+  browser.send(JSON.stringify({ type: 'move_session', machineId: 'workbox', sessionId: 'write', folderId: folder.id }));
+  await helper.waitFor(() => pages.pageOf(folder.id).roots.length === 4, 'the directories of the session');
+  assert.deepEqual(await view(), [['/w/site', '/w/1', '/w/2', '/w/3'], ['/w/4']]);
+  await machine.sessions(rows([], [root('/w/2', 'several')]));
+  assert.deepEqual(await view(), [['/w/site', '/w/1', '/w/3'], []]);
+  // The session ends, its directories stay, also over a restart
+  await machine.sessions([]);
+  await pages.init();
+  assert.deepEqual(await view(), [['/w/site', '/w/1', '/w/3'], []]);
+  assert.deepEqual(pages.pageOf(folder.id).refused, ['workbox\n/w/ideas']);
 });
