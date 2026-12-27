@@ -37,14 +37,14 @@ function useLayer() {
 }
 
 /** One project on one page: what waits for the user, who does what, todos and documents (docs/project-page.md). */
-export default function ProjectPage({ folder, source, items, feishu, mobile, visible, onClose, onLaunch, openDocument }: Props) {
-  const value = usePageValue(folder.id, source, mobile, visible), { p, work, folders } = value;
+export default function ProjectPage({ folder, source, items, feishu, token, mobile, visible, onClose, onLaunch, openDocument }: Props) {
+  const value = usePageValue(folder.id, source, token, mobile, visible), { p, work, folders } = value;
   const { layer, show, root } = useLayer(), [adding, setAdding] = useState(false);
   const { closing, close } = useCloseTasks(source.tasks, value);
-  const page = useMemo(() => ({ ...value, show, close, closing }), [value, show, close, closing]);
+  const page = useMemo(() => ({ ...value, openDocument, show, close, closing }), [value, openDocument, show, close, closing]);
   const unfiled = folder.id === UNFILED;
   const parent = folders.find(f => f.id === folders.find(other => other.id === folder.id)?.parentId);
-  const empty = ![work.waiting, work.oldReviews, work.work, work.todos, work.quiet, work.documents, work.sessionDocuments, work.children, work.done.tasks, work.done.todos].some(list => list.length);
+  const empty = ![work.waiting, work.oldReviews, work.work, work.todos, work.quiet, work.documents, work.sessionDocuments, work.roots, work.children, work.done.tasks, work.done.todos].some(list => list.length);
   const connected = feishu.state?.connection === 'connected';
   return <Page.Provider value={page}>
     <div className="project-page" ref={root} tabIndex={-1} data-mobile={mobile} data-hidden={!visible}>
@@ -62,11 +62,12 @@ export default function ProjectPage({ folder, source, items, feishu, mobile, vis
       <div className="pp-scroll" inert={!!layer}>
         {!unfiled && !mobile && <AddField items={items} />}
         {items.error && <FeishuError error={items.error} />}
+        {value.pageDocuments.error && <p className="pp-error" role="alert">{value.pageDocuments.error}</p>}
         {empty && <p className="pp-note pp-empty">{p(unfiled ? 'emptyUnfiled' : mobile ? 'emptyPhone' : 'empty')}</p>}
         <WaitingBlock />
         {work.work.length > 0 && <Block title={p('work')}><WorkRows rows={work.work} /></Block>}
         <TodoBlock items={items} all={folder.panel.todos} />
-        <DocumentBlock items={items} feishu={feishu} openDocument={openDocument} />
+        <DocumentBlock items={items} feishu={feishu} />
         <ChildBlock />
         <FoldedBlocks items={items} />
       </div>

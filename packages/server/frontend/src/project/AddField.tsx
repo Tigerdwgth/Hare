@@ -20,7 +20,7 @@ export function kindOf(text: string): Kind {
 
 /** The one field to put something into a project. Before Enter it says what the line will become. */
 export default function AddField({ items, autoFocus, onDone }: { items: PanelItems; autoFocus?: boolean; onDone?: () => void }) {
-  const { p } = usePage(), { machines } = useContext(Docs)!;
+  const { p, show, pageDocuments: { supported } } = usePage(), { machines } = useContext(Docs)!;
   const { machineId, choose } = useLaunchMachine(machines);
   const [text, setText] = useState(''), field = useRef<HTMLTextAreaElement>(null);
   const line = text.trim(), kind = kindOf(line);
@@ -41,6 +41,7 @@ export default function AddField({ items, autoFocus, onDone }: { items: PanelIte
         onChange={event => setText(event.target.value.replace(/\s*\n\s*/g, ' '))}
         onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void add(); } }} />
       {line && <button type="submit" className="pp-act" data-main disabled={!!problem}>{p('add')}</button>}
+      {!line && supported && <Act onClick={() => show({ kind: 'pick-directory' })}>{p('pickDirectory')}</Act>}
       {onDone && !line && <Act onClick={onDone}>{p('collapse')}</Act>}
     </div>
     {line && <p className="pp-note" role="status">

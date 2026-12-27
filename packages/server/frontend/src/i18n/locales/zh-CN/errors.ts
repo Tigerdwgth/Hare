@@ -101,6 +101,7 @@ export default {
   folder_invalid_position: '文件夹位置无效',
   folder_not_found: '文件夹不存在，或不是你的',
   folder_save_failed: '保存失败，改动没有生效：{detail}',
+  too_many_roots: '一个项目最多加 {max} 个目录，先拿掉一个',
   too_many_folders: '文件夹太多了（上限 {max} 个），先删掉一些再建',
   others_hidden: '已隐藏他人会话',
   legacy_page_folders: '页面是旧版本，看不到新的项目文件夹：请刷新页面后再整理文件夹',

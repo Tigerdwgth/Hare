@@ -17,7 +17,12 @@ export interface Message {
   expectReply?: boolean; replyId?: string | null; taskId?: string; taskKind?: string; fromUser?: string;
 }
 export interface Folder { id: string; name: string; parentId: string | null; panel?: { todos: Todo[]; documents: FolderDocument[] } }
+/** What the relay keeps for the page (page-documents.ts). `docs`: opened in sessions of the project that have ended. */
+export interface KeptPage { roots: Root[]; docs: KeptDocument[]; hidden: string[] }
+export interface Root { id: string; machineId: string; path: string }
+export interface KeptDocument extends SessionRef { kind: ShowItem['kind']; target: string; title: string; at: number }
 export interface ProjectData {
+  kept?: KeptPage | null;
   folders: Folder[]; sessions: Session[]; tasks: Task[]; messages: Message[]; username: string; now: number;
   shows: Record<string, { entries: ShowItem[] } | undefined>;
   /** Machines that are connected, and those of them that have reported their sessions since. */
@@ -93,15 +98,20 @@ export function exchangeOf(messages: Message[], session?: SessionRef, task?: Tas
   return messages.filter(m => !m.taskKind && ((task && m.taskId === task.id) || (session && involves(m, session.machineId, session.sessionId))));
 }
 
-function sessionDocuments(sessions: Session[], shows: ProjectData['shows'], own: FolderDocument[]): SessionDocument[] {
-  const target = (machineId: string, item: ShowItem) => item.kind === 'html' || item.kind === 'md' ? `${machineId}\n${item.target}` : item.target;
-  const known = new Set(own.map(d => d.kind === 'local' ? `${d.machineId}\n${d.path}` : d.url));
+function sessionDocuments(sessions: Session[], shows: ProjectData['shows'], own: FolderDocument[], kept: KeptPage | null | undefined): SessionDocument[] {
+  // The relay marks hidden ones with the same key (project-pages.mts)
+  const target = (machineId: string, item: { kind: ShowItem['kind']; target: string }) => item.kind === 'html' || item.kind === 'md' ? `${machineId}\n${item.target}` : item.target;
+  const known = new Set([...own.map(d => d.kind === 'local' ? `${d.machineId}\n${d.path}` : d.url), ...kept?.hidden ?? []]);
   const found = new Map<string, SessionDocument>();
   for (const { machineId, sessionId } of sessions) {
     for (const item of shows[keyOf({ machineId, sessionId })]?.entries ?? []) {
       const key = target(machineId, item), other = found.get(key);
       if (!known.has(key) && (!other || other.item.at < item.at)) found.set(key, { item, from: { machineId, sessionId } });
     }
+  }
+  for (const { machineId, sessionId, ...item } of kept?.docs ?? []) {
+    const key = target(machineId, item);
+    if (!known.has(key) && !found.has(key)) found.set(key, { item: { ...item, pinned: false }, from: { machineId, sessionId } });
   }
   return [...found.values()].sort((a, b) => b.item.at - a.item.at);
 }
@@ -180,7 +190,7 @@ export function projectWork(folderId: string | null, data: ProjectData) {
   return {
     waiting, oldReviews, work: rows, todos, quiet: quiet.sort(newest),
     done: { tasks: doneTasks.sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)), todos: (folder?.panel?.todos ?? []).filter(todo => todo.completedAt !== null) },
-    documents, sessionDocuments: sessionDocuments(sessions.filter(s => placeOf(s) === folderId), data.shows, documents),
+    documents, sessionDocuments: sessionDocuments(sessions.filter(s => placeOf(s) === folderId), data.shows, documents, data.kept), roots: data.kept?.roots ?? [],
     children: folders.filter(f => folderId !== null && f.parentId === folderId).map((f): ChildFolder => {
       const inside = [f.id, ...folders.filter(other => isDescendant(folders, other.id, f.id)).map(other => other.id)];
       return {

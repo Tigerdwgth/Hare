@@ -89,6 +89,7 @@ async function openTaskRelay(dataDir, { users, machines }) {
   await owners.init();
   await machineTokens.init();
   await require('../../notify-store.js').init();
+  await require('../../project-pages.mts').init();
   const tokens = {};
   for (const id of machines) tokens[id] = machineTokens.redeemInvite(machineTokens.createInvite({ machineId: id }).code).machineToken;
 

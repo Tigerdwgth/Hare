@@ -30,6 +30,7 @@ app.get('/api/doc-annotation-bridge.js', (_req, res) => {
   res.set('Access-Control-Allow-Origin', '*').set('Cross-Origin-Resource-Policy','cross-origin').type('application/javascript').send(require('./annotation-bridge.mts').bridgeJavascript);
 });
 require('./folder-panel-http.mts').registerFolderPanelRoutes(app, authMiddleware, () => global.relayServer);
+require('./project-pages-http.mts').registerProjectPageRoutes(app, authMiddleware, () => global.relayServer);
 app.get('/api/show/frame-policy', authMiddleware, asyncRoute(async (req, res) => {
   res.set('Cache-Control', 'no-store').json(await require('./show-frame-policy.mts').inspectFrame(req.query.url, req.query.origin));
 }));
@@ -909,6 +910,7 @@ async function loadLedgers(relay, dataDir) {
   relay.shows.init(dataDir);
   const folderCounts = projectFolders.init(dataDir);
   console.log(`[relay] 项目文件夹已载入 ${folderCounts.folders} 个、归属 ${folderCounts.assignments} 条`);
+  console.log(`[relay] 项目页已载入 ${await require('./project-pages.mts').init()} 个`);
   // 通知设置与 VAPID 密钥（第一次启动时生成）：晚于握手的话，最早几条通知会按「没配置」丢掉
   console.log(`[relay] 通知设置已载入 ${await notifyStore.init()} 个用户`);
   // 任务看板台账（tasks.jsonl，与 users.db 同目录）：晚于握手的话，浏览器连上时收到的看板是空的，

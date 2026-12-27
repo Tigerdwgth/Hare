@@ -7,6 +7,8 @@ import { shortMachineId } from '../machine-name';
 import { LazyPanel } from '../LazyPanel';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { assignableSessions } from '../tasks';
+import { AllDocuments, DirectoryPicker } from './directories';
+import { basename } from '../path-utils';
 import { Act, LayerBox, Light, PageLayer } from './parts';
 import { usePage, type Layer } from './page-context';
 import { arrival, exchangeOf, type Message } from './project-work';
@@ -117,6 +119,8 @@ export function PageLayers({ layer, onClose }: { layer: Layer | null; onClose: (
     case 'exchange': return <PageLayer title={p('exchangeTitle', { name: layer.title })} onClose={onClose}><Exchange session={layer.session} task={layer.task} /></PageLayer>;
     case 'detail': return <Detail taskId={layer.taskId} onClose={onClose} />;
     case 'pick-session': return <PageLayer title={layer.title} onClose={onClose}><SessionPicker onPick={ref => { onClose(); layer.onPick(ref); }} /></PageLayer>;
+    case 'pick-directory': return <PageLayer title={p('pickDirectory')} onClose={onClose}><DirectoryPicker onDone={onClose} /></PageLayer>;
+    case 'documents': return <PageLayer title={basename(layer.root.path)} onClose={onClose}><AllDocuments root={layer.root} /></PageLayer>;
     case 'pick-folder': return <PageLayer title={layer.title} onClose={onClose}><FolderPicker onPick={id => { onClose(); layer.onPick(id); }} /></PageLayer>;
     case 'send-back': return <PageLayer title={p('sendBackTitle', { title: layer.title })} onClose={onClose}><SendBack taskId={layer.taskId} onDone={onClose} /></PageLayer>;
   }

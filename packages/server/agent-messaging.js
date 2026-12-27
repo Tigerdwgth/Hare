@@ -405,7 +405,7 @@ class AgentMessaging {
       else {
         const match = typeof value === 'string' && /^@folder:([^/]+)\/([^/]+)$/.exec(value);
         if (!match) throw new AgentError('bad_request', '无效的会话或群组地址');
-        members = folderSessions(caller.principal, match[1], match[2]);
+        members = folderSessions(caller.principal, match[2], match[1]);
       }
       for (const member of members) {
         if (this._canReach(caller, member.machineId, member.sessionId)) found.set(ref(member), member);

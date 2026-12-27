@@ -1,7 +1,7 @@
 // 项目文档面板与开发机之间的请求（消息格式见 docs/project-docs.md），包成返回 Promise 的函数，都按 requestId 配对：
 //   listDocs  → list_project_docs / project_docs
 //   readFile  → read_file / file_content
-//   request   → 其余的：show_*、read_project_asset、site_grant、site_changes。只有面板用的写在 doc-store.ts，不进首屏
+//   request   → 其余的：list_dir、show_*、read_project_asset、site_grant、site_changes。只有面板用的写在 doc-store.ts，不进首屏
 import { useMemo, useState } from 'react';
 import { expectReply } from '../awaited-replies';
 import { parseWsMessage } from '../ws-message';
@@ -37,7 +37,7 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS, owner = {}
   function onMessage(event) {
     const msg = parseWsMessage(event);
     if (!msg) return;
-    if (msg.type === 'project_docs' || msg.type === 'project_asset' || msg.type === 'site_granted' || msg.type === 'file_content' || msg.type === 'show_result' || msg.type === 'show_state') {
+    if (msg.type === 'project_docs' || msg.type === 'dir_entries' || msg.type === 'project_asset' || msg.type === 'site_granted' || msg.type === 'file_content' || msg.type === 'show_result' || msg.type === 'show_state') {
       settle(msg.requestId, (p) => ((msg.error || (msg.type === 'show_result' && msg.code)) ? p.reject(Object.assign(new Error(serverError(msg)), { code: msg.code })) : p.resolve(msg)));
     } else if (msg.type === 'site_changes_result') {
       // 凭据过期 / 作废只带 code、没有 error：照常交回去，由调用方去换一张新的

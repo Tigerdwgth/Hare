@@ -30,6 +30,16 @@ export function Fold({ label, open: initial = false, children }: { label: string
   </section>;
 }
 
+/** A long list shows its first rows, the rest at a press. */
+export function FirstOf<T>({ items, first, children }: { items: T[]; first: number; children: (item: T) => ReactNode }) {
+  const { p } = usePage(), [all, setAll] = useState(false);
+  return <>
+    {(all ? items : items.slice(0, first)).map(children)}
+    {items.length > first && <button type="button" className="pp-all" onClick={() => setAll(!all)}>
+      {all ? p('showLess') : p('showMore', { count: items.length - first })}</button>}
+  </>;
+}
+
 /** The light in front of a row. Hollow: nobody is there. */
 export function Light({ phase }: { phase: AgentPhase | null }) {
   const T = useTheme();

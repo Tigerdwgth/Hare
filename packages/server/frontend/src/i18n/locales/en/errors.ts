@@ -99,6 +99,7 @@ const en: DomainShape<typeof zh> = {
   folder_invalid_position: 'Invalid folder position',
   folder_not_found: 'Folder not found, or it is not yours',
   folder_save_failed: 'Could not save; the change did not take effect: {detail}',
+  too_many_roots: 'A project can hold {max} directories. Take one off first',
   too_many_folders: 'Too many folders (limit {max}). Delete some first',
   others_hidden: 'Other people\'s sessions are hidden',
   legacy_page_folders: 'This page is out of date and cannot see the new project folders. Reload the page before organizing folders',

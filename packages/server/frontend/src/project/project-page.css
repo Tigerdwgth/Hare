@@ -71,6 +71,21 @@
 .pp-child > strong { color: var(--hare-accent); font-weight: 500; }
 .pp-child > small { color: var(--hare-muted); font-size: var(--hare-caption); }
 .pp-child > .pp-light { margin: 0 3px; }
+.pp-child > small { overflow: hidden; max-width: 55%; text-overflow: ellipsis; white-space: nowrap; }
+.pp-root { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; min-height: 28px; padding: 0; border: 0; background: none; text-align: left; }
+.pp-root > span { min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.pp-root > :is(small, svg) { flex: none; color: var(--hare-muted); font-size: var(--hare-caption); }
+.pp-inside { padding: 0 0 6px 25px; }
+.pp-inside > :first-child { border-top: 0; }
+.pp-inside > .pp-child > span { color: var(--hare-accent); }
+.pp-child > .pp-machine { flex: none; }
+.pp-path-row { align-items: center; }
+.project-page .pp-path-row > .pp-more { margin: 0; }
+.pp-path { direction: rtl; }   /* the end of a path tells more than its beginning */
+.pp-layer h3 { margin: 18px 0 4px; color: var(--hare-muted); font-size: var(--hare-caption); font-weight: 600; }
+.pp-error { color: var(--hare-danger); overflow-wrap: anywhere; }
+.pp-layer > .pp-error { padding: 10px 14px; }
+.pp-add-directory { margin: 4px 0 8px; }
 .pp-child:hover { background: var(--hare-hover); }
 
 .pp-add > div { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 6px 0 10px; border: 1px solid var(--hare-border); border-radius: var(--hare-radius-sm); background: var(--hare-input); color: var(--hare-muted); }
@@ -104,6 +119,7 @@
 .project-page[data-mobile="true"] :is(.pp-head, .pp-layer > header) .pp-more { margin: 0; }
 .project-page[data-mobile="true"] :is(.pp-fold > button, .pp-child, .pp-all) { min-height: 48px; }
 .project-page[data-mobile="true"] .project-todo-edit { padding: 10px 8px; }
+.project-page[data-mobile="true"] .pp-root { min-height: 46px; margin: -9px 0; }
 .project-page[data-mobile="true"] .pp-item > .project-todo-check { width: 44px; min-height: 44px; margin: 0 -14px; }
 .project-page[data-mobile="true"] .pp-title { margin: -14px 0 -9px; border-width: 14px 0 9px; }
 .project-page[data-mobile="true"] .pp-said { margin: -9px 0 -12px; border-width: 11px 0 12px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

@@ -201,6 +201,8 @@ export function AnnotationPanel({
   const [threads, setThreads] = useState<Thread[]>([]),
     [username, setUsername] = useState(''),
     [subscriptionError, setSubscriptionError] = useState(''),
+    // 看得到这篇、但批注不对这个人开放：不显示批注栏，正文照常看。已经有批注或正在写的不收走
+    [forbidden, setForbidden] = useState(false),
     [subscribeAttempt, setSubscribeAttempt] = useState(0),
     [error, setError] = useState(''),
     [missing, setMissing] = useState<string[]>([]);
@@ -247,7 +249,7 @@ export function AnnotationPanel({
         const p = pending.current.get(msg.requestId);
         if (!p) return;
         pending.current.delete(msg.requestId);
-        if (msg.error) p.reject(new Error(describeServerMessage(msg)));
+        if (msg.error) p.reject(Object.assign(new Error(describeServerMessage(msg)), { code: msg.code }));
         else p.resolve(msg);
       }
     }
@@ -274,10 +276,13 @@ export function AnnotationPanel({
             setThreads(r.threads);
             setUsername(r.username);
             setSubscriptionError('');
+            setForbidden(false);
           }
         },
         (e) => {
-          if (active) setSubscriptionError(e.message);
+          if (!active) return;
+          setSubscriptionError(e.message);
+          setForbidden(e.code === 'annotation_forbidden');
         },
       );
     }
@@ -421,6 +426,7 @@ export function AnnotationPanel({
         Number(b.folderId === folderId) - Number(a.folderId === folderId) ||
         new Date(b.mtime || 0).getTime() - new Date(a.mtime || 0).getTime(),
     );
+  const closed = forbidden && !composing && !threads.length;
   return (
     <div
       className="annotated-document"
@@ -437,7 +443,7 @@ export function AnnotationPanel({
           {children}
         </AnnotationRefresh.Provider>
       </div>
-      {quote && !composing && (
+      {quote && !composing && !closed && (
         <button
           className="annotation-float"
           onPointerDown={(e) => e.preventDefault()}
@@ -453,7 +459,7 @@ export function AnnotationPanel({
           {t('project.annotate')}
         </button>
       )}
-      <aside className="annotation-list" ref={list}>
+      {!closed && <aside className="annotation-list" ref={list}>
         <b>{t('project.annotations')}</b>
         {subscriptionError && <ErrorText>{subscriptionError}</ErrorText>}
         {error && <ErrorText>{error}</ErrorText>}
@@ -508,7 +514,7 @@ export function AnnotationPanel({
             }}
           />
         ))}
-      </aside>
+      </aside>}
     </div>
   );
 }
