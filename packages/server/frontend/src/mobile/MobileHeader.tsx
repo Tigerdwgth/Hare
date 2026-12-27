@@ -15,11 +15,11 @@ type Props = {
   link: TerminalLink; profile: ComponentProps<typeof Avatar>['profile']; isDark: boolean;
   menuOpen: boolean; onMenu: (open: boolean) => void;
   questions: number; collapsed: boolean; unseen: boolean; onQuestions: () => void;
-  onDrawer: () => void; onProfile: () => void; onUsage: () => void; onBoard?: () => void; onTheme: () => void;
+  onDrawer: () => void; onSettings: () => void; onUsage: () => void; onBoard?: () => void; onTheme: () => void;
 };
 
 export default function MobileHeader({ title, machineId, session, link, profile, isDark, menuOpen, onMenu, questions,
-  collapsed, unseen, onQuestions, onDrawer, onProfile, onUsage, onBoard, onTheme }: Props) {
+  collapsed, unseen, onQuestions, onDrawer, onSettings, onUsage, onBoard, onTheme }: Props) {
   const T = useTheme(), t = useT();
   const [expanded, setExpanded] = useState(false);
   const harness = session && sessionHarness(session);
@@ -46,7 +46,7 @@ export default function MobileHeader({ title, machineId, session, link, profile,
     { key: 'theme', label: t('mobile.toggleTheme'), icon: isDark ? 'sun' : 'moon', onSelect: onTheme },
   ];
   if (machineId) {
-    items.unshift({ key: 'profile', label: t('mobile.profile'), icon: 'user', onSelect: onProfile });
+    items.unshift({ key: 'settings', label: t('settings.title'), icon: 'settings', onSelect: onSettings });
     if (onBoard) items.push({ key: 'board', label: t('mobile.taskBoard'), icon: 'board', onSelect: onBoard });
   }
   return <>
@@ -64,7 +64,7 @@ export default function MobileHeader({ title, machineId, session, link, profile,
       {machineId && <LinkNews machineId={machineId} link={link}/>}
       <div className="mobile-header-details" style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 2 }}>
         <button type="button" onClick={onDrawer} aria-label={t('mobile.sessionList')} title={t('mobile.sessionList')} style={button}><Icon name="menu" size={20}/></button>
-        {!machineId && <button type="button" onClick={onProfile} aria-label={t('mobile.profile')} style={button}><Avatar profile={profile} size={22} radius="50%" style={{ display: 'block' }}/></button>}
+        {!machineId && <button type="button" onClick={onSettings} aria-label={t('settings.title')} style={button}><Avatar profile={profile} size={22} radius="50%" style={{ display: 'block' }}/></button>}
         {offline && machineId ? <button className="terminal-reconnect" type="button" onClick={offline.onRetry} style={{ ...button, display: 'block', placeItems: undefined, flex: 1, minWidth: 0, textAlign: 'left', color: T.textPrimary }}>{heading}</button>
           : <div style={{ minWidth: 0, flex: 1 }}>{heading}</div>}
         {!machineId && onBoard && <button type="button" onClick={onBoard} title={t('mobile.taskBoard')} aria-label={t('mobile.boardShort')} style={button}><Icon name="board" size={20}/></button>}

@@ -123,7 +123,7 @@ describe('手机版顶栏', () => {
     await act(async () => {
       root.render(
         <ThemeContext.Provider value={DARK}>
-          <MobileShell token="tok" onLogout={() => {}} onAuthFailed={async () => null} isDark onToggleTheme={() => { toggled += 1; }} />
+          <MobileShell token="tok" onLogout={() => {}} onAuthFailed={async () => null} onTokenRenewed={() => {}} isDark onToggleTheme={() => { toggled += 1; }} />
         </ThemeContext.Provider>,
       );
     });

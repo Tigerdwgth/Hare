@@ -1,6 +1,6 @@
 // 第一次使用时选语言、随时切换、偏好跟着账号走（docs/i18n.md 第 3、4 节）。
 //
-// 被测的 App / MobileApp / Login / Dashboard / MobileShell / SettingsModal / ProfileModal 全是真组件、真事件；
+// 被测的 App / MobileApp / Login / Dashboard / MobileShell / SettingsModal 全是真组件、真事件；
 // /api/* 打到真的 relay HTTP 应用（packages/server/index.js + 临时 sql.js 库），语言偏好真的落库、换一张票读回来。
 // 替身只有宿主 API：WebSocket（Dashboard 连 relay 的那条，见 tests/support/dashboard-harness.js）与布局。
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
@@ -341,17 +341,18 @@ describe('设置里随时切换', () => {
     await waitFor(async () => (await accountLanguage('alice')) === 'zh-CN', '切回中文也写进账号');
   });
 
-  test('手机版「个人信息」里的界面语言切换', async () => {
+  test('手机版「设置 → 外观」里的界面语言切换', async () => {
     await setAccountLanguage('bob', 'zh-CN');
     freshBrowser({ languages: ['zh-CN'], stored: 'zh-CN', token: await tokenOf('bob') });
     await mount(<MobileApp />);
     await waitFor(() => getLocaleState().source === 'account', '账号偏好已对过');
-    // 顶栏头像打开个人信息
-    const avatar = await waitFor(() => host.querySelector('button[aria-label="个人信息"]'), '顶栏的个人信息按钮');
+    const avatar = await waitFor(() => host.querySelector('button[aria-label="设置"]'), '顶栏的头像');
     await click(avatar);
-    const setting = await waitFor(() => document.querySelector('[data-testid="language-setting"]'), '个人信息里的界面语言');
+    const dialog = await waitFor(() => document.querySelector('[role="dialog"]:has([role=tablist])'), '设置');
+    await click(settingsTab(dialog, '外观'));
+    const setting = await waitFor(() => document.querySelector('[data-testid="language-setting"]'), '界面语言');
     await click(must(setting.querySelector('[data-locale="en"]'), 'English'));
-    expect(document.body.textContent).toContain('Profile');
+    expect(document.body.textContent).toContain('Settings');
     expect(document.body.textContent).toContain('Signed in as bob');
     await waitFor(async () => (await accountLanguage('bob')) === 'en', '写进账号');
   });

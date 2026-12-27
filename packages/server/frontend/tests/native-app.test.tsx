@@ -111,7 +111,7 @@ describe.each(['android', 'ios'] as const)('登录票（%s）', platform => {
     await settle();
     expect(app.ticket!.token).toBe(later);
 
-    await click(button('个人信息'));
+    await click(button('设置'));
     await act(() => vi.dynamicImportSettled());
     await click(button('退出登录'));
     await click(confirmDialogButton('confirm'));
@@ -182,7 +182,7 @@ test('app 从没存下过票（现在的 app 一律答「不认识」）：退�
   await boot(app);
   await signInAs('alice');
   expect(host.querySelector('[role="alert"]')!.textContent).toContain('下次打开要重新登录');
-  await openProfile();
+  await openSettings();
   await click(button('退出登录'));
   await click(confirmDialogButton('confirm'));
   await settle();
@@ -402,16 +402,16 @@ test('服务器信息：relay 带了编号才报；没有入口清单就是空�
   expect(app.problems).toEqual([]);
 });
 
-async function openProfile() {
-  await click(button('个人信息'));
+async function openSettings() {
+  await click(button('设置'));
   await act(() => vi.dynamicImportSettled());
   await settle();
 }
 
-test('个人信息里的「切换服务器」：app 会处理才有', async () => {
+test('设置里的「切换服务器」：app 会处理才有', async () => {
   const app = signedIn('ios');
   await boot(app);
-  await openProfile();
+  await openSettings();
   await click(button('切换服务器'));
   expect(app.payloads('servers.open')).toEqual([{}]);
 
@@ -419,7 +419,7 @@ test('个人信息里的「切换服务器」：app 会处理才有', async () =
   root = createRoot(host);
   bridge!.remove();
   await boot(Object.assign(signedIn('ios'), { capabilities: ['ticket.set', 'ticket.clear'] }));
-  await openProfile();
+  await openSettings();
   expect(button('退出登录')).toBeTruthy();
   expect(button('切换服务器')).toBeUndefined();
 });
@@ -436,7 +436,8 @@ describe('通知设置：不提网页推送和「添加到主屏幕」', () => {
   test('app 有自己的通知设置：按钮打开它', async () => {
     const app = signedIn('ios');
     await boot(app);
-    await openProfile();
+    await openSettings();
+    await click(button('通知'));
     await click(button('打开 app 的通知设置'));
     expect(app.payloads('notifications.open')).toEqual([{}]);
     expect(document.body.textContent).not.toMatch(/主屏幕|https 地址|已开启的设备/);
@@ -447,7 +448,8 @@ describe('通知设置：不提网页推送和「添加到主屏幕」', () => {
     const app = signedIn('ios');
     app.capabilities = app.capabilities.filter(type => type !== 'notifications.open');
     await boot(app);
-    await openProfile();
+    await openSettings();
+    await click(button('通知'));
     expect(document.body.textContent).toContain('这个 app 还不能发系统通知');
     expect(document.body.textContent).not.toMatch(/主屏幕|https 地址/);
     expect(button('打开 app 的通知设置')).toBeUndefined();

@@ -2,7 +2,6 @@
 import type { Domain } from '../../types';
 
 export default {
-  title: '个人信息',
   nicknameNotText: '昵称必须是文本',
   nicknameControlChars: '昵称不能包含换行或控制字符',
   nicknameTooLong: '昵称最多 {max} 个字符',
@@ -17,6 +16,5 @@ export default {
   resetAvatar: '恢复默认头像',
   nickname: '昵称',
   nicknameEmptyHint: '留空则显示用户名 {username}',
-  signInAccount: '登录账号 {username}',
   switchServer: '切换服务器',
 } as const satisfies Domain;

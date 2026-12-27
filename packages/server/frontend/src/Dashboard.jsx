@@ -35,7 +35,7 @@ import useResizable from './useResizable';
 import { useQuotaHidden } from './quota-hidden';
 import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
-import { loadActiveSession, loadHideOthers, loadTabsPosition, saveActiveSession, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
+import { loadActiveSession, loadTabsPosition, saveActiveSession, OPEN_TERMINALS_KEY } from './machine-prefs';
 import { compareMachineId } from './machine-name';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { mergeTownSessions } from './session-merge';
@@ -89,7 +89,7 @@ const MigrateDialog = lazyPanel(() => import('./MigrateDialog'));
 // 终端右边的面板（markdown 解析、代码高亮都在这一块里）：打开文档、看板或项目文件夹时才用到
 const SessionDocuments = lazyPanel(loadSessionDocuments);
 const FolderProjectPanel = lazyPanel(() => import('./FolderProjectPanel'));
-const loadSettings = () => import('./SettingsModal');
+const loadSettings = () => import('./DesktopSettings');
 const SettingsModal = lazyPanel(loadSettings);
 prefetchChunk(loadSettings);
 // 终端上方的会话标签：「会话标签位置」选了顶部才用到
@@ -156,7 +156,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [openWs, setOpenWs] = useState(null);   // 已经连上的那条连接：断线时留着旧的，重连上了才换
   const {
     ws, wsReady, connection, send, machineSnapshot, machines: onlineMachines, machineLoad, awayMachines, reportedMachines, hasReported,
-    activeSessions, shownSessions, isStopping, isAdmin, username, relayFeatures, publicHttpsOrigin,
+    activeSessions, shownSessions, isStopping, isAdmin, username, relayFeatures, publicHttpsOrigin, hideOthers, toggleHideOthers,
     messaging, tasks, migrations, projectFolders, accounts, hasAccounts, refreshQuota, quotaRefreshing, notices, dismiss, notify,
     stopSession, renameSession, setTitleSource, pinSession, setNeedsYouHidden,
   } = useRelay(token, { onAuthFailed, onCloseSession: closeTerminal, onSessionRenamed: followRename, onOpen: setOpenWs });
@@ -191,10 +191,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 个人信息（昵称 / 头像）。走 HTTP 而不是 whoami：昵称改完要立刻生效，
   // 而 whoami 来自要隔很久才续期的 JWT，那里塞不进会变的字段。
   const { profile, setProfile, error: profileError } = useAccountProfile(token);
-  // 管理员的「隐藏他人会话」开关：默认开着 —— 管理员日常只关心自己的窗口。
-  // 真正的隐藏在服务端（relay 不再下发他人会话的列表 / PTY 流 / hook 事件），
-  // 这里只是记住选择并同步给 relay。
-  const [hideOthers, setHideOthers] = useState(loadHideOthers);
   // 读文档清单 / 正文 / 文档里的图片（docs/doc-client.js）。回执按请求配对，别的标签页、别人点开的文件不会串进来
   const docClient = useDocClient(openWs);
   const [messagesOpen, setMessagesOpen] = useState(false);
@@ -237,21 +233,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
   }, []);
-
-  // 管理员切换「隐藏他人会话」。服务端才是权威：relay 收到后会摘掉他人会话的订阅、
-  // 回 pty_error 关掉已打开的他人窗口，并按新范围重推列表（按机器分区合并，见 session-merge.js）。
-  // 本地不先清空：清空后侧栏会闪一下「没有会话」的空态，而行没变的机器 relay 不会再推一遍，清掉就回不来了。
-  function toggleHideOthers() {
-    const next = !hideOthers;
-    setHideOthers(next);
-    saveHideOthers(next);
-    send({ type: 'set_visibility_scope', ownOnly: next });
-    // 会话间消息同样按可见范围投影，但 relay 切范围时只重推会话列表：这里按新范围重拉一份
-    // （同一条连接上按序处理，这条一定在范围切换之后）
-    messaging.refresh();
-    if (tasks.available) tasks.refresh();   // 看板也按可见范围投影，同理重拉
-    if (migrations.available) migrations.refresh();   // 迁移记录同理
-  }
 
   function openTerminal(machineId, sessionId, command, cwd, folderId) {
     // 点的就是眼前这个会话：没什么可切的，把键盘焦点交回它的终端

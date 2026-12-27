@@ -210,7 +210,7 @@ async function bootShell() {
   await act(async () => {
     root.render(
       <ThemeContext.Provider value={DARK}>
-        <MobileShell token="tok" onLogout={() => {}} onAuthFailed={async () => null} isDark onToggleTheme={() => {}} />
+        <MobileShell token="tok" onLogout={() => {}} onAuthFailed={async () => null} onTokenRenewed={() => {}} isDark onToggleTheme={() => {}} />
       </ThemeContext.Provider>
     );
   });
@@ -232,7 +232,7 @@ describe('MobileShell（英文）', () => {
 
     expect(host.textContent).not.toContain('Connection lost');
     expect($(host, 'button[aria-label="Sessions"]')).toBeTruthy();
-    expect($(host, 'button[aria-label="Profile"]')).toBeTruthy();
+    expect($(host, 'button[aria-label="Settings"]')).toBeTruthy();
     expect($(host, 'button[aria-label="More"]')).toBeTruthy();
     expect(host.textContent).toContain('New starts the first one.');
 

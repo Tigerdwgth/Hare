@@ -244,9 +244,9 @@ class ServersTest {
         val window = live.onActivity { it.window.decorView.height }
         waitFor("the page to reach both edges") { live.onPage { it.webView.height } == window }
         live.waitForPage("room for the gesture bar", "parseInt(document.documentElement.style.getPropertyValue('--safe-bottom')) > 0")
-        // Under Profile in the page
+        // In the page's settings
         live.evaluate("globalThis.hareSameDocument = true")
-        live.tap("document.querySelector('[aria-label=\"Profile\"]')")
+        live.tap("document.querySelector('[aria-label=\"Settings\"]')")
         live.tap("[...document.querySelectorAll('button')].find(b => b.textContent === 'Switch server')")
         live.assertShown("Open now")
         waitFor("dark icons over the list") { darkIcons(live) }

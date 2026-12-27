@@ -50,7 +50,8 @@ class NotificationsTest {
         live.signIn(relay)
         waitFor("the relay's features") { savedServers().single().streams }
         assertTrue("off until the user turns it on", app.links.value.isEmpty())
-        live.tap("document.querySelector('[aria-label=\"Profile\"]')")
+        live.tap("document.querySelector('[aria-label=\"Settings\"]')")
+        live.tap("[...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Notifications')")
         live.tap("[...document.querySelectorAll('button')].find(b => b.textContent === \"Open the app's notification settings\")")
         live.assertShown("Hare tells you when a session waits for you")
         live.tapTag("notify")
@@ -134,7 +135,7 @@ class NotificationsTest {
         fun sendTest() = relay.api("POST", "/api/notify/test", relay.login(), """{"channel":"app"}""").first
         assertEquals(200, sendTest())
         fun signOutIn(place: String) = "[...document.querySelectorAll('$place button')].find(b => b.textContent.trim() === 'Sign out')"
-        live.tap("document.querySelector('[aria-label=\"Profile\"]')")
+        live.tap("document.querySelector('[aria-label=\"Settings\"]')")
         live.tap(signOutIn("body"))
         live.tap(signOutIn("[role=alertdialog]"))
         waitForLink(server, LinkState.SIGNED_OUT)

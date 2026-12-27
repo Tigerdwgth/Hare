@@ -6,7 +6,6 @@ import type zh from '../zh-CN/mobile';
 const en: DomainShape<typeof zh> = {
   // ── top bar & connection ──
   sessionList: 'Sessions',
-  profile: 'Profile',
   sessionMessages: 'Session messages',
   messages: 'Messages',
   messagesUnread: { other: 'Messages, {count} unread' },

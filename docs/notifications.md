@@ -16,7 +16,7 @@ Hare 的 Android app 不经过推送厂商，自己和 relay 保持一条只收�
 - **内容只有会话名、状态、机器名**，例如「已完成 · workbox」。对话内容、问题内容都不出现在通知里。
 - **agent 的标题也不出现**：它概括的是用户的提问。列表里显示着[会话标题](session-folders.md#会话标题session-titles)的会话，通知里仍写会话名，自动起的会话名写目录名。
   两边是两个函数：通知用 `session-phase.js` 的 `runningSessionTitle`，列表用前端的 `getRunningSessionTitle`。
-- 每个人在通知设置里关掉不想要的种类：桌面版是侧栏的「设置 → 通知」（齿轮图标），手机版是顶栏头像「个人信息 → 通知」。
+- 每个人在通知设置里关掉不想要的种类：「设置 → 通知」（桌面版点侧栏的齿轮，手机版点顶栏的头像）。
 
 relay 按开发机快照、状态事件与未回答的问题生成会话状态。每次完成事件和已读用户保存在 `users.db` 同目录的 `session-status.json`。开发机的状态消息带来的变化最多攒 1 秒写一次盘，标已读立刻写；relay 正常退出（SIGTERM / SIGINT）前把攒着的补写，被 `kill -9` 时丢掉最后这不到 1 秒的变化。在网页、手机或菜单栏打开会话后，同账号的「需要你」同步更新，原位置继续显示「已完成」。
 
@@ -30,14 +30,14 @@ relay 按开发机快照、状态事件与未回答的问题生成会话状态�
 - **浏览器的硬性前提**：
   - 页面必须是 https。Dashboard 的 https 地址由 relay 所在机器上的 `tailscale serve` 提供：`https://<relay 机器名>.<tailnet>.ts.net`
     （tailnet 内可达，手机要装 Tailscale 并登录同一个 tailnet）。`http://<relay 的 tailnet IP>:3000` 打开的页面开不了推送。
-  - iPhone / iPad（iOS 16.4+）：Safari 打开 https 地址 → 分享 → 添加到主屏幕 → 从主屏幕图标打开 → 个人信息 → 通知 → 开启。
+  - iPhone / iPad（iOS 16.4+）：Safari 打开 https 地址 → 分享 → 添加到主屏幕 → 从主屏幕图标打开 → 点顶栏的头像 → 通知 → 开启。
   - 安卓 Chrome：推送走 Google 的 FCM，relay 所在网络访问不到 `fcm.googleapis.com` 时**发不出去**（出口代理还没接，见 [roadmap.md](roadmap.md)「手机 / 飞书通知」）。
 - **在 Hare 的 iOS / Android app 里**没有浏览器推送，通知设置里也就不出现上面这些步骤。Android app 有自己的通知设置，页面给一个按钮打开它
   （[mobile-apps.md](mobile-apps.md) 第 1 节）；iOS app 还没有，页面会说明可以改用下面的飞书群机器人。
 
 ## 3. 飞书群机器人
 
-- 在飞书群「设置 → 群机器人 → 添加自定义机器人」，复制 webhook 地址，建议勾「签名校验」。在通知设置（桌面版「设置 → 通知」，手机版「个人信息 → 通知」）里填 webhook 与密钥。
+- 在飞书群「设置 → 群机器人 → 添加自定义机器人」，复制 webhook 地址，建议勾「签名校验」。在通知设置（「设置 → 通知」）里填 webhook 与密钥。
 - 签名按官方文档：`HmacSHA256(key = "${timestamp}\n${secret}", data = "")` 再 Base64，timestamp 单位秒。
 - 卡片：标题「会话名 状态」，正文「机器 · 点开查看」，两个按钮「手机打开」（`/m?open=…`）「电脑打开」（`/?open=…`），
   地址是保存设置时页面的 origin。自定义机器人的卡片只支持跳转链接，不能在卡片里直接回答问题。

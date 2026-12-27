@@ -163,8 +163,8 @@ final class ServersTests: XCTestCase {
     let app = try await LiveApp.signedIn()
     XCTAssertFalse(try app.page().needsBar, "signed in, the page has the button itself")
     try await app.mark()
-    // Under Profile in the page.
-    try await app.click("document.querySelector('[aria-label=\"Profile\"]')")
+    // In the page's settings.
+    try await app.click("document.querySelector('[aria-label=\"Settings\"]')")
     try await app.click("[...document.querySelectorAll('button')].find(b => b.textContent === 'Switch server')")
     try await app.wait(for: "the list") { app.model.screen == .servers }
     try await app.waitInPage(for: "the page to be hidden", "document.visibilityState === 'hidden'")

@@ -6,6 +6,7 @@ import { useSessionList } from './composer-session';
 import { isSameSession } from './session-key';
 import { applyPin, applyNeedsYouHidden } from './session-pins';
 import { playSound } from './sound';
+import { loadHideOthers, saveHideOthers } from './machine-prefs';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
 import { createMachineLoadStore } from './machine-load-store';
@@ -154,6 +155,21 @@ export default function useRelay(token, handlers) {
   }, [handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, recordReport, setActiveSessions, notify]);
 
   const request = useCallback(msg => sendOrNotify(send, notify, msg), [send, notify]);
+  // 管理员的「显示哪些会话」。服务端才是权威：relay 收到后会摘掉他人会话的订阅、回 pty_error 关掉已打开的他人窗口，
+  // 并按新范围重推列表（按机器分区合并，见 session-merge.js）。没连上时只记下选择，重连的握手会带上它（relay-reconnect.ts）。
+  // 本地不先清空：清空后列表会闪一下「没有会话」的空态，而行没变的机器 relay 不会再推一遍，清掉就回不来了。
+  const [hideOthers, setHideOthers] = useState(loadHideOthers);
+  const toggleHideOthers = () => {
+    const next = !hideOthers;
+    setHideOthers(next);
+    saveHideOthers(next);
+    send({ type: 'set_visibility_scope', ownOnly: next });
+    // 消息、看板、迁移记录同样按可见范围投影，但 relay 切范围时只重推会话列表：这里按新范围各重拉一份
+    // （同一条连接上按序处理，这几条一定在范围切换之后）
+    messaging.refresh();
+    if (tasks.available) tasks.refresh();
+    if (migrations.available) migrations.refresh();
+  };
   // 停止、改名要开发机来做：它还没报过会话时行上的可能是断线之前的，不发
   const requestMachine = useCallback(msg => sendOrNotify(m => hasReported(m.machineId) && send(m), notify, msg), [hasReported, send, notify]);
   const stopSession = useCallback((machineId, sessionId) => {
@@ -190,7 +206,7 @@ export default function useRelay(token, handlers) {
     machineSnapshot, machines, machineLoad, awayMachines, reportedMachines, hasReported,
     // activeSessions 是开发机报来的，shownSessions 再加上「停止中…」和先显示的新名
     activeSessions, shownSessions: pendingActions.sessions, isStopping: pendingActions.isStopping,
-    isAdmin, username, relayFeatures, publicHttpsOrigin,
+    isAdmin, username, relayFeatures, publicHttpsOrigin, hideOthers, toggleHideOthers,
     messaging, tasks, migrations, projectFolders, accounts, hasAccounts, refreshQuota, quotaRefreshing,
     notices, dismiss, notify,
     stopSession, renameSession, setTitleSource, pinSession, setNeedsYouHidden,

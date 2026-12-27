@@ -273,7 +273,7 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     await click(settingsTab('账号'));
     // 负载在「开发机负载」页签；旧 relay 没有负载字段 → 一句说明，不画空行
     await click(settingsTab('开发机负载'));
-    expect(settings.querySelector('[aria-label="账号"]')).toBeNull();
+    expect(settings.querySelector('[aria-label="账号"]').hidden).toBe(true);
     expect(settings.querySelector('.machine-load-row')).toBeNull();
     expect(settings.textContent).toContain('没有负载数据');
     // 「修改密码」= 设置关掉、改密码弹窗打开
