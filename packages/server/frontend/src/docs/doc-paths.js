@@ -99,16 +99,16 @@ export function groupLabel(group) {
 }
 
 /**
- * 清单按组收拢（顺序沿用开发机给的：核心 → docs/ → 其它目录），可按路径过滤。
+ * 清单按组收拢（顺序沿用开发机给的：核心 → docs/ → 其它目录），可按路径或标题过滤。
  * @param {Array<{ path: string, group: string }>} docs
- * @param {string} [filter] 不区分大小写的路径子串
+ * @param {string} [filter] 不区分大小写的路径或标题子串
  * @returns {Array<{ key: string, label: string, docs: object[] }>} 过滤后没有文档的组不出现
  */
 export function groupDocs(docs, filter = '') {
   const needle = filter.trim().toLowerCase();
   const groups = new Map();
   for (const doc of docs) {
-    if (needle && !doc.path.toLowerCase().includes(needle)) continue;
+    if (needle && !`${doc.path}\n${doc.title ?? ''}`.toLowerCase().includes(needle)) continue;
     if (!groups.has(doc.group)) groups.set(doc.group, { key: doc.group, label: groupLabel(doc.group), docs: [] });
     groups.get(doc.group).docs.push(doc);
   }
@@ -118,6 +118,12 @@ export function groupDocs(docs, filter = '') {
 /** 文档在自己那组里显示的名字：核心组是文件名，目录组去掉开头的目录名。 */
 export function docLabel(doc) {
   return doc.group === 'core' ? doc.path : doc.path.slice(doc.group.length + 1);
+}
+
+/** 文档的标题，跟在它后面的文件名照旧是 docLabel。没有标题，或标题说的就是文件名时没有。 */
+export function docTitle(doc) {
+  const plain = text => text.toLowerCase().replace(/\.[a-z]+$/, '').replace(/[\s_-]+/g, ' ');
+  return doc.title && ![doc.path, docLabel(doc), doc.path.split('/').pop()].map(plain).includes(plain(doc.title)) ? doc.title : undefined;
 }
 
 /**

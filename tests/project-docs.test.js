@@ -301,6 +301,27 @@ test('真实仓库：干净 / 改过没提交 / 新文件 / 已暂存的新文�
   assert.equal(fs.existsSync(path.join(root, '.git', 'index.lock')), false);
 });
 
+test('标题：正文开头的第一个标题，去掉 Markdown 记号；改了重读，没改不重读', async () => {
+  const { firstHeading } = require('../lib/doc-titles.mts');
+  for (const [text, title] of [
+    ['# 大纲\n', '大纲'], ['\uFEFF前言。\r\n\r\n## 第二稿 ##\r\n', '第二稿'],
+    ['---\ntitle: x\n# 注释\n---\n# 正文', '正文'], ['```sh\n# 不是标题\n```\n# 用 `hare` **看** [文档](a.md)', '用 hare 看 文档'],
+    ['~~~~\n~~~\n# 还在代码里\n~~~~\n### <a id="x"></a>到这里', '到这里'], ['    # 缩进的代码\n#没有空格\n#\n# ', undefined], ['', undefined],
+    ['# ' + '长'.repeat(200), '长'.repeat(120)],
+  ]) assert.equal(firstHeading(text), title, text);
+
+  const root = project('titles');
+  write(root, 'README.md', '# 商店\n'); write(root, 'docs/plan.md', '没有标题\n'); write(root, 'docs/page.html', '<h1># x</h1>');
+  write(root, 'docs/late.md', `${'字'.repeat(1300)}\n\n${'x'.repeat(185)}\n# 太靠后被切断的标题\n`);
+  const titles = async () => Object.fromEntries((await docs.listProjectDocs({ root, git: false })).docs.map(d => [d.path, d.title]));
+  assert.deepEqual(await titles(), { 'README.md': '商店', 'docs/late.md': undefined, 'docs/page.html': undefined, 'docs/plan.md': undefined });
+  const file = path.join(root, 'README.md'), { mtime } = fs.statSync(file);
+  fs.writeFileSync(file, '# 书店\n'); fs.utimesSync(file, mtime, mtime);   // 同样大小、同样时间：不重读
+  assert.equal((await titles())['README.md'], '商店');
+  write(root, 'README.md', '# 旧书店\n');
+  assert.equal((await titles())['README.md'], '旧书店');
+});
+
 test('不在仓库里：照常列出，文档上没有 git 字段', async () => {
   const root = project('plain');
   write(root, 'README.md');

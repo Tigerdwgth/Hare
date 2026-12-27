@@ -90,7 +90,7 @@ relay 没有声明 `show/1` 时，文档直接在「清单」标签里打开。
 第一次看的文档，从第一次看到的内容算起。一篇开着的时候比较的起点不变；切走又切回来、内容又变了，就从切走时看到的算起。
 浏览器只存最近 100 篇的段落指纹，不存文字，所以每台设备各算各的，退出登录就清掉；超过 2000 段的文档只在清单上标，正文里不标（`src/docs/doc-seen.ts`）。
 
-每篇一行：名字、类型（html 标「HTML」）、git 状态、修改时间（「刚刚」「5 分钟前」……）。
+每篇一行：标题和文件名、类型（html 标「HTML」）、git 状态、修改时间（「刚刚」「5 分钟前」……）。
 
 | git 状态 | 显示 | 含义 |
 |---|---|---|
@@ -98,6 +98,9 @@ relay 没有声明 `show/1` 时，文档直接在「清单」标签里打开。
 | `modified` | 改过未提交 | 相对上次提交有改动（暂存没暂存都算） |
 | `ignored` | 已忽略 | 被 `.gitignore` 忽略 |
 | `clean` | 不标 | 与上次提交一致 |
+
+标题是 Markdown 正文前 4 KB 里的第一个标题；没有标题，或标题说的就是文件名时，只写文件名。过滤框按路径和标题找。
+开发机按文件的大小和修改时间记住标题，没改过的不重读（`lib/doc-titles.mts`）。旧 daemon 不带标题，照旧只有文件名。
 
 状态来自**一次** `git status --porcelain=v1 -z --untracked-files=all --ignored -- <文档所在的那几个路径>`
 （`GIT_OPTIONAL_LOCKS=0`，不抢仓库锁；5 秒超时）。不在仓库里时不带 git 字段；git 跑失败时清单照给，底部写明原因。
@@ -188,7 +191,7 @@ markdown 引用的图片、单文件方式下 html 引用的样式 / 脚本 / �
   root: '/Users/kai/work/shop',     // 项目根
   git: true,                        // 是不是在 git 工作区里
   docs: [
-    { path: 'README.md', kind: 'md', group: 'core', pinned: true, size: 1834, mtime: 1795999999000, git: 'modified' },
+    { path: 'README.md', kind: 'md', group: 'core', pinned: true, size: 1834, mtime: 1795999999000, title: '网上书店', git: 'modified' },
     { path: 'docs/report.html', kind: 'html', group: 'docs', pinned: false, size: 20481, mtime: 1795999990000, git: 'untracked' },
   ],
   capsHit: [{ cap: 'maxDepth', limit: 6, dirs: ['docs/a/b/c/d/e/f'], dirCount: 1 }],   // 没到上限时为空数组

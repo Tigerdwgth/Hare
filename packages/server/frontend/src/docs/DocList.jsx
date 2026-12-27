@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useTheme } from '../theme';
-import { groupDocs, docLabel, docAbsPath, formatRelativeTime, formatSize, describeCaps, GIT_MARKS } from './doc-paths';
+import { groupDocs, docLabel, docTitle, docAbsPath, formatRelativeTime, formatSize, describeCaps, GIT_MARKS } from './doc-paths';
 import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
 import { prefetchDoc } from './doc-store';
@@ -102,7 +102,7 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, c
               const abs = docAbsPath(list.root, doc.path);
               const active = abs === currentPath;
               const news = hasNews(machineId, abs, doc.mtime);
-              const mark = news ? undefined : GIT_MARKS[doc.git];
+              const mark = news ? undefined : GIT_MARKS[doc.git], title = docTitle(doc);
               return (
                 <button
                   key={doc.path}
@@ -125,8 +125,8 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, c
                 >
                   <span style={{
                     flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                    fontWeight: doc.pinned ? 600 : 400, color: active ? T.accent : (doc.pinned ? T.textPrimary : T.textSecondary),
-                  }}>{docLabel(doc)}</span>
+                    fontWeight: doc.pinned ? 600 : 400, color: active ? T.accent : (doc.pinned || title ? T.textPrimary : T.textSecondary),
+                  }}>{title ? <>{title} <span style={{ color: T.textMuted, fontWeight: 400 }}>{docLabel(doc)}</span></> : docLabel(doc)}</span>
                   {doc.kind === 'html' && (
                     <span data-doc-kind="html" style={{ flexShrink: 0, fontSize: T.fontCaption, color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: '3px', padding: '0 4px' }}>HTML</span>
                   )}
