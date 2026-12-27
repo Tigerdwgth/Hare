@@ -543,7 +543,7 @@ CI 已经在跑 build，把 dist 作为 release 资产、服务端只拉资产�
 ## 测试与 CI
 
 CI 定义在 `.github/workflows/ci.yml`：前端 job 跑 `npm test`（vitest + jsdom，含终端「能选中 / 能点链接」的真 DOM 回归）与 `npm run build`；
-后端 job 安装 zmx 后运行 `npm test`。
+后端 job 安装 zmx 后运行 `npm test`，根目录的测试按文件分成两份同时跑（`npm test -- --test-shard=1/2`）。
 
 ### Lint 转为硬门禁
 
