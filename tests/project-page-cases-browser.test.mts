@@ -403,7 +403,7 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     await laptop.sessions([S('远端', { mtime: NOW, cwd: path.join(repo, 'docs') })]);
     await phone.press('.pp-foot', null, '选目录…');
     await phone.choose('docs');
-    await phone.click('.pp-fold > button', '文档 10');
+    await phone.click('.pp-fold > button', '文档 11');   // with the directory just added
     await phone.reads('section[aria-label="docs"]', /看板\.md/);
     await phone.finish();
   });

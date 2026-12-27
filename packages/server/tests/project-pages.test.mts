@@ -146,7 +146,9 @@ test('where sessions of the project work: certain ones come by themselves, other
   assert.equal(pages.pageOf(folder.id), kept);
 
   // One more offer changes nothing that is stored, but the open page has to fetch it
-  const told = () => browser.msgs.filter(m => m.type === 'project_page_changed' && m.folderId === folder.id).length, before = told();
+  const told = () => browser.msgs.filter(m => m.type === 'project_page_changed' && m.folderId === folder.id).length;
+  await helper.waitFor(() => told() === 2, 'the open page is told that the other offer is gone');
+  const before = told();
   await machine.sessions(rows([root('/w/site'), root('/w/new', 'suggest')]));
   await helper.waitFor(() => told() === before + 1, 'the open page is told of the offer');
   await machine.sessions(rows([root('/w/site'), root('/w/new', 'suggest')]));
