@@ -1,4 +1,4 @@
-// `npm test` of the repository root: `node --test` with the arguments given here, plus one frontend build shared by its test files.
+// `npm test` of the repository root: `node --test` with the arguments given here (`npm test -- --test-shard=1/2`: half of the files), plus one frontend build shared by its test files.
 // The build is made when the first browser test asks for it. This process makes it, so test files never wait for each other's locks.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -18,7 +18,9 @@ const server = http.createServer((_req, res) => {
 await once(server.listen(0, '127.0.0.1'), 'listening');
 
 // The reporter that prints why an assertion or a wait failed; without a terminal Node 22 takes TAP, which says only "waitFor() timed out"
-const tests = spawn(process.execPath, ['--test', '--test-reporter=spec', ...process.argv.slice(2)], {
+const given = process.argv.slice(2), isOption = (arg: string) => arg.startsWith('--');
+// npm puts its own arguments last, and Node ignores options that come after the files
+const tests = spawn(process.execPath, ['--test', '--test-reporter=spec', ...given.filter(isOption), ...given.filter(arg => !isOption(arg))], {
   stdio: 'inherit',
   env: { ...process.env, HARE_TEST_FRONTEND: `http://127.0.0.1:${(server.address() as AddressInfo).port}` },
 });

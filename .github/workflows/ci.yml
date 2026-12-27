@@ -128,15 +128,17 @@ jobs:
           path: ${{ runner.temp }}/load-results.json
 
   backend:
-    name: 后端测试（Node ${{ matrix.node }}）
+    name: 后端测试（Node ${{ matrix.node }}，${{ matrix.part }}/2）
     runs-on: ubuntu-latest
-    # 正常 3.5～5 分钟（装 zmx / 依赖约 1 分钟，根目录测试 2.5～4 分钟，packages/server 约 20 秒）
+    # 根目录的测试一共要 10～12 分钟：按文件分成两份，各在一台 runner 上跑，每个文件恰好在其中一份里。
+    # 类型检查和 packages/server 的测试（约 1 分半）只跟着第 1 份跑
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         # lib/ 与 tests/ 里有 TypeScript（.mts，Node 直接擦除类型加载），22.18 是能不加参数直接跑它们的最低版本
         node: ['22.18.0', '24']
+        part: [1, 2]
 
     steps:
       # 完整历史：tests/site-preview-e2e.test.mts 的「旧 daemon」是从 git 历史里检出的、还没有直接浏览功能的那一版 lib/
@@ -170,7 +172,7 @@ jobs:
 
       # 后端的 .mts 由 Node 直接运行（type stripping），不经过编译，类型只在这一步检查（docs/typescript.md）
       - name: 类型检查
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.part == 1 && steps.deps.outcome == 'success' }}
         run: npm run typecheck
 
       # 两处的 npm test 都是 node --test --test-reporter=spec --test-timeout=… "tests/*.test.js" "tests/*.test.mts"（根目录的经 tests/run.mts 启动）
@@ -182,10 +184,10 @@ jobs:
         run: |
           CHROME_PATH="$(command -v google-chrome)"
           export CHROME_PATH
-          npm test
+          npm test -- --test-shard=${{ matrix.part }}/2
 
       - name: 测试（packages/server：relay / 鉴权 / 台账）
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.part == 1 && steps.deps.outcome == 'success' }}
         timeout-minutes: 5
         working-directory: packages/server
         run: npm test
