@@ -1,5 +1,5 @@
 import { useDialogFocus, useOverlayClose } from './useDialogFocus';
-import { DIALOG_LAYER } from './layers';
+import { DIALOG_LAYER, OVERLAY, PAGE_LAYER, SIDE_INSETS } from './layers';
 import { DefaultMachineSetting } from './DefaultMachine';
 import WorkerSettings from './WorkerSettings';
 import { useContext, useState } from 'react';
@@ -8,23 +8,23 @@ import { FeishuEnabled } from './feishu';
 import { useTheme } from './theme';
 import { MachineLoadRow } from './MachineLoad';
 import { useMachineLoad, type MachineLoadStore } from './machine-load-store';
-import { ProfileEditor } from './ProfileModal';
+import { ProfileEditor } from './ProfileEditor';
 import NotificationSettings from './NotificationSettings';
-import PhoneSetting from './PhoneSetting';
 import { LanguageSetting } from './LanguagePicker';
 import { AccentSetting, QuotaBarSetting, ThemeModeSetting } from './AppearanceSettings';
-import SessionTabsSetting from './SessionTabsSetting';
 import SegmentSetting from './SegmentSetting';
 import { Icon } from './icons';
+import { nativeApp } from './native/app';
 import { setSoundEnabled } from './sound';
 import { useSoundEnabled } from './useSoundEnabled';
 import { useT } from './i18n/react';
 import type { PlainMessageKey } from './i18n';
 import type { Profile } from './profile';
 
-// 「设置」面板（侧栏的齿轮按钮）。页签：
+// 「设置」：桌面版是侧栏齿轮打开的面板（DesktopSettings），手机版是点头像或「⋯ → 设置」打开的整页，两边同一套页签。
+// 桌面版多两样（desktop）：会话标签位置、手机版的二维码；在 Hare app 里多一个「切换服务器」。页签：
 //
-// 账号 —— 头像、昵称（ProfileEditor，和手机版个人信息弹窗同一张表单）、登录账号、修改密码、退出登录。
+// 账号 —— 头像、昵称（ProfileEditor）、登录账号、修改密码、退出登录。切到别的页签时它留着不卸载：写了一半的昵称还在。
 //   原来是侧栏顶部常驻的头像行 + 一个单独的「个人信息」弹窗，2026-11-29 用户要求都收进设置。
 //   profile 还没拉回来时调用方传 whoami 给的用户名顶上，头像自然是默认那只兔子。
 //
@@ -70,23 +70,29 @@ interface SettingsModalProps {
   /** 当前是不是深色主题，以及切换它 */
   isDark: boolean;
   onToggleTheme: () => void;
-  /** relay 配的 https 入口；没配是 null */
-  publicHttpsOrigin?: string | null;
   onClose: () => void;
+  /** 桌面版才有的两样。不给就是手机版：铺满屏幕的一页 */
+  desktop?: { sessionTabs: React.ReactNode; phone: React.ReactNode };
+  /** 写着有没有没保存的改动（或正在保存），外面据此决定能不能替用户收起它 */
+  dirtyRef?: React.RefObject<boolean>;
 }
 
 export default function SettingsModal({
   token, profile, onProfileSaved, onChangePassword, onLogout, admin,
-  machines, loads, isDark, onToggleTheme, onClose, rebalance, publicHttpsOrigin,
+  machines, loads, isDark, onToggleTheme, onClose, rebalance, desktop, dirtyRef,
 }: SettingsModalProps) {
+  const mobile = !desktop;
   const feishu = useContext(FeishuEnabled);
-  const dialogRef = useDialogFocus(onClose);
+  const [busy, setBusy] = useState(false);   // 正在保存昵称、头像：关掉就不知道存没存上
+  const close = () => { if (!busy) onClose(); };
+  const dialogRef = useDialogFocus(close);
+  const overlayClose = useOverlayClose(close);
   const T = useTheme();
   const t = useT();
   const soundOn = useSoundEnabled();
-  const tabs = [...TABS, ...feishu ? [['feishu', 'feishu.title'] as const] : [], ...admin ? [['admin', 'settings.tabAdmin'] as const] : []];
+  const tabs = [...TABS.filter(([key]) => !(mobile && key === 'phone')), ...feishu ? [['feishu', 'feishu.title'] as const] : [], ...admin ? [['admin', 'settings.tabAdmin'] as const] : []];
   const button = {
-    display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: '30px', padding: '5px 12px', borderRadius: T.radiusSm,
+    display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: mobile ? 44 : 30, padding: '5px 12px', borderRadius: T.radiusSm,
     border: `1px solid ${T.border}`, background: T.bgHover, color: T.textPrimary, fontSize: '0.78rem', cursor: 'pointer',
   };
   const [tab, setTab] = useState<SettingsTab>(new URLSearchParams(location.search).has('feishu') ? 'feishu' : 'account');
@@ -96,27 +102,34 @@ export default function SettingsModal({
       className="hare-fade"
       ref={dialogRef} role="dialog" aria-modal="true"
       aria-label={t('settings.title')}
-      {...useOverlayClose(onClose)}
-      style={{
+      {...!mobile && overlayClose}
+      style={mobile ? { ...OVERLAY, zIndex: PAGE_LAYER, padding: SIDE_INSETS, display: 'flex', flexDirection: 'column', background: T.bgPanel } : {
         position: 'fixed', inset: 0, background: T.scrim, backdropFilter: 'blur(4px)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: DIALOG_LAYER, padding: '16px',
       }}
     >
-      <div className="hare-pop" style={{
-        background: T.material, backdropFilter: 'blur(16px)', boxShadow: T.shadow, border: `1px solid ${T.border}`, borderRadius: T.radiusLg,
-        width: 'min(560px, 100%)', height: 'min(640px, 86vh)', display: 'flex', flexDirection: 'column',
-        color: T.textPrimary, fontFamily: T.fontSans,
+      <div className={mobile ? undefined : 'hare-pop'} style={{
+        ...mobile ? { flex: 1, minHeight: 0 } : {
+          background: T.material, backdropFilter: 'blur(16px)', boxShadow: T.shadow, border: `1px solid ${T.border}`, borderRadius: T.radiusLg,
+          width: 'min(560px, 100%)', height: 'min(640px, 86vh)',
+        },
+        display: 'flex', flexDirection: 'column', color: T.textPrimary, fontFamily: T.fontSans,
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', padding: '14px 20px 10px' }}>
+        {mobile ? <header className="page-header" style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+          <h3 className="page-title" style={{ flex: 1, marginBlock: 0, paddingLeft: 20, fontSize: T.fontTitle }}>{t('settings.title')}</h3>
+          <button type="button" onClick={close} disabled={busy} aria-label={t('common.close')} style={{
+            width: 44, height: 44, padding: 0, display: 'grid', placeItems: 'center', background: 'none', border: 0, color: T.textSecondary,
+          }}><Icon name="close" size={18} /></button>
+        </header> : <div style={{ display: 'flex', alignItems: 'center', padding: '14px 20px 10px' }}>
           <strong style={{ flex: 1, fontSize: '0.95rem' }}>{t('settings.title')}</strong>
           <button
-            type="button" onClick={onClose}
+            type="button" onClick={close} disabled={busy}
             style={{
               minHeight: '30px', padding: '5px 12px', borderRadius: T.radiusSm, border: `1px solid ${T.border}`,
               background: 'transparent', color: T.textSecondary, fontSize: '0.78rem', cursor: 'pointer',
             }}
           >{t('common.close')}</button>
-        </div>
+        </div>}
 
         <div role="tablist" aria-label={t('settings.tabs')} style={{ display: 'flex', gap: '4px', padding: '0 20px', overflowX: 'auto', whiteSpace: 'nowrap', borderBottom: `1px solid ${T.border}` }}>
           {tabs.map(([key, label]) => (
@@ -124,7 +137,7 @@ export default function SettingsModal({
               key={key} type="button" role="tab" aria-selected={tab === key}
               onClick={() => setTab(key)}
               style={{
-                padding: '7px 12px', background: 'none', border: 'none', cursor: 'pointer',
+                flexShrink: 0, minHeight: mobile ? 44 : undefined, padding: '7px 12px', background: 'none', border: 'none', cursor: 'pointer',
                 borderBottom: `2px solid ${tab === key ? T.accent : 'transparent'}`, marginBottom: '-1px',
                 color: tab === key ? T.textPrimary : T.textMuted,
                 fontSize: '0.82rem', fontWeight: tab === key ? 600 : 500, fontFamily: T.fontSans,
@@ -133,31 +146,31 @@ export default function SettingsModal({
           ))}
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '16px 20px 18px' }}>
-          {tab === 'account' && (
-            <section aria-label={t('settings.tabAccount')} style={{ maxWidth: '380px', margin: '0 auto' }}>
-              <ProfileEditor token={token} profile={profile} onSaved={onProfileSaved} />
-              <DefaultMachineSetting />
-              <WorkerSettings token={token} profile={profile} onSaved={onProfileSaved} />
-              <div style={{
-                display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap',
-                marginTop: '1.1rem', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}`,
-              }}>
-                {/* 昵称可以随便改，用户名不能 —— 登录时要填的是它 */}
-                <span style={{ flex: '1 1 8rem', minWidth: 0, fontSize: '0.78rem', color: T.textMuted }}>{t('settings.signInAccount', { username: profile.username })}</span>
-                <button
-                  type="button" onClick={onChangePassword} style={button}
-                ><Icon name="key" size={14} />{t('settings.changePassword')}</button>
-                <button type="button" onClick={onLogout} style={{ ...button, background: 'none', color: T.danger }}
-                ><Icon name="power" size={14} />{t('dashboard.logout')}</button>
-              </div>
-            </section>
-          )}
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: mobile ? '16px 20px calc(18px + var(--safe-bottom))' : '16px 20px 18px' }}>
+          <section hidden={tab !== 'account'} aria-label={t('settings.tabAccount')} style={{ maxWidth: '380px', margin: '0 auto' }}>
+            <ProfileEditor token={token} profile={profile} onSaved={onProfileSaved} onBusyChange={setBusy} dirtyRef={dirtyRef} />
+            <DefaultMachineSetting />
+            <WorkerSettings token={token} profile={profile} onSaved={onProfileSaved} />
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap',
+              marginTop: '1.1rem', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}`,
+            }}>
+              {/* 昵称可以随便改，用户名不能 —— 登录时要填的是它 */}
+              <span style={{ flex: '1 1 8rem', minWidth: 0, fontSize: '0.78rem', color: T.textMuted }}>{t('settings.signInAccount', { username: profile.username })}</span>
+              <button
+                type="button" onClick={onChangePassword} style={button}
+              ><Icon name="key" size={14} />{t('settings.changePassword')}</button>
+              <button type="button" onClick={onLogout} style={{ ...button, background: 'none', color: T.danger }}
+              ><Icon name="power" size={14} />{t('dashboard.logout')}</button>
+              {nativeApp?.can('servers.open') && <button type="button" onClick={() => nativeApp!.tell('servers.open', {})} style={button}
+              ><Icon name="swap" size={14} />{t('profile.switchServer')}</button>}
+            </div>
+          </section>
 
           {tab === 'appearance' && (
             <section aria-label={t('settings.tabAppearance')} style={{ maxWidth: '380px', margin: '0 auto' }}>
               <ThemeModeSetting isDark={isDark} onToggleTheme={onToggleTheme} />
-              <SessionTabsSetting />
+              {desktop?.sessionTabs}
               <QuotaBarSetting />
               <div style={{ marginTop: '1.1rem', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}` }}>
                 <LanguageSetting token={token} profile={profile} onProfileSaved={onProfileSaved} />
@@ -178,9 +191,9 @@ export default function SettingsModal({
             </section>
           )}
 
-          {tab === 'phone' && (
+          {tab === 'phone' && desktop && (
             <section aria-label={t('settings.tabPhone')} style={{ maxWidth: '380px', margin: '0 auto' }}>
-              <PhoneSetting httpsOrigin={publicHttpsOrigin} />
+              {desktop.phone}
             </section>
           )}
 

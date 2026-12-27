@@ -3,7 +3,6 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/profile';
 
 const en: DomainShape<typeof zh> = {
-  title: 'Profile',
   nicknameNotText: 'The nickname must be text',
   nicknameControlChars: 'The nickname cannot contain line breaks or control characters',
   nicknameTooLong: 'The nickname can be at most {max} characters',
@@ -18,7 +17,6 @@ const en: DomainShape<typeof zh> = {
   resetAvatar: 'Use the default avatar',
   nickname: 'Nickname',
   nicknameEmptyHint: 'Leave empty to show your username, {username}',
-  signInAccount: 'Signed in as {username}',
   switchServer: 'Switch server',
 };
 

@@ -131,16 +131,27 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await t.waitFor(async () => assert.deepEqual(await needed(), ['done1']), { timeout: 3000 });
   });
 
+  /** Opens every tab of the settings in turn; the notifications arrive after their tab itself. */
+  const eachSettingsTab = async (t: TestContext, page: Page, look: (tab: string) => Promise<void>) => {
+    const tabs = await page.evaluate(`[...document.querySelectorAll('[role=dialog] [role=tab]')].map(e => e.textContent)`) as string[];
+    assert.deepEqual(tabs, ['Account', 'Appearance', 'Notifications', 'Machine load', 'Admin']);
+    for (const tab of tabs) {
+      await page.clickEl('[role=dialog] [role=tab]', tab);
+      await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelector('[role=tab][aria-selected=true]').textContent === ${JSON.stringify(tab)}
+        && (${tab !== 'Notifications'} || document.querySelector('[role=dialog]').innerText.includes('Notify me when'))`), true), { timeout: 5000 });
+      await look(tab);
+    }
+  };
+
   test('text fields are at least 16px on touch, unchanged with a mouse', async t => {
     const search = 'input[type=search]';
     const phone = await open('/m', PHONE, t);
     await phone.waitForEl(search);
     assert.equal(await fontSize(phone, search), 16);
-    await phone.clickEl('button[aria-label="Profile"]');
+    await phone.clickEl('button[aria-label="Settings"]');
     await phone.waitForEl('[role=dialog] input[type=text], [role=dialog] input:not([type])');
-    const small = await phone.evaluate(`[...document.querySelectorAll('input, select, textarea')]
-      .filter(e => !['checkbox', 'radio', 'range', 'color', 'file'].includes(e.type) && parseFloat(getComputedStyle(e).fontSize) < 16).map(e => e.outerHTML)`);
-    assert.deepEqual(small, []);
+    await eachSettingsTab(t, phone, async tab => assert.deepEqual(await phone.evaluate(`[...document.querySelectorAll('input, select, textarea')]
+      .filter(e => !['checkbox', 'radio', 'range', 'color', 'file'].includes(e.type) && parseFloat(getComputedStyle(e).fontSize) < 16).map(e => e.outerHTML)`), [], tab));
     const desktop = await open('/', { width: 1300, height: 900, mobile: false }, t);
     await desktop.waitForEl(search);
     assert.equal(await fontSize(desktop, search), 14);
@@ -183,20 +194,20 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     const page = await open('/m', PHONE, t, { theme: 'light' });
     const insets = { top: 59, bottom: 34, left: 0, right: 0 };
     await page.s('Emulation.setSafeAreaInsetsOverride', { insets: { ...insets, topMax: 59, bottomMax: 34 } });
-    await page.waitForEl('button[aria-label="Profile"]');
-    await page.clickEl('button[aria-label="Profile"]');
-    const close = '[role=dialog][aria-label="Profile"] header button';
+    await page.waitForEl('button[aria-label="Settings"]');
+    await page.clickEl('button[aria-label="Settings"]');
+    const close = '[role=dialog][aria-label="Settings"] header button';
     await page.waitForEl(close);
-    await t.waitFor(async () => assert.match(await page.evaluate(`document.querySelector('[role=dialog]').innerText`), /Notify me when/), { timeout: 5000 });   // arrives after the page itself
+    await page.waitForEl('[role=dialog] #profile-nickname');   // the account tab is longer than the screen
     // A click at its centre reaches the button: neither the notch nor the strip behind the status bar covers it
     const reachable = `(() => { const b = document.querySelector(${JSON.stringify(close)}), r = b.getBoundingClientRect();
       return { top: r.top, height: r.height, hit: b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }; })()`;
     assert.deepEqual(await page.evaluate(reachable), { top: 60, height: 44, hit: true });
-    const end = await page.evaluate(`(() => { const body = document.querySelector(${JSON.stringify(close)}).closest('[role=dialog]').lastElementChild;
+    const end = await page.evaluate(`(() => { const body = document.querySelector(${JSON.stringify(close)}).closest('[role=dialog]').querySelector('[role=tablist]').nextElementSibling;
       body.scrollTop = body.scrollHeight; return { scrolled: body.scrollTop > 0, bottom: body.getBoundingClientRect().bottom }; })()`);
     // The page goes down to the edge; its last button can be scrolled clear of the gesture bar
     assert.deepEqual(end, { scrolled: true, bottom: PHONE.height });
-    const lastButton = await page.evaluate(`[...document.querySelectorAll('[role=dialog][aria-label="Profile"] button')].at(-1).getBoundingClientRect().bottom`);
+    const lastButton = await page.evaluate(`[...document.querySelectorAll('[role=dialog][aria-label="Settings"] button')].filter(e => e.checkVisibility()).at(-1).getBoundingClientRect().bottom`);
     assert.ok(lastButton <= PHONE.height - insets.bottom, `the last button ends at ${lastButton}`);
     assert.deepEqual(await page.evaluate(reachable), { top: 60, height: 44, hit: true });
     const strip = () => page.evaluate(`(() => { const e = document.querySelector('[data-status-bar]');
@@ -211,17 +222,16 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     assert.equal(await page.evaluate(`document.querySelector('meta[name=theme-color]').content`), '#0a0a0f');
   });
 
-  test('buttons and check boxes on the profile page and in the sharing dialog are 44px high on touch', async t => {
+  test('buttons and check boxes in the settings and in the sharing dialog are 44px high on touch', async t => {
     const page = await open('/m', PHONE, t);
     const small = (dialog: string) => page.evaluate(`[...document.querySelector(${JSON.stringify(dialog)}).querySelectorAll('button, label:has(input[type=checkbox])')]
-      .filter(e => e.offsetHeight < 44).map(e => (e.getAttribute('aria-label') || e.textContent) + ' ' + e.offsetHeight)`);
-    await page.waitForEl('button[aria-label="Profile"]');
-    await page.clickEl('button[aria-label="Profile"]');
-    const profile = '[role=dialog][aria-label="Profile"]';
-    // The notification settings arrive after the page itself
-    await t.waitFor(async () => assert.ok(await page.evaluate(`document.querySelector('[role=dialog]').innerText.includes('Notify me when')`)), { timeout: 5000 });
-    assert.deepEqual(await small(profile), []);
-    await page.clickEl(profile + ' header button');
+      .filter(e => e.checkVisibility() && e.offsetHeight < 44).map(e => (e.getAttribute('aria-label') || e.textContent) + ' ' + e.offsetHeight)`);
+    await page.waitForEl('button[aria-label="Settings"]');
+    await page.clickEl('button[aria-label="Settings"]');
+    const settings = '[role=dialog][aria-label="Settings"]';
+    await page.waitForEl(settings + ' [role=tab]');
+    await eachSettingsTab(t, page, async tab => assert.deepEqual(await small(settings), [], tab));
+    await page.clickEl(settings + ' header button');
     await page.clickEl('button[aria-label="Session actions"]');
     await page.waitForEl('[role=dialog] button');
     await page.clickEl('[role=dialog] button', 'Share session…');
@@ -279,8 +289,8 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await action('Stop session');
     await usable('[role=alertdialog]');
     await page.clickEl('[role=alertdialog] button', 'Cancel');
-    await page.clickEl('button[aria-label="Profile"]');
-    await usable('[role=dialog][aria-label="Profile"]');
+    await page.clickEl('button[aria-label="Settings"]');
+    await usable('[role=dialog][aria-label="Settings"]');
     await page.goto(`http://127.0.0.1:${relay.port}/m?open=workbox%3A%3Anotes`, 0);
     await page.waitForEl('.xterm-rows');
     await page.evaluate("navigator.clipboard.readText = async () => { throw new Error('denied'); }; true");

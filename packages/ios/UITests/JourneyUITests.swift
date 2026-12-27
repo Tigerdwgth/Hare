@@ -198,7 +198,7 @@ final class JourneyUITests: HareUITestCase {
     launch()
     submit(address: relay.origin)
     signIn(to: relay)
-    web.buttons["Profile"].tap()
+    web.buttons["Settings"].tap()
     let another = web.buttons["Switch server"].firstMatch
     assertAppears(another)
     another.tap()

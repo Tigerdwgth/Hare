@@ -88,7 +88,7 @@
     <string name="link_too_old">This server is too old for notifications</string>
 
     <string name="notifications_title">Notifications</string>
-    <string name="notifications_hint">Hare tells you when a session waits for you or has finished. For that it stays connected to the server in the background, and Android shows a lasting notification meanwhile. Which kinds you get is set on the server\'s page, under Profile.</string>
+    <string name="notifications_hint">Hare tells you when a session waits for you or has finished. For that it stays connected to the server in the background, and Android shows a lasting notification meanwhile. Which kinds you get is set on the server\'s page, under Settings → Notifications.</string>
     <string name="notifications_unavailable">Open this server and sign in first. If you have done that, its Hare is too old for notifications.</string>
     <string name="notifications_blocked">Hare may not show notifications on this phone.</string>
     <string name="notifications_open_settings">Open notification settings</string>

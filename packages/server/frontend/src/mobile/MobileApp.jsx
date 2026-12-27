@@ -44,7 +44,7 @@ export default function MobileApp() {
       {!isDark && !nativeApp && <div data-status-bar aria-hidden="true" />}
       {session.error && <div role="alert">{session.error}</div>}
       {token
-        ? <MobileShell key={session.loginId} token={token} onLogout={session.signOut} onAuthFailed={session.refresh} isDark={isDark} onToggleTheme={toggleTheme} />
+        ? <MobileShell key={session.loginId} token={token} onLogout={session.signOut} onAuthFailed={session.refresh} onTokenRenewed={session.renew} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'
           ? <Register onLogin={ticket => { setPage('login'); session.login(ticket); }} onBack={() => setPage('login')} />
           : <>

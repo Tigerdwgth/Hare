@@ -156,7 +156,7 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
         if (!await page.evaluate(`!!document.querySelector(${JSON.stringify(tab)})`)) break;
         await page.clickEl(tab);
         await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelectorAll('[role=dialog] section').length > 0`), true), { timeout: 5000 });
-        assert.equal(await page.evaluate(`[...document.querySelectorAll('[role=dialog] section *')].every(e => e.closest('[aria-hidden]') || e.getBoundingClientRect().right <= document.querySelector('[role=dialog] section').getBoundingClientRect().right + 1)`), true, `${tab} ${locale}: nothing sticks out`);
+        assert.equal(await page.evaluate(`[...document.querySelectorAll('[role=dialog] section:not([hidden]) *')].every(e => e.closest('[aria-hidden]') || e.getBoundingClientRect().right <= document.querySelector('[role=dialog] section:not([hidden])').getBoundingClientRect().right + 1)`), true, `${tab} ${locale}: nothing sticks out`);
         await shot(page, `settings-${i}-${sidebar}-${locale}`);
       }
       await page.close();

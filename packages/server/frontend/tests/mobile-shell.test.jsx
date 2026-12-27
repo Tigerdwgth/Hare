@@ -58,6 +58,7 @@ let host;
 let root;
 let origWebSocket;
 let authFailed = 0;
+let renewed = [];         // 改密码后 relay 补发的票
 let freshToken = null;   // onAuthFailed（续期）resolve 的新票；null = 续期没换成
 
 // beta is newer so actions on alpha must target its row, not the first row.
@@ -72,7 +73,7 @@ function mount(token = 'tok') {
   act(() => {
     root.render(
       <ThemeContext.Provider value={DARK}>
-        <MobileShell token={token} onAuthFailed={async () => { authFailed += 1; return freshToken; }} isDark onToggleTheme={() => {}} />
+        <MobileShell token={token} onAuthFailed={async () => { authFailed += 1; return freshToken; }} onTokenRenewed={ticket => renewed.push(ticket)} isDark onToggleTheme={() => {}} />
       </ThemeContext.Provider>
     );
   });
@@ -112,6 +113,7 @@ beforeEach(() => {
   document.body.appendChild(host);
   root = createRoot(host);
   authFailed = 0;
+  renewed = [];
   freshToken = null;
   localStorage.clear();
   FakeWebSocket.instances = [];
@@ -538,7 +540,7 @@ describe('新建会话', () => {
 
 // 通知点进来（Service Worker 发 hare-open）、深链接、消息里点会话名：终端都要真的露出来
 describe('打开会话时收起盖住终端的页面', () => {
-  const profile = () => document.querySelector('[role="dialog"][aria-label="个人信息"]');
+  const profile = () => document.querySelector('[role="dialog"][aria-label="设置"]');
   const visibleSession = () => localStorage.getItem('mobileActiveSession');
   async function openFromLink(sessionId) {
     await act(async () => { location.hash = `open=${encodeURIComponent(`workbox::${sessionId}`)}`; window.dispatchEvent(new window.HashChangeEvent('hashchange')); });
@@ -564,20 +566,20 @@ describe('打开会话时收起盖住终端的页面', () => {
     expect(host.querySelector('.usage-panel')).toBeNull();
   });
 
-  test('顶栏的 ⋯ 菜单、个人信息页开着', async () => {
+  test('顶栏的 ⋯ 菜单、设置页开着', async () => {
     await start();
     click(byLabel('更多'));
     await openFromLink('cc-two');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    await openMenuItem('个人信息');
+    await openMenuItem('设置');
     expect(profile()).not.toBeNull();
     await openFromLink('cc-one');
     expect(profile()).toBeNull();
   });
 
-  test('昵称改了还没保存：个人信息页留着，不丢草稿', async () => {
+  test('昵称改了还没保存：设置页留着，不丢草稿', async () => {
     await start();
-    await openMenuItem('个人信息');
+    await openMenuItem('设置');
     const nickname = profile().querySelector('#profile-nickname');
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(nickname, '小明');
@@ -586,6 +588,78 @@ describe('打开会话时收起盖住终端的页面', () => {
     await openFromLink('cc-two');
     expect(visibleSession()).toBe('cc-two');
     expect(profile().querySelector('#profile-nickname').value).toBe('小明');
+  });
+});
+
+describe('设置：和桌面版同一套', () => {
+  const settings = () => document.querySelector('[role="dialog"][aria-label="设置"]');
+  const tabs = () => [...settings().querySelectorAll('[role=tab]')].map(el => el.textContent);
+  const openTab = label => click([...settings().querySelectorAll('[role=tab]')].find(el => el.textContent === label));
+  const option = value => settings().querySelector(`[data-setting="sessions-shown"] [data-value="${value}"]`);
+  const type = (input, value) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+  async function open(role) {
+    mount();
+    feedSessions();
+    act(() => ws().emit({ type: 'whoami', role, username: 'alice' }));
+    click(byLabel('设置'));
+    await act(() => vi.dynamicImportSettled());
+  }
+
+  test('普通用户：没有「管理」，也没有只对桌面版有用的「手机」二维码和标签位置', async () => {
+    await open('user');
+    expect(tabs()).toEqual(['账号', '外观', '通知', '开发机负载']);
+    openTab('外观');
+    expect(settings().querySelector('[data-setting="session-tabs"]')).toBeNull();
+    expect(settings().querySelector('[data-testid="accent-setting"]')).not.toBeNull();
+  });
+
+  test('管理员切「显示哪些会话」：告诉 relay、记住选择、按新范围重拉消息', async () => {
+    await open('admin');
+    openTab('管理');
+    expect(option('false').getAttribute('aria-checked')).toBe('true');
+    ws().sent.length = 0;
+    click(option('true'));
+    expect(ws().sent[0]).toEqual({ type: 'set_visibility_scope', ownOnly: false });
+    expect(ws().sent.map(m => m.type)).toContain('list_session_messages');
+    expect(option('true').getAttribute('aria-checked')).toBe('true');
+    expect(localStorage.getItem('hideOthers')).toBe('false');
+    click(option('false'));
+    expect(ws().sent.filter(m => m.type === 'set_visibility_scope').at(-1)).toEqual({ type: 'set_visibility_scope', ownOnly: true });
+  });
+
+  test('写了一半的昵称：切到别的页签再回来还在', async () => {
+    await open('user');
+    type(settings().querySelector('#profile-nickname'), '小明');
+    openTab('外观');
+    openTab('账号');
+    expect(settings().querySelector('#profile-nickname').value).toBe('小明');
+  });
+
+  test('修改密码：对话框盖在设置上，成功后存下新票', async () => {
+    const realFetch = globalThis.fetch;
+    onTestFinished(() => { globalThis.fetch = realFetch; });
+    const changes = [];
+    globalThis.fetch = async (url, options) => {
+      if (url !== '/api/change-password') return { ok: false, status: 404, json: async () => ({}) };
+      changes.push(JSON.parse(options.body));
+      return { ok: true, status: 200, json: async () => ({ token: 'tok-new' }) };
+    };
+    await open('user');
+    click([...settings().querySelectorAll('button')].find(b => b.textContent === '修改密码'));
+    await act(() => vi.dynamicImportSettled());
+    const dialog = document.querySelector('[role="dialog"][aria-label="修改密码"]');
+    const [old, next, again] = dialog.querySelectorAll('input[type=password]');
+    type(old, 'old-pass');
+    type(next, 'new-pass');
+    type(again, 'new-pass');
+    await act(async () => { dialog.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })); });
+    expect(changes).toEqual([{ oldPassword: 'old-pass', newPassword: 'new-pass' }]);
+    expect(renewed).toEqual(['tok-new']);
+    expect(document.querySelector('[role="dialog"][aria-label="修改密码"]')).toBeNull();
+    expect(settings()).not.toBeNull();
   });
 });
 

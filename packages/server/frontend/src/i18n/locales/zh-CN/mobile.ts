@@ -5,7 +5,6 @@ import type { Domain } from '../../types';
 export default {
   // ── 顶栏与连接状态（MobileShell） ──
   sessionList: '会话列表',
-  profile: '个人信息',
   sessionMessages: '会话间消息',
   messages: '消息',
   messagesUnread: { other: '消息，{count} 条未读' },

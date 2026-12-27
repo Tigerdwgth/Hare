@@ -34,7 +34,7 @@ import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../account-language-sync';
 import { AccountAccentSync } from '../account-accent-sync';
 import { lazyPanel, loadSessionDocuments, prefetchChunk } from '../lazy-chunk';
-import { LazyPage, LazyPanel } from '../LazyPanel';
+import { LazyDialog, LazyPage, LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
 import QuestionCards from '../QuestionCards';
 import { useQuestionDock } from './question-dock';
@@ -66,7 +66,13 @@ const MobileTasksSheet = lazyPanel(() => import('./MobileTasks'));
 const MigrateDialog = lazyPanel(() => import('../MigrateDialog'));
 // 项目文档（清单 + 查看器，带 markdown 解析与代码高亮）：只在会话 ⋯ 里点开时才用到
 const MobileDocsSheet = lazyPanel(loadSessionDocuments);
-const ProfileModal = lazyPanel(() => import('../ProfileModal'));
+const SettingsModal = lazyPanel(() => import('../SettingsModal'));
+// 从设置里打开的对话框，盖在设置上面
+const SETTINGS_DIALOGS = {
+  password: lazyPanel(() => import('../ChangePasswordModal')),
+  addUser: lazyPanel(() => import('../AddUser')),
+  machines: lazyPanel(() => import('../MachinesPanel')),
+};
 
 // 手机版主界面。两种形态：
 //  · 一个终端都没开 → 会话列表铺满整屏（手机上「先选会话」就是首页）
@@ -95,16 +101,16 @@ function readActive(openTerminals) {
   return machineId ? { machineId, sessionId } : null;
 }
 
-export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onToggleTheme }) {
+export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
   const T = useTheme();
   const t = useT();
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_KEY);
   // 当前会话 { machineId, sessionId } | null。一律按 machineId + sessionId 认（见 session-key.js）
   const [active, setActive] = useState(() => readActive(openTerminals));
   const [drawerOpen, setDrawerOpen] = useState(() => openTerminals.length > 0 && !!(returningProject() || history.state?.folderDocument));
-  // 个人信息（昵称 / 头像）。和桌面版同一个接口、同一个弹窗，改完两边一致。
+  // 个人信息（昵称 / 头像）。和桌面版同一个接口、同一套设置，改完两边一致。
   const { profile, setProfile, error: profileError } = useAccountProfile(token);
-  const [profileOpen, setProfileOpen] = useState(() => new URLSearchParams(location.search).has('feishu') && !returningProject());
+  const [settingsOpen, setSettingsOpen] = useState(() => new URLSearchParams(location.search).has('feishu') && !returningProject());
   // 会话间消息：整页（顶栏的消息按钮）与某个会话的底部面板（⋯ →「消息」）
   const [messagesOpen, setMessagesOpen] = useState(false);
   const [messageSession, setMessageSession] = useState(null);   // { machineId, sessionId } | null
@@ -120,9 +126,10 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   useEffect(() => { if (drawerOpen || !openTerminals.length) setReturnTo(null); }, [drawerOpen, openTerminals.length]);
   // 应用内确认框（与桌面版同一个组件）：{ title, message, confirmLabel, onConfirm }；里面的组件用 useConfirm() 打开它
   const [confirming, setConfirming] = useState(null);
-  const profileDirtyRef = useRef(false);                        // 个人信息里有没保存的改动
+  const [settingsDialog, setSettingsDialog] = useState(null);   // SETTINGS_DIALOGS 里开着的那个
+  const profileDirtyRef = useRef(false);                        // 设置里的昵称、头像有没保存的改动
 
-  /** 收起所有盖住终端的页面。个人信息里有没保存的改动时留着它，关掉就丢了。 */
+  /** 收起所有盖住终端的页面。设置里的昵称、头像有没保存的改动时留着它，关掉就丢了。 */
   function closeOverlays() {
     setDrawerOpen(false);
     setUsageOpen(false);
@@ -135,7 +142,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     setMenuOpen(false);
     setConfirming(null);
     setReturnTo(null);
-    if (!profileDirtyRef.current) setProfileOpen(false);
+    setSettingsDialog(null);
+    if (!profileDirtyRef.current) setSettingsOpen(false);
   }
 
   function closeTasks() {
@@ -180,7 +188,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   }, []);
 
   const {
-    ws, wsReady, connection, isStopping, send, machineSnapshot, machines: onlineMachines, shownSessions: activeSessions, awayMachines, reportedMachines, hasReported, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, connection, isStopping, send, machineSnapshot, machines: onlineMachines, shownSessions: activeSessions, awayMachines, reportedMachines, hasReported, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, hideOthers, toggleHideOthers, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify,
     renameSession, setTitleSource, pinSession, setNeedsYouHidden,
   } = useRelay(token, {
@@ -311,7 +319,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   const titleView = usageOpen ? t('dashboard.viewUsage') : docsSession ? t('dashboard.docs')
     : tasksOpen ? t('dashboard.viewTasks')
       : messageSession || messagesOpen ? t('dashboard.messages') : undefined;
-  const readingTerminal = !drawerOpen && !titleView && !migrateTarget && !profileOpen;
+  const readingTerminal = !drawerOpen && !titleView && !migrateTarget && !settingsOpen;
   useReadSessionCompletion(activeSession, readingTerminal && link.connected, send);
   const docTabs = useDocTabs();
   // 终端直连（direct-terminal.ts）：relay 会签票时才试；开发机开没开看 machine_list 里的 direct
@@ -410,7 +418,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
         collapsed={!questionDock.shown.length} unseen={questionDock.unseen} onQuestions={openQuestions}
         menuOpen={menuOpen} onMenu={setMenuOpen}
         onDrawer={() => { setUsageOpen(false); setDrawerOpen(v => !v); }}
-        onProfile={() => setProfileOpen(true)} onTheme={onToggleTheme}
+        onSettings={() => setSettingsOpen(true)} onTheme={onToggleTheme}
         onUsage={() => { setDrawerOpen(false); setUsageOpen(true); }}
         onBoard={tasks.available ? () => { setUsageOpen(false); setDrawerOpen(false); setTasksOpen(true); } : undefined}
       />
@@ -550,17 +558,36 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
 
       {confirming && <ConfirmDialog {...confirming} onClose={() => setConfirming(null)} />}
 
-      {profileOpen && (
-        <LazyPanel overlayZIndex={PAGE_LAYER} onClose={() => setProfileOpen(false)}>
-          <ProfileModal
+      {settingsOpen && (
+        <LazyPanel overlayZIndex={PAGE_LAYER} onClose={() => setSettingsOpen(false)}>
+          <SettingsModal
             token={token}
             profile={profile || { username }}
             dirtyRef={profileDirtyRef}
-            onClose={() => setProfileOpen(false)}
-            onSaved={setProfile}
-            onLogout={onLogout}
+            onProfileSaved={setProfile}
+            onChangePassword={() => setSettingsDialog('password')}
+            onLogout={() => setConfirming({
+              title: t('dashboard.logout'), message: t('dashboard.logoutConfirm'), confirmLabel: t('dashboard.logout'), onConfirm: onLogout,
+            })}
+            admin={isAdmin ? {
+              showsOthers: !hideOthers, onToggleOthers: toggleHideOthers,
+              onAddUser: () => setSettingsDialog('addUser'), onMachines: () => setSettingsDialog('machines'),
+            } : undefined}
+            machines={onlineMachines} loads={machineLoad} rebalance={rebalance}
+            isDark={isDark} onToggleTheme={onToggleTheme}
+            onClose={() => setSettingsOpen(false)}
           />
         </LazyPanel>
+      )}
+      {settingsDialog && (
+        <LazyDialog dialog={SETTINGS_DIALOGS[settingsDialog]} token={token} rebalance={rebalance} onClose={() => setSettingsDialog(null)}
+          onSuccess={(renewedToken) => {
+            // 改密码会让所有旧票作废；服务端给当前设备补发了新票，存下它，本设备不掉线。
+            setSettingsDialog(null);
+            onTokenRenewed(renewedToken);
+            notify(t('dashboard.passwordChanged'));
+          }}
+        />
       )}
 
     </div>

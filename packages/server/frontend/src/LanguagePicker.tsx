@@ -7,7 +7,7 @@ import { LanguageChoice, pushToAccount, type AccountProps } from './account-lang
 
 // 界面语言的入口（docs/i18n.md 第 4 节）：
 //   FirstRunLanguage —— 登录页上第一次打开时的选择（谁都没选过才出现）；
-//   LanguageSwitch / LanguageSetting —— 随时切换（登录页角落、设置、手机版个人信息）。
+//   LanguageSwitch / LanguageSetting —— 随时切换（登录页角落、设置）。
 // 登录后把账号里的偏好与本机对一遍在 account-language-sync.tsx。
 
 const OTHER: Readonly<Record<Locale, Locale>> = { 'zh-CN': 'en', en: 'zh-CN' };

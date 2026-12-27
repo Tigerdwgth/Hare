@@ -288,13 +288,14 @@ describe('刷新与跟账号走', () => {
     expect(getAccentState()).toMatchObject({ value: 'amber', source: 'account' });
   });
 
-  test('手机版：「个人信息」里换强调色，写进账号', async () => {
+  test('手机版：「设置 → 外观」里换强调色，写进账号', async () => {
     await setAccountAccent('bob', null);
     localStorage.setItem('token', await tokenOf('bob'));
     await act(async () => { root.render(<MobileApp />); });
-    const avatar = await waitFor(() => host.querySelector('button[aria-label="个人信息"]'), '顶栏的个人信息按钮');
+    const avatar = await waitFor(() => host.querySelector('button[aria-label="设置"]'), '顶栏的头像');
     await click(avatar);
     await act(() => vi.dynamicImportSettled());
+    await click([...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent === '外观')!);
     const section = $(document.body, '[data-testid="accent-setting"]');
     await click($(section, '[role="radio"][data-accent="green"]'));
     expect(getAccentState().value).toBe('green');

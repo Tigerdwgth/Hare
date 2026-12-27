@@ -83,7 +83,7 @@
     <string name="link_too_old">这台服务器版本太旧，不能发通知</string>
 
     <string name="notifications_title">通知</string>
-    <string name="notifications_hint">会话在等你、或者做完了，Hare 会提醒你。为此它要在后台一直连着服务器，这段时间 Android 会显示一条常驻通知。要哪几种提醒，在服务器网页的「个人信息」里选。</string>
+    <string name="notifications_hint">会话在等你、或者做完了，Hare 会提醒你。为此它要在后台一直连着服务器，这段时间 Android 会显示一条常驻通知。要哪几种提醒，在服务器网页的「设置 → 通知」里选。</string>
     <string name="notifications_unavailable">请先打开这台服务器并登录。已经登录过的话，就是它的 Hare 版本太旧，不能发通知。</string>
     <string name="notifications_blocked">这台手机不允许 Hare 显示通知。</string>
     <string name="notifications_open_settings">打开系统通知设置</string>

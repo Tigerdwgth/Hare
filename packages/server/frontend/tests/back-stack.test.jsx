@@ -108,7 +108,7 @@ describe('按返回关掉最上面的一层', () => {
     抽屉: [openDrawer, drawer],
     '顶栏的 ⋯': [() => press(button('更多')), () => q('[role="dialog"][aria-label="更多"]')],
     用量: [() => openMenu('用量'), () => q('.usage-panel')],
-    个人信息: [() => openMenu('个人信息'), () => q('[role="dialog"][aria-label="个人信息"]')],
+    设置: [() => openMenu('设置'), () => q('[role="dialog"][aria-label="设置"]')],
     消息整页: [async () => { await openDrawer(); await press(button('消息')); }, () => q('[role="dialog"][aria-label="会话间消息"]')],
     会话消息: [() => openSessionAction('查看消息'), () => q('[data-thread-id="t1"]')],
     任务: [() => openMenu('任务看板'), () => q('[data-task-id="T-1"]')],
@@ -246,9 +246,9 @@ describe('一层里面还有一层', () => {
   });
 });
 
-test('正在保存的个人信息页自己决定不关：返回算处理过，页面留着', async () => {
+test('正在保存昵称的设置页自己决定不关：返回算处理过，页面留着', async () => {
   await boot();
-  await openMenu('个人信息');
+  await openMenu('设置');
   const nickname = await until(() => q('#profile-nickname'));
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(nickname, 'Al');
@@ -257,10 +257,10 @@ test('正在保存的个人信息页自己决定不关：返回算处理过，�
   await act(async () => { nickname.closest('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })); });
   expect(profileSaves).toHaveLength(1);
   expect(await back()).toBe(true);
-  expect(q('[role="dialog"][aria-label="个人信息"]')).not.toBeNull();
+  expect(q('[role="dialog"][aria-label="设置"]')).not.toBeNull();
   await act(async () => { profileSaves[0]({ ok: true, status: 200, json: async () => ({ username: 'alice', nickname: 'Al' }) }); });
   await back();
-  expect(q('[role="dialog"][aria-label="个人信息"]')).toBeNull();
+  expect(q('[role="dialog"][aria-label="设置"]')).toBeNull();
 });
 
 test('层数变化通知订阅者，退订之后不再通知', async () => {

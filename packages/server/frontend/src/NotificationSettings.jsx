@@ -5,7 +5,7 @@ import { nativeApp } from './native/app';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 
-// 「个人信息」里的通知设置（桌面版、手机版共用，docs/notifications.md）：
+// 「设置 → 通知」（桌面版、手机版共用，docs/notifications.md）：
 //  · 这台设备的系统推送（Web Push）开 / 关 / 试一条；在 Hare app 里换成 app 自己的通知设置；
 //  · 飞书群自定义机器人（webhook + 可选签名密钥）；
 //  · 推哪几种：等你确认 / 做完了 / agent 在问你。

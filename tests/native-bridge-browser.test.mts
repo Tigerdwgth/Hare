@@ -235,8 +235,8 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
 
     const renewed = app.ticket.token;
     await p.tap('More', '.mobile-header');
-    await p.tap('Profile', '[role="dialog"]');
-    await p.tap('Sign out', '[aria-label="Profile"]');
+    await p.tap('Settings', '[role="dialog"]');
+    await p.tap('Sign out', '[role=dialog][aria-label="Settings"]');
     await p.tap('Sign out', '[role="alertdialog"]');
     await p.eventually(async () => assert.equal(await p.signInPage(), true));
     await p.eventually(() => assert.equal(app.ticket, null));
@@ -351,12 +351,12 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
       await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('.project-page')`), false));
 
       await p.tap('More', '.mobile-header').then(() => p.emit(app.event('back')));
-      await p.tap('Profile');
-      await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('[aria-label="Profile"][role=dialog]')`), true));
-      const profile = await check('profile', '[role=dialog] .page-header', '[aria-label="Profile"] > div:last-child');
-      assert.ok(Math.abs(profile.middle - list.middle) <= 1, name);
+      await p.tap('Settings');
+      await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('[aria-label="Settings"][role=dialog]')`), true));
+      const settings = await check('settings', '[role=dialog] .page-header', '[role=dialog][aria-label="Settings"] > div');
+      assert.ok(Math.abs(settings.middle - list.middle) <= 1, name);
       await p.emit(app.event('back'));
-      await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('[aria-label="Profile"][role=dialog]')`), false));
+      await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('[aria-label="Settings"][role=dialog]')`), false));
 
       await p.page.evaluate(`document.querySelector('[aria-label="Session actions"]').click()`);
       await p.eventually(async () => assert.equal(await p.page.evaluate(`(() => { const b = [...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.startsWith('Project docs')); b?.click(); return !!b; })()`), true));
@@ -492,8 +492,8 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
 
     // Nothing was ever stored, so there is nothing left to warn about
     await p.tap('More', '.mobile-header');
-    await p.tap('Profile', '[role="dialog"]');
-    await p.tap('Sign out', '[aria-label="Profile"]');
+    await p.tap('Settings', '[role="dialog"]');
+    await p.tap('Sign out', '[role=dialog][aria-label="Settings"]');
     await p.tap('Sign out', '[role="alertdialog"]');
     await p.eventually(async () => assert.equal(await p.signInPage(), true));
     await p.eventually(() => assert.ok(app.payloads('ticket.clear').length === 0));

@@ -52,7 +52,7 @@ const loginShown = () => host.querySelector('input[type="password"]') !== null;
 
 describe.each([
   ['桌面版', App as ComponentType, async () => { await openSettings(host); }],
-  ['手机版', MobileApp as ComponentType, async () => { await click(button('个人信息')); await act(() => vi.dynamicImportSettled()); }],
+  ['手机版', MobileApp as ComponentType, async () => { await click(button('设置')); await act(() => vi.dynamicImportSettled()); }],
 ])('%s', (_name, Entry, reach) => {
   async function signOut() {
     await act(async () => root.render(<Entry />));
