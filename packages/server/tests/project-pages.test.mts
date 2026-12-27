@@ -145,6 +145,14 @@ test('where sessions of the project work: certain ones come by themselves, other
   await machine.sessions(rows([root('/w/site')]));
   assert.equal(pages.pageOf(folder.id), kept);
 
+  // One more offer changes nothing that is stored, but the open page has to fetch it
+  const told = () => browser.msgs.filter(m => m.type === 'project_page_changed' && m.folderId === folder.id).length, before = told();
+  await machine.sessions(rows([root('/w/site'), root('/w/new', 'suggest')]));
+  await helper.waitFor(() => told() === before + 1, 'the open page is told of the offer');
+  await machine.sessions(rows([root('/w/site'), root('/w/new', 'suggest')]));
+  assert.deepEqual([await view(), told()], [[['/w/site'], ['/w/new']], before + 1]);
+  await machine.sessions(rows([root('/w/site')]));
+
   // Taken off it stays off; asked for it comes back and is then the user's
   const id = kept.roots[0].id;
   await edit('alice', folder.id, { action: 'unmount', id });

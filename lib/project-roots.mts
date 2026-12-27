@@ -93,6 +93,8 @@ export class ProjectRoots {
   onChange: () => void = () => {};
   readonly #options: Options;
   #seeded = false;
+  /** Until the old records are in, a share would be one of a part, and what is added to a page stays there. */
+  #ready: boolean;
   readonly #since: number;
   readonly #conversations = new Map<string, Conversation>();
   /** cwd → its project, asked again after a while: a repository may have been made there since */
@@ -104,6 +106,7 @@ export class ProjectRoots {
     this.#options = options;
     this.#since = this.#now;
     if (options.file) this.#load(options.file);
+    this.#ready = !options.file || this.#seeded;
   }
 
   get #now() { return (this.#options.now ?? Date.now)(); }
@@ -123,26 +126,35 @@ export class ProjectRoots {
   /** Never rejects: it is called from the timer that takes in the events of the hooks. */
   async add(conversation: string, cwd: string, calls = 1): Promise<void> {
     try {
-      const { home, access } = this.#options, now = this.#now;
-      let known = this.#found.get(cwd);
-      if (!known || now - known.at > CHECKED_AGAIN_MS) {
-        if (this.#found.size > MAX_CONVERSATIONS) this.#found.clear();
-        this.#found.set(cwd, known = { at: now, root: findRoot(cwd, { home, access: access?.() }) });
-      }
-      const root = await known.root;
-      const kept = this.#conversations.get(conversation);
-      if (!root && !kept) return;
-      const before = JSON.stringify(this.of(conversation)), entry = kept ?? { at: now, roots: {} };
-      this.#conversations.delete(conversation);   // the one used last comes last
-      this.#conversations.set(conversation, entry);
-      entry.at = now;
-      if (root) entry.roots[root.path] = { n: (entry.roots[root.path]?.n ?? 0) + calls, git: root.git };
-      if (this.#conversations.size > MAX_CONVERSATIONS) this.#conversations.delete(this.#conversations.keys().next().value!);
-      // All of them: one that has come to hold several projects is not found any more, so nothing is added to it
-      for (const [dir, { n, git }] of Object.entries(entry.roots)) if (n >= SUGGEST_CALLS) await this.#check(dir, git);
-      this.#save();
+      const before = JSON.stringify(this.of(conversation));
+      await this.#count(conversation, cwd, calls);
+      await this.#checkAll(conversation);
       if (JSON.stringify(this.of(conversation)) !== before) this.onChange();
     } catch (error) { console.error('[project-roots]', (error as Error).message); }
+  }
+
+  async #count(conversation: string, cwd: string, calls: number): Promise<void> {
+    const { home, access } = this.#options, now = this.#now;
+    let known = this.#found.get(cwd);
+    if (!known || now - known.at > CHECKED_AGAIN_MS) {
+      if (this.#found.size > MAX_CONVERSATIONS) this.#found.clear();
+      this.#found.set(cwd, known = { at: now, root: findRoot(cwd, { home, access: access?.() }) });
+    }
+    const root = await known.root, kept = this.#conversations.get(conversation);
+    if (!root && !kept) return;
+    const entry = kept ?? { at: now, roots: {} };
+    this.#conversations.delete(conversation);   // the one used last comes last
+    this.#conversations.set(conversation, entry);
+    entry.at = now;
+    if (root) entry.roots[root.path] = { n: (entry.roots[root.path]?.n ?? 0) + calls, git: root.git };
+    if (this.#conversations.size > MAX_CONVERSATIONS) this.#conversations.delete(this.#conversations.keys().next().value!);
+    this.#save();
+  }
+
+  /** All of them: one that has come to hold several projects is not found any more, so nothing is added to it. */
+  async #checkAll(conversation: string): Promise<void> {
+    if (!this.#ready) return;
+    for (const [dir, { n, git }] of Object.entries(this.#conversations.get(conversation)?.roots ?? {})) if (n >= SUGGEST_CALLS) await this.#check(dir, git);
   }
 
   async #check(root: string, git: boolean): Promise<void> {
@@ -158,34 +170,38 @@ export class ProjectRoots {
     void this.#check(root, git).then(() => { if (this.#checked.get(root)!.documents) this.onChange(); });
   }
 
-  /** Counts once what the open Claude conversations did before this began to count: `records` are their files. */
-  async seed(records: string[]): Promise<void> {
-    if (this.#seeded || !this.#options.file) return;
-    const args = [path.join(import.meta.dirname, 'project-roots-seed.mts'), String(this.#since), ...records];
+  /** Counts once what the open Claude conversations did before this began to count: `records` gives their files. Never rejects. */
+  async seed(records: () => string[]): Promise<void> {
+    if (this.#ready) return;
     try {
+      const args = [path.join(import.meta.dirname, 'project-roots-seed.mts'), String(this.#since), ...records()];
       const calls = await new Promise<string>((resolve, reject) => {
         const child = execFile(process.execPath, args, { maxBuffer: 16 << 20 }, (error, stdout) => error ? reject(error) : resolve(stdout));
         try { if (child.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW); } catch { /* it has ended already */ }
       });
       for (const [conversation, cwds] of Object.entries(JSON.parse(calls) as Record<string, Record<string, number>>)) {
-        for (const [cwd, n] of Object.entries(cwds)) await this.add(conversation, cwd, n);
+        for (const [cwd, n] of Object.entries(cwds)) await this.#count(conversation, cwd, n);
       }
       this.#seeded = true;
       this.#save();
     } catch (error) { console.error('[project-roots] the old records could not be read:', (error as Error).message); }
+    this.#ready = true;
+    for (const conversation of this.#conversations.keys()) await this.#checkAll(conversation);
+    this.onChange();
   }
 
   /** What the session row says. No counts: the row would change with every tool call. */
   of(conversation: string): ReportedRoot[] {
+    if (!this.#ready) return [];
     const roots = Object.entries(this.#conversations.get(conversation)?.roots ?? {});
     const all = roots.reduce((sum, [, { n }]) => sum + n, 0);
-    return roots.flatMap(([root, { n, git }]): ReportedRoot[] => {
+    return roots.sort(([, a], [, b]) => b.n - a.n).flatMap(([root, { n, git }]): ReportedRoot[] => {
       if (n < SUGGEST_CALLS) return [];
       const checked = this.#checked.get(root);
       if (!checked) this.#checkSoon(root, git);
       if (!checked?.documents) return [];
       return [{ path: root, git, level: checked.several ? 'several' : n >= MOUNT_CALLS && n >= all * MOUNT_SHARE ? 'mount' : 'suggest' }];
-    }).sort((a, b) => a.path < b.path ? -1 : 1).slice(0, MAX_REPORTED);
+    }).sort((a, b) => Number(a.level === 'suggest') - Number(b.level === 'suggest')).slice(0, MAX_REPORTED).sort((a, b) => a.path < b.path ? -1 : 1);
   }
 
   counts(conversation: string): Record<string, number> {
