@@ -32,7 +32,7 @@ function PageHeader({ title, onBack, backLabel }) {
         }}
       >‹</button>
       <span style={{
-        flex: 1, minWidth: 0, fontSize: '0.88rem', fontWeight: 600,
+        flex: 1, minWidth: 0, fontSize: T.fontBody, fontWeight: 600,
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
       }}>{title}</span>
     </div>

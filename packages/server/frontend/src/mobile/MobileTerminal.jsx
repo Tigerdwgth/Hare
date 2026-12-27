@@ -543,7 +543,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
             position: 'absolute', bottom: 8, left: 8, right: 8, zIndex: 20,
             background: notice.error ? T.termDanger : T.termAccentFill,
             color: notice.error ? T.termBase : T.termOnAccent, borderRadius: T.radiusSm, padding: '5px 12px',
-            fontSize: '0.75rem', fontFamily: 'monospace',
+            fontSize: T.fontCaption, fontFamily: 'monospace',
             display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden', overflowWrap: 'anywhere',
             pointerEvents: 'none',
           }}>{notice.text}</div>

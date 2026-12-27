@@ -46,7 +46,7 @@ export function PasteSheet({ value, error, onChange, onSend, onClose }: {
   const input = useRef<HTMLTextAreaElement>(null);
   // 不用 autoFocus：它早于面板记下「打开前的焦点」，关掉时就还不回去了
   useEffect(() => { input.current!.focus(); }, []);
-  const button: CSSProperties = { flex: 1, minHeight: 46, borderRadius: T.radiusSm, fontSize: '0.88rem', fontFamily: T.fontSans };
+  const button: CSSProperties = { flex: 1, minHeight: 46, borderRadius: T.radiusSm, fontSize: T.fontBody, fontFamily: T.fontSans };
   return <MobileSheetShell title={t('mobile.pasteBlockedTitle')} onClose={onClose} closeButton={false}>
     <div style={{ padding: '0 16px 8px' }}>
       <Hint>{t('mobile.pasteBlockedHint')}</Hint>

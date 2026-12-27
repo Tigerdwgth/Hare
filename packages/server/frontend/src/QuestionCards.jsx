@@ -84,7 +84,7 @@ function QuestionCard({ q, state, onAnswer, justMoved, sessionLabel, onOpenSessi
   const btn = {
     padding: '8px 12px', borderRadius: T.radiusSm, cursor: pending ? 'default' : 'pointer',
     border: `1px solid ${T.borderAccent}`, background: T.accentDim, color: T.textPrimary,
-    fontSize: '0.88rem', fontFamily: T.fontSans, textAlign: 'left', opacity: pending ? 0.6 : 1,
+    fontSize: T.fontBody, fontFamily: T.fontSans, textAlign: 'left', opacity: pending ? 0.6 : 1,
   };
   return (
     <div
@@ -97,7 +97,7 @@ function QuestionCard({ q, state, onAnswer, justMoved, sessionLabel, onOpenSessi
         fontFamily: T.fontSans, color: T.textPrimary, wordBreak: 'break-word',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: T.textSecondary }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: T.fontCaption, color: T.textSecondary }}>
         <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: T.danger, flexShrink: 0 }} />
         <button
           type="button" onClick={() => onOpenSession(q.from)} title={t('messages.openAskerTerminal')}

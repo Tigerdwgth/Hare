@@ -60,7 +60,7 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
   }
 
   const { input, label, choice, box } = taskFormStyles(T, large);
-  const footBtn = large ? { flex: 1, minHeight: '44px', fontSize: '0.88rem' } : {};
+  const footBtn = large ? { flex: 1, minHeight: '44px', fontSize: T.fontBody } : {};
 
   return (
     <form

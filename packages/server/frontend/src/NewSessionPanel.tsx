@@ -111,7 +111,7 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
           style={{
             flex: 1, minHeight: '44px', borderRadius: T.radiusSm,
             border: `1px solid ${T.border}`, background: 'transparent',
-            color: T.textSecondary, fontSize: '0.85rem', fontFamily: T.fontSans,
+            color: T.textSecondary, fontSize: T.fontBody, fontFamily: T.fontSans,
           }}
         >{t('common.cancel')}</button>
         <button
@@ -121,7 +121,7 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
             flex: 2, minHeight: '44px', borderRadius: T.radiusSm, border: 'none',
             background: canCreate ? T.accentFill : T.bgHover,
             color: canCreate ? T.onAccent : T.textMuted,
-            fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
+            fontSize: T.fontBody, fontWeight: 600, fontFamily: T.fontSans,
           }}
         >{t(pending ? 'dashboard.launchPending' : 'mobile.launchHere')}</button>
       </div>
@@ -159,7 +159,7 @@ export default function NewSessionPanel({ machines, sessions = [], initialDirect
     </select>
     <SetDefaultMachine machineId={machineId} />
     </div>
-    {offline && <p style={{ margin: '0 12px 8px', fontSize: '0.75rem', color: T.textMuted }}>{t('settings.defaultMachineOffline', { name: shortMachineId(defaultMachine) })}</p>}
+    {offline && <p style={{ margin: '0 12px 8px', fontSize: T.fontCaption, color: T.textMuted }}>{t('settings.defaultMachineOffline', { name: shortMachineId(defaultMachine) })}</p>}
     {machine ? <SessionFields key={machineId} machine={machine} cwdSuggestions={cwdSuggestions}
       initialCwd={initialDirectory ? initialDirectory(machine) : undefined} initialCommand={typeof initialCommand === 'function' ? initialCommand(machine) : initialCommand}
       T={T} onCreate={onCreate} onCancel={onCancel} error={error} setError={setError} />

@@ -21,7 +21,7 @@ import { useDialogFocus } from './useDialogFocus';
 
 const btn = (T, tone) => ({
   padding: '4px 12px', borderRadius: T.radiusSm, cursor: 'pointer',
-  fontSize: '0.76rem', fontWeight: 600, fontFamily: T.fontSans,
+  fontSize: T.fontCaption, fontWeight: 600, fontFamily: T.fontSans,
   background: tone === 'accent' ? T.accentDim : tone === 'danger' ? T.dangerDim : 'transparent',
   color: tone === 'accent' ? T.accent : tone === 'danger' ? T.danger : T.textSecondary,
   border: `1px solid ${tone === 'accent' ? T.borderAccent : tone === 'danger' ? T.danger : T.border}`,
@@ -64,9 +64,9 @@ function Notes({ items, tone, className, label }) {
 function CandidateList({ candidates, onPick, preselected }) {
   const T = useTheme();
   const t = useT();
-  if (!candidates || candidates.loading) return <div style={{ fontSize: '0.76rem', color: T.textMuted }}>{t('migrate.comparingMachines')}</div>;
+  if (!candidates || candidates.loading) return <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{t('migrate.comparingMachines')}</div>;
   const list = orderMigrationCandidates(candidates.machines);
-  if (!list.length) return <div style={{ fontSize: '0.76rem', color: T.textMuted }}>{t('migrate.noCandidates')}</div>;
+  if (!list.length) return <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{t('migrate.noCandidates')}</div>;
   const top = recommendedCandidate(list);
   return (
     <div role="listbox" aria-label={t('migrate.targetMachines')} style={{ border: `1px solid ${T.border}`, borderRadius: T.radiusSm, overflow: 'hidden' }}>
@@ -84,7 +84,7 @@ function CandidateList({ candidates, onPick, preselected }) {
               cursor: blocked ? 'not-allowed' : 'pointer', opacity: blocked ? 0.45 : 1, fontFamily: T.fontSans,
             }}
           >
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: T.textPrimary }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: T.fontCaption, color: T.textPrimary }}>
               <span style={{ fontWeight: 600 }}>{shortMachineId(c.machineId)}</span>
               {c === top && <span className="migrate-recommended" style={{ color: T.accent, fontSize: T.fontCaption, display: 'inline-flex', alignItems: 'center', gap: '3px' }}><Icon name="star" size={11} />{t('migrate.recommended')}</span>}
               <span style={{ flex: 1 }} />
@@ -193,7 +193,7 @@ function StepProgress({ migration }) {
         const color = status === 'done' ? T.success : status === 'current' ? T.accent : status === 'failed' ? T.danger : T.textMuted;
         const label = step === migration.state ? stepLabel(migration) : MIGRATION_STATE_LABEL[step];
         return (
-          <li key={step} data-step={step} data-status={status} style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '0.78rem' }}>
+          <li key={step} data-step={step} data-status={status} style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: T.fontCaption }}>
             <span style={{ display: 'flex', gap: '8px', color: status === 'pending' ? T.textMuted : T.textPrimary }}>
               <span style={{ color, width: '1rem', display: 'inline-flex', justifyContent: 'center', alignItems: 'center' }}><Icon name={STEP_ICON[status]} size={14} /></span>
               <span className="migrate-step-label">{label}</span>
@@ -319,17 +319,17 @@ function MigrationBody({ migration, migrations, onOpenSession, onRestart, onClos
   const { state } = migration;
   return (
     <>
-      <div style={{ fontSize: '0.76rem', color: T.textSecondary }}>
+      <div style={{ fontSize: T.fontCaption, color: T.textSecondary }}>
         {t.rich('migrate.targetIs', { target: <span style={{ fontFamily: T.fontMono, color: T.textPrimary }}>{migrationRefLabel(migration.target)}</span> })}
         <span className="migrate-state" data-state={state} style={{ marginLeft: '10px', color: T.accent }}>{stepLabel(migration)}</span>
       </div>
-      {state === 'planning' && <div style={{ fontSize: '0.76rem', color: T.textMuted }}>{t('migrate.planningHint')}</div>}
+      {state === 'planning' && <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{t('migrate.planningHint')}</div>}
       {(state === 'planned' || state === 'blocked') && <PlanView migration={migration} />}
-      {state === 'blocked' && !migration.plan && migration.error && <div className="migrate-error" style={{ fontSize: '0.76rem', color: T.danger }}>{migration.error.message}</div>}
+      {state === 'blocked' && !migration.plan && migration.error && <div className="migrate-error" style={{ fontSize: T.fontCaption, color: T.danger }}>{migration.error.message}</div>}
       {(isRunningMigration(migration) || state === 'done' || state === 'rolled_back' || state === 'failed') && <StepProgress migration={migration} />}
       {state === 'done' && <DoneView migration={migration} onOpenSession={onOpenSession} />}
       {(state === 'rolling_back' || state === 'rolled_back' || state === 'failed') && <FailureView migration={migration} />}
-      {state === 'canceled' && <div style={{ fontSize: '0.78rem', color: T.textMuted }}>{t('migrate.canceledHint')}</div>}
+      {state === 'canceled' && <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{t('migrate.canceledHint')}</div>}
       <EventList events={migration.events} now={now} />
       <Actions migration={migration} migrations={migrations} onRestart={onRestart} onClose={onClose} />
     </>
@@ -379,7 +379,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
       <div className="page-header" style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: `1px solid ${T.border}` }}>
         <div className="page-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0, padding: '12px 0 12px 14px' }}>
           <span style={{ fontSize: '0.9rem', fontWeight: 700, color: T.textPrimary, display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Icon name="truck" size={16} />{t('migrate.title')}</span>
-          <span title={sessionAddress(session)} style={{ fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span title={sessionAddress(session)} style={{ fontFamily: T.fontMono, fontSize: T.fontCaption, color: T.textSecondary, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {shortMachineId(session.machineId)}/{session.title || session.sessionId}
           </span>
           {session.agent && <span style={{ fontSize: T.fontCaption, color: T.textMuted }}>{session.agent}{session.conversationId ? ` · ${shortConversationId(session.conversationId)}` : ''}</span>}
@@ -389,7 +389,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 14px calc(12px + var(--safe-bottom, 0px))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {error && (
-          <div role="alert" className="migrate-inline-error" style={{ background: T.dangerDim, color: T.danger, borderRadius: T.radiusSm, padding: '6px 10px', fontSize: '0.76rem' }}>
+          <div role="alert" className="migrate-inline-error" style={{ background: T.dangerDim, color: T.danger, borderRadius: T.radiusSm, padding: '6px 10px', fontSize: T.fontCaption }}>
             {migrationErrorText(error)}
           </div>
         )}
@@ -401,8 +401,8 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
               onClick={() => pick(target)}>{t('tasks.previewMigration', { to: shortMachineId(target) })}</button>}
           </Section>
         )}
-        {planReq && !migrationId && !planError && <div style={{ fontSize: '0.76rem', color: T.textMuted }}>{t('migrate.startingPlan')}</div>}
-        {migrationId && !migration && <div style={{ fontSize: '0.76rem', color: T.textMuted }}>{t('migrate.migrationGone')}</div>}
+        {planReq && !migrationId && !planError && <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{t('migrate.startingPlan')}</div>}
+        {migrationId && !migration && <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{t('migrate.migrationGone')}</div>}
         {migration && (
           <MigrationBody migration={migration} migrations={migrations} onOpenSession={onOpenSession} onRestart={restart} onClose={onClose} now={now} />
         )}

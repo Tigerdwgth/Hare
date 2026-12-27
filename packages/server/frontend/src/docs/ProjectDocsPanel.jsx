@@ -64,7 +64,7 @@ export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide
         display: 'flex', alignItems: 'center', gap: '6px', padding: '5px 10px',
         borderBottom: `1px solid ${T.border}`, background: T.bgPanel, flexShrink: 0,
       }}>
-        <span style={{ fontSize: '0.78rem', fontWeight: 600, color: T.textPrimary, flexShrink: 0 }}>{t('docs.panelTitle')}</span>
+        <span style={{ fontSize: T.fontCaption, fontWeight: 600, color: T.textPrimary, flexShrink: 0 }}>{t('docs.panelTitle')}</span>
         <span title={root || cwd} style={{
           flex: 1, minWidth: 0, fontSize: T.fontCaption, color: T.textMuted, fontFamily: T.fontMono,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',

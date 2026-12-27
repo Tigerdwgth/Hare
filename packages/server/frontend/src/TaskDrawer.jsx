@@ -38,7 +38,7 @@ export default function TaskDrawer({ task, tasks, username, activeSessions, now,
   return (
     <div role="dialog" aria-label={t('tasks.drawerLabel', { id: task.id })} className="hare-fade" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 12px', borderBottom: `1px solid ${T.border}` }}>
-        <span style={{ fontFamily: T.fontMono, color: T.textMuted, fontSize: '0.76rem' }}>{task.id}</span>
+        <span style={{ fontFamily: T.fontMono, color: T.textMuted, fontSize: T.fontCaption }}>{task.id}</span>
         <PriorityTag priority={task.priority} />
         <span className="task-status" style={{ fontSize: T.fontCaption, color: T.accent }}>{taskStatusLabel(task.status)}</span>
         <span style={{ flex: 1 }} />
@@ -58,12 +58,12 @@ export default function TaskDrawer({ task, tasks, username, activeSessions, now,
         </div>
 
         {task.body && (
-          <div className="task-body" style={{ fontSize: '0.78rem', color: T.textPrimary, whiteSpace: 'pre-wrap', wordBreak: 'break-word', background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, padding: '8px' }}>{task.body}</div>
+          <div className="task-body" style={{ fontSize: T.fontCaption, color: T.textPrimary, whiteSpace: 'pre-wrap', wordBreak: 'break-word', background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, padding: '8px' }}>{task.body}</div>
         )}
         {task.result && (
           <div>
             <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '3px' }}>{t('tasks.result')}</div>
-            <div className="task-result" style={{ fontSize: '0.78rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{task.result}</div>
+            <div className="task-result" style={{ fontSize: T.fontCaption, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{task.result}</div>
           </div>
         )}
 

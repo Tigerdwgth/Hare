@@ -56,8 +56,9 @@ function titleItem({ title, agentTitle }: MenuSession, choose: (source: 'hare' |
 }
 
 /**
- * 会话菜单里两端都有的那些项，桌面右键菜单与手机「会话操作」面板按同一个顺序、同一套名字显示。
- * 只有一端有的（桌面的迁移和文件夹子菜单、手机的上移下移、项目文档、关闭、停止）由各自接在后面。
+ * 会话菜单里两端都有的那些项，桌面右键菜单与手机「会话操作」面板用同一套名字，做同样的事。
+ * 只有一端有的（桌面的迁移和文件夹子菜单、手机的上移下移、项目文档、关闭、停止）由各自接在后面；
+ * 手机一屏放不下，把常用的几项提到最前面（ListSheet.jsx 的 SESSION_MENU_FIRST）。
  */
 export function sessionActions<S extends MenuSession>(session: S, on: SessionMenuActions<S>): SessionMenuItem[] {
   const { machineId, sessionId, folderPinned, hideFromNeedsYou } = session;

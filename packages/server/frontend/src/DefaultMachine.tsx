@@ -49,7 +49,7 @@ export function SetDefaultMachine({ machineId }: { machineId: string }) {
   }
   return <>
     {machineId && machineId !== account.value && <button type="button" disabled={busy} onClick={save}
-      style={{ background: 'transparent', color: T.accent, border: 'none', padding: '6px', fontSize: '0.75rem', cursor: 'pointer' }}>{t('settings.setDefaultMachine')}</button>}
+      style={{ background: 'transparent', color: T.accent, border: 'none', padding: '6px', fontSize: T.fontCaption, cursor: 'pointer' }}>{t('settings.setDefaultMachine')}</button>}
     {error && <ErrorText compact>{t('settings.machineSaveFailed', { error })}</ErrorText>}
   </>;
 }

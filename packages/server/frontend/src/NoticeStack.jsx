@@ -57,7 +57,7 @@ export default function NoticeStack({ notices, onDismiss, mobile = false }) {
                 style={{
                   flexShrink: 0, padding: '3px 10px', borderRadius: T.radiusSm,
                   border: `1px solid ${T.borderAccent}`, background: 'transparent',
-                  color: T.accent, fontSize: '0.76rem', cursor: 'pointer', fontFamily: T.fontSans,
+                  color: T.accent, fontSize: T.fontCaption, cursor: 'pointer', fontFamily: T.fontSans,
                 }}
               >{n.actionLabel || t('common.ok')}</button>
             )}

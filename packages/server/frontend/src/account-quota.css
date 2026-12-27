@@ -62,7 +62,7 @@
 }
 .quota-segment { flex: none; padding: 3px 8px; gap: 7px; white-space: nowrap; }
 .quota-segment + .quota-segment { border-left: 1px solid var(--quota-border); }
-.quota-identity { font-weight: 600; font-size: 12px; }
+.quota-identity { font-weight: 600; font-size: var(--hare-caption); }
 .quota-short { max-width: 12ch; overflow: hidden; text-overflow: ellipsis; }
 .quota-identity svg, .quota-chevron, .quota-fallback { color: var(--hare-muted); }
 .quota-logo, .quota-identity .quota-logo, .quota-group h3 .quota-logo { flex: none; display: block; color: var(--hare-primary); }
@@ -107,7 +107,7 @@
 .quota-panel h2 { font-size: 16px; font-weight: 650; }
 .quota-panel button {
   padding: 4px 8px; border: 1px solid var(--quota-border); border-radius: var(--hare-radius-sm);
-  background: var(--hare-panel); color: inherit; font: inherit; font-size: 12px; cursor: pointer;
+  background: var(--hare-panel); color: inherit; font: inherit; font-size: var(--hare-caption); cursor: pointer;
 }
 .quota-panel button:hover { background: var(--hare-hover); }
 .quota-panel button:disabled { color: var(--hare-muted); cursor: default; }
@@ -118,18 +118,18 @@
 .quota-group h3 svg { color: var(--hare-muted); }
 .quota-account { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--hare-border); border-radius: var(--hare-radius); background: var(--hare-input); }
 .quota-account h4 { font-size: 13px; overflow-wrap: anywhere; }
-.quota-plan { flex: none; max-width: 50%; margin-left: auto; color: var(--hare-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quota-plan { flex: none; max-width: 50%; margin-left: auto; color: var(--hare-muted); font-size: var(--hare-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .quota-machines, .quota-updated, .quota-reset, .quota-credits { color: var(--hare-muted); font-size: var(--hare-caption); }
 .quota-machines { margin-top: 3px; overflow-wrap: anywhere; }
 .quota-machines svg { flex: none; }
 .quota-windows { list-style: none; margin: 0; padding: 0; }
 .quota-window { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 3px; align-items: center; margin: 7px 0; }
-.quota-window-name { font-size: 12px; overflow-wrap: anywhere; }
-.quota-number { font-size: 12px; text-align: right; }
+.quota-window-name { font-size: var(--hare-caption); overflow-wrap: anywhere; }
+.quota-number { font-size: var(--hare-caption); text-align: right; }
 .quota-reset { text-align: right; }
 .quota-updated { display: flex; justify-content: space-between; flex-wrap: wrap; margin-top: 8px; }
 .quota-stale, .quota-error { color: var(--quota-warning); }
-.quota-error { display: flex; align-items: baseline; gap: 5px; margin: 6px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.quota-error { display: flex; align-items: baseline; gap: 5px; margin: 6px 0 0; font-size: var(--hare-caption); overflow-wrap: anywhere; }
 .quota-error svg { flex: none; align-self: start; }
 .quota-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* The icon of a hidden bar takes no row on the phone: it sits in the header above, left of the buttons there. */

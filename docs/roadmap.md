@@ -545,8 +545,8 @@ CI 定义在 `.github/workflows/ci.yml`：前端 job 跑 `npm test`（vitest + j
 
 ### Lint 转为硬门禁
 
-存量文件（`Dashboard.jsx`、`sound.js`、`useFolderCollapse.js` 等）还有一批 `no-unused-vars` 等历史问题，所以 lint job 现在挂着
-`continue-on-error: true`，只提供可见性、不挡合并。存量清零后应去掉该标记，改成与测试同级的硬门禁。
+没用到的变量已经挡合并（`npm run lint:unused`）。其余规则还有存量，主要是 react-hooks 7 的（渲染期读写 ref、effect 里同步 setState）
+和 `react-refresh/only-export-components`，所以 `npm run lint` 在 CI 里挂着 `continue-on-error: true`，只提供可见性。存量清零后去掉该标记。
 
 ### 跨 workspace 的测试归位
 
@@ -614,6 +614,6 @@ relay 发给人看的错误带 code、前端按语言渲染。还没做的：
 - **像素引擎的 TS 文件 lint 存量**：6 个像素引擎文件（`PixelApp.tsx`、`pixel-components/`、`pixel-hooks/`、`pixel-office/` 下）共 33 个 error，
   主要是 react-hooks 7 的规则：改写 hook 参数或 props（`react-hooks/immutability`，20 处，集中在 `useEditorActions.ts`、`OfficeCanvas.tsx`）、
   渲染期读 ref（`react-hooks/refs`，8 处，`ToolOverlay.tsx`）、effect 里同步 setState（1 处）、文件里同时导出组件和常量（`react-refresh/only-export-components`，3 处）。
-  这些写法是从像素引擎原样移植过来的，改动牵涉渲染时序，要配合像素小镇的回归测试一起改。lint job 本来就不阻断，清零前不要把 TS 文件排除出 lint。
+  这些写法是从像素引擎原样移植过来的，改动牵涉渲染时序，要配合像素小镇的回归测试一起改。这些规则在 CI 里只作提示，清零前不要把 TS 文件排除出 lint。
 - **旧 JS 不做类型检查**（`checkJs: false`）：TS 文件只是读旧 JS 来推断类型。旧组件的 props 推断不准时按 typescript.md 4.3 节补 JSDoc。
 - **TypeScript 7.1 发布、`typescript-eslint` 支持 7 之后**：去掉前端 `package.json` 里 `typescript` → `@typescript/typescript6` 的别名，和根目录一样直接装 `typescript`。

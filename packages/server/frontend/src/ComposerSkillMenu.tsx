@@ -108,7 +108,7 @@ export function SkillMenuList({ context, token, id, ref, onInsert, onClose, repl
     {slash && <div style={{ display: 'flex', gap: 2, borderBottom: '1px solid ' + T.border, padding: 4 }}>
       {groups.map(g => <button key={g} type="button" tabIndex={-1}
         style={{ flex: 1, background: selected && selected.group === g ? T.bgHover : 'transparent', color: T.textSecondary,
-          border: 0, borderRadius: T.radiusSm, padding: '6px 2px', cursor: 'pointer', fontSize: '0.76rem' }}
+          border: 0, borderRadius: T.radiusSm, padding: '6px 2px', cursor: 'pointer', fontSize: T.fontCaption }}
         onClick={() => {
           const first = rows.find(r => r.group === g);
           if (first && !shell) select(first);
@@ -133,7 +133,7 @@ export function SkillMenuList({ context, token, id, ref, onInsert, onClose, repl
               background: selected && selected.id === row.id ? T.bgHover : 'transparent', padding: '6px 8px',
               color: shell ? T.textMuted : T.textPrimary, cursor: shell ? 'default' : 'pointer', overflowWrap: 'anywhere' }}>
             <span style={{ fontWeight: 600 }}>{row.name}</span>
-            {row.description && <span style={{ display: 'block', color: shell ? T.textMuted : T.textSecondary, fontSize: '0.75rem' }}>{row.description}</span>}
+            {row.description && <span style={{ display: 'block', color: shell ? T.textMuted : T.textSecondary, fontSize: T.fontCaption }}>{row.description}</span>}
           </button>)}
         </div>;
       })}

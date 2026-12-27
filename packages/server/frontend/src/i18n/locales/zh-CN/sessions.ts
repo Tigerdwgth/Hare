@@ -152,7 +152,7 @@ export default {
   sharingTitle: '共享会话',
   sharingCloseAria: '关闭共享设置',
   sharingHint: '共享用户可以查看并操作这个终端。会话仍归原所有者，共享设置由所有者或管理员管理。',
-  sharingLoading: '正在读取…',
+  sharingLoading: '加载中…',
   sharingLoadFailed: '读取共享名单失败',
   sharingUpdateFailed: '更新共享失败',
   sharingNone: '尚未共享给其他用户',

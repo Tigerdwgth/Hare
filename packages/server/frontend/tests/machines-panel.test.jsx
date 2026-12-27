@@ -104,7 +104,7 @@ describe('台账', () => {
     expect(host.textContent).toMatch(/还没有开发机/);
   });
 
-  test('读取失败时说清楚，而不是一直停在「读取中」', async () => {
+  test('读取失败时说清楚，而不是一直停在「加载中」', async () => {
     installFetch({ 'GET /api/machines': { status: 403, body: { error: '需要管理员权限' } } });
     render();
     await flush();

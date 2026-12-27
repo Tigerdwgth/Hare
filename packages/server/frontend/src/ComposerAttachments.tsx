@@ -48,6 +48,7 @@ function useObjectUrlSrc(blob: Blob) {
 
 export default function ComposerAttachments({ attachments, onRemove, onRetry, onPreviewClosed }: ComposerAttachmentsProps) {
   const t = useT();
+  const T = useTheme();
   const [openId, setOpenId] = useState<string | null>(null);
   const open = attachments.find(a => a.id === openId) || null;
   // 焦点等预览真正卸下之后再还：它还挂着时，往输入框 focus 会被它的焦点限制拉回去
@@ -68,7 +69,7 @@ export default function ComposerAttachments({ attachments, onRemove, onRetry, on
         style={{
           display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'flex-end',
           padding: '6px', borderRadius: '8px',
-          background: '#1b1f25', border: '1px solid rgba(255,255,255,0.15)',
+          background: T.termPanel, border: `1px solid ${T.termBorder}`,
           boxShadow: '0 -4px 16px rgba(0,0,0,0.35)',
           maxHeight: '40vh', overflowY: 'auto',
         }}
@@ -76,7 +77,7 @@ export default function ComposerAttachments({ attachments, onRemove, onRetry, on
         {attachments.map(a => (
           <AttachmentCard key={a.id} a={a} onOpen={() => setOpenId(a.id)} onRemove={() => onRemove(a.id)} onRetry={() => onRetry(a.id)} />
         ))}
-        <span style={{ flexBasis: '100%', fontSize: '11px', color: '#8b949e' }}>
+        <span style={{ flexBasis: '100%', fontSize: T.fontCaption, color: T.termMuted }}>
           {t(attachments.some(a => a.status === 'uploading') ? 'terminal.attachmentsUploadingHint'
             : attachments.some(a => a.status === 'error') ? 'terminal.attachmentsFailed'
             : 'terminal.attachmentsReadyHint')}
@@ -88,8 +89,8 @@ export default function ComposerAttachments({ attachments, onRemove, onRetry, on
 }
 
 // 上传中用终端区的强调色（跟着用户选的强调色变）；好了 / 失败是语义色，不变
-const statusColor = (status: AttachmentStatus, termAccent: string) =>
-  ({ uploading: termAccent, ready: '#3fb950', error: '#f85149' })[status];
+const statusColor = (status: AttachmentStatus, T: ReturnType<typeof useTheme>) =>
+  ({ uploading: T.termAccent, ready: T.termSuccess, error: T.termDanger })[status];
 const STATUS_TEXT: Record<AttachmentStatus, PlainMessageKey> = {
   uploading: 'terminal.attachmentUploading', ready: 'terminal.attachmentReady', error: 'terminal.attachmentError',
 };
@@ -112,7 +113,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
       style={{
         position: 'relative', display: 'flex', alignItems: 'center', gap: '8px',
         padding: '4px calc(var(--hare-control-size,28px) + 4px) 4px 4px', borderRadius: T.radiusSm, maxWidth: '260px',
-        background: '#0d1117', border: `1px solid ${a.status === 'error' ? 'rgba(248,81,73,0.6)' : 'rgba(255,255,255,0.12)'}`,
+        background: T.termBase, border: `1px solid ${a.status === 'error' ? T.termDanger : T.termBorder}`,
       }}
     >
       <button
@@ -121,7 +122,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
         onPointerDown={e => e.preventDefault()}   // 别抢走输入框的焦点
         style={{
           width: '56px', height: '56px', flexShrink: 0, padding: 0, overflow: 'hidden',
-          borderRadius: '4px', border: 'none', background: '#161b22', color: '#8b949e',
+          borderRadius: '4px', border: 'none', background: T.termKey, color: T.termMuted,
           cursor: canOpen ? 'zoom-in' : 'default',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
         }}
@@ -130,10 +131,10 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
           ? <ImageOf file={a.file} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           : <Icon name={a.kind === 'text' ? 'file-text' : 'paperclip'} size={24} />}
       </button>
-      <div style={{ minWidth: 0, fontSize: '12px', lineHeight: '16px', color: '#e6edf3' }}>
+      <div style={{ minWidth: 0, fontSize: T.fontCaption, lineHeight: '16px', color: T.termText }}>
         <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</div>
-        <div style={{ color: '#8b949e' }}>{formatSize(a.size)}</div>
-        <div style={{ color: statusColor(a.status, T.termAccent) }}>{a.status === 'error' ? t('terminal.attachmentFailed', { error: a.error ?? '' }) : t(STATUS_TEXT[a.status])}</div>
+        <div style={{ color: T.termMuted }}>{formatSize(a.size)}</div>
+        <div style={{ color: statusColor(a.status, T) }}>{a.status === 'error' ? t('terminal.attachmentFailed', { error: a.error ?? '' }) : t(STATUS_TEXT[a.status])}</div>
         {a.status === 'error' && a.retryable && (
           <button
             type="button" onClick={onRetry} aria-label={t('terminal.retryName', { name: a.name })}
@@ -152,7 +153,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
         style={{
           position: 'absolute', top: '2px', right: '2px', width: T.controlSize, height: T.controlSize,
           padding: 0, border: 'none', borderRadius: '50%', cursor: 'pointer',
-          background: 'rgba(255,255,255,0.12)', color: '#e6edf3',
+          background: T.termKey, color: T.termText,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
         }}
       ><Icon name="close" size={11} strokeWidth={2.25} /></button>
@@ -171,6 +172,7 @@ function focusablesIn(el: HTMLElement): HTMLElement[] {
 
 function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () => void }) {
   const t = useT();
+  const T = useTheme();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -208,23 +210,23 @@ function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () 
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '24px', gap: '10px',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#e6edf3', fontSize: '13px', maxWidth: '90vw' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', color: T.termText, fontSize: '13px', maxWidth: '90vw' }}>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name} · {formatSize(a.size)}</span>
         <button
           ref={closeRef} type="button" onClick={onClose}
           style={{
-            padding: '4px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '12px',
-            background: 'transparent', border: '1px solid rgba(255,255,255,0.3)', color: '#e6edf3',
+            padding: '4px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: T.fontCaption,
+            background: 'transparent', border: `1px solid ${T.termBorder}`, color: T.termText,
           }}
         >{t('common.close')}</button>
       </div>
       {a.kind === 'image' ? (
-        <ImageOf file={a.file} alt={a.name} style={{ maxWidth: '92vw', maxHeight: '82vh', objectFit: 'contain', borderRadius: '6px', background: '#0d1117' }} />
+        <ImageOf file={a.file} alt={a.name} style={{ maxWidth: '92vw', maxHeight: '82vh', objectFit: 'contain', borderRadius: '6px', background: T.termBase }} />
       ) : (
         <pre style={{
           margin: 0, width: 'min(900px, 92vw)', maxHeight: '82vh', overflow: 'auto', padding: '14px 16px',
-          borderRadius: '6px', background: '#0d1117', color: '#e6edf3', border: '1px solid rgba(255,255,255,0.12)',
-          fontSize: '13px', lineHeight: '19px', fontFamily: '"JetBrains Mono", monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+          borderRadius: '6px', background: T.termBase, color: T.termText, border: `1px solid ${T.termBorder}`,
+          fontSize: '13px', lineHeight: '19px', fontFamily: T.fontMono, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
         }}>{a.text}{a.textTruncated ? `\n\n${t('terminal.previewTruncated')}` : ''}</pre>
       )}
     </div>,

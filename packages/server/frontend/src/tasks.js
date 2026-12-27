@@ -65,7 +65,7 @@ export const isTerminalStatus = (status) => TERMINAL.has(status);
 // 人（Dashboard 用户）能做的状态迁移（设计 2.2 节的表里「人」那一栏）：
 //  · todo → in_progress 只能由认领 / 派活送达触发，人要「开始」就去指派；
 //  · in_progress → in_review 是认领者提交审核，人不代提交；
-//  · in_review → done / in_progress = 人通过 / 打回；
+//  · in_review → done / in_progress = 人通过 / 退回；
 //  · done / canceled → todo = 重开；任意非终态 → canceled。
 const HUMAN_TRANSITIONS = {
   todo: ['canceled'],

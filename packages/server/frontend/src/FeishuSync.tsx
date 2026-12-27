@@ -27,7 +27,7 @@ function Dialog({ title, children, onClose }: { title: string; children: ReactNo
 const ConflictTable = memo(function ConflictTable({ local, remote }: { local: string; remote: string }) {
   const T = useTheme(), t = useT();
   return <div style={{ overflowX: 'auto', marginBottom: 16 }}><table style={{ borderCollapse: 'collapse', width: '100%', tableLayout: 'fixed' }}><thead><tr><th>{t('feishu.local')}</th><th>{t('feishu.remote')}</th></tr></thead><tbody>
-    {diffLines(local, remote).map((row, i) => <tr key={i}>{(['local', 'remote'] as const).map(side => <td key={side} style={{ verticalAlign: 'top', padding: '2px 8px', border: `1px solid ${T.border}`, background: row.changed ? side === 'local' ? T.dangerDim : T.successDim : 'transparent' }}><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', margin: 0, fontSize: 12, minHeight: '1.4em' }}>{row[side]}</pre></td>)}</tr>)}
+    {diffLines(local, remote).map((row, i) => <tr key={i}>{(['local', 'remote'] as const).map(side => <td key={side} style={{ verticalAlign: 'top', padding: '2px 8px', border: `1px solid ${T.border}`, background: row.changed ? side === 'local' ? T.dangerDim : T.successDim : 'transparent' }}><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', margin: 0, fontSize: T.fontCaption, minHeight: '1.4em' }}>{row[side]}</pre></td>)}</tr>)}
   </tbody></table></div>;
 });
 export function FeishuConflict({ binding, onClose, onChanged }: { binding: Binding; onClose: () => void; onChanged: () => Promise<void> }) {
@@ -82,7 +82,7 @@ export function FeishuBindingRow({ binding, onChanged }: { binding: Binding; onC
   const T = useTheme(), t = useT(), [conflict, setConflict] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
   function act(route: string, method: string) { setBusy(true); setError(null); void feishuRequest(route, method, method === 'POST' ? {} : undefined).then(onChanged).catch(error => setError(failureOf(error))).finally(() => setBusy(false)); }
   return <article style={{ border: `1px solid ${T.border}`, borderRadius: 8, padding: 12, marginTop: 12, overflowWrap: 'anywhere' }}>
-    <strong>{binding.path}</strong><div style={{ fontSize: 12, opacity: 0.8 }}>{binding.machineId} · {binding.root}</div>
+    <strong>{binding.path}</strong><div style={{ fontSize: T.fontCaption, opacity: 0.8 }}>{binding.machineId} · {binding.root}</div>
     <FeishuStatus binding={binding} />
     {binding.error && <FeishuError error={binding.error} />}{error && <FeishuError error={error} />}
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -115,7 +115,7 @@ export default function FeishuSettings({ token }: { token: string }) {
   </section>;
 }
 export function FeishuToolbar({ visible, machineId, path, canonicalPath, root, assetCwd, client }: { visible: boolean; machineId: string; path: string; canonicalPath?: string; root?: string; assetCwd: string; client: { listDocs(machineId: string, cwd: string): Promise<{ root: string }> } }) {
-  const t = useT(), { state, error, reload } = useFeishu(undefined, visible), [open, setOpen] = useState(false), [target, setTarget] = useState<Target | null>(null), [actionError, setActionError] = useState<Failure | null>(null);
+  const T = useTheme(), t = useT(), { state, error, reload } = useFeishu(undefined, visible), [open, setOpen] = useState(false), [target, setTarget] = useState<Target | null>(null), [actionError, setActionError] = useState<Failure | null>(null);
   if (!state || !state.enabled) return error ? <FeishuError error={error} /> : null;
   const binding = state.bindings.find(b => b.machineId === machineId && `${b.root}/${b.path}` === (canonicalPath || path));
   async function show() {
@@ -129,7 +129,7 @@ export function FeishuToolbar({ visible, machineId, path, canonicalPath, root, a
     }
     catch (error) { setActionError(failureOf(error)); }
   }
-  return <><button style={{ ...button, fontSize: 12 }} onClick={() => void show()}>{t('feishu.title')}{binding && ` · ${t(`feishu.${binding.status}`)}`}{binding && binding.lastSyncAt && ` · ${new Date(binding.lastSyncAt).toLocaleTimeString()}`}</button>
+  return <><button style={{ ...button, fontSize: T.fontCaption }} onClick={() => void show()}>{t('feishu.title')}{binding && ` · ${t(`feishu.${binding.status}`)}`}{binding && binding.lastSyncAt && ` · ${new Date(binding.lastSyncAt).toLocaleTimeString()}`}</button>
     {actionError && <FeishuError error={actionError} />}
     {open && target && <Dialog title={t('feishu.title')} onClose={() => setOpen(false)}>{binding ? <FeishuBindingRow binding={binding} onChanged={reload} /> : state.connection === 'connected' ? <FeishuBindForm state={state} target={target} onDone={reload} /> : <p>{t('feishu.connectFirst')}</p>}</Dialog>}
   </>;

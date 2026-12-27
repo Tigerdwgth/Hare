@@ -7,6 +7,9 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
+// JSX 里用到的组件这条规则看不出来，所以大写开头的不报；下划线开头是写明了不用；`({ owner, ...rest }) => rest` 是去掉一个字段
+const UNUSED = { varsIgnorePattern: '^[A-Z_]', argsIgnorePattern: '^[A-Z_]', ignoreRestSiblings: true }
+
 export default defineConfig([
   globalIgnores(['dist']),
   {
@@ -26,7 +29,7 @@ export default defineConfig([
       },
     },
     rules: {
-      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
+      'no-unused-vars': ['error', UNUSED],
       // 本项目大量 `try { 尽力而为 } catch {}` 是有意为之（DOM/剪贴板/已卸载组件等
       // 失败了也只能忽略），不该为了过 lint 逐处塞空注释。其余空块仍然报错。
       'no-empty': ['error', { allowEmptyCatch: true }],
@@ -46,6 +49,7 @@ export default defineConfig([
       globals: globals.browser,
     },
     rules: {
+      '@typescript-eslint/no-unused-vars': ['error', UNUSED],
       // 与上面 JS 的取舍一致：有意为之的空 catch 不报
       'no-empty': ['error', { allowEmptyCatch: true }],
     },

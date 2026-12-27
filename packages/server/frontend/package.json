@@ -8,6 +8,7 @@
     "build": "vite build",
     "postbuild": "node scripts/precompress.mjs dist",
     "lint": "eslint .",
+    "lint:unused": "eslint . -c eslint.unused.config.js",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",

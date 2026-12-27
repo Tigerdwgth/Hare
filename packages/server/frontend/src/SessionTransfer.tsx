@@ -56,14 +56,14 @@ export default function SessionTransfer({ token, session, onClose }: { token: st
   }
 
   const candidates = (state?.availableUsers || []).filter(u => u !== state?.owner);
-  const buttonStyle = { padding: '6px 12px', background: T.bgHover, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, cursor: 'pointer' };
+  const buttonStyle = { minHeight: T.controlSize, padding: '4px 12px', fontSize: T.fontBody, background: T.bgHover, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, cursor: 'pointer' };
 
   return (
     <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="session-transfer-title" className="hare-fade"
       {...useOverlayClose(close)}
       style={{ ...OVERLAY, zIndex: DIALOG_LAYER, background: T.scrim, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div className="hare-pop" style={{ width: '100%', maxWidth: 420, padding: 20, background: T.bgCard, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusLg, fontFamily: T.fontSans }}>
-        <h2 id="session-transfer-title" style={{ fontSize: '1rem', margin: 0 }}>{t('sessions.transferTitle')}</h2>
+        <h2 id="session-transfer-title" style={{ fontSize: T.fontTitle, margin: 0 }}>{t('sessions.transferTitle')}</h2>
         <p style={{ overflowWrap: 'anywhere' }}>{getRunningSessionTitle(session)}<br /><small style={{ color: T.textMuted }}>{sessionAddress(session)}</small></p>
         {state && <p>{t('sessions.transferCurrentOwner', { owner: state.owner || t('sessions.unowned') })}</p>}
         <p style={{ color: T.textMuted, fontSize: '0.82rem' }}>{t('sessions.transferHint')}</p>
@@ -78,8 +78,8 @@ export default function SessionTransfer({ token, session, onClose }: { token: st
             </select>
           </>}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <button type="button" disabled={busy} onClick={onClose} style={buttonStyle}>{t('common.cancel')}</button>
-            {state && <button type="submit" disabled={busy || !owner} style={buttonStyle}>{t('sessions.transferSubmit')}</button>}
+            <button type="button" disabled={busy} onClick={onClose} style={{ ...buttonStyle, minHeight: T.dialogButton }}>{t('common.cancel')}</button>
+            {state && <button type="submit" disabled={busy || !owner} style={{ ...buttonStyle, minHeight: T.dialogButton }}>{t('sessions.transferSubmit')}</button>}
           </div>
         </form>
       </div>

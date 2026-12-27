@@ -25,7 +25,7 @@ export default function FolderSearchResults({ hits, onReveal, touch = false }) {
       style={{
         display: 'flex', alignItems: 'center', gap: 6, width: '100%', minHeight: touch ? 44 : 28,
         padding: touch ? '4px 12px' : '0.3rem 0.6rem', border: 0, borderRadius: T.radiusSm, background: 'none',
-        color: T.textSecondary, font: 'inherit', fontSize: touch ? T.fontBody : '0.78rem', textAlign: 'left', cursor: 'pointer',
+        color: T.textSecondary, font: 'inherit', fontSize: touch ? T.fontBody : T.fontCaption, textAlign: 'left', cursor: 'pointer',
       }}>
       <Icon name="folder" size={touch ? 18 : 14} />
       <span className="folder-search-path" style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: T.textPrimary }}>{hit.label}</span>

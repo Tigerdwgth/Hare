@@ -3,7 +3,7 @@ import type { Domain } from '../../types';
 
 export default {
   title: '通知',
-  loading: '载入中…',
+  loading: '加载中…',
   intro: '你的会话等你确认、做完了或 agent 提问时提醒你。只说是哪个会话，不带对话内容。',
   deviceLabel: '这台设备的系统通知',
   pushOn: '已开启',

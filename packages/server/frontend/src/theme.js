@@ -18,6 +18,7 @@ const BASE = {
   fontTitle:    '1.0625rem',
   space1: 4, space2: 8, space4: 16,
   controlSize:  'var(--hare-control-size, 28px)',
+  dialogButton: 'max(36px, var(--hare-control-size, 28px))',   // 对话框底部的「取消 / 确定」
   radiusSm:     '6px',
   radiusMd:     '8px',
   radiusLg:     '12px',
@@ -134,6 +135,3 @@ export const makeInputBase = (T) => ({
   fontFamily: T.fontSans,
   transition: 'border-color 0.15s',
 });
-
-// 向后兼容
-export const inputBase = makeInputBase(DARK);

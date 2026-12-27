@@ -93,7 +93,7 @@ export default function SettingsModal({
   const tabs = [...TABS.filter(([key]) => !(mobile && key === 'phone')), ...feishu ? [['feishu', 'feishu.title'] as const] : [], ...admin ? [['admin', 'settings.tabAdmin'] as const] : []];
   const button = {
     display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: mobile ? 44 : 30, padding: '5px 12px', borderRadius: T.radiusSm,
-    border: `1px solid ${T.border}`, background: T.bgHover, color: T.textPrimary, fontSize: '0.78rem', cursor: 'pointer',
+    border: `1px solid ${T.border}`, background: T.bgHover, color: T.textPrimary, fontSize: T.fontCaption, cursor: 'pointer',
   };
   const [tab, setTab] = useState<SettingsTab>(new URLSearchParams(location.search).has('feishu') ? 'feishu' : 'account');
 
@@ -121,12 +121,12 @@ export default function SettingsModal({
             width: 44, height: 44, padding: 0, display: 'grid', placeItems: 'center', background: 'none', border: 0, color: T.textSecondary,
           }}><Icon name="close" size={18} /></button>
         </header> : <div style={{ display: 'flex', alignItems: 'center', padding: '14px 20px 10px' }}>
-          <strong style={{ flex: 1, fontSize: '0.95rem' }}>{t('settings.title')}</strong>
+          <strong style={{ flex: 1, fontSize: T.fontTitle }}>{t('settings.title')}</strong>
           <button
             type="button" onClick={close} disabled={busy}
             style={{
               minHeight: '30px', padding: '5px 12px', borderRadius: T.radiusSm, border: `1px solid ${T.border}`,
-              background: 'transparent', color: T.textSecondary, fontSize: '0.78rem', cursor: 'pointer',
+              background: 'transparent', color: T.textSecondary, fontSize: T.fontCaption, cursor: 'pointer',
             }}
           >{t('common.close')}</button>
         </div>}
@@ -156,7 +156,7 @@ export default function SettingsModal({
               marginTop: '1.1rem', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}`,
             }}>
               {/* 昵称可以随便改，用户名不能 —— 登录时要填的是它 */}
-              <span style={{ flex: '1 1 8rem', minWidth: 0, fontSize: '0.78rem', color: T.textMuted }}>{t('settings.signInAccount', { username: profile.username })}</span>
+              <span style={{ flex: '1 1 8rem', minWidth: 0, fontSize: T.fontCaption, color: T.textMuted }}>{t('settings.signInAccount', { username: profile.username })}</span>
               <button
                 type="button" onClick={onChangePassword} style={button}
               ><Icon name="key" size={14} />{t('settings.changePassword')}</button>

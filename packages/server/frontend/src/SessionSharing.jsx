@@ -50,13 +50,13 @@ export default function SessionSharing({ token, session, onClose }) {
   }
 
   const available = (state?.availableUsers || []).filter(u => u !== state.owner && !state.users.includes(u));
-  const buttonStyle = { padding: '6px 12px', background: T.bgHover, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, cursor: 'pointer' };
+  const buttonStyle = { minHeight: T.controlSize, padding: '4px 12px', fontSize: T.fontBody, background: T.bgHover, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, cursor: 'pointer' };
 
   return (
     <div className="hare-fade" {...useOverlayClose(onClose)} style={{ ...OVERLAY, zIndex: DIALOG_LAYER, background: T.scrim, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div ref={dialog} className="hare-pop" role="dialog" aria-modal="true" aria-labelledby="session-sharing-title" style={{ width: '100%', maxWidth: 420, maxHeight: 'calc(var(--app-height) * 0.85)', overflowY: 'auto', padding: 20, background: T.bgCard, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusLg, fontFamily: T.fontSans }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <h2 id="session-sharing-title" style={{ fontSize: '1rem', margin: 0 }}>{t('sessions.sharingTitle')}</h2>
+          <h2 id="session-sharing-title" style={{ fontSize: T.fontTitle, margin: 0 }}>{t('sessions.sharingTitle')}</h2>
           <button type="button" aria-label={t('sessions.sharingCloseAria')} onClick={onClose} style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center' }}><Icon name="close" size={16} /></button>
         </div>
         <p style={{ overflowWrap: 'anywhere' }}>{getRunningSessionTitle(session)}<br /><small style={{ color: T.textMuted }}>{sessionAddress(session)}</small></p>
@@ -79,7 +79,7 @@ export default function SessionSharing({ token, session, onClose }) {
                 <option value="">{t('sessions.sharingPickUser')}</option>
                 {available.map(u => <option key={u} value={u}>{u}</option>)}
               </select>
-              <button type="submit" disabled={busy || !username} style={buttonStyle}>{t('sessions.sharingShare')}</button>
+              <button type="submit" disabled={busy || !username} style={{ ...buttonStyle, minHeight: T.dialogButton }}>{t('sessions.sharingShare')}</button>
             </div>
           </form>
         </>}

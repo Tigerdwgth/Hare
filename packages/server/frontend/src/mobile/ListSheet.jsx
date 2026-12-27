@@ -14,6 +14,8 @@ import MobileSheet from './MobileSheet';
 const SessionSharing = lazyPanel(() => import('../SessionSharing'));
 const SessionTransfer = lazyPanel(() => import('../SessionTransfer'));
 const ROOT_FOLDER_KEY = '__root__';
+/** 会话 ⋯ 里常用的几项排在最前面，不用往下翻；其余保持原来的先后 */
+const SESSION_MENU_FIRST = ['rename', 'move', 'docs', 'messages', 'pin'];
 
 // Shared ordering actions for the session, folder, and destination menus.
 function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolder, close, t }) {
@@ -141,7 +143,7 @@ export default function ListSheet({
         onSelect: () => { close(); onStop(session.machineId, session.sessionId); },
       });
     }
-    return items;
+    return [...SESSION_MENU_FIRST.flatMap(key => items.filter(item => item.key === key)), ...items.filter(item => !SESSION_MENU_FIRST.includes(item.key))];
   }
 
   // ── 文件夹行的 ⋯ ──

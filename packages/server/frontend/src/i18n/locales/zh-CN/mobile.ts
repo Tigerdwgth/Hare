@@ -165,6 +165,6 @@ export default {
   docsBackToList: '‹ 清单',
   closeDocs: '关闭项目文档',
   docsNoCwd: '这个会话没有工作目录信息，定位不到它的项目',
-  docsLoading: '正在读取文档清单…',
+  docsLoading: '加载中…',
   docsListFailed: '文档清单读取失败：{error}',
 } as const satisfies Domain;

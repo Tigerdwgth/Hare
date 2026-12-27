@@ -17,7 +17,7 @@ export function FolderStatus({ counts, plain }: { counts: Record<AgentPhase, num
     <span className="folder-status" data-phase={phase} role="img" aria-label={label} title={label}
       style={{
         display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, color: T.textSecondary,
-        fontSize: '12px', lineHeight: 1.4, whiteSpace: 'normal',
+        fontSize: T.fontCaption, lineHeight: 1.4, whiteSpace: 'normal',
         ...(text && !plain ? { order: 1, flexBasis: '100%', paddingInlineStart: 17 } : {}),
       }}>
       <span aria-hidden="true" style={{ width: 7, height: 7, flexShrink: 0, borderRadius: '50%', ...sessionLightStyle(T, phase, 3) }} />

@@ -42,7 +42,7 @@ export default function MobileTaskEdit({ task, tasks, onClose }) {
     if (requestId) setSubmitting(true);
   }
 
-  const btn = { flex: 1, minHeight: '44px', borderRadius: T.radiusSm, fontSize: '0.88rem', fontFamily: T.fontSans, cursor: 'pointer' };
+  const btn = { flex: 1, minHeight: '44px', borderRadius: T.radiusSm, fontSize: T.fontBody, fontFamily: T.fontSans, cursor: 'pointer' };
 
   return (
     <form
@@ -54,7 +54,7 @@ export default function MobileTaskEdit({ task, tasks, onClose }) {
         <span style={{ flex: 1, fontSize: '0.95rem', fontWeight: 700 }}>{t('mobile.editTaskTitle', { id: task.id })}</span>
       </div>
       {conflicted && (
-        <div role="alert" style={{ fontSize: '0.78rem', color: T.warning }}>
+        <div role="alert" style={{ fontSize: T.fontCaption, color: T.warning }}>
           {t('mobile.editConflict')}
         </div>
       )}

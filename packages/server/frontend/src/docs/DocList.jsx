@@ -78,7 +78,7 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, c
             width: '100%', boxSizing: 'border-box', padding: touch ? '8px 10px' : '4px 8px',
             background: T.bgInput, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm,
             // 手机上小于 16px 的输入框一聚焦，iOS 会把整页放大
-            fontSize: touch ? '16px' : '0.75rem', fontFamily: T.fontSans, outline: 'none',
+            fontSize: touch ? '16px' : T.fontCaption, fontFamily: T.fontSans, outline: 'none',
           }}
         />
       </div>
@@ -95,7 +95,7 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, c
           <section key={group.key} data-doc-group={group.key}>
             <div style={{
               padding: touch ? '8px 14px 4px' : '6px 10px 2px', color: T.textMuted,
-              fontSize: touch ? '0.72rem' : '0.66rem', fontWeight: 600, letterSpacing: '0.04em',
+              fontSize: T.fontCaption, fontWeight: 600, letterSpacing: '0.04em',
             }}>{group.label} · {group.docs.length}</div>
             {group.docs.map((doc) => {
               const abs = docAbsPath(list.root, doc.path);

@@ -37,7 +37,7 @@ const headerBtn = (T, touch, active = false) => ({
   border: `1px solid ${active ? T.borderAccent : T.border}`,
   color: active ? T.accent : T.textSecondary,
   borderRadius: T.radiusSm, cursor: 'pointer',
-  padding: touch ? '8px 12px' : '3px 9px', fontSize: touch ? '0.82rem' : '0.72rem', fontFamily: T.fontSans,
+  padding: touch ? '8px 12px' : '3px 9px', fontSize: touch ? '0.82rem' : T.fontCaption, fontFamily: T.fontSans,
   whiteSpace: 'nowrap', flexShrink: 0,
 });
 
@@ -197,7 +197,7 @@ function Document({
       }}>
         {onBack && <button type="button" onClick={onBack} title={t('docs.back')} aria-label={t('docs.back')} style={{ ...headerBtn(T, touch), display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="arrow-left" size={14} /></button>}
         <span title={path} style={{
-          flex: '1 1 120px', minWidth: 0, fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary,
+          flex: '1 1 120px', minWidth: 0, fontFamily: T.fontMono, fontSize: T.fontCaption, color: T.textSecondary,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{shown}</span>
         {tools}
@@ -270,7 +270,7 @@ function Document({
                   display: 'block', width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer',
                   padding: `3px 12px 3px ${12 + (item.level - 1) * 12}px`,
                   minHeight: touch ? '40px' : undefined,
-                  color: item.level === 1 ? T.textPrimary : T.textSecondary, fontSize: touch ? '0.86rem' : '0.75rem', fontFamily: T.fontSans,
+                  color: item.level === 1 ? T.textPrimary : T.textSecondary, fontSize: touch ? '0.86rem' : T.fontCaption, fontFamily: T.fontSans,
                   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                 }}
               >{item.text}</button>
@@ -282,7 +282,7 @@ function Document({
           <div role="status" style={{
             position: 'absolute', bottom: '10px', left: '50%', transform: 'translateX(-50%)', zIndex: 6,
             maxWidth: '90%', background: T.bgCard, border: `1px solid ${T.borderHover}`, color: T.textPrimary,
-            borderRadius: T.radiusSm, padding: '5px 12px', fontSize: '0.75rem', boxShadow: '0 4px 14px rgba(0,0,0,0.3)',
+            borderRadius: T.radiusSm, padding: '5px 12px', fontSize: T.fontCaption, boxShadow: '0 4px 14px rgba(0,0,0,0.3)',
             overflowWrap: 'anywhere',
           }}>{flash.text}</div>
         )}

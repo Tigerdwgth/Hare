@@ -17,7 +17,7 @@ import { useBackLayer } from '../back-stack';
 const topBtn = (T) => ({
   minHeight: '40px', padding: '4px 12px', borderRadius: T.radiusSm, cursor: 'pointer',
   background: 'transparent', border: `1px solid ${T.border}`, color: T.textSecondary,
-  fontSize: '0.85rem', fontFamily: T.fontSans, whiteSpace: 'nowrap', flexShrink: 0,
+  fontSize: T.fontBody, fontFamily: T.fontSans, whiteSpace: 'nowrap', flexShrink: 0,
 });
 
 /**
@@ -72,8 +72,8 @@ export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, 
         {onClose && <button type="button" onClick={onClose} aria-label={t('mobile.closeDocs')} style={topBtn(T)}>{t('common.close')}</button>}
       </div>
 
-      {!cwd && <div style={{ padding: '1.2rem', color: T.textMuted, fontSize: '0.88rem' }}>{t('mobile.docsNoCwd')}</div>}
-      {cwd && !list && !error && <div style={{ padding: '1.2rem', color: T.textMuted, fontSize: '0.88rem' }}>{t('mobile.docsLoading')}</div>}
+      {!cwd && <div style={{ padding: '1.2rem', color: T.textMuted, fontSize: T.fontBody }}>{t('mobile.docsNoCwd')}</div>}
+      {cwd && !list && !error && <div style={{ padding: '1.2rem', color: T.textMuted, fontSize: T.fontBody }}>{t('mobile.docsLoading')}</div>}
       {cwd && error && <DocError compact={!!list} onRetry={retry}>{t('mobile.docsListFailed', { error })}</DocError>}
 
       {list && !onDoc && (

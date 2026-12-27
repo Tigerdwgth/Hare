@@ -43,7 +43,7 @@ export default function PhoneSetting({ httpsOrigin }: { httpsOrigin: string | nu
         onSuccess: () => setNote('common.copied'), onFailure: () => setNote('machines.copyFailed'),
       })} style={{
         minHeight: '30px', padding: '5px 12px', borderRadius: T.radiusSm, border: `1px solid ${T.border}`,
-        background: T.bgHover, color: T.textPrimary, fontSize: '0.78rem', cursor: 'pointer',
+        background: T.bgHover, color: T.textPrimary, fontSize: T.fontCaption, cursor: 'pointer',
       }}>{t('common.copy')}</button>
     </div>
     <div role="status" style={{ minHeight: '1.4em', marginTop: 6, fontSize: T.fontCaption, color: T.textMuted }}>{note && t(note)}</div>

@@ -16,7 +16,7 @@ import { Icon } from './icons';
 import { useConfirm } from './useConfirm';
 
 // 任务看板桌面版（TaskBoard / TaskDrawer）与手机版（MobileTasks）共用的小部件：
-// 优先级色、认领者（带状态灯）、事件时间线、指派 / 交接 / 自动派、通过 / 打回 / 取消 / 重开按钮。
+// 优先级色、认领者（带状态灯）、事件时间线、指派 / 交接 / 自动派、通过 / 退回 / 取消 / 重开按钮。
 // large = 手机：按钮至少 44px 高、字号放大、输入框 16px（iOS 不放大页面）。
 
 export function PriorityTag({ priority }) {
@@ -108,15 +108,15 @@ export function TaskTimeline({ task, now }) {
 
 const actionBtn = (T, tone) => ({
   minHeight: '30px', padding: '4px 12px', borderRadius: T.radiusSm, cursor: 'pointer',
-  fontSize: '0.76rem', fontWeight: 600, fontFamily: T.fontSans,
+  fontSize: T.fontCaption, fontWeight: 600, fontFamily: T.fontSans,
   background: tone === 'accent' ? T.accentFill : 'transparent',
   color: tone === 'accent' ? T.onAccent : tone === 'danger' ? T.danger : T.textSecondary,
   border: `1px solid ${tone === 'accent' ? T.accentFill : tone === 'danger' ? T.danger : T.border}`,
 });
 
 /**
- * 通过 / 打回（待审时）、取消（未结束时）、重开（showReopen 且已结束时）。
- * 打回先展开一个可选的说明框，再点「确认打回」。
+ * 通过 / 退回（待审时）、取消（未结束时）、重开（showReopen 且已结束时）。
+ * 退回先展开一个可选的说明框，再点「确认退回」。
  * @param {{task:object, tasks:object, showReopen?:boolean, large?:boolean}} props
  */
 export function TaskStatusActions({ task, tasks, showReopen = false, large = false }) {
@@ -221,7 +221,7 @@ function AssignMenu({ task, tasks, activeSessions, onDone, large }) {
       <button
         type="button" aria-expanded={showSuggest}
         onClick={() => { if (!showSuggest) tasks.suggest(task.id); setShowSuggest(v => !v); }}
-        style={{ display: 'flex', alignItems: 'center', gap: '4px', width: '100%', padding: '6px 8px', background: 'none', border: 'none', cursor: 'pointer', color: T.accent, fontSize: '0.76rem', fontWeight: 600, ...rowSize }}
+        style={{ display: 'flex', alignItems: 'center', gap: '4px', width: '100%', padding: '6px 8px', background: 'none', border: 'none', cursor: 'pointer', color: T.accent, fontSize: T.fontCaption, fontWeight: 600, ...rowSize }}
       ><Icon name={showSuggest ? 'chevron-down' : 'chevron-right'} size={12} /><Icon name="star" size={13} />{t('tasks.recommended')}</button>
       {showSuggest && (
         <div aria-label={t('tasks.suggestionsLabel')} style={{ paddingLeft: '8px' }}>

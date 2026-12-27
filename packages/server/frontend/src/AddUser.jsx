@@ -72,8 +72,8 @@ export default function AddUser({ token, onClose }) {
         {/* 标题 */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
           <div>
-            <div style={{ color: T.textPrimary, fontWeight: 600, fontSize: '0.95rem' }}>{t('auth.addUserTitle')}</div>
-            <div style={{ color: T.textMuted, fontSize: '0.75rem', marginTop: '2px' }}>{t('auth.addUserSubtitle')}</div>
+            <div style={{ color: T.textPrimary, fontWeight: 600, fontSize: T.fontTitle }}>{t('auth.addUserTitle')}</div>
+            <div style={{ color: T.textMuted, fontSize: T.fontCaption, marginTop: '2px' }}>{t('auth.addUserSubtitle')}</div>
           </div>
           <button
             onClick={onClose}
@@ -102,7 +102,7 @@ export default function AddUser({ token, onClose }) {
 
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: '0.75rem' }}>
-            <label htmlFor="add-username" style={{ display: 'block', color: T.textSecondary, fontSize: '0.75rem', marginBottom: '0.3rem', fontWeight: 500 }}>{t('auth.username')}</label>
+            <label htmlFor="add-username" style={{ display: 'block', color: T.textSecondary, fontSize: T.fontCaption, marginBottom: '0.3rem', fontWeight: 500 }}>{t('auth.username')}</label>
             <input
               id="add-username" ref={usernameRef} className="modal-input"
               placeholder={t('auth.newUsernamePlaceholder')}
@@ -114,7 +114,7 @@ export default function AddUser({ token, onClose }) {
             />
           </div>
           <div style={{ marginBottom: '1.25rem' }}>
-            <label htmlFor="add-password" style={{ display: 'block', color: T.textSecondary, fontSize: '0.75rem', marginBottom: '0.3rem', fontWeight: 500 }}>{t('auth.password')}</label>
+            <label htmlFor="add-password" style={{ display: 'block', color: T.textSecondary, fontSize: T.fontCaption, marginBottom: '0.3rem', fontWeight: 500 }}>{t('auth.password')}</label>
             <input
               id="add-password" className="modal-input"
               type="password"
@@ -132,11 +132,11 @@ export default function AddUser({ token, onClose }) {
               type="button"
               onClick={onClose}
               style={{
-                flex: 1, padding: '0.55rem',
+                flex: 1, minHeight: T.dialogButton, padding: '4px 8px',
                 background: 'none', color: T.textMuted,
                 border: `1px solid ${T.border}`,
                 borderRadius: T.radiusSm, cursor: 'pointer',
-                fontSize: '0.85rem', fontFamily: T.fontSans,
+                fontSize: T.fontBody, fontFamily: T.fontSans,
                 transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
               }}
             >{t('common.cancel')}</button>
@@ -145,11 +145,11 @@ export default function AddUser({ token, onClose }) {
               type="submit"
               disabled={loading}
               style={{
-                flex: 1, padding: '0.55rem',
+                flex: 1, minHeight: T.dialogButton, padding: '4px 8px',
                 background: loading ? T.bgHover : T.accentFill,
                 color: loading ? T.textMuted : T.onAccent, border: 'none',
                 borderRadius: T.radiusSm, cursor: loading ? 'not-allowed' : 'pointer',
-                fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
+                fontSize: T.fontBody, fontWeight: 600, fontFamily: T.fontSans,
                 opacity: loading ? 0.7 : 1, transition: 'background 0.15s',
               }}
             >

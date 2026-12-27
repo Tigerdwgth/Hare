@@ -232,7 +232,7 @@ function DirTree({ ws, machineId, rootPath, choices, onLaunch, onPreviewMd, onNa
                 <Icon name={isDoc(entry.name) ? 'file-text' : 'file'} size={14} style={{ color: isDoc(entry.name) ? T.accent : T.textMuted, flexShrink: 0 }} />
                 {isDoc(entry.name)
                   ? <button type="button" className="dir-entry dir-name" style={{ color: T.accent }} onClick={() => onPreviewMd(entry.path)}>{entry.name}</button>
-                  : <span className="dir-name" style={{ flex: 1, fontSize: '0.75rem', color: T.textMuted }}>{entry.name}</span>}
+                  : <span className="dir-name" style={{ flex: 1, fontSize: T.fontCaption, color: T.textMuted }}>{entry.name}</span>}
                 <button
                   className="dir-launch"
                   title={`vim ${entry.path}`}
@@ -264,7 +264,7 @@ export default function FileBrowser(props) {
   return <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
     <div style={{ padding: '6px 8px', borderBottom: `1px solid ${T.border}` }}>
       <select aria-label={t('dashboard.pickMachine')} value={machineId} onChange={e => choose(e.target.value)}
-        style={{ maxWidth: '100%', padding: '3px 6px', background: T.bgBase, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, color: T.textPrimary, fontSize: '0.75rem' }}>
+        style={{ maxWidth: '100%', padding: '3px 6px', background: T.bgBase, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, color: T.textPrimary, fontSize: T.fontCaption }}>
         {props.machines.map(m => <option key={m.machineId} value={m.machineId}>{shortMachineId(m.machineId)}</option>)}
       </select>
       {storageFailed && <p role="alert" style={{ color: T.danger }}>{t('dashboard.machinePreferenceFailed')}</p>}
@@ -314,7 +314,7 @@ function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPre
     <div style={{
       flex: 1, overflowY: 'auto',
       padding: '0.5rem',
-      fontSize: '0.78rem',
+      fontSize: T.fontCaption,
     }}>
       {directoryStorageFailed && <p role="alert" style={{ color: T.danger }}>{t('dashboard.machinePreferenceFailed')}</p>}
       <style>{`.recent-tag:hover { background: ${T.accentDim} !important; border-color: ${T.borderAccent} !important; color: ${T.accent} !important; } .path-input:focus { border-color: ${T.borderAccent} !important; box-shadow: 0 0 0 2px ${T.accentDim}; } .crumb:hover { background: ${T.bgHover} !important; color: ${T.accent} !important; }`}</style>

@@ -610,7 +610,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
             color: uploadNotice.error ? T.termDanger : T.termSuccess,
             borderRadius: T.radiusSm,
             padding: '4px 12px',
-            fontSize: '0.75rem',
+            fontSize: T.fontCaption,
             fontFamily: 'monospace',
             maxWidth: '80%',
             overflowWrap: 'anywhere',
