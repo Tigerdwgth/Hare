@@ -24,6 +24,10 @@ export const loadContextMenu = () => import('./ContextMenu');
 /** 手机上点开才看的开发机负载。桌面版在设置里，和设置一起加载。 */
 export const loadMachineLoad = () => import('./MachineLoad').then(({ MachineLoadRow }) => ({ default: MachineLoadRow }));
 
+/** 新建会话的对话框，和手机列表里的新建面板。 */
+export const loadFolderLaunch = () => import('./FolderLaunch');
+export const loadNewSession = () => import('./FolderLaunch').then(({ NewSessionWithFolder }) => ({ default: NewSessionWithFolder }));
+
 /** 右侧文档面板。桌面、手机、终端（预取）用同一个加载器，预取好的才认得出来。 */
 export const loadSessionDocuments = () => import('./docs/SessionDocuments');
 

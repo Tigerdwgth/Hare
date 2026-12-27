@@ -16,7 +16,6 @@ import { launchSession } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
 import { useDocumentTitle } from './useDocumentTitle';
 import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './feishu';
-import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { composerSession, useTerminalLink } from './composer-session';
 import { createDraftStore } from './composer-drafts';
@@ -45,7 +44,7 @@ import { useSessionShortcuts, visibleSessionRows, SESSION_SEARCH_ATTR } from './
 import { resizeKeyDelta } from './resize-keys';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
 import { createLastViewed } from './last-viewed';
-import { lazyPanel, loadSessionDocuments, prefetchChunk } from './lazy-chunk';
+import { lazyPanel, loadFolderLaunch, loadSessionDocuments, prefetchChunk } from './lazy-chunk';
 import { LazyDialog, LazyPanel } from './LazyPanel';
 import { useDocClient } from './docs/doc-client';
 import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, panelWidthCss } from './docs/useDocsPanelLayout';
@@ -92,6 +91,9 @@ const FolderProjectPanel = lazyPanel(() => import('./FolderProjectPanel'));
 const loadSettings = () => import('./DesktopSettings');
 const SettingsModal = lazyPanel(loadSettings);
 prefetchChunk(loadSettings);
+// 新建会话的对话框：空闲时先拉好，点开当场出来
+const FolderLaunch = lazyPanel(loadFolderLaunch);
+prefetchChunk(loadFolderLaunch);
 // 终端上方的会话标签：「会话标签位置」选了顶部才用到
 const loadTabStrip = () => import('./SessionTabStrip');
 const SessionTabStrip = lazyPanel(loadTabStrip);
@@ -987,9 +989,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
       {/* 强调色同理：账号里有就用账号的，本机选过就回填（docs/appearance.md） */}
       <AccountAccentSync token={token} profile={profile} onProfileSaved={setProfile} />
-      {launchFolder && <FolderLaunch folderId={launchFolder} machines={onlineMachines} sessions={activeSessions} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
+      {launchFolder && <LazyDialog dialog={FolderLaunch} folderId={launchFolder} machines={onlineMachines} sessions={activeSessions} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
       {/* 一般的新建会话（新会话按钮、空列表、文件浏览器）默认归到当前选中会话所在的文件夹，对话框里可以取消 */}
-      {newSession && <FolderLaunch {...newSession} machines={onlineMachines} sessions={activeSessions}
+      {newSession && <LazyDialog dialog={FolderLaunch} {...newSession} machines={onlineMachines} sessions={activeSessions}
         defaultFolder={launchDefaultFolder(projectFolders.folders, activeSessions.find(s => isSameSession(active, s.machineId, s.sessionId)))}
         onClose={() => setNewSession(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
       {isAdmin && showAddUser && <LazyDialog dialog={AddUser} token={token} onClose={() => setShowAddUser(false)} />}

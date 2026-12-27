@@ -2,14 +2,11 @@ import { useFeishuProjectSelection } from '../feishu';
 import SessionHarnessBadge from '../SessionHarnessBadge';
 import { FolderNumbers, UnfiledHeading, waitingIn } from '../FolderNumbers';
 import { UNFILED, UNFILED_FOLDER } from '../project/waiting';
-import { lazyPanel, loadMachineLoad, prefetchChunk } from '../lazy-chunk';
-import { LazyPanel } from '../LazyPanel';
+import { lazyPanel, loadFolderLaunch, loadMachineLoad, loadNewSession, prefetchChunk } from '../lazy-chunk';
+import { LazyDialog, LazyPanel } from '../LazyPanel';
 import SessionSearch from '../SessionSearch';
 import { searchSessionsAndFolders } from '../session-search';
-import NewSessionPanel from '../NewSessionPanel';
 import ErrorText from '../ErrorText';
-import FolderLaunch, { DefaultFolderOption } from '../FolderLaunch';
-import { useDefaultFolderChoice } from '../useDefaultFolderChoice';
 import FolderSearchResults, { SearchHeading } from '../FolderSearchResults';
 import { RevealContext, useFolderReveal } from '../folder-reveal';
 import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -178,14 +175,8 @@ const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou
   );
 });
 
-// 新建会话面板：默认归到当前选中会话所在的文件夹（可以取消勾选），与桌面的新建会话对话框一致。只决定归类、不改目录。
-function NewSessionWithFolder({ defaultFolder, onCreate, ...panel }) {
-  const { fileInto, setFileInto, target } = useDefaultFolderChoice(defaultFolder);
-  return <div style={{ padding: '8px 12px' }}>
-    {defaultFolder && <DefaultFolderOption folder={defaultFolder} checked={fileInto} onChange={setFileInto} />}
-    <NewSessionPanel {...panel} onCreate={(mid, cwd, command) => (target ? onCreate(mid, cwd, command, target) : onCreate(mid, cwd, command))} />
-  </div>;
-}
+const FolderLaunch = lazyPanel(loadFolderLaunch), NewSessionWithFolder = lazyPanel(loadNewSession);
+for (const load of [loadFolderLaunch, loadNewSession]) prefetchChunk(load);
 
 function LoadButton({ loads, onClick, style }) {
   const t = useT();
@@ -438,14 +429,14 @@ export default function MobileSessionList({
         <MachineLoadRows loads={machineLoad} machines={machines} onClose={() => setPanel(null)} />
       </div>}
       {panel === 'new' && (
-        <NewSessionWithFolder
+        <LazyPanel onClose={() => setPanel(null)}><NewSessionWithFolder
           machines={machines}
           sessions={[...sessions, ...pinnedSessions, ...folderSessions]}
           defaultFolder={launchDefaultFolder(folders, allSessions.find(s => sessionKey(s.machineId, s.sessionId) === activeSessionKey))}
           onCancel={() => setPanel(null)}
           onCreate={onCreate}
           T={T}
-        />
+        /></LazyPanel>
       )}
 
       {matches ? <>
@@ -534,7 +525,7 @@ export default function MobileSessionList({
           <FolderProjectPanel key={project.id} page={projectPage} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
         </LazyPanel>
       </div>, document.body)}
-      {launchFolder && createPortal(<FolderLaunch folderId={launchFolder} machines={machines} sessions={filed} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />, document.body)}
+      {launchFolder && createPortal(<LazyDialog dialog={FolderLaunch} folderId={launchFolder} machines={machines} sessions={filed} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />, document.body)}
       {sheet && <LazyListSheet
         sheet={sheet} setSheet={setSheet} sharedItems={sheet.kind === 'session' && sharedItems(sheet.session)} token={token} folders={folders} sessions={filed}
         openSessionKeys={openSessionKeys} messageBadges={messageBadges} taskActions={taskActions}

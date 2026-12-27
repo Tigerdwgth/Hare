@@ -6,7 +6,7 @@ import type { useFeishu } from '../feishu-client';
 import { Icon } from '../icons';
 import { isAutoSessionId } from '../session-list-utils';
 import { TASK_TITLE_MAX } from '../tasks';
-import { MountedRoot } from './directories';
+import { MountedRoot, SuggestedRoot } from './directories';
 import { Basis, documentWork, savedDocument, shownDocument, useWorkFrom } from './document-work';
 import { Act, Block, FirstOf, Fold, MenuButton, RequestAct, type MenuItem } from './parts';
 import { usePage } from './page-context';
@@ -114,10 +114,10 @@ export function TodoBlock({ items, all }: { items: PanelItems; all: Todo[] }) {
 const OPEN_ROOTS = 3;
 
 export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: ReturnType<typeof useFeishu> }) {
-  const page = usePage(), { p, mobile, folderId, nameOf, isGone, openDocument, pageDocuments, work: { documents, sessionDocuments, roots } } = page, workFrom = useWorkFrom(), order = useOrder('documents', documents, items);
+  const page = usePage(), { p, mobile, folderId, nameOf, isGone, openDocument, pageDocuments, work: { documents, sessionDocuments, roots, suggested } } = page, workFrom = useWorkFrom(), order = useOrder('documents', documents, items);
   const [renaming, setRenaming] = useState<string | null>(null);
   const count = documents.length + roots.length + sessionDocuments.length;
-  if (!count) return null;
+  if (!count && !suggested.length) return null;
   const binding = (row: FolderDocument) => row.kind === 'local' ? undefined
     : feishu.state?.bindings.find(b => row.documentId === null ? b.url === row.url : b.documentId === row.documentId);
   const list = <>
@@ -140,6 +140,7 @@ export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: Re
       </article>;
     })}
     {roots.map(root => <MountedRoot key={root.id} root={root} open={roots.length <= OPEN_ROOTS} />)}
+    {suggested.map(root => <SuggestedRoot key={`${root.machineId}\n${root.path}`} root={root} />)}
     <FirstOf items={sessionDocuments} first={5}>{document => <article key={sessionDocumentId(document)} className="pp-item">
       <Icon name={document.item.kind === 'web' ? 'monitor' : document.item.kind === 'feishu' ? 'book' : 'file-text'} size={16} />
       <div className="pp-row-main">
@@ -153,7 +154,7 @@ export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: Re
       ]} />}
     </article>}</FirstOf>
   </>;
-  return mobile ? <Fold label={`${p('documents')} ${count}`}>{list}</Fold> : <Block title={p('documents')} count={count}>{list}</Block>;
+  return mobile ? <Fold label={count ? `${p('documents')} ${count}` : p('documents')}>{list}</Fold> : <Block title={p('documents')} count={count || undefined}>{list}</Block>;
 }
 /** A page has an address, so it can be opened in a new tab or copied like any link; a file opens here. */
 function DocumentLink({ name, target, open }: { name: string; target: string; open: () => void }) {

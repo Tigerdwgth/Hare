@@ -136,6 +136,10 @@ export default {
   takeOff: '从这里拿掉',
 
   // 目录
+  autoRoot: '这个项目的会话在这里干活，自动挂上的。拿掉以后不会再自己回来',
+  suggestedRoot: '有会话在这里干过活 · {machine}',
+  mountRoot: '挂上',
+  refuseRoot: '不挂',
   pickDirectory: '选目录…',
   pickHint: '里面的 Markdown 和网页会一直列在这一页上，改了就跟着变。目录在 git 仓库里时，加进来的是整个仓库。',
   usedHere: '这个项目的会话在用',

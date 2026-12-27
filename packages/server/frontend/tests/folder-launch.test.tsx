@@ -35,6 +35,10 @@ test('folder launch uses the latest directory on that machine, including pinned 
   ];
   expect(folderLaunchDirectory('project', { machineId: 'workbox', defaultWorkDir: '/home/alice' }, sessions)).toBe('/home/alice/recent');
   expect(folderLaunchDirectory('project', { machineId: 'laptop-a', defaultWorkDir: '/home/alice' }, sessions)).toBe('/home/alice');
+  // The directory of the project page comes before that of the last session
+  const folders = [{ id: 'project', name: 'Project', roots: [{ machineId: 'gpubox1', path: '/w/train' }, { machineId: 'workbox', path: '/home/alice/site' }] }];
+  expect(['workbox', 'gpubox1', 'laptop-a'].map(machineId => folderLaunchDirectory('project', { machineId, defaultWorkDir: '/home/alice' }, sessions, folders)))
+    .toEqual(['/home/alice/site', '/w/train', '/home/alice']);
 });
 
 test('shared launch form selects any online machine, permits editing cwd, and passes folderId with the existing command', async () => {

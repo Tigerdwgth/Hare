@@ -18,8 +18,9 @@ export interface Message {
 }
 export interface Folder { id: string; name: string; parentId: string | null; panel?: { todos: Todo[]; documents: FolderDocument[] } }
 /** What the relay keeps for the page (page-documents.ts). `docs`: opened in sessions of the project that have ended. */
-export interface KeptPage { roots: Root[]; docs: KeptDocument[]; hidden: string[] }
-export interface Root { id: string; machineId: string; path: string }
+export interface KeptPage { roots: Root[]; docs: KeptDocument[]; hidden: string[]; suggested?: Pick<Root, 'machineId' | 'path'>[] }
+/** auto: nobody added it, sessions of the project work there. */
+export interface Root { id: string; machineId: string; path: string; auto?: true }
 export interface KeptDocument extends SessionRef { kind: ShowItem['kind']; target: string; title: string; at: number }
 export interface ProjectData {
   kept?: KeptPage | null;
@@ -206,7 +207,7 @@ export function projectWork(folderId: string | null, data: ProjectData) {
   return {
     waiting, oldReviews, work: rows, todos, quiet: quiet.sort(newest),
     done: { tasks: doneTasks.sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)), todos: (folder?.panel?.todos ?? []).filter(todo => todo.completedAt !== null) },
-    documents, sessionDocuments: sessionDocuments(sessions.filter(s => placeOf(s) === folderId), data.shows, documents, data.kept), roots: data.kept?.roots ?? [],
+    documents, sessionDocuments: sessionDocuments(sessions.filter(s => placeOf(s) === folderId), data.shows, documents, data.kept), roots: data.kept?.roots ?? [], suggested: data.kept?.suggested ?? [],
     children: folders.filter(f => folderId !== null && f.parentId === folderId).map((f): ChildFolder => {
       const inside = [f.id, ...folders.filter(other => isDescendant(folders, other.id, f.id)).map(other => other.id)];
       return {

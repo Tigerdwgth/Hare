@@ -297,6 +297,65 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await phone.finish();
   });
 
+  test('directories come by themselves: where a session works is on the page, less certain ones are offered, taken off they stay off', async t => {
+    const home = fs.realpathSync(rig.home), film = path.join(home, '片场'), footage = path.join(home, '素材'), old = path.join(home, '旧稿');
+    for (const [dir, name] of [[path.join(film, 'docs'), '分镜表.md'], [footage, '说明.md'], [old, '废案.md']]) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, name), `# ${name}\n\n第一版。\n`);
+    }
+    execFileSync('git', ['init', '-q', film]);
+    // Started in the home directory, as almost every session is
+    zmx.start('剪辑', [process.execPath, AGENT], { cwd: home, env: rig.env({ LINE_AGENT_LOG: log('剪辑') }) });
+    sessionOwners().setOwner('workbox', '剪辑', 'admin');
+    const conversation = (await until(() => rig.bindings()['剪辑'], 'the conversation is known', 20_000, rig.logSince)).conversationId;
+    const folder = createFolder('admin', '短片')!.id, listed = () => pageOf(folder).roots.map(root => path.basename(root.path));
+    assignSession('admin', 'workbox', '剪辑', folder);
+    const calls = (cwd: string, count: number) => {
+      for (let i = 0; i < count; i++) rig.hookFrom({ ZMX_SESSION: '剪辑', ZMX_DIR: zmx.dir }, { hook_event_name: 'PreToolUse', session_id: conversation, cwd, tool_name: 'Bash', transcript_path: '/tmp/x/.claude/projects/x.jsonl' });
+    };
+    const driver = (phone: boolean) => pageDriver(t, browser, { origin: rig.relay.httpBase, token, phone, folder: '短片' });
+    const on = await driver(false);
+    await on.openPage();
+    calls(path.join(film, 'docs'), 20); calls(footage, 5); calls(old, 5); calls(home, 3);
+    await on.reads('section[aria-label="片场"]', /分镜表\.md/);   // the open page is told, nothing was pressed
+    assert.deepEqual(listed(), ['片场']);
+    await on.reads('article[aria-label="素材"]', /素材\s*有会话在这里干过活 · workbox/);
+    await on.shot('desktop-by-themselves');
+    await on.click('article[aria-label="素材"] button', '挂上');
+    await on.reads('section[aria-label="素材"]', /说明\.md/);
+    assert.deepEqual(listed(), ['片场', '素材']);
+
+    // A new session of the project starts there, not in the home directory of the last one
+    await on.page.evaluate(`document.querySelector('[data-folder-id="${folder}"] .folder-launch').click()`);
+    await on.page.waitForEl('[role=dialog] input[name=cwd]');
+    assert.equal(await on.page.evaluate("document.querySelector('[role=dialog] input[name=cwd]').value"), film);
+    await on.click('[role=dialog] button', '取消');
+
+    // Taken off, it stays off: also when the daemon starts again and the session works on there
+    await on.click('section[aria-label="片场"] .pp-more', null);
+    await on.click('[role=menuitem]', '从这里拿掉');
+    await until(() => listed().join() === '素材', 'the directory is off the page');
+    await rig.stopDaemon();
+    await rig.startDaemon();
+    calls(film, 1);
+    const reported = () => (rig.sessionOf('剪辑') as { roots?: { path: string; level: string }[] } | undefined)?.roots?.map(root => [path.basename(root.path), root.level]);
+    await until(() => reported()?.length === 3, 'the counts have outlived the daemon', 20_000, rig.logSince);
+    assert.deepEqual(new Map(reported() as [string, string][]), new Map([['旧稿', 'suggest'], ['片场', 'mount'], ['素材', 'suggest']]));
+    assert.deepEqual(listed(), ['素材']);
+    await on.finish();
+
+    const phone = await driver(true);
+    await phone.openPage();
+    await phone.click('.pp-fold > button', '文档 1');
+    await phone.reads('article[aria-label="旧稿"]', /有会话在这里干过活/);
+    await phone.shot('phone-by-themselves');
+    assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
+    await phone.click('article[aria-label="旧稿"] button', '不挂');
+    await until(() => pageOf(folder).refused.length === 2, 'the refusal is stored');
+    await t.waitFor(async () => assert.equal(await phone.page.evaluate("!!document.querySelector('article[aria-label=\"旧稿\"]')"), false), { timeout: 10_000 });
+    await phone.finish();
+  });
+
   test('work from a document: the session is told which, the rows say so, and a press leads back to it', async t => {
     const plan = path.join(fs.realpathSync(rig.home), '拍摄方案.md');
     fs.writeFileSync(plan, '# 拍摄方案\n\n' + '先拍结尾，再拍开头。\n\n'.repeat(60));

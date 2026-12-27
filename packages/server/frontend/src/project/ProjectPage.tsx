@@ -47,7 +47,7 @@ export default function ProjectPage({ folder, source, items, feishu, token, mobi
   const layer: Layer | null = handing ? { kind: 'work-from', document: handing, onDone: () => onHanded(true) } : own;
   const unfiled = folder.id === UNFILED;
   const parent = folders.find(f => f.id === folders.find(other => other.id === folder.id)?.parentId);
-  const empty = ![work.waiting, work.oldReviews, work.work, work.todos, work.quiet, work.documents, work.sessionDocuments, work.roots, work.children, work.done.tasks, work.done.todos].some(list => list.length);
+  const empty = ![work.waiting, work.oldReviews, work.work, work.todos, work.quiet, work.documents, work.sessionDocuments, work.roots, work.suggested, work.children, work.done.tasks, work.done.todos].some(list => list.length);
   const connected = feishu.state?.connection === 'connected';
   return <Page.Provider value={page}>
     <div className="project-page" ref={root} tabIndex={-1} data-mobile={mobile} data-hidden={!visible}>

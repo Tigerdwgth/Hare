@@ -41,6 +41,14 @@
 
 **文档**：
 - 放进这个文件夹的文件、飞书文档和网页。
+- 会话实际在哪个目录里干活，那个目录就自动出现在它所在的项目页上，不用选。规则：
+  - 只看你自己的、直接放在这个文件夹里的会话。会话从哪里启动的不算，数的是它每次用工具时所在的目录。
+  - 目录在 git 仓库里时算整个仓库，工作树算到主仓库；不在仓库里时，算主目录下面第一个不是「装着好几个项目」的目录。
+  - 在那里用过 20 次以上工具、又占到这个会话的一成，并且里面有文档，才自动加，一个项目最多自动加 3 个。只到 5 次的写成「有会话在这里干过活」，由你点「挂上」或「不挂」。
+  - 主目录本身、主目录以外、点开头的、「下载」「桌面」「文稿」这类公用目录和不许读的目录都不算。
+  - 拿掉或点过「不挂」的不会再自己回来，要用「选目录…」加。会话结束以后目录还在。自动加的目录后来装了好几个项目时会自己撤掉；你亲手加的不会。
+  - 会话一直待在主目录、用完整路径改别处的文件时，认不出它在哪个项目，还是要自己选。
+- 在项目里新建会话时，默认开在这台机器上的那个项目目录；没有时，跟着这个项目最近的会话。
 - 加进来的目录：列出最近改过的 5 篇，点「全部 N 篇」看完整的清单、按名字找。展开着的时候每 10 秒看一次，新写的、改过的自己出现；机器没连上时会写明。一个项目最多 10 个目录，超过 3 个时先都折着。
   - 选目录时，这个项目的会话正在用的目录排在最前，点一下就加；别处的一级一级点进去，或直接写路径。目录在 git 仓库里时，加进来的是整个仓库。主目录太大，不能整个加。哪些文件算文档见[项目文档](project-docs.md)。
 - 项目里的会话打开或展示过的，写着「来自会话 …」。会话停掉、退出以后还在，最多留 100 篇，先显示最近的 5 篇。菜单里「留在这个项目里」把它变成项目自己的文档，「从这里拿掉」以后不再出现，别的会话再打开它也一样。
@@ -67,7 +75,7 @@
 ## 实现
 
 页面由已经推送的会话、任务、消息、文件夹和会话文档合并出来（`packages/server/frontend/src/project/`），只多要一样：relay 替这一页存的目录、已经结束的会话的文档、拿掉了哪些
-（`GET /api/project-folders/:id/page`；改动是同一地址的 `POST`，`mount` / `unmount` / `hide`）。存在 `users.db` 的 `project_pages` 表里（`packages/server/project-pages.mts`），变了就给这个人的页面发
+（`GET /api/project-folders/:id/page`；改动是同一地址的 `POST`，`mount` / `unmount` / `refuse` / `hide`）。存在 `users.db` 的 `project_pages` 表里（`packages/server/project-pages.mts`），变了就给这个人的页面发
 `project_page_changed`。确认会话停掉时，relay 先把它展示过的文档抄到它所在的文件夹，再清掉会话自己的记录。目录里有什么由浏览器直接问开发机（`list_project_docs`）：
 
 | 文件 | 内容 |
@@ -78,6 +86,11 @@
 | `document-work.tsx` | 按一份文档派活，任务依据哪份、文档有谁在按它做 |
 | `ProjectPage.tsx` 与同目录其余文件 | 界面。点开项目页时才加载，文字也在这个分块里（`i18n/locales/*/projectPage.ts`） |
 
-relay 在 `whoami.features` 里声明 `project-page/1` 时才有项目页。旧 relay 上，点文件夹看到的仍是原来的待办与文档清单，文件夹行也仍是原来的几个数字。有 `project-docs/1` 时才能加目录、会话结束后文档才留着；有 `task-doc/1` 时才有「按这份做」。开发机的 daemon 不用升级。
+relay 在 `whoami.features` 里声明 `project-page/1` 时才有项目页。旧 relay 上，点文件夹看到的仍是原来的待办与文档清单，文件夹行也仍是原来的几个数字。有 `project-docs/1` 时才能加目录、会话结束后文档才留着；有 `task-doc/1` 时才有「按这份做」。自动加目录要新的 daemon，其余的不用升级。
 
-测试：`packages/server/frontend/tests/project-work.test.ts`（合并规则）、`packages/server/tests/project-pages.test.mts`（存取、谁能看）、`tests/project-page-browser.test.mts`（真 relay、真 daemon、私有 zmx 里的真会话）、`tests/project-page-crowded-browser.test.mts`（48 个会话、13 件任务）。给浏览器测试设 `SHOTS=<目录>` 会存截图。
+会话在哪里干活由开发机数（`lib/project-roots.mts`）：每个 `PreToolUse` 事件带着当时的目录，按对话记在 `~/.hare/project-dirs.json`，第一次见到一个目录时就认好它属于哪个项目。
+daemon 第一次用上这个功能时，另起一个低优先级的进程，把开着的 Claude 对话以前的工具调用补数一遍（`lib/project-roots-seed.mts`），只做一次。
+会话行里多一个 `roots: [{ path, git, level }]`，`level` 是 `mount`、`suggest` 或 `several`（现在装着好几个项目）；不带次数，免得每用一次工具就重发一行。
+relay 收到会话列表或会话换文件夹时，按上面的规则加进页面。
+
+测试：`tests/project-roots.test.mts`（认目录、计数、补数）、`packages/server/frontend/tests/project-work.test.ts`（合并规则）、`packages/server/tests/project-pages.test.mts`（存取、谁能看）、`tests/project-page-browser.test.mts`（真 relay、真 daemon、私有 zmx 里的真会话）、`tests/project-page-crowded-browser.test.mts`（48 个会话、13 件任务）。给浏览器测试设 `SHOTS=<目录>` 会存截图。
