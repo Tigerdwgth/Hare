@@ -443,6 +443,25 @@ test('hook 的窗口名关联 UUID，只有主人收到后续仅带 UUID 的事�
   alice.close(); bob.close(); machine.close();
 });
 
+test('开发机连上了、还没报会话：状态变化照常到，但不替它发一份空列表（页面会把它的会话全清掉）；报过之后带着这个状态', async () => {
+  owners.setOwner('early', 'work', 'alice');
+  const alice = await openBrowser('alice');
+  const machine = await openMachine('legacy-token', 'early', null);
+  const lists = () => alice.msgs.filter(m => m.type === 'active_sessions' && m.machineId === 'early');
+  send(machine, { type: 'hook_event', hookEvent: 'UserPromptSubmit', hookState: 'running', sessionId: 'work', tmuxSession: 'work' });
+  send(machine, { type: 'hook_event', hookEvent: 'PermissionRequest', hookState: 'done', sessionId: 'work', tmuxSession: 'work' });
+  await waitFor(alice.msgs, m => m.type === 'hook_event' && m.hookEvent === 'PermissionRequest', '状态变化');
+  global.relayServer.refreshSessionLists();
+  send(alice, { type: 'list_session_questions' });
+  await waitFor(alice.msgs, m => m.type === 'session_questions', '前面的都到了');
+  assert.deepEqual(lists(), []);
+
+  send(machine, { type: 'active_sessions', sessions: [{ sessionId: 'work' }] });
+  await waitFor(alice.msgs, m => m.type === 'active_sessions' && m.machineId === 'early', '第一份列表');
+  assert.deepEqual(lists()[0].sessions.map(x => x.sessionId), ['work']);
+  alice.close(); machine.close();
+});
+
 test('hook_event 推断不改已有归属、不凭空认领，手动建的 zmx 名（无 cc-）也能对上', async (t) => {
   owners.setOwner('hook2', 'main', 'bob');              // 手动建的 zmx 会话，sessionId 就是 zmx 名
   owners.setOwner('hook2', 'uuid-owned', 'admin');

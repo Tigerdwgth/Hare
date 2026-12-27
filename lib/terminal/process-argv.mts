@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import subprocess from '../migration/proc.js';
 
 // KERN_PROCARGS2 starts with native argc and exec_path, then zero padding,
 // argc NUL-terminated argv strings and the environment. Keep only argv.
@@ -21,8 +21,8 @@ export function darwinArgvRange(raw: string): [number, number] {
 
 // macOS ships the JavaScript for Automation bridge to libSystem. Read all
 // candidate PIDs in one process, with no compiler or additional runtime.
-function darwinStrings(pids: number[], field: 'argv' | 'environment'): Map<number, string[]> {
-  const argmax = Number(execFileSync('/usr/sbin/sysctl', ['-n', 'kern.argmax'], { encoding: 'utf8' }).trim());
+async function darwinStrings(pids: number[], field: 'argv' | 'environment'): Promise<Map<number, string[]>> {
+  const argmax = Number((await subprocess.mustRun('sysctl kern.argmax', '/usr/sbin/sysctl', ['-n', 'kern.argmax'])).stdout);
   const size = Buffer.alloc(8);
   size.writeBigUInt64LE(BigInt(argmax));
   const mibs = pids.map(pid => {
@@ -48,8 +48,8 @@ function darwinStrings(pids: number[], field: 'argv' | 'environment'): Map<numbe
         return ObjC.unwrap(data.subdataWithRange(range).base64EncodedStringWithOptions(0));
       }));
     }`;
-  const json = execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, ...mibs], { encoding: 'utf8', maxBuffer: Math.max(1024 * 1024, argmax * 2 * pids.length) });
-  const args: (string | null)[] = JSON.parse(json);
+  const { stdout } = await subprocess.mustRun('osascript', '/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, ...mibs], { maxBuffer: Math.max(1024 * 1024, argmax * 2 * pids.length) });
+  const args: (string | null)[] = JSON.parse(String(stdout));
   const out = new Map<number, string[]>();
   args.forEach((b64, i) => {
     if (b64 !== null) out.set(pids[i] as number, Buffer.from(b64, 'base64').toString('utf8').split('\0').slice(0, -1));
@@ -57,7 +57,7 @@ function darwinStrings(pids: number[], field: 'argv' | 'environment'): Map<numbe
   return out;
 }
 
-export function processArgvs(pids: number[]): Map<number, string[]> {
+export async function processArgvs(pids: number[]): Promise<Map<number, string[]>> {
   if (pids.length && process.platform === 'darwin') return darwinStrings(pids, 'argv');
   const out = new Map<number, string[]>();
   for (const pid of pids) {
@@ -71,9 +71,9 @@ export function processArgvs(pids: number[]): Map<number, string[]> {
 }
 
 /** Inherited environment of the foreground program, including custom agent data directories. */
-export function processEnvironment(pid: number): NodeJS.ProcessEnv {
+export async function processEnvironment(pid: number): Promise<NodeJS.ProcessEnv> {
   const entries = process.platform === 'darwin'
-    ? darwinStrings([pid], 'environment').get(pid)
+    ? (await darwinStrings([pid], 'environment')).get(pid)
     : fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0');
   if (!entries) throw new Error(`Cannot read environment of PID ${pid}`);
   const env: NodeJS.ProcessEnv = Object.create(null);

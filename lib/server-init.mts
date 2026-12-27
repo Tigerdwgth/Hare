@@ -126,7 +126,7 @@ export async function runServerInit(opts: ServerInitOptions = {}): Promise<numbe
       log(`  ${reason}。前台运行（交给你自己的进程监管）：`);
       log(`    ${foreground}`);
     } else {
-      const r = service.installRelayService({ platform, dbPath, port, host });
+      const r = await service.installRelayService({ platform, dbPath, port, host });
       log(`  已安装（${r.platform}）：${r.file}`);
       for (const h of r.hints) log(`  ${h}`);
       const timeoutMs = opts.startTimeoutMs ?? START_TIMEOUT_MS;

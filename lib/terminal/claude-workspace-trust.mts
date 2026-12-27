@@ -4,10 +4,10 @@ import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import bindings from '../agent-bindings.js';
 import * as zmx from './zmx-backend.mts';
-import { spawnZmxSync } from './zmx-exec.mts';
-import { ancestorsOf, foregroundOf, isShellName, processRows } from './proc.mts';
+import { ancestorsOf, foregroundGroup, isShellName, processRows } from './proc.mts';
 import { agentRoot } from './conversation-record.mts';
 import { processArgvs, processEnvironment } from './process-argv.mts';
+import subprocess from '../migration/proc.js';
 
 /** Inspect the visible selection dialog only. A resumed turn can quote the same text. */
 export function workspaceTrustDialog(screen: string): { directory?: string } | undefined {
@@ -34,20 +34,19 @@ function claudeArgs(command: string, argv: string[]): string[] | undefined {
   if (!args.some(arg => ['--print', '-p', '--sdk-url', 'remote-control'].includes(arg))) return args;
 }
 
-function foregroundProcesses(root: number) {
-  const group = foregroundOf([root]).get(root)?.tpgid;
-  const rows = processRows();
-  const parents = new Map(rows.map(row => [row.pid, row.ppid]));
-  const candidates = rows.filter(row => row.pgid === group && ancestorsOf(row.pid, parents).includes(root));
-  const argvs = processArgvs(candidates.map(row => row.pid));
+async function foregroundProcesses(root: number) {
+  const rows = await processRows();
+  const group = foregroundGroup(root, rows);
+  const candidates = rows.filter(row => row.pgid === group && ancestorsOf(row.pid, rows).includes(root));
+  const argvs = await processArgvs(candidates.map(row => row.pid));
   return candidates.flatMap(row => {
     const argv = argvs.get(row.pid);
     return argv ? [{ row, argv, args: claudeArgs(row.command, argv) }] : [];
   });
 }
 
-function registeredConversation(pid: number): string | undefined {
-  const root = agentRoot('claude', processEnvironment(pid));
+async function registeredConversation(pid: number): Promise<string | undefined> {
+  const root = agentRoot('claude', await processEnvironment(pid));
   try {
     const record = JSON.parse(fs.readFileSync(path.join(root, 'sessions', pid + '.json'), 'utf8'));
     if (record.pid === pid && bindings.isValidConversationId(record.sessionId)) return record.sessionId;
@@ -66,40 +65,46 @@ function trustRequired(directory?: string) {
     { code: 'HARE_CLAUDE_TRUST_REQUIRED' });
 }
 
-function currentClaudeScreen(pane: string): string {
-  const r = spawnZmxSync(['history', '--screen', zmx.realOfPane(pane)]);
-  if (r.error || r.status !== 0) throw unverified('读取恢复窗格失败 / Cannot read the restore pane: ' + (r.error?.message || String(r.stderr).trim()));
-  return String(r.stdout);
+async function currentClaudeScreen(pane: string): Promise<string> {
+  try { return await zmx.screenText(pane); } catch (error) {
+    throw unverified('读取恢复窗格失败 / Cannot read the restore pane: ' + (error as Error).message);
+  }
+}
+
+interface RestoredPane { paneId: string; rootPid: number; conversationId: string; existing?: boolean }
+
+/** One look at the pane: whether there is nothing left to wait for. Throws when Claude asks for a trust decision. */
+async function restoreSettled({ paneId, rootPid, conversationId, existing = false }: RestoredPane): Promise<boolean> {
+  const screen = await currentClaudeScreen(paneId);
+  const dialog = workspaceTrustDialog(screen);
+  if (existing && !dialog) return true;
+  const processes = await foregroundProcesses(rootPid);
+  const claude = processes.find(process => process.args);
+  if (claude?.args) {
+    const hasOperand = claude.args.some((arg, i, args) =>
+      ['--resume', '-r'].some(flag => (arg === flag && args[i + 1] === conversationId) || arg === flag + '=' + conversationId));
+    if (dialog && hasOperand) throw trustRequired(dialog.directory);
+    // Registration can precede the first paint. Require the conversation composer as well.
+    if (dialog || /^─+[^\n]*\n❯[ \u00a0][^\n]*\n─+/mu.test(screen)) {
+      const registration = await registeredConversation(claude.row.pid);
+      if (registration === conversationId || (!registration && hasOperand)) {
+        if (dialog) throw trustRequired(dialog.directory);
+        return true;
+      }
+    }
+  } else if (processes.some(({row, argv}) => !isShellName(row.command) && argv.includes(conversationId))) {
+    // Custom resume commands may run a different interactive client.
+    return true;
+  }
+  return existing;
 }
 
 /** A foreground process alone does not establish that Claude passed its startup dialogs. */
-export async function waitForClaudeRestore({ paneId, rootPid, conversationId, existing = false }: {
-  paneId: string; rootPid: number; conversationId: string; existing?: boolean;
-}) {
+export async function waitForClaudeRestore(pane: RestoredPane) {
   const deadline = Date.now() + 30_000;
   for (;;) {
-    const screen = currentClaudeScreen(paneId);
-    const dialog = workspaceTrustDialog(screen);
-    if (existing && !dialog) return;
-    const processes = foregroundProcesses(rootPid);
-    const claude = processes.find(process => process.args);
-    if (claude?.args) {
-      const hasOperand = claude.args.some((arg, i, args) =>
-        ['--resume', '-r'].some(flag => (arg === flag && args[i + 1] === conversationId) || arg === flag + '=' + conversationId));
-      if (dialog && hasOperand) throw trustRequired(dialog.directory);
-      // Registration can precede the first paint. Require the conversation composer as well.
-      if (dialog || /^─+[^\n]*\n❯[ \u00a0][^\n]*\n─+/mu.test(screen)) {
-        const registration = registeredConversation(claude.row.pid);
-        if (registration === conversationId || (!registration && hasOperand)) {
-          if (dialog) throw trustRequired(dialog.directory);
-          return;
-        }
-      }
-    } else if (processes.some(({row, argv}) => !isShellName(row.command) && argv.includes(conversationId))) {
-      // Custom resume commands may run a different interactive client.
-      return;
-    }
-    if (existing) return;
+    // On a busy machine ps may not answer in time. That says nothing about Claude: look again.
+    if ((await subprocess.ask(restoreSettled(pane))).answer) return;
     if (Date.now() >= deadline) throw unverified('未核实 Claude 已进入恢复对话 / Could not verify that Claude entered the restored conversation');
     await delay(150);
   }

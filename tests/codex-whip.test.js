@@ -11,6 +11,9 @@ if (iso) iso.useInProcess();
 test.after(() => { if (iso) iso.kill(); });
 const hasZmx = !!iso;
 
+/** write 是异步的：等上一次送完。 */
+const sent = () => new Promise((resolve) => { setImmediate(resolve); });
+
 function makeWhip(overrides = {}) {
   const writes = [];
   const t = { value: 1000 };
@@ -42,9 +45,10 @@ test('429 错误 request id 每次不同仍命中（正则泛化、不区分大�
   assert.deepStrictEqual(writes, ['continue\r']);
 });
 
-test('冷却期内再次命中同模式 → 不再触发；冷却过后恢复', () => {
+test('冷却期内再次命中同模式 → 不再触发；冷却过后恢复', async () => {
   const { whip, writes, t } = makeWhip({ cooldownMs: 30000 });
   whip.onData('model at capacity');
+  await sent();
   assert.strictEqual(writes.length, 1, '首次命中应触发');
 
   t.value += 10000; // 冷却期内（距上次 10s）
@@ -91,23 +95,28 @@ test('enabled=false 时不触发', () => {
   assert.deepStrictEqual(writes, []);
 });
 
-test('命中后清空缓冲：冷却过后一点无关输出不能让旧错误再命中', () => {
+test('命中后清空缓冲：冷却过后一点无关输出不能让旧错误再命中', async () => {
   const { whip, writes, t } = makeWhip({ cooldownMs: 30000 });
   whip.onData('model at capacity');
   assert.strictEqual(writes.length, 1);
+  await sent();
   t.value += 60000;
   whip.onData('x');
   assert.strictEqual(writes.length, 1, '旧错误文本还留在缓冲里，又敲了一次 continue');
 });
 
-test('write 返回 false（核对后不是新错误）不占冷却，紧接着的真错误照常触发', () => {
+test('write 返回 false（核对后不是新错误）不占冷却，核对期间来的真错误照常触发', async () => {
   const calls = [];
   let answer = false;
-  const whip = createCodexWhip({ write: (d) => { calls.push(d); return answer; }, cooldownMs: 30000, now: () => 1000 });
+  const whip = createCodexWhip({ write: async (d) => { calls.push(d); const at = answer; await null; return at; }, cooldownMs: 30000, now: () => 1000 });
   whip.onData('model at capacity');      // 例如重新 attach 的整屏重绘
   answer = true;
   whip.onData('model at capacity');      // 同一时刻真打印出来的新错误
+  await sent();
   assert.strictEqual(calls.length, 2, '第一次没发，不该进冷却');
+  whip.onData('model at capacity');
+  await sent();
+  assert.strictEqual(calls.length, 2, '第二次发了，进冷却');
 });
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -129,7 +138,7 @@ test('pty-manager 集成：codex 会话命中错误后 PTY 收到 continue', { s
   const name = `cc-${id}`;
   const mgr = new PtyManager({ codexWhip: { enabled: true, cooldownMs: 30000 } });
   try {
-    mgr.create(id, { cols: 100, rows: 30, command: ['codex', '--help'], onData: () => {} });
+    await mgr.create(id, { cols: 100, rows: 30, command: ['codex', '--help'], onData: () => {} });
     // 等 codex 命令退出落到登录 shell 后，模拟输出一段限流错误
     await sleep(600);
     iso.type(name, "echo 'exceeded retry limit, last status: 429 Too Many Requests, request id: integ-1'");
@@ -149,7 +158,7 @@ test('pty-manager 集成：非 codex 会话不触发自动 continue', { skip: ha
   const name = `cc-${id}`;
   const mgr = new PtyManager({ codexWhip: { enabled: true, cooldownMs: 30000 } });
   try {
-    mgr.create(id, { cols: 100, rows: 30, command: ['bash'], onData: () => {} });
+    await mgr.create(id, { cols: 100, rows: 30, command: ['bash'], onData: () => {} });
     await sleep(600);
     iso.type(name, "echo 'model at capacity'");
     // 等 echo 输出渲染完，再确认没有 continue 被执行（shell 不会凭空打出 continue 报错）

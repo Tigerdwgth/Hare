@@ -105,14 +105,16 @@ export interface RelayNodeOptions {
   entry: { close(): void; open(): void; holds(port: number): boolean };
   /** lib/service.js 的 installRelayService / uninstallService(kind relay) */
   service: {
-    install(opts: { platform: string; dbPath: string; port: number; host: string }): unknown;
-    uninstall(opts: { platform: string; kind: 'relay' }): unknown;
+    install(opts: { platform: string; dbPath: string; port: number; host: string }): Promise<unknown>;
+    uninstall(opts: { platform: string; kind: 'relay' }): Promise<unknown>;
   };
   log: (line: string) => void;
 }
 
 export class RelayNode {
   readonly #o: RelayNodeOptions;
+  /** relay 说的事按先后一件件做：装和卸服务都要等，做到一半时 cluster.json 说明不了节点在不在。 */
+  #last: Promise<void> = Promise.resolve();
 
   constructor(opts: RelayNodeOptions) {
     this.#o = opts;
@@ -122,14 +124,24 @@ export class RelayNode {
     return nodeInstalled(this.#o.setup().dir);
   }
 
+  #inTurn(step: () => Promise<void>): Promise<void> {
+    return this.#last = this.#last.catch(() => {}).then(step);
+  }
+
   /** 每次连上 relay：本机跑着节点就报一声（没标可接任的机器上还跑着，relay 会让它退出）。 */
   onConnected(): void {
-    const setup = this.#o.setup();
-    if (nodeInstalled(setup.dir)) this.#o.send({ type: 'relay_node_status', state: 'running', url: nodeUrl(setup) });
+    this.#inTurn(async () => {
+      const setup = this.#o.setup();
+      if (nodeInstalled(setup.dir)) this.#o.send({ type: 'relay_node_status', state: 'running', url: nodeUrl(setup) });
+    }).catch((error: Error) => this.#o.log(`报 relay 节点的状态失败：${error.message}`));
   }
 
   /** relay_node_prepare：自检。已经在跑就直接报 running。 */
-  async prepare(): Promise<void> {
+  prepare(): Promise<void> {
+    return this.#inTurn(() => this.#prepare());
+  }
+
+  async #prepare(): Promise<void> {
     const setup = this.#o.setup();
     if (nodeInstalled(setup.dir)) { this.#o.send({ type: 'relay_node_status', state: 'running', url: nodeUrl(setup) }); return; }
     const problems = preflight(setup);
@@ -145,35 +157,43 @@ export class RelayNode {
   }
 
   /** relay_node_join：写配置、关入口、装好并启动 relay 服务。 */
-  join(config: unknown): void {
+  join(config: unknown): Promise<void> {
+    return this.#inTurn(() => this.#join(config));
+  }
+
+  async #join(config: unknown): Promise<void> {
     const setup = this.#o.setup();
     try {
       const { self } = writeNodeFiles(setup.dir, config);
       this.#o.entry.close();
-      this.#o.service.install({ platform: setup.platform!, dbPath: path.join(setup.dir, 'users.db'), port: setup.port, host: setup.host! });
+      await this.#o.service.install({ platform: setup.platform!, dbPath: path.join(setup.dir, 'users.db'), port: setup.port, host: setup.host! });
       this.#o.log(`已加入 relay 集群：本机节点 ${self}，${nodeUrl(setup)}，数据在 ${setup.dir}`);
       this.#o.send({ type: 'relay_node_status', state: 'running', url: nodeUrl(setup) });
     } catch (error) {
       const message = (error as Error).message;
       this.#o.log(`加入 relay 集群失败：${message}`);
-      this.#removeNode(setup);
+      await this.#removeNode(setup);
       this.#o.entry.open();
       this.#o.send({ type: 'relay_node_status', state: 'failed', error: message });
     }
   }
 
   /** relay_node_leave：停服务、删数据目录（里面是账号库的副本和集群密钥）、重新打开入口。 */
-  leave(): void {
+  leave(): Promise<void> {
+    return this.#inTurn(() => this.#leave());
+  }
+
+  async #leave(): Promise<void> {
     const setup = this.#o.setup();
-    this.#removeNode(setup);
+    await this.#removeNode(setup);
     this.#o.entry.open();
     this.#o.log('已退出 relay 集群：节点已停，本机的集群数据已删');
     this.#o.send({ type: 'relay_node_status', state: 'left' });
   }
 
-  #removeNode(setup: NodeSetup): void {
+  async #removeNode(setup: NodeSetup): Promise<void> {
     if (setup.platform && nodeInstalled(setup.dir)) {
-      try { this.#o.service.uninstall({ platform: setup.platform, kind: 'relay' }); } catch (e) { this.#o.log(`停 relay 服务失败：${(e as Error).message}`); }
+      try { await this.#o.service.uninstall({ platform: setup.platform, kind: 'relay' }); } catch (e) { this.#o.log(`停 relay 服务失败：${(e as Error).message}`); }
     }
     fs.rmSync(setup.dir, { recursive: true, force: true });
   }

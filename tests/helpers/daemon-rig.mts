@@ -149,7 +149,8 @@ export async function createDaemonRig({ machine, prefix, zmx, host, extraEnv = {
       const child = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: env(extra), stdio: ['ignore', log, log] });
       fs.closeSync(log);
       daemon = child;
-      await until(() => online() || child.exitCode !== null, 'daemon 连上 relay 并报会话列表', 20000, tail);
+      // 平时一两秒；负载 70 的机器上光是启动就要二十多秒
+      await until(() => online() || child.exitCode !== null, 'daemon 连上 relay 并报会话列表', 120_000, tail);
       if (child.exitCode !== null) throw new Error(`daemon 启动即退出（${child.exitCode}）\n${tail()}`);
       return child;
     },

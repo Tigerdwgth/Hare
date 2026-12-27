@@ -40,9 +40,10 @@ export interface Pane {
   dead: boolean;
   /** 窗格初始进程的 pid。 */
   pid: number;
+  /** 终端前台进程组（= 组长的 pid）；没有控制终端时为 0。等于 pid 就是 shell 空闲在提示符。 */
+  foreground: number;
   active: boolean;
   cwd?: string;
-  tty?: string;
 }
 
 /** 投递目标窗格。 */
@@ -63,7 +64,7 @@ export interface PaneLocation {
 export interface PaneProcess {
   id: string;
   pid: number;
-  tty: string;
+  foreground: number;
   command: string;
   dead: boolean;
   session: string;
@@ -83,14 +84,4 @@ export interface ShellSessionOptions {
   real?: string;
   recoveryId?: string;
   workerLaunchId?: string;
-}
-
-export interface SessionTarget {
-  backend: BackendId;
-  /** 会话名。 */
-  name: string;
-  /** zmx 自己的会话名（仅 zmx）。 */
-  real?: string;
-  workerLaunchId?: string;
-  exists: boolean;
 }

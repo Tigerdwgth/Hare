@@ -10,7 +10,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isAutoSessionId } from './session-title.mts';
 import { agentRoot } from './terminal/conversation-record.mts';
-import { ancestorsOf, parentTable } from './terminal/proc.mts';
+import { ancestorsOf, processRows } from './terminal/proc.mts';
 import type { ListedSession } from './terminal/types.mts';
 import { dashboardTmuxName } from './pty-manager.js';
 import { ZMX_PANE_PREFIX } from './agent-bindings.js';
@@ -204,25 +204,44 @@ function isAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
 }
 
-/** Which terminal a process runs in. That never changes, so ps runs once per process; a dead one stays dead when its pid is used again. */
+/** Which terminal a process runs in. That never changes, so ps is asked once per process; a dead one stays dead when its pid is used again. */
 class ProcessTerminals {
+  /** Its ancestors. Empty for a process that is gone. */
   #ancestors = new Map<string, readonly number[]>();
-  #parents: Map<number, number> | undefined;
+  #strangers = new Map<string, number>();
+  #asking: Promise<boolean> | null = null;
 
-  round(): void { this.#parents = undefined; }
-
-  /** rootPid: the first process of the terminal. */
+  /** rootPid: the first process of the terminal. A process seen for the first time runs nowhere until meet() has asked ps. */
   runsIn(rootPid: number, { pid, startedAt }: ClaudeProcess): boolean {
     const key = `${pid} ${startedAt}`;
-    let chain = this.#ancestors.get(key);
-    if (chain?.length !== 0 && !isAlive(pid)) chain = [];
-    if (!chain) {
-      this.#parents ??= parentTable();
-      if (!this.#parents.has(pid)) return false;   // started after ps ran: next round
-      chain = ancestorsOf(pid, this.#parents);
+    const chain = this.#ancestors.get(key);
+    if (!chain && isAlive(pid)) {
+      this.#strangers.set(key, pid);
+      return false;
     }
-    this.#ancestors.set(key, chain);
-    return chain.includes(rootPid);
+    if (chain?.length && !isAlive(pid)) this.#ancestors.set(key, []);
+    return !!this.#ancestors.get(key)?.includes(rootPid);
+  }
+
+  /** Null when there is nobody new. Otherwise whether it is known now where they run. */
+  meet(): Promise<boolean> | null {
+    if (!this.#asking && this.#strangers.size) this.#asking = this.#ask().finally(() => { this.#asking = null; });
+    return this.#asking;
+  }
+
+  async #ask(): Promise<boolean> {
+    const strangers = [...this.#strangers];
+    this.#strangers.clear();
+    try {
+      const rows = await processRows();
+      const running = new Set(rows.map(row => row.pid));
+      // They were running before ps was, so one that is not in its list has ended
+      for (const [key, pid] of strangers) this.#ancestors.set(key, running.has(pid) ? ancestorsOf(pid, rows) : []);
+      return true;
+    } catch (error) {
+      console.error(`[agent-titles] ${(error as Error).message}`);
+      return false;
+    }
   }
 }
 
@@ -246,10 +265,20 @@ export class SessionTitles {
     this.#terminals = new Map(terminals.map(t => [ZMX_PANE_PREFIX + t.zmxName, t]));
   }
 
+  /** refresh(), with the agents that have started since the last one. */
+  async look(): Promise<void> {
+    this.refresh();
+    if (await this.meetNewAgents()) this.refresh();
+  }
+
+  /** The last refresh() saw agents it could not place yet: true when the next one can. Null when it knew them all. */
+  meetNewAgents(): Promise<boolean> | null {
+    return this.#processes.meet();
+  }
+
   /** Look at every running agent. Call it once before the rows are built; it never throws. */
   refresh(): void {
     this.#files.round();
-    this.#processes.round();
     this.#titles.clear();
     for (const entry of Object.values(this.#bindings.all())) {
       if (entry.endedAt || entry.migratedTo) continue;
@@ -267,7 +296,10 @@ export class SessionTitles {
     return entry ? titleFields(this.#stateOf(entry), this.#titles.get(entry), session) : {};
   }
 
-  /** The terminal session has this name now, because somebody typed it in Hare. Also reaches a session whose agent has ended. */
+  /**
+   * The terminal session has this name now, because somebody typed it in Hare. Also reaches a session whose agent has ended.
+   * look() before this and before choose(): they read what the agent is called.
+   */
   renamedInHare(name: string): void {
     this.refresh();   // a name typed in the agent just before counts as known
     const entry = this.#bindings.get(name);

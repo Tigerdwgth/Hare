@@ -105,7 +105,7 @@ test('升级遇到旧 plist：补上 ProcessType 后 bootout + bootstrap 重新�
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, legacy);
     const ensure = () => execFileSync(process.execPath, ['-e',
-      `process.stdout.write(String(require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'service.js'))}).ensureLaunchdInteractive('relay')))`,
+      `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'service.js'))}).ensureLaunchdInteractive('relay').then(done => process.stdout.write(String(done)))`,
     ], { env: { HOME: tmp, HARE_HOME: path.join(tmp, '.hare'), PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8' });
 
     assert.strictEqual(ensure(), 'true');
@@ -167,9 +167,9 @@ test('默认参数用的是这份检出里的 cli.js 绝对路径', () => {
   assert.ok(svc.buildSystemdUserUnit().includes(cli));
 });
 
-test('不支持的平台：安装/卸载直接报错，不去写一个没人会读的文件', () => {
-  assert.throws(() => svc.installService({ platform: null }), /不支持的平台/);
-  assert.throws(() => svc.uninstallService({ platform: null }), /不支持的平台/);
+test('不支持的平台：安装/卸载直接报错，不去写一个没人会读的文件', async () => {
+  await assert.rejects(svc.installService({ platform: null }), /不支持的平台/);
+  await assert.rejects(svc.uninstallService({ platform: null }), /不支持的平台/);
   assert.deepStrictEqual(svc.serviceStatus({ platform: null }).installed, false);
 });
 

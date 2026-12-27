@@ -81,14 +81,16 @@ test('哨兵：测试进程里没给 HARE_ZMX_DIR —— 会话列表、会话�
   const script = `
     const terminal = require(${JSON.stringify(path.join(ROOT, 'lib', 'terminal', 'index.mts'))});
     const { resolveCaller } = require(${JSON.stringify(path.join(ROOT, 'lib', 'messaging', 'identity.js'))});
-    let caller = 'in-session';
-    try { resolveCaller(); } catch (e) { caller = e.code; }
-    process.stdout.write(JSON.stringify({
-      active: terminal.zmxActive(), sessions: terminal.listSessions().length, target: terminal.locate('fresh'), caller,
-    }));`;
+    (async () => {
+      let caller = 'in-session';
+      try { await resolveCaller(); } catch (e) { caller = e.code; }
+      process.stdout.write(JSON.stringify({
+        active: terminal.zmxActive(), sessions: (await terminal.listSessions()).length, target: terminal.locate('fresh', await terminal.sessionEntries()), caller,
+      }));
+    })();`;
   const r = spawnSync(process.execPath, ['-e', script], { env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout), { active: false, sessions: 0, target: { backend: 'zmx', name: 'cc-fresh', exists: false }, caller: 'not_in_session' });
+  assert.deepEqual(JSON.parse(r.stdout), { active: false, sessions: 0, target: { name: 'cc-fresh' }, caller: 'not_in_session' });
   assert.deepEqual(calls(), [], 'zmx 一次都没被调用');
   assert.equal(fs.existsSync(path.join(home, 'zmx')), false, '没有顺手建出 socket 目录');
 });

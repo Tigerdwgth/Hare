@@ -245,6 +245,8 @@ const PROJECTIONS = {
 
 // 出站可见性谓词：这条消息该不该发给这个浏览器（与投影正交）
 const VISIBILITY = {
+  // 开发机连上了、还没报过会话：手里的空列表是「不知道」，发出去页面就把它的会话全清掉了。等它的第一份
+  active_sessions: (relay, _b, msg) => !!relay.machines.get(msg.machineId)?.sessionsKnown,
   show_state: (relay, b, msg) => relay._canAccess(b, msg.machineId, msg.sessionId),
   doc_annotations: (relay, b, msg) => relay.localDocs.watching(b, msg),
   // 事件同时带 claude 侧 sessionId 与 tmuxSession，归属台账两种 key 都可能登记

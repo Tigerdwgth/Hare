@@ -16,7 +16,7 @@ import { attachEnv } from '../lib/terminal/zmx-exec.mts';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 
 interface Viewer { cols?: number; rows?: number; attachOnly?: boolean; command?: string[]; cwd?: string; onData(data: string): void }
-type Manager = Omit<InstanceType<typeof ptyManager.PtyManager>, 'create'> & { create(sessionId: string, viewer: Viewer): { isNew: boolean } | null };
+type Manager = Omit<InstanceType<typeof ptyManager.PtyManager>, 'create'> & { create(sessionId: string, viewer: Viewer): Promise<{ isNew: boolean } | null> };
 
 const skip = zmxSkipReason();
 const iso = skip ? null! : createIsolatedZmx('hzin-')!;
@@ -272,7 +272,7 @@ test('a long paste still arrives whole when the tab closes or the session is ren
   await arrivesWhole(t, 'cut', app.received, `${text}再打开\r`);
   app.clear();
   mgr.write('cut', text);
-  assert.equal(mgr.renameSession('cut', '改名').ok, true);
+  assert.equal((await mgr.renameSession('cut', '改名')).ok, true);
   await open('改名');
   mgr.write('改名', '改名后\r');
   await arrivesWhole(t, 'cut', app.received, `${text}改名后\r`);
@@ -308,7 +308,8 @@ test('keys typed just before the tab closes or the session is renamed are delive
     mgr.create('leave', { cols: 80, rows: 24, attachOnly: true, onData: d => { shown += d; } });
     await t.waitFor(() => assert.match(shown, /READY/), { timeout: 5000 });
   };
-  const server = proc.parentTable().get(zmx.findByName('cc-leave')!.pid)!;
+  const { pid } = zmx.findByName('cc-leave', await zmx.list())!;
+  const server = (await proc.processRows()).find(row => row.pid === pid)!.ppid;
   for (const [text, leave] of [
     ['关了标签', () => mgr.destroy('leave')],
     ['另一台设备', () => mgr.create('leave', { cols: 90, rows: 24, attachOnly: true, onData() {} })],
@@ -324,7 +325,7 @@ test('keys typed just before the tab closes or the session is renamed are delive
   }
   app.clear();
   mgr.write('leave', '改名前');
-  assert.equal(mgr.renameSession('leave', '新名字').ok, true);
+  assert.equal((await mgr.renameSession('leave', '新名字')).ok, true);
   await arrives(t, app.received, '改名前');
   let shown = '';
   mgr.create('新名字', { cols: 64, rows: 24, attachOnly: true, onData: d => { shown += d; } });

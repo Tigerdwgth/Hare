@@ -98,7 +98,7 @@ after(() => {
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
-test('Stop 在改名之前触发、改名之后才消费：台账和红绿灯都落在新名下，旧名下不留条目', { skip }, () => {
+test('Stop 在改名之前触发、改名之后才消费：台账和红绿灯都落在新名下，旧名下不留条目', { skip }, async () => {
   const conv = 'c0ffee00-0000-4000-8000-000000000001';
   hookEvt({ hookEvent: 'UserPromptSubmit', hookState: 'running', sessionId: conv, tmuxSession: 'cc-old', timestamp: Date.now() - 2 });
   drainHookEvents(IPC, client);
@@ -106,8 +106,8 @@ test('Stop 在改名之前触发、改名之后才消费：台账和红绿灯都
 
   // worker 已经取好旧名（cc-old）、还没落盘
   const stopFiredAt = Date.now() - 1;
-  client._handleMessage(JSON.stringify({ type: 'rename_session', sessionId: 'old', newName: 'renamed' }));
-  assert.equal(zmx.findByName('renamed')?.real, 'cc-old');
+  await client._handleMessage(JSON.stringify({ type: 'rename_session', sessionId: 'old', newName: 'renamed' }));
+  assert.equal(zmx.findByName('renamed', await zmx.list())?.real, 'cc-old');
   assert.equal(ledger.get('renamed')?.conversationId, conv, '改名时台账条目迁到新名');
   assert.equal(client.hookInfo('renamed')?.phase, 'running', '改名即保留状态');
   assert.equal(client.hookInfo('old'), null, '旧名别名释放');

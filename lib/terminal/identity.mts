@@ -12,6 +12,9 @@ export interface SessionIdentity {
   tmuxSession: string;
 }
 
+/** hook 触发时顺带查到的会话实例。daemon 消费事件时不用再为它跑一次 `zmx list`。 */
+export type HookSession = SessionIdentity & Pick<zmx.ZmxEntry, 'pid' | 'createdMs' | 'workerLaunchId'>;
+
 export interface ProcessContext {
   env: NodeJS.ProcessEnv;
   /** 调用方的祖先链（从近到远，含自己）；不给就只看环境变量。 */
@@ -23,19 +26,20 @@ function sameDir(a: string, b: string): boolean {
   return real(a) === real(b);
 }
 
-const found = (entry: zmx.ZmxEntry): SessionIdentity => ({ pane: zmx.paneIdOf(entry.real), tmuxSession: entry.name });
+export const identityOf = ({ real, name, pid, createdMs, workerLaunchId }: zmx.ZmxEntry): HookSession =>
+  ({ pane: zmx.paneIdOf(real), tmuxSession: name, pid, createdMs, workerLaunchId });
 
 /** 这个进程在哪个 Hare 管的 zmx 会话里；不在返回 null。 */
-export function zmxSessionOfProcess({ env, ancestors = [] }: ProcessContext): SessionIdentity | null {
+export async function zmxSessionOfProcess({ env, ancestors = [] }: ProcessContext): Promise<HookSession | null> {
   if (!zx.socketDirOrNull()) return null;
-  const entries = zmx.list();
+  const entries = await zmx.list();
   if (!entries.length) return null;
   const roots = new Map(entries.map((e) => [e.pid, e]));
   for (const pid of ancestors) {
     const root = roots.get(pid);
-    if (root) return found(root);
+    if (root) return identityOf(root);
   }
   if (env.TMUX || !env.ZMX_SESSION || !env.ZMX_DIR || !sameDir(env.ZMX_DIR, zx.socketDir())) return null;
   const entry = zmx.findByReal(env.ZMX_SESSION, entries);
-  return entry ? found(entry) : null;
+  return entry ? identityOf(entry) : null;
 }

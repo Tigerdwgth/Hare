@@ -224,6 +224,8 @@ cd packages/ios && TEST_RUNNER_HARE_E2E="$(cat /tmp/hare-e2e.json)" TEST_RUNNER_
 kill "$(cat /tmp/hare-e2e.json.pid)"   # 用完结束服务端，它会删掉自己的临时目录
 ```
 
+relay 的日志在 `/tmp/hare-e2e.json.log`，daemon 的在 `/tmp/hare-e2e.json.daemon.log`，结束后都留着。
+
 服务端的端口由系统分配，数据都在临时目录里，不碰本机正在用的 Hare。它还带一个只给测试用的控制口（`serve.mts` 里的 `controlUrl`）：
 重启 relay、关掉第二个入口、触发会话里的真 hook 让它等人或做完、列出开发机收到的文件。
 

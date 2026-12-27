@@ -115,7 +115,7 @@ async function stepService(opts: SetupOptions): Promise<StepResult> {
   const stopped = !fs.existsSync(file) && daemon.isRunning() ? `先停掉了手动起的 daemon（PID ${daemon.readPidFile()?.pid}，会话不受影响）；` : '';
   if (stopped) daemon.stopDaemon();
   try {
-    const r = service.installService({ platform });
+    const r = await service.installService({ platform });
     return { step, status: 'done', detail: `${stopped}已安装并启动（${r.platform}）：${r.file}\n${r.hints.filter((h: string) => !h.startsWith('新建会话') && !h.startsWith('  ')).join('\n')}` };
   } catch (e) {
     return { step, status: 'failed', detail: `${(e as Error).message}\n不想用托管时加 --no-service（直接以后台方式起 daemon）` };

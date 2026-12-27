@@ -17,14 +17,15 @@ let rig: DaemonRig;
 let daemon: WebSocket;
 let daemonPid: number;
 let reports: string[];
-let request = 0;
+let scans = 0;   // the folders of a requested scan always follow its list
 
-// The directory reply travels over the same daemon socket, after the synchronous scan.
+/** A scan that started after this call. The first round may be answered by one that was already running. */
 async function scan() {
-  const requestId = String(++request);
-  daemon.send(JSON.stringify({ type: 'scan_active' }));
-  rig.toRelay({ type: 'list_dir', path: rig.home, requestId });
-  await until(() => rig.browser.msgs.some(m => m.type === 'dir_entries' && m.requestId === requestId), 'scan completed', 30000, rig.logSince);
+  for (let round = 0; round < 2; round++) {
+    const before = scans, mark = rig.logMark();
+    daemon.send(JSON.stringify({ type: 'scan_active' }));
+    await until(() => scans > before || rig.logSince(mark).includes('Cannot report active sessions'), 'scan completed', 30000, rig.logSince);
+  }
 }
 
 function serverPidOf(real: string): number {
@@ -51,6 +52,7 @@ before(async () => {
   reports = [];
   daemon.on('message', bytes => {
     const { type } = JSON.parse(bytes.toString());
+    if (type === 'folders') scans += 1;
     if (type === 'active_sessions' || type === 'active_sessions_delta') reports.push(type);
   });
   rig.hookFrom({ ZMX_SESSION: 'physical', ZMX_DIR: iso.dir, HARE_AGENT: 'claude' }, { hook_event_name: 'Stop', session_id: 'turn' });

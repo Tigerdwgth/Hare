@@ -7,7 +7,8 @@
 //
 //   --host         relay 监听的本机地址（iOS 模拟器：给 lo0 加好的 100.64.0.10）
 //   --public-host  app 用来访问的 IP 地址，默认同 --host（Android 模拟器：10.0.2.2 就是宿主机的 127.0.0.1）
-//   --state        准备好以后把连接信息写进这个文件（只有本人可读：里面有测试账号和预览凭据）
+//   --state        准备好以后把连接信息写进这个文件（只有本人可读：里面有测试账号和预览凭据）。
+//                  daemon 的日志在 <文件>.daemon.log，退出后也留着
 //
 // 收到 SIGTERM / SIGINT 时结束会话与 daemon、删掉临时目录再退出。端口都由系统分配。
 import crypto from 'node:crypto';
@@ -187,7 +188,7 @@ function logRequests(server: Server): void {
   });
 }
 
-async function start(cleanup: FixtureCleanup): Promise<ServeState> {
+async function start(cleanup: FixtureCleanup, daemonLog: string): Promise<ServeState> {
   const zmx = createIsolatedZmx('hmb-');
   if (!zmx) throw new Error(String(zmxSkipReason()));
   cleanup.defer(() => zmx.kill());
@@ -200,6 +201,9 @@ async function start(cleanup: FixtureCleanup): Promise<ServeState> {
     extraEnv: { TMUX: undefined, TMUX_PANE: undefined, TMUX_TMPDIR: tmuxDir },
   });
   cleanup.defer(() => rig.close());
+  // 临时目录会删掉。daemon 打到标准输出的和它自己的 daemon.log 按先后写进同一个文件
+  fs.writeFileSync(daemonLog, '');
+  for (const file of [rig.daemonLog, path.join(rig.hareHome, 'daemon.log')]) fs.symlinkSync(daemonLog, file);
   logRequests(rig.relay.server);
   const project = path.join(rig.data, 'board');
   fs.mkdirSync(project);
@@ -287,7 +291,7 @@ async function main(output: string): Promise<void> {
   const cleanup = new FixtureCleanup();
   const stopped = Promise.race([once(process, 'SIGTERM'), once(process, 'SIGINT')]);
   try {
-    const state = await start(cleanup);
+    const state = await start(cleanup, `${output}.daemon.log`);
     // 先写临时名再改名：等着这个文件出现的脚本不会读到半截
     fs.writeFileSync(`${output}.tmp`, JSON.stringify(state), { mode: 0o600 });
     fs.renameSync(`${output}.tmp`, output);

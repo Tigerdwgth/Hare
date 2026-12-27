@@ -8,7 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { loadHookStates, createHookStateSaver, type HookState } from '../lib/hook-state-store.mts';
+import { loadHookStates, openHookStates, createHookStateSaver, type HookState } from '../lib/hook-state-store.mts';
+import { identityOf } from '../lib/terminal/identity.mts';
+import { findByName, list } from '../lib/terminal/zmx-backend.mts';
 import { createIsolatedZmx } from './helpers/isolated-zmx.mts';
 
 const require = createRequire(import.meta.url);
@@ -51,12 +53,12 @@ test('不在终端会话里的状态（没有 tmux 字段）不落盘', () => {
 });
 
 test('文件不存在、内容坏了、版本不认识、条目形状不对：都按没有处理，不抛', () => {
-  assert.equal(loadHookStates(path.join(dir, 'missing.json')).size, 0);
+  assert.equal(loadHookStates(path.join(dir, 'missing.json'), () => 'test-instance').size, 0);
   const bad = path.join(dir, 'bad.json');
   fs.writeFileSync(bad, '{"version":1,"states":{"u1":');
-  assert.equal(loadHookStates(bad).size, 0);
+  assert.equal(loadHookStates(bad, () => 'test-instance').size, 0);
   fs.writeFileSync(bad, JSON.stringify({ version: 99, states: { u1: idle('cc-a') } }));
-  assert.equal(loadHookStates(bad).size, 0);
+  assert.equal(loadHookStates(bad, () => 'test-instance').size, 0);
   fs.writeFileSync(bad, JSON.stringify({ version: 2, states: { ok: idle('cc-a'), noTs: { state: 'done', phase: 'idle', tmux: 'cc-a' }, weird: { state: 'paused', phase: 'idle', ts: 1, tmux: 'cc-a' }, nul: null } }));
   assert.deepEqual([...loadHookStates(bad, () => 'test-instance').keys()], ['ok']);
 });
@@ -74,7 +76,7 @@ test('短时间内多次变化合成一次写', async () => {
 
 const iso = createIsolatedZmx('hs-state-');
 
-test('WsClient：hook 报过 idle 的会话，换一个新的 WsClient（= daemon 重启）之后仍然是 idle；会话没了的不带回来；晚到的旧事件盖不掉', { skip: iso ? false : 'zmx 不可用' }, () => {
+test('WsClient：hook 报过 idle 的会话，换一个新的 WsClient（= daemon 重启）之后仍然是 idle；会话没了的不带回来；晚到的旧事件盖不掉', { skip: iso ? false : 'zmx 不可用' }, async () => {
   const zmx = iso as NonNullable<typeof iso>;
   const file = path.join(dir, 'ws.json');
   const alive = `cc-hs-alive-${process.pid}`;
@@ -89,18 +91,20 @@ test('WsClient：hook 报过 idle 的会话，换一个新的 WsClient（= daemo
       _messagingFields(session: { sessionId: string }, now: number): { statusHook?: object };
       disconnect(): void;
     } };
-    const make = () => new WsClient({ url: 'ws://127.0.0.1:9/ws', machineToken: 't', machineId: 'workbox', ptyManager: {}, hookStateFile: file });
+    const make = async () => new WsClient({ url: 'ws://127.0.0.1:9/ws', machineToken: 't', machineId: 'workbox', ptyManager: {}, hookStates: await openHookStates(file) });
+    /** hook 的 worker 写进事件里的会话实例。 */
+    const sessionOf = async (name: string) => identityOf(findByName(name, await list())!);
 
-    const first = make();
+    const first = await make();
     assert.equal(first.hookInfo(alive.slice(3)), null, '没收到过 hook');
-    first.updateHookState('conv-alive', 'done', alive, 2000, { hookEvent: 'Stop', pane: 'zmx:' + alive, agent: 'claude' });
-    first.updateHookState('conv-gone', 'done', gone, 2000, { hookEvent: 'Stop', pane: 'zmx:' + gone, agent: 'codex' });
+    first.updateHookState('conv-alive', 'done', alive, 2000, { hookEvent: 'Stop', pane: 'zmx:' + alive, agent: 'claude', session: await sessionOf(alive) });
+    first.updateHookState('conv-gone', 'done', gone, 2000, { hookEvent: 'Stop', pane: 'zmx:' + gone, agent: 'codex', session: await sessionOf(gone) });
     first.disconnect();   // daemon 退出前落盘
 
     zmx.zmx(['kill', gone]);
     zmx.start(gone, ['sleep', '600']);
 
-    const second = make();
+    const second = await make();
     assert.deepEqual(second._messagingFields({ sessionId: alive }, 2000).statusHook,
       { hookEvent: 'Stop', timestamp: 2000 });
     // 列表里的 sessionId 三种写法（对话 ID、会话名、去掉 cc- 的名字）都要认得
@@ -116,9 +120,9 @@ test('WsClient：hook 报过 idle 的会话，换一个新的 WsClient（= daemo
     second.updateHookState('conv-alive', 'running', alive, 2500, { hookEvent: 'UserPromptSubmit' });
     assert.equal(second.hookInfo(alive)?.phase, 'running');
     second.updateHookState('conv-alive', 'done', alive, 3000,
-      { hookEvent: 'PreToolUse', notificationType: 'ask_user', pane: 'zmx:' + alive, agent: 'claude' });
+      { hookEvent: 'PreToolUse', notificationType: 'ask_user', pane: 'zmx:' + alive, agent: 'claude', session: await sessionOf(alive) });
     second.disconnect();
-    const restored = make();
+    const restored = await make();
     assert.deepEqual(restored._messagingFields({ sessionId: alive }, 3000).statusHook,
       { hookEvent: 'PreToolUse', notificationType: 'ask_user', timestamp: 3000 });
     restored.disconnect();

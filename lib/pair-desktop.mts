@@ -10,19 +10,19 @@ const settings = () => path.join(paths.getBaseDir(), 'pair', 'share.json');
 export type ShareSettings = { address: string; name: string; dir: string; cwd: string; launcher?: string; trusted?: boolean; sshToken?: string };
 
 // 固定安装时选中的配对入口，后续 connect 到另一台机器时不转移授权。
-export function installShare(options: ShareSettings) {
+export async function installShare(options: ShareSettings): Promise<void> {
   if (!options.trusted && process.platform === 'linux' && spawnSync('zenity', ['--version']).status !== 0) {
     throw new Error('Linux 桌面常驻共享需要 zenity 显示确认框。也可以去掉 --always 在终端确认。');
   }
   atomic.writeFileAtomic(settings(), JSON.stringify(options));
-  service.installShareService();
+  await service.installShareService();
   console.log('已为 %s 开启常驻共享。登录桌面后自动连接。运行 hare pair unshare 关闭。', options.name);
   console.log(options.trusted ? '当前配对入口发来的文件将自动保存到 ' + options.dir : '收到文件时弹窗确认。');
   if (options.launcher) console.log(options.trusted ? '信任当前入口，可在 ' + options.cwd + ' 直接启动 ' + options.launcher + ' 任务。' : 'Codex 任务逐次弹窗确认。');
 }
 
-export function removeShare() {
-  service.uninstallService({ kind: 'share' });
+export async function removeShare(): Promise<void> {
+  await service.uninstallService({ kind: 'share' });
   fs.rmSync(settings(), { force: true });
   console.log('已关闭常驻共享，保留原配对。');
 }

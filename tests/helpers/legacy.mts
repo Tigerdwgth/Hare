@@ -2,7 +2,8 @@
 // 新的 .mts 测试要用到的旧 CommonJS 模块（测试助手与 lib 里的被测模块）。它们没有类型，这里把**用到的那部分接口**
 // 写成类型，经 createRequire 加载 —— 调用时才加载：有的模块（real-relay、ws-client）加载前要先设好环境变量。
 import { createRequire } from 'node:module';
-import type { ListedSession, Pane } from '../../lib/terminal/types.mts';
+import type { ListedSession } from '../../lib/terminal/types.mts';
+import type { ZmxEntry } from '../../lib/terminal/zmx-backend.mts';
 import type { EnvPatch } from './isolated-zmx.mts';
 import type { KeptTitleState, TitleBindings } from '../../lib/agent-titles.mts';
 
@@ -98,15 +99,14 @@ export interface PtyOpenOptions {
 export type RenameResult = { ok: true; oldName: string; newName: string } | { ok: false; error: string };
 
 export interface PtyManagerLike {
-  create(sessionId: string, opts?: PtyOpenOptions): { isNew: boolean };
+  create(sessionId: string, opts?: PtyOpenOptions): Promise<{ isNew: boolean } | null>;
   write(sessionId: string, data: string): void;
-  resize(sessionId: string, cols: number, rows: number): void;
-  has(sessionId: string): boolean;
-  renameSession(sessionId: string, newName: string): RenameResult;
+  resize(sessionId: string, cols: number, rows: number): Promise<void>;
+  renameSession(sessionId: string, newName: string): Promise<RenameResult>;
   /** 断开网页终端，会话保留。 */
-  destroy(sessionId: string): void;
+  destroy(sessionId: string): Promise<void>;
   /** 结束会话，返回会话名。 */
-  stopSession(sessionId: string): string;
+  stopSession(sessionId: string): Promise<string>;
   destroyAll(): void;
   _sessions: Map<string, { backend: string; tmuxName: string }>;
 }
@@ -133,7 +133,7 @@ export interface CaptureResult {
   truncated: boolean;
   redactions: number;
 }
-export const captureSession = (req: { sessionId: string; lines: number }): CaptureResult =>
+export const captureSession = (req: { sessionId: string; lines: number; config?: object; sessionEntries(): Promise<ZmxEntry[]> }): Promise<CaptureResult> =>
   require('../../lib/messaging/capture.js').captureSession(req);
 
 // ── lib/agent-bindings.js ──
@@ -159,11 +159,12 @@ export interface HookEventRecord {
   timestamp: number;
   hookEvent?: string;
   transcriptPath?: string;
+  session?: { workerLaunchId?: string };
 }
 
 /** The part of the ledger lib/agent-titles.mts works with is typed there. */
 export interface BindingLedger extends TitleBindings {
-  recordHookEvent(evt: HookEventRecord, workerLaunchForPane?: (pane: string, name: string) => string | undefined): boolean;
+  recordHookEvent(evt: HookEventRecord): boolean;
   rename(oldName: string, newName: string): boolean;
   markMigrated(name: string, to: { machineId: string; migrationId: string }): boolean;
   flushSeenAt(): boolean;
@@ -175,17 +176,6 @@ export interface AgentBindingsModule {
   ZMX_GONE_CONFIRM_MS: number;
 }
 export const agentBindings = (): AgentBindingsModule => require('../../lib/agent-bindings.js');
-
-// ── lib/agent-restore.js ──
-export interface AgentRestoreModule {
-  snapshotPanes(): Map<string, Pane[]>;
-  cursorLine(paneId: string): string | null;
-  sendLine(paneId: string, text: string): string | null;
-  shellIsForeground(pane: Pick<Pane, 'pid'>): boolean;
-  /** 窗格此刻为什么不能送恢复命令；能送返回 null。 */
-  paneBlocker(pane: Pane): string | null;
-}
-export const agentRestore = (): AgentRestoreModule => require('../../lib/agent-restore.js');
 
 // ── lib/codex-whip.js ──
 export const matchesWhipError = (text: string): boolean => require('../../lib/codex-whip.js').matchesWhipError(text);
