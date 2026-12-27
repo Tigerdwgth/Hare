@@ -74,9 +74,13 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
   /** Every one of these buttons gets the tap at its centre, once the page has settled */
   const reachable = (t: TestContext, page: Page, buttons: string[], label?: string) =>
     t.waitFor(async () => assert.deepEqual(await covered(page, buttons), [], label), { timeout: 5000 });
-  const rect = (page: Page, selector: string) => page.evaluate(`(() => {
-    const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })()`) as Promise<Rect>;
+  /** Where it is, once it is there: what a press opens may still have to be loaded */
+  async function rect(page: Page, selector: string) {
+    await page.waitForEl(selector);
+    return await page.evaluate(`(() => {
+      const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })()`) as Rect;
+  }
   const button = (name: string) => `button[aria-label=${JSON.stringify(name)}]`;
   /** Cuts the page off its relay: it offers to reconnect, in a banner or in the title line of a terminal, and no new connection gets through */
   async function disconnect(page: Page, offer = '.reconnect-banner button') {
