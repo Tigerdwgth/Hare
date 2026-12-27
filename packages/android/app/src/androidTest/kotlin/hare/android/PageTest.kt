@@ -273,25 +273,27 @@ class PageTest {
             Question("prompt", "New name", "accept", "notes"),
             Question("prompt", "New name", "cancel", "null"),
         )) {
-            live.tapText("Run $kind")
+            live.tap(askButton(kind))
             live.assertShown(message)
             assertNull("the server's own page is not named", device.findObject(By.textContains(relay.otherOrigin)))
             if (button == "cancel") screenshot("dialog-$kind")
             live.tapTag(button)
-            live.assertShown("$kind answered $answer")
+            live.assertInPage("$kind answered $answer")
         }
-        live.tapText("Run confirm")
+        live.tap(askButton("confirm"))
         live.assertShown("Delete the folder?")
         device.pressBack()
-        live.assertShown("confirm answered false")
+        live.assertInPage("confirm answered false")
     }
+
+    private fun askButton(kind: String) = "document.querySelector('[data-kind=$kind]')"
 
     private data class Question(val kind: String, val message: String, val button: String, val answer: String)
 
     @Test
     fun aQuestionOfAnotherSiteSaysWhoAsks() = LivePage.open(relay) { live ->
         live.open("${relay.otherOrigin}/m")
-        live.tapText("Run confirm")
+        live.tap(askButton("confirm"))
         live.assertShown("Delete the folder?")
         live.assertShown(relay.otherOrigin)
         screenshot("dialog-other-site")

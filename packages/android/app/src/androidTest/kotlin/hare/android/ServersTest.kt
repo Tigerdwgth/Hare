@@ -224,7 +224,8 @@ class ServersTest {
         screenshot("silent")
         assertEquals(emptyList<Server>(), savedServers())
         live.tapTag("keep")
-        live.assertShown("Old server")
+        assertTrue("the page in front of the question", device.wait(Until.gone(By.res("keep")), TIMEOUT_MS))
+        live.assertInPage("Old server")
         waitFor("the record") { savedServers().size == 1 }
         // Its page has no button for another server, so the app's bar stays.
         live.tapTag("switch-server")
