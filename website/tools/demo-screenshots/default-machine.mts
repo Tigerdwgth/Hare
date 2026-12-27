@@ -100,7 +100,7 @@ async function main() {
     await shot(phone, 'mobile-offline.png');
     results.push('default goes offline: desktop and mobile show notice and select first online');
     await phone.clickEl('button', '取消');
-    await phone.clickEl('button[aria-label="个人信息"]');
+    await phone.clickEl('button[aria-label="设置"]');
     const mobileSetting = 'label select';
     await wait(phone, `!![...document.querySelectorAll('label option')].find(e=>e.value==='gpubox1')`, 'mobile settings catalog');
     h.machineTokens.revokeMachine('gpubox1');

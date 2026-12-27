@@ -116,9 +116,9 @@ export default async function mobile(ctx: DesignContext) {
     await page.s('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints:[]});
   } else await tap(menu + ' button[aria-label="关闭"]');
   await disappears(menu);
-  await tap(label('个人信息'));
+  await tap(label(before ? '个人信息' : '设置'));
   await shotStage('mobile-profile', '#profile-nickname');
-  await tap('button', '取消'); await disappears('#profile-nickname');
+  await (before ? tap('button', '取消') : tap(label('关闭'))); await disappears('#profile-nickname');
   if (before) await tap(label('用量'));
   else {
     await tap('.mobile-header-more');
