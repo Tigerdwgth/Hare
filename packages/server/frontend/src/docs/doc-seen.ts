@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { SEEN_PREFIX } from '../machine-prefs';
 import { useCommittedCallback } from '../useCommittedCallback';
 
@@ -49,44 +49,63 @@ export function newUnits(before: string[], now: string[]): number[] {
 
 interface Options {
   machineId: string; path: string; mtime: number | undefined;
+  content: string | undefined;
   /** The machine has confirmed this text; what was kept from last time is not compared. */
   confirmed: boolean;
   visible: boolean;
 }
 /**
- * `mark` is to be called whenever the whole text is drawn, or one of the options has changed. What it compares with stays
+ * `drawn` is to be called with the text when all of it is on the page. What it is compared with stays
  * the same while the document is being read; when it was out of sight in between, that is what was seen before that.
  */
-export function useDocChanges(box: RefObject<HTMLElement | null>, { machineId, path, mtime, confirmed, visible }: Options) {
-  const baseline = useRef<string[] | null | undefined>(undefined), shown = useRef(''), away = useRef(false);
-  const places = useRef<HTMLElement[]>([]);
+export function useDocChanges(box: RefObject<HTMLElement | null>, { machineId, path, mtime, content, confirmed, visible }: Options) {
+  const baseline = useRef<string[] | undefined>(undefined), shown = useRef(''), away = useRef(false);
+  const places = useRef<HTMLElement[]>([]), last = useRef<HTMLElement | null>(null), complete = useRef<string | undefined>(undefined);
   const [count, setCount] = useState(0);
   const mark = useCommittedCallback(() => {
     if (!visible) { away.current = true; return; }
-    if (!box.current || !confirmed || mtime === undefined) return;
+    // While a long text is being drawn its parts, or the text before it, are on the page
+    if (!box.current || !confirmed || mtime === undefined || complete.current !== content) return;
     const elements = [...box.current.querySelectorAll<HTMLElement>('[data-p]')], units = elements.map(el => el.dataset.p!);
     const text = units.join(' ');
     if (baseline.current === undefined) {
       const seen = readSeen(machineId, path);
-      baseline.current = seen?.units.length ? seen.units : null;
+      baseline.current = seen?.units.length ? seen.units : units;   // read for the first time: what changes from here on
     } else if (away.current && text !== shown.current) {
       baseline.current = shown.current.split(' ');
       away.current = false;
     }
     shown.current = text;
-    const changed = new Set(baseline.current && units.length <= LONGEST ? newUnits(baseline.current, units) : []);
+    const changed = new Set(units.length <= LONGEST ? newUnits(baseline.current, units) : []);
     elements.forEach((el, i) => el.toggleAttribute('data-changed', changed.has(i)));
     places.current = elements.filter((_, i) => changed.has(i) && !changed.has(i - 1));
     setCount(places.current.length);
     writeSeen(machineId, path, mtime, units);
   });
-  /** Scrolls to the next one below what is at a third of the height, from the last one back to the first. */
+  const drawn = useCallback((text: string) => { complete.current = text; mark(); }, [mark]);
+  useEffect(mark, [mark, mtime, content, confirmed, visible]);
+  /** All of it has been read: what changes from now on is new. */
+  const clear = useCallback(() => {
+    baseline.current = shown.current.split(' ');
+    for (const el of box.current!.querySelectorAll('[data-changed]')) el.removeAttribute('data-changed');
+    places.current = [];
+    setCount(0);
+  }, [box]);
+  /**
+   * Scrolls the next one to a third of the height, from the last one back to the first. The next one is the one after that
+   * shown before, as long as it is still in sight: the end of a text cannot be scrolled that far up.
+   */
   const next = useCallback(() => {
-    const area = box.current!, line = area.getBoundingClientRect().top + area.clientHeight / 3;
-    const target = places.current.find(el => el.getBoundingClientRect().top > line + 4) ?? places.current[0];
+    const area = box.current!, { top, bottom } = area.getBoundingClientRect(), line = top + area.clientHeight / 3, all = places.current;
+    const before = all.indexOf(last.current!), spot = last.current?.getBoundingClientRect();
+    const target = before >= 0 && spot!.bottom > top && spot!.top < bottom ? all[(before + 1) % all.length]
+      : all.find(el => el.getBoundingClientRect().top > line + 4) ?? all[0];
+    last.current = target;
+    // Seen also where nothing had to be scrolled
+    target.animate([{ opacity: 0.25 }, { opacity: 1 }], { duration: 500 });
     const go = () => { area.scrollTop += target.getBoundingClientRect().top - line; };
     go();
     requestAnimationFrame(go);   // what lies between has its real height only now
   }, [box]);
-  return { count, mark, next };
+  return { count, drawn, next, clear };
 }

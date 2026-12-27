@@ -110,9 +110,7 @@ function Document({
   const scrollRef = useRef(null);
   const ready = direct || doc !== null;
   const { scrollToAnchor, settle } = useDocScroll(scrollRef, { ready: ready && !direct, hash, seq, visit });
-  const { count: changes, mark, next: nextChange } = useDocChanges(scrollRef, { machineId, path, mtime: doc?.mtime, confirmed: verified, visible });
-  useEffect(mark, [mark, verified, visible, doc?.mtime]);
-  const [changesClosed, setChangesClosed] = useState(null);   // 关掉时是哪一版：又改了就再出现
+  const { count: changes, drawn, next: nextChange, clear: clearChanges } = useDocChanges(scrollRef, { machineId, path, mtime: doc?.mtime, content: doc?.content, confirmed: verified, visible });
 
   // 键盘点开的文档：原来的焦点跟着清单一起藏起来了，由标签面板接着（SessionDocuments），正文一出来就交给它，方向键、PageDown 直接能滚
   useEffect(() => {
@@ -251,7 +249,7 @@ function Document({
             flex: 1, minHeight: 0, overflow: 'auto', WebkitOverflowScrolling: 'touch', padding: folderToolbar ? '0 12px' : touch ? '1rem' : '1.2rem 1.6rem',
             color: T.textPrimary, fontFamily: T.fontSans, fontSize: '0.9rem', lineHeight: 1.7,
           }}>
-            <MarkdownDoc onDocumentLink={onDocumentLink} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} onGrow={settle} onPrefetch={prefetch} onDrawn={mark} />
+            <MarkdownDoc onDocumentLink={onDocumentLink} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} onGrow={settle} onPrefetch={prefetch} onDrawn={drawn} />
           </div>
         )}
 
@@ -282,11 +280,11 @@ function Document({
           </nav>
         )}
 
-        {changes > 0 && changesClosed !== doc?.version && (
+        {changes > 0 && (
           <div role="status" className="doc-changes" data-touch={touch}>
             <span>{t('docs.changed', { count: changes })}</span>
             <button type="button" onClick={nextChange}>{t('docs.nextChange')}</button>
-            <button type="button" onClick={() => setChangesClosed(doc.version)} aria-label={t('common.close')} title={t('common.close')}><Icon name="close" size={14} /></button>
+            <button type="button" onClick={clearChanges} aria-label={t('common.close')} title={t('common.close')}><Icon name="close" size={14} /></button>
           </div>
         )}
 

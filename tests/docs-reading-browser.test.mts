@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 import { startAnnotationDemo } from './helpers/annotation-demo.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
+import { pageDriver } from './helpers/project-page.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 
 type Page = Awaited<ReturnType<Awaited<ReturnType<typeof cdp.launch>>['newPage']>>;
@@ -150,18 +151,24 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
         assert.ok(at > 0 && at < 0.5, `${text} is at ${at} of the height`);
         if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `changes-${text.slice(0, 7)}.png`));
       }
-      // Closed, it stays away until something else changes; that is then marked as well
+      // Closed means all of it has been read: only what changes from then on is new
       await page.clickEl(`${pill} button[aria-label="关闭"]`);
       await until(page, `!document.querySelector('${pill}')`);
+      assert.deepEqual(await changed(), []);
       fs.writeFileSync(file, once.replace('Part 90 opens here.', 'Part 90 starts here.'));
       fs.utimesSync(file, new Date(), new Date(Date.now() + 4000));
       await until(page, `document.querySelector('${pill}')`);
-      assert.equal(await told(), '上次看过之后改了 4 处');
+      assert.equal(await told(), '上次看过之后改了 1 处');
+      assert.deepEqual(await changed(), ['Part 90 starts her']);
       // Read now: nothing is new the next time
       await page.goto(`${origin}/?open=${encodeURIComponent('workbox::review')}`, 0);
       await until(page, heading(`Part ${SECTIONS}`));
       await cdp.sleep(500);
       assert.deepEqual([await told(), await changed()], [null, []]);
+      await page.clickEl('.docs-panel[data-active=true] .doc-tab-close');
+      await until(page, active('[data-doc-path="long.md"]'));
+      await cdp.sleep(300);
+      assert.equal(await page.evaluate("document.querySelectorAll('[data-doc-news]').length"), 0, 'read documents lose the mark');
     } finally { fs.writeFileSync(file, long); }
   });
 
@@ -170,6 +177,31 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
     await until(page, heading(`Part ${SECTIONS}`));
     const text = await page.evaluate(`(() => { getSelection().selectAllChildren(${active('.md-body')}); return getSelection().toString(); })()`) as string;
     for (const part of [1, 80, SECTIONS]) assert.ok(text.includes(`Part ${part} opens here.`), `Part ${part} is missing from the copied text`);
+  });
+
+  it('goes through changes at the very end, and in a document too short to scroll', async t => {
+    const end = path.join(demo.project, 'end.md'), short = path.join(demo.project, 'short.md');
+    const text = Array.from({ length: 60 }, (_, i) => `Line ${i + 1}.\n\n`).join(''), few = 'One.\n\nTwo.\n\nThree.\n\nFour.\n';
+    fs.writeFileSync(end, '# End\n\n' + text);
+    fs.writeFileSync(short, '# Short\n\n' + few);
+    try {
+      for (const [name, change, places] of [['end.md', () => fs.writeFileSync(end, '# End\n\n' + text.replace('Line 57.', 'Line 57 new.').replace('Line 60.', 'Line 60 new.')), ['Line 57 new.', 'Line 60 new.']],
+        ['short.md', () => fs.writeFileSync(short, '# Short\n\n' + few.replace('One.', 'One new.').replace('Three.', 'Three new.')), ['One new.', 'Three new.']]] as const) {
+        const page = await open(t, name);
+        await cdp.sleep(500);
+        change();
+        const button = '.docs-panel[data-active=true] .doc-tab-panel[data-active=true] .doc-changes button';
+        await until(page, `document.querySelector('${button}')`);
+        // What the button leads to is what moves for a moment
+        const jump = `(() => { document.querySelector('${button}').click(); return [...document.querySelectorAll('.md-body [data-changed]')].filter(el => el.getAnimations().length).map(el => el.textContent); })()`;
+        const seen: unknown[] = [];
+        for (let i = 0; i < 3; i++) { seen.push(...await page.evaluate(jump) as string[]); await cdp.sleep(700); }
+        // One already further down than a third of the height may come first
+        assert.deepEqual([...new Set(seen)].sort(), [...places], name);
+        assert.equal(seen[0], seen[2]);
+        assert.notEqual(seen[0], seen[1]);
+      }
+    } finally { fs.rmSync(end, { force: true }); fs.rmSync(short, { force: true }); }
   });
 
   it('takes comments on a document opened from its session; the column is there only when there is something in it', async t => {
@@ -190,6 +222,20 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
     await page.clickEl('.annotation-list form:has(blockquote) button', '添加');
     await until(page, `${active('.annotation-list article')}?.textContent.includes('Which team?')`);
     if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, 'session-comment.png'));
+    // The highlights of all open documents are one set of the page
+    const lit = () => page.evaluate("[...(CSS.highlights.get('hare-annotations') ?? [])].map(String)");
+    const tab = (label: string) => page.evaluate(`[...document.querySelectorAll('.docs-panel[data-active=true] [role=tab]')].find(el => el.textContent.trim() === '${label}').click()`);
+    assert.deepEqual(await lit(), ['team reviews']);
+    await tab('清单');
+    await page.clickEl('[data-doc-path="notes.md"]');
+    await until(page, `${active('.md-body h1')}?.textContent === 'Notes'`);
+    await cdp.sleep(400);
+    assert.deepEqual(await lit(), ['team reviews'], 'another document opened');
+    await tab('review.md');
+    assert.deepEqual(await lit(), ['team reviews'], 'and back');
+    await page.evaluate("[...document.querySelectorAll('.docs-panel[data-active=true] .doc-tab')].find(el => el.textContent.trim() === 'notes.md').querySelector('.doc-tab-close').click()");
+    await cdp.sleep(300);
+    assert.deepEqual(await lit(), ['team reviews'], 'the other one closed');
     await page.evaluate("[...document.querySelectorAll('.annotation-list article button')].find(b => b.textContent === '删除条目').click()");
     await until(page, `!${column}`);
   });
@@ -202,6 +248,30 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
     assert.match(await page.evaluate(`document.querySelector('${error}').textContent`), /^打不开 docs\/plan\.md：/);
     await page.clickEl(error + ' button[aria-label="关闭"]');
     assert.equal(await page.evaluate(`document.querySelector('${error}')`), null);
+  });
+
+  it('looks the same on a document opened from the project page, and takes a finger on a phone', async t => {
+    const review = path.join(demo.project, 'review.md'), text = fs.readFileSync(review, 'utf8');
+    for (const phone of [false, true]) {
+      const on = await pageDriver(t, browser, { origin, token: demo.h.jwts.alice, phone, folder: 'Release notes' });
+      await on.openPage();
+      if (phone) await on.page.clickEl('.pp-fold[aria-label^="文档"] > button');   // folded there
+      const row = `[...document.querySelectorAll('section[aria-label^="文档"] button')].find(el => el.textContent.includes('review.md'))`;
+      await until(on.page, row);
+      await on.page.evaluate(`${row}.click()`);
+      await until(on.page, `document.querySelector('.folder-doc-viewer .md-body')?.textContent.includes('before Friday')`);
+      await cdp.sleep(500);
+      try {
+        fs.writeFileSync(review, text.replace('before Friday', 'before Monday'));
+        await until(on.page, "document.querySelector('.folder-doc-viewer .doc-changes')");
+        await on.shot(`changes-project-${phone ? 'phone' : 'desktop'}`);
+        const { buttons, inside } = await on.page.evaluate(`(() => { const pill = document.querySelector('.folder-doc-viewer .doc-changes'), box = pill.getBoundingClientRect();
+          return { inside: box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+            buttons: [...pill.querySelectorAll('button')].map(el => [getComputedStyle(el).borderTopWidth, getComputedStyle(el).marginLeft, Math.min(el.offsetWidth, el.offsetHeight)]) }; })()`);
+        assert.equal(inside, true);
+        for (const [border, margin, size] of buttons) assert.deepEqual([border, margin, size >= (phone ? 44 : 28)], ['0px', '0px', true]);
+      } finally { fs.writeFileSync(review, text); }
+    }
   });
 
   it('phone: the header buttons take a finger, and a new comment is shown and focused', async t => {

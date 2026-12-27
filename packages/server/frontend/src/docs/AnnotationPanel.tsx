@@ -39,6 +39,13 @@ function viewDocument(ws: WebSocket, machineId: string, path: string) {
       ws.send(JSON.stringify({ type: 'doc_annotation', action: 'unsubscribe', requestId: 'leave', machineId, path }));
   };
 }
+/** 高亮是整页共用的一份，开着的每篇文档各有自己的批注：合起来画，关掉一篇只去掉它的。 */
+const highlighted = new Map<object, Range[]>();
+function highlight(panel: object, ranges: Range[] | null) {
+  if (ranges) highlighted.set(panel, ranges);
+  else highlighted.delete(panel);
+  if (globalThis.CSS?.highlights) CSS.highlights.set('hare-annotations', new Highlight(...[...highlighted.values()].flat()));
+}
 export const AnnotationRefresh = createContext<(() => void) | null>(null);
 
 function ThreadCard({
@@ -331,7 +338,7 @@ export function AnnotationPanel({
     });
     ranges.current = found;
     updateMissing(absent);
-    if (globalThis.CSS?.highlights) CSS.highlights.set('hare-annotations', new Highlight(...found.values()));
+    highlight(pending, [...found.values()]);
   }, [updateMissing]);
   const sendAnchors = useCallback(() => {
     postFrame({ type: 'threads', threads: threadsRef.current.map(({ id, quote }) => ({ id, quote })) });
@@ -415,7 +422,7 @@ export function AnnotationPanel({
       window.removeEventListener('message', frame);
       framePort.current?.close();
       framePort.current = null;
-      globalThis.CSS?.highlights?.delete('hare-annotations');
+      highlight(pending, null);
     };
   }, [paint, sendAnchors, updateMissing]);
   useEffect(() => {

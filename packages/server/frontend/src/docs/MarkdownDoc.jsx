@@ -194,7 +194,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ block, ids }) {
  * @param {(toc: Array<{ id: string, text: string, level: number }>) => void} [props.onToc]  正文里的标题目录（整篇都画出来之后给）
  * @param {(target: object) => void} [props.onPrefetch]  指针移到（或焦点落到）指向文件的链接上
  * @param {() => void} [props.onGrow]  又画出来一截（长文第一次打开时分批画）；每次正文变化后也会叫一次
- * @param {() => void} [props.onDrawn]  整篇都画出来了，或者画出来的内容又变了
+ * @param {(content: string) => void} [props.onDrawn]  这份正文整篇都画出来了
  */
 function MarkdownDoc({ content, docPath, root, onNavigate, loadAsset, onToc, onDocumentLink, onGrow, onPrefetch, onDrawn }) {
   const T = useTheme();
@@ -206,7 +206,7 @@ function MarkdownDoc({ content, docPath, root, onNavigate, loadAsset, onToc, onD
   const { items, toc } = useMarkdownBlocks(body, COMPONENTS);
   useLayoutEffect(() => { onGrow?.(); }, [items, onGrow]);
   useEffect(() => { if (toc) onToc?.(toc); }, [toc, onToc]);
-  useLayoutEffect(() => { if (toc) onDrawn?.(); }, [toc, items, onDrawn]);
+  useLayoutEffect(() => { if (toc) onDrawn?.(content); }, [toc, items, content, onDrawn]);
 
   return (
     <>
