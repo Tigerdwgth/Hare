@@ -93,6 +93,7 @@ export class ProjectRoots {
   onChange: () => void = () => {};
   readonly #options: Options;
   #seeded = false;
+  readonly #since: number;
   readonly #conversations = new Map<string, Conversation>();
   /** cwd → its project, asked again after a while: a repository may have been made there since */
   readonly #found = new Map<string, { at: number; root: Promise<FoundRoot | null> }>();
@@ -101,6 +102,7 @@ export class ProjectRoots {
 
   constructor(options: Options = {}) {
     this.#options = options;
+    this.#since = this.#now;
     if (options.file) this.#load(options.file);
   }
 
@@ -159,7 +161,7 @@ export class ProjectRoots {
   /** Counts once what the open Claude conversations did before this began to count: `records` are their files. */
   async seed(records: string[]): Promise<void> {
     if (this.#seeded || !this.#options.file) return;
-    const args = [path.join(import.meta.dirname, 'project-roots-seed.mts'), String(this.#now), ...records];
+    const args = [path.join(import.meta.dirname, 'project-roots-seed.mts'), String(this.#since), ...records];
     try {
       const calls = await new Promise<string>((resolve, reject) => {
         const child = execFile(process.execPath, args, { maxBuffer: 16 << 20 }, (error, stdout) => error ? reject(error) : resolve(stdout));
