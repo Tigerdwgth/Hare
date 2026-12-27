@@ -280,6 +280,8 @@ export class SessionShows {
     this.commit(moved, from);
   }
 
+  shownIn(session: Session): Entry[] { return this.states.get(key(session))?.entries ?? []; }
+
   removeSession(machineId: string, sessionId: string) {
     const session = { machineId, sessionId };
     if (this.states.has(key(session))) this.commit(blank(session));

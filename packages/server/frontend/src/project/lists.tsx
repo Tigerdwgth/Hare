@@ -4,7 +4,9 @@ import { FeishuError, FeishuStatus } from '../FeishuSync';
 import type { FeishuDocument, FolderDocument, Todo } from '../FolderProjectPanel';
 import type { useFeishu } from '../feishu-client';
 import { Icon } from '../icons';
+import { isAutoSessionId } from '../session-list-utils';
 import { TASK_TITLE_MAX } from '../tasks';
+import { MountedRoot } from './directories';
 import { Act, Block, Fold, MenuButton, RequestAct, type MenuItem } from './parts';
 import { usePage } from './page-context';
 import { EditText, type PanelItems } from './panel-items';
@@ -106,13 +108,16 @@ export function TodoBlock({ items, all }: { items: PanelItems; all: Todo[] }) {
   return mobile ? <Fold label={`${p('todos')} ${todos.length}`}>{list}</Fold> : <Block title={p('todos')} count={todos.length}>{list}</Block>;
 }
 
-export function DocumentBlock({ items, feishu, openDocument }: { items: PanelItems; feishu: ReturnType<typeof useFeishu>; openDocument: (id: string) => void }) {
-  const { p, mobile, folderId, nameOf, work: { documents, sessionDocuments } } = usePage(), order = useOrder('documents', documents, items);
+/** So many directories are open at first; each open one is read again every ten seconds. */
+const OPEN_ROOTS = 3;
+
+export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: ReturnType<typeof useFeishu> }) {
+  const { p, mobile, folderId, nameOf, isGone, openDocument, pageDocuments, work: { documents, sessionDocuments, roots } } = usePage(), order = useOrder('documents', documents, items);
   const [renaming, setRenaming] = useState<string | null>(null);
-  if (!documents.length && !sessionDocuments.length) return null;
+  const count = documents.length + roots.length + sessionDocuments.length;
+  if (!count) return null;
   const binding = (row: FolderDocument) => row.kind === 'local' ? undefined
     : feishu.state?.bindings.find(b => row.documentId === null ? b.url === row.url : b.documentId === row.documentId);
-  const count = documents.length + sessionDocuments.length;
   const list = <>
     {feishu.error && <FeishuError error={feishu.error} />}
     {documents.map((row, i) => {
@@ -130,14 +135,16 @@ export function DocumentBlock({ items, feishu, openDocument }: { items: PanelIte
         ]} />
       </article>;
     })}
+    {roots.map(root => <MountedRoot key={root.id} root={root} open={roots.length <= OPEN_ROOTS} />)}
     {sessionDocuments.map(document => <article key={sessionDocumentId(document)} className="pp-item">
       <Icon name={document.item.kind === 'web' ? 'monitor' : document.item.kind === 'feishu' ? 'book' : 'file-text'} size={16} />
       <div className="pp-row-main">
         <DocumentLink name={document.item.title} target={document.item.target} open={() => openDocument(sessionDocumentId(document))} />
-        <p className="pp-who"><span>{p('fromSession', { name: nameOf(document.from) })}</span></p>
+        <p className="pp-who"><span>{isGone(document.from) && isAutoSessionId(document.from.sessionId) ? p('fromEnded') : p('fromSession', { name: nameOf(document.from) })}</span></p>
       </div>
       {folderId !== UNFILED && <MenuButton label={p('rowMenu', { title: document.item.title })} items={[
         { label: p('keepDocument'), icon: 'folder-plus', onClick: () => void items.send(documentToAdd(document.from.machineId, document.item.target, document.item)) },
+        ...(pageDocuments.supported ? [{ label: p('takeOff'), icon: 'close', onClick: () => void pageDocuments.edit({ action: 'hide', machineId: document.from.machineId, kind: document.item.kind, target: document.item.target }) } as const] : []),
       ]} />}
     </article>)}
   </>;

@@ -3,7 +3,8 @@ import { Docs } from '../docs/FolderDocsProvider';
 import { useShow } from '../docs/useSessionShow';
 import { shortMachineId } from '../machine-name';
 import { distinctSessionTitles, isAutoSessionId, stripSessionPrefix } from '../session-list-utils';
-import { projectWork, rememberedNames, type Folder, type Message, type ProjectWork } from './project-work';
+import { usePageDocuments, type PageDocuments } from './page-documents';
+import { projectWork, rememberedNames, type Folder, type Message, type ProjectWork, type Root } from './project-work';
 import { usePageText, type PageText } from './text';
 import { UNFILED, goneFrom, keyOf, type Session, type SessionRef, type Task } from './waiting';
 
@@ -36,11 +37,14 @@ export type Layer =
   | { kind: 'exchange'; title: string; session?: SessionRef; task?: Task }
   | { kind: 'detail'; taskId: string }
   | { kind: 'pick-session'; title: string; onPick: (ref: SessionRef) => void }
+  | { kind: 'pick-directory' }
+  | { kind: 'documents'; root: Root }
   | { kind: 'pick-folder'; title: string; onPick: (folderId: string | null) => void }
   | { kind: 'send-back'; taskId: string; title: string };
 
 export interface PageValue {
   p: PageText; mobile: boolean; visible: boolean; now: number; folderId: string; source: PageSource;
+  pageDocuments: PageDocuments; openDocument: (id: string) => void;
   work: ProjectWork; sessions: Session[]; folders: Folder[]; messages: Message[];
   /** Title of a session, also of one that is gone. */
   nameOf: (ref: SessionRef) => string;
@@ -69,14 +73,15 @@ function useNow(running: boolean): number {
   return now;
 }
 
-export function usePageValue(folderId: string, source: PageSource, mobile: boolean, visible: boolean): Omit<PageValue, 'show' | 'close' | 'closing'> {
+export function usePageValue(folderId: string, source: PageSource, token: string, mobile: boolean, visible: boolean): Omit<PageValue, 'show' | 'close' | 'closing' | 'openDocument'> {
   const p = usePageText(), now = useNow(visible), docs = useContext(Docs)!, shows = useShow()?.states;
   const sessions = docs.sessions as Session[], folders = (docs.folders ?? NONE) as Folder[], { machines } = docs;
   const { username, tasks: { list }, messaging: { messages }, reported } = source;
+  const pageDocuments = usePageDocuments(folderId, token, visible), { kept } = pageDocuments;
   const online = useMemo(() => new Set(machines.map(m => m.machineId)), [machines]);
   const work = useMemo(() => projectWork(folderId === UNFILED ? null : folderId, {
-    folders, sessions, tasks: list, messages, username, now, shows: shows ?? {}, online, reported,
-  }), [folderId, folders, sessions, list, messages, username, now, shows, online, reported]);
+    folders, sessions, tasks: list, messages, username, now, shows: shows ?? {}, online, reported, kept,
+  }), [kept, folderId, folders, sessions, list, messages, username, now, shows, online, reported]);
   const names = useMemo(() => {
     const live = new Map(sessions.map(s => [keyOf(s), s])), gone = goneFrom(sessions, reported);
     const titles = distinctSessionTitles(sessions), full = distinctSessionTitles(sessions, true), old = rememberedNames(list);
@@ -88,5 +93,5 @@ export function usePageValue(folderId: string, source: PageSource, mobile: boole
       isGone: (ref: SessionRef | null | undefined) => !!ref && gone(ref),
     };
   }, [sessions, list, reported, p]);
-  return { p, mobile, visible, now, folderId, source, work, sessions, folders, messages, ...names };
+  return { pageDocuments, p, mobile, visible, now, folderId, source, work, sessions, folders, messages, ...names };
 }

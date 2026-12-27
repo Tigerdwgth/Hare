@@ -121,7 +121,25 @@ export default {
   // 文档
   documents: '文档',
   fromSession: '来自会话 {name}',
+  fromEnded: '来自一个已经结束的会话',
   keepDocument: '留在这个项目里',
+  takeOff: '从这里拿掉',
+
+  // 目录
+  pickDirectory: '选目录…',
+  pickHint: '里面的 Markdown 和网页会一直列在这一页上，改了就跟着变。目录在 git 仓库里时，加进来的是整个仓库。',
+  usedHere: '这个项目的会话在用',
+  browse: '或者自己找',
+  directoryPath: '目录的完整路径',
+  parentDirectory: '上一级',
+  noDirectories: '这里没有别的目录。',
+  addDirectory: '把「{name}」加进来',
+  directoryMachine: '目录在哪台机器上',
+  loading: '加载中…',
+  retry: '重试',
+  directoryOffline: '{machine} 没连上，看不到里面的文档。',
+  directoryEmpty: '这个目录里没有 Markdown 或网页。',
+  allDocuments: { other: '全部 {count} 篇' },
   renameDocument: '改名',
 
   // 子文件夹与折叠的几行

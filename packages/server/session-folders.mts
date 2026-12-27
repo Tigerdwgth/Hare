@@ -489,12 +489,13 @@ export function pinnedInFolder(username: string, machineId: string, sessionId: s
   return pinned?.machineId === machineId && pinned.sessionId === sessionId;
 }
 
-export function folderSessions(username: string, machineId: string, folderId: string) {
+/** Everything this person put into the folder, on one machine or on all of them; a session may have ended since. */
+export function folderSessions(username: string, folderId: string, machineId?: string): { machineId: string; sessionId: string }[] {
   const refs = [];
   for (const [k, id] of assignments.get(username) ?? []) {
     if (id !== folderId) continue;
     const [machine, sessionId] = splitKey(k);
-    if (machine === machineId) refs.push({ machineId, sessionId });
+    if (machineId === undefined || machine === machineId) refs.push({ machineId: machine, sessionId });
   }
   return refs;
 }

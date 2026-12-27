@@ -1,10 +1,12 @@
 // tests/project-page-browser.test.mts — working on a project page (docs/project-page.md) with real parts: Chrome on desktop and
 // phone, relay, daemon, and programs in private zmx sessions that read a pasted task and report through the real hooks, as an agent does.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test, type TestContext } from 'node:test';
+import { pageOf } from '../packages/server/project-pages.mts';
+import { sessionOwners } from './helpers/legacy.mts';
 import { assignSession, createFolder, init as initFolders, listFolders } from '../packages/server/session-folders.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { CLI, createDaemonRig, until, type DaemonRig } from './helpers/daemon-rig.mts';
@@ -212,5 +214,86 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await until(() => prompts('统筹').some(text => text.includes('帮助页') && text.includes('结尾太急')), 'the comment reaches the new session', 20_000, rig.logSince);
     await until(() => taskOf('帮助页').assignee?.sessionId === '统筹', 'and it has the task');
     await on.finish();
+  });
+
+  test('directories: two presses add one on either screen, it follows the files, documents of a stopped session stay', async t => {
+    // A repository with seven documents, one of them in the directory the user picks
+    const repo = path.join(fs.realpathSync(rig.home), '短片项目'), write = (name: string, text: string, minutes: number) => {
+      const file = path.join(repo, name), at = Date.now() / 1000 - minutes * 60;
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+      fs.utimesSync(file, at, at);
+    };
+    ['README.md', 'docs/大纲.md', 'docs/分镜.md', 'docs/配乐.md', 'docs/字幕.md', 'docs/预算.md', 'docs/旧稿.md'].forEach((name, i) => write(name, `# ${name}\n\n第一版。\n`, i + 2));
+    execFileSync('git', ['init', '-q', repo]);
+    const notes = path.join(rig.home, 'notes');
+    fs.mkdirSync(notes, { recursive: true });
+    fs.writeFileSync(path.join(notes, '想法.md'), '# 想法\n\n先拍结尾。\n');
+    zmx.start('短工', [process.execPath, AGENT], { cwd: path.join(repo, 'docs'), env: rig.env({ LINE_AGENT_LOG: log('短工') }) });
+    sessionOwners().setOwner('workbox', '短工', 'admin');
+    await until(() => (rig.sessionOf('短工') as { phase?: string } | undefined)?.phase === 'idle', 'the session is idle', 20_000, rig.logSince);
+    assignSession('admin', 'workbox', '短工', site);
+    const section = 'section[aria-label="短片项目"]';
+    const listed = () => pageOf(site).roots.map(root => root.path);
+
+    const on = await open(t, false);
+    await on.openPage();
+    await on.press('.pp-add', null, '选目录…');
+    await on.reads('.pp-layer', /这个项目的会话在用[^]*docs\n[^]*或者自己找/);
+    await on.shot('desktop-directory');
+    await on.choose('docs');
+    // Inside a repository the whole of it is listed: the five changed last, then all
+    await on.reads(section, /README\.md[^]*大纲\.md[^]*分镜\.md[^]*配乐\.md[^]*字幕\.md[^]*全部 7 篇/);
+    assert.deepEqual(listed(), [repo]);
+    write('docs/旧稿.md', '# 旧稿\n\n改过了。\n', 0);
+    await on.reads(section, /旧稿\.md[^]*README\.md/);   // without touching the page
+    await on.shot('desktop-documents');
+    await on.click(section + ' .pp-all', '全部 7 篇');
+    await on.reads('.pp-layer [data-doc-list]', /预算\.md/);
+    await on.shot('desktop-all-documents');
+    await on.click('.pp-layer .pp-more', '');
+    await on.click(section + ' .pp-child > span', '旧稿.md');
+    await on.reads('.folder-doc-viewer .md-body', /改过了/);
+    await on.click('.folder-doc-viewer button[aria-label="返回列表"]', null);
+    await on.reads(section, /旧稿\.md/);
+
+    // A document it opened outlives the session, and can be taken off
+    await hare('短工', 'show', path.join(notes, '想法.md'), '--title', '想法草稿');
+    await on.reads('section[aria-label="文档"]', /想法草稿\s*来自会话 短工/);
+    zmx.zmx(['kill', '短工']);
+    await until(() => !rig.sessionOf('短工'), 'the session has ended', 20_000, rig.logSince);
+    await on.reads('section[aria-label="文档"]', /想法草稿\s*来自会话 短工/);
+    await on.click('section[aria-label="文档"] .pp-title', '想法草稿');
+    await on.reads('.folder-doc-viewer .md-body', /先拍结尾/);
+    await on.click('.folder-doc-viewer button[aria-label="返回列表"]', null);
+    await on.menu('想法草稿', '从这里拿掉');
+    await t.waitFor(async () => assert.equal(await on.page.evaluate("document.querySelector('.project-page').innerText.includes('想法草稿')"), false), { timeout: 10_000 });
+    await on.click(section + ' .pp-more', null);
+    await on.click('[role=menuitem]', '从这里拿掉');
+    await until(() => listed().length === 0, 'the directory is off the page');
+    await on.finish();
+
+    // Phone: walk to a directory
+    const phone = await open(t, true);
+    await phone.openPage();
+    await phone.click('.pp-foot button', '添加');
+    await phone.shot('phone-add-directory');
+    await phone.press('.pp-foot', null, '选目录…');
+    await phone.page.evaluate("document.querySelector('.pp-layer .pp-write input').select()");
+    await phone.type('.pp-layer .pp-write input', fs.realpathSync(rig.home));
+    await phone.enter();
+    await phone.choose('notes');
+    await phone.reads('.pp-layer', /这里没有别的目录/);
+    assert.ok(await phone.page.evaluate("(el => el.scrollLeft + el.clientWidth >= el.scrollWidth - 1)(document.querySelector('.pp-path-row input'))"), 'the end of the path can be read');
+    await phone.shot('phone-directory');
+    assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
+    await phone.press('.pp-layer', null, '把「notes」加进来');
+    await until(() => listed().length === 1, 'the directory is stored');
+    assert.deepEqual(listed(), [path.join(fs.realpathSync(rig.home), 'notes')]);
+    await phone.click('.pp-fold > button', '文档 4');
+    await phone.reads('section[aria-label="notes"]', /想法\.md/);
+    await phone.shot('phone-documents');
+    assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
+    await phone.finish();
   });
 });

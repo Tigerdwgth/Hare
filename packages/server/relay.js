@@ -14,6 +14,8 @@ const { AccountQuotaStore, parseQuotaSnapshot } = require('./account-quota.mts')
 const identity = require('./agent-identity');
 const { AgentTasks, BROWSER_TYPES: TASK_BROWSER_TYPES } = require('./agent-tasks');
 const { PROJECT_PAGE_FEATURE } = require('./task-project.mts');
+const projectPages = require('./project-pages.mts');
+const { PROJECT_DOCS_FEATURE } = require('./project-pages-http.mts');
 const { WorkerSpawns } = require('./worker-spawns.mts');
 const { sanitizeStats, recordPressure, AGENT_KINDS } = require('./placement');
 const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./migrations');
@@ -924,6 +926,13 @@ class RelayServer {
     }
   }
 
+  /** 项目页自己存的那部分变了（project-pages.mts）：开着这一页的浏览器自己来取。 */
+  _pushProjectPage(username, folderId) {
+    for (const b of this.browsers.values()) {
+      if (b.user.username === username) this._sendTo(b, { type: 'project_page_changed', folderId });
+    }
+  }
+
   /**
    * 把会话列表重推给某个人的所有连接。置顶只推指定机器；归属次序变化不传 machineId，刷新所有机器。
    * 列表用的是 relay 手里现成的那份，不必等开发机下一轮扫描；别人的列表没变，不推。
@@ -980,6 +989,7 @@ class RelayServer {
     } else {
       const { parentId } = projectFolders.listFolders(username).find(f => f.id === msg.folderId);
       machines = projectFolders.deleteFolder(username, msg.folderId);
+      this._safely('删除项目页', () => projectPages.removePage(msg.folderId));
       this._safely('任务移到上一层文件夹', () => this._tasks.onFolderDeleted(username, msg.folderId, parentId));
     }
     if (machines.length) this._pushSessions(username);
@@ -1021,6 +1031,9 @@ class RelayServer {
               hidden: pins.hiddenSnapshot(machineId, sessionId),
               work: this._tasks.sessionWork(machineId, sessionId), inbox: this._agents.sessionInbox(machineId, sessionId),
             };
+            // What it showed stays on the project pages it was filed in.
+            projectPages.keepDocuments(snapshot.filings.flatMap(f => f.folderId ?? []), { machineId, sessionId }, this.shows.shownIn({ machineId, sessionId }));
+            for (const { owner, folderId } of snapshot.filings) if (folderId) this._pushProjectPage(owner, folderId);
             // Clear history once at confirmation. Replaying later cleanup must
             // leave a new session with the same name and its own history alone.
             this.shows.removeSession(machineId, sessionId);
@@ -1413,7 +1426,7 @@ class RelayServer {
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
-    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE, NOTIFY_STREAM_FEATURE, PROJECT_PAGE_FEATURE];
+    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE, NOTIFY_STREAM_FEATURE, PROJECT_PAGE_FEATURE, PROJECT_DOCS_FEATURE];
     if (this.feishu) features.push('feishu-doc-sync/1');
     this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin,
       serverId: notifyStore.serverId(), entries: this._entries(user) });
