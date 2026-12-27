@@ -205,7 +205,7 @@ describe('文档清单', { skip }, () => {
     const empty = path.join(backend.tmp, 'empty-dir');
     fs.mkdirSync(empty, { recursive: true });
     mount({ cwd: empty });
-    await waitFor(() => host.textContent.includes('没有找到核心文档'), '空项目的说明');
+    await waitFor(() => host.textContent.includes('没有 markdown 或 html 文件'), '空项目的说明');
     root.unmount();
     root = createRoot(host);
     mount({ cwd: path.join(backend.tmp, 'no-such-dir') });
@@ -611,7 +611,7 @@ describe('手机版的文档页（会话 ⋯ →「项目文档」）', { skip }
   test('先是清单页（同样分组、同样的 git 标记，行高放大）；点一篇进文档页，「‹ 清单」回来', async () => {
     mountSheet();
     await waitFor(() => listRows().length > 0, '清单');
-    expect(Array.from(host.querySelectorAll('[data-doc-group]')).map(g => g.getAttribute('data-doc-group'))).toEqual(['core', 'docs', 'spec', '.claude']);
+    expect(Array.from(host.querySelectorAll('[data-doc-group]')).map(g => g.getAttribute('data-doc-group'))).toEqual(['core', 'docs', 'spec', 'history', '.claude']);
     expect(row('CLAUDE.md').querySelector('[data-doc-git]').textContent).toBe('改过未提交');
     expect(row('README.md').style.padding).toBe('10px 14px');
     // 清单页上没有文档，也不自动打开第一篇（屏幕只够放一样）

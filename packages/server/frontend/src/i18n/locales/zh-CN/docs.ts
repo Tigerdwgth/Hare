@@ -28,13 +28,13 @@ export default {
   groupCore: '核心',
   /** 接在目录名列表后面：dirCount 比列出来的多时 */
   capsMoreDirs: { other: ' 等 {count} 个目录' },
-  capsMaxDocs: '文档超过 {limit} 篇，只列出了前 {limit} 篇',
+  capsMaxDocs: '文档超过 {limit} 篇，只列出了根目录的和最近改过的，一共 {limit} 篇',
   capsMaxDepth: '目录超过 {limit} 层的没有进去：{dirs}{more}',
-  capsMaxEntries: '文档目录里的文件太多，只扫了前 {limit} 项',
+  capsMaxEntries: '文件太多，只找了前 {limit} 个文件和目录，更深处的文档可能没列出来',
   capsUnreadable: '这些目录读不了：{dirs}{more}',
   filterPlaceholder: { other: '过滤 {count} 篇文档…' },
   filterLabel: '过滤文档',
-  noCoreDocs: '这个项目里没有找到核心文档（根目录的 markdown / html，以及 docs/、spec/、design/）',
+  noCoreDocs: '这个项目里没有 markdown 或 html 文件',
   noMatch: '没有匹配「{filter}」的文档',
   gitStatusFailed: 'git 状态没取到：{error}',
   // ── 面板（ProjectDocsPanel.jsx） ──

@@ -9,6 +9,7 @@ import android.net.Uri
 import android.net.http.SslError
 import android.os.Message
 import android.os.TransactionTooLargeException
+import android.view.View
 import android.view.ViewGroup.LayoutParams
 import android.webkit.ConsoleMessage
 import android.webkit.JsPromptResult
@@ -347,8 +348,9 @@ class ServerPage(
 
     override fun visibleSession(session: SessionRef?) {
         changeVisible(session)
-        // A hidden page reports null, but the user is still in that session when it comes back.
-        if (session != null || (started && !covered)) this.session = session
+        // A hidden page reports null, but the user is still in that session when it comes back. On the way out the window
+        // is hidden first, and the page says so before Android stops the app.
+        if (session != null || (started && !covered && webView.windowVisibility == View.VISIBLE)) this.session = session
         if (session != null) lastSession = session
     }
 

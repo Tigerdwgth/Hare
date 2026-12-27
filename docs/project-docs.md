@@ -1,6 +1,6 @@
 # 项目文档面板
 
-在会话旁边直接看这个项目的核心文档（README、CLAUDE.md、docs/ 下的设计与计划……），
+在会话旁边直接看这个项目的文档：项目文件夹里的 Markdown 和 HTML，不管放在哪个目录，
 支持「先改文档、再让 agent 照着做」的文档驱动开发。2026-11-29 起。
 
 agent 生成的 HTML 看板 / 报告（入口页 + 同目录的脚本、样式、数据文件、图片，可能多页）**像一个真正的静态网站那样直接浏览**：
@@ -45,27 +45,34 @@ relay 没有声明 `show/1` 时，文档直接在「清单」标签里打开。
 
 面板里不能编辑文档：文档由 agent 或你在编辑器里改，面板负责看和「指给 agent」。绑定飞书文档后，同步引擎也可以更新该文件，规则与格式限制见[飞书文档同步](feishu-doc-sync.md)。
 
-## 2. 哪些文件算核心文档
+## 2. 列出哪些文件
+
+项目里的 markdown（`.md` `.markdown` `.mdx`）和 html（`.html` `.htm`）都列，放在哪个目录、多深都算。
 
 项目根由开发机按会话的目录现算：在 git 工作区里就是这个工作区的顶层（链接工作树有自己的顶层，
 看到的是那棵工作树里的文档），不在仓库里就是会话目录本身。
 
-| 分组 | 范围 | 类型 |
-|---|---|---|
-| 核心 | 项目根目录下的文件（不递归） | markdown（`.md` `.markdown` `.mdx`）、html（`.html` `.htm`） |
-| 各文档目录 | 根下的 `docs/` `doc/` `spec/` `specs/` `design/` `rfcs/` `adr/` `plans/`，递归 | markdown、html |
-| 看板 / 报告目录 | 根下的 `dashboard/` `dashboards/` `board/` `boards/` `report/` `reports/` `site/` `out/` `output/` `outputs/` `results/` `viz/` `charts/` `html/` `preview/` `notebooks/`，往下最多 3 层（更深的不算入口，也不报「太深」） | 只列 html |
-| 其它顶层目录 | 根下名字不在上面几份清单里的目录（跳过依赖 / 构建产物 / 点开头的）：只看它下面有没有 `index.html` / `index.htm`，不往下走 | 入口页 |
-| agent 目录 | 根下的 `.claude/` `.codex/`，递归 | 只列 markdown |
+清单按顶层目录分组，先后是：
 
-- 核心组里置顶的顺序：`README*` → `CLAUDE.md` → `AGENTS.md` → `LESSONS_LEARNED.md` → `CHANGELOG*` → `CONTRIBUTING*`，
-  其余按名字排在后面。
-- 递归时跳过：点开头的目录和文件、`node_modules` `dist` `build` `out` `target` `coverage` `vendor`
-  `__pycache__` `venv` `site-packages` `_build` `_site`，以及 `.claude/worktrees`（那里面是另一棵工作树，不是这个项目的文档）。
-  `out/` 只在文档目录里面才当构建产物跳过，放在项目根下时按看板目录收。
+| 分组 | 说明 |
+|---|---|
+| 核心 | 项目根目录下的文件。置顶的顺序：`README*` → `CLAUDE.md` → `AGENTS.md` → `LESSONS_LEARNED.md` → `CHANGELOG*` → `CONTRIBUTING*`，其余按名字 |
+| 文档目录 | 根下的 `docs/` `doc/` `spec/` `specs/` `design/` `rfcs/` `adr/` `plans/` |
+| 看板 / 报告目录 | 根下的 `dashboard/` `dashboards/` `board/` `boards/` `report/` `reports/` `site/` `out/` `output/` `outputs/` `results/` `viz/` `charts/` `html/` `preview/` `notebooks/` |
+| 其余目录 | 按名字 |
+| agent 目录 | 根下的 `.claude/` `.codex/`，只列 markdown |
+
+不列的：
+
+- 点开头的目录和文件、`node_modules` `dist` `build` `target` `coverage` `vendor` `third_party`
+  `__pycache__` `venv` `site-packages` `_build` `_site`、别的名字的 Python / conda 环境，以及 `.claude/worktrees`（那里面是另一棵工作树，不是这个项目的文档）。
+- 里面另有一个 git 仓库的目录：那是另一个项目，单独加进来。
+- 在 git 仓库里时，被 `.gitignore` 忽略的文件：常常是别人的资料或生成的东西。例外是文档目录、agent 目录，看板目录里往下 3 层以内的 html，
+  和其余顶层目录的 `index.html` / `index.htm`：导出的看板多半不进 git。
+- 主目录和它的上级不是一个项目，只列最上面一层，不往下走。
 - 「点开头的」与私钥 / 证书一类的名字（`id_rsa*` `id_ed25519*`、`.pem` `.key` `.p12` `.pfx` `.jks` `.keystore` `.kdbx` `.ppk`）
   用的是同一个判定函数（`lib/project-docs.js` 的 `privatePathReason`），直接浏览拒绝提供的也是这些（第 11.5 节）。
-- 清单之外的 HTML（放在别的目录里的看板）在「目录」Tab 里点开即可，同样直接浏览。
+- 清单里没有的文件，在「目录」Tab 里点开即可。
 - 指向文件的软链接照常列出（按真实位置过黑名单）；指向目录的软链接不跟进去。
 - `fileAccess.blockedDirs` 黑名单里的路径不列，也读不了。另有几处不受这项配置影响、一律拦下：`<HARE_HOME>/config.json`，
   relay 的数据目录（`<HARE_HOME>/relay`、`relay-node`、`relay-cluster`，以及 `~/.hare` 下同名目录），
@@ -78,10 +85,11 @@ relay 没有声明 `show/1` 时，文档直接在「清单」标签里打开。
 
 | 上限 | 默认 | 到了之后 |
 |---|---|---|
-| `maxDocs` | 400 篇 | 「文档超过 400 篇，只列出了前 400 篇」 |
-| `maxDepth` | 6 层（`docs/` 自己算第 1 层） | 「目录超过 6 层的没有进去：…」，列出目录名（最多 5 个）和总数 |
-| `maxEntries` | 20000 个目录项 | 「文档目录里的文件太多，只扫了前 20000 项」 |
+| `maxDocs` | 1000 篇 | 留下根目录的和最近改过的，写明一共列了多少篇 |
+| `maxEntries` | 50000 个文件和目录 | 「文件太多，只找了前 50000 个文件和目录，更深处的文档可能没列出来」。先找文档目录，再从离根近的找起；在 git 仓库里由 git 找，没有这一条 |
 | 读不了的目录 | — | 「这些目录读不了：…」 |
+
+开发机边找边让出线程，不耽误终端；找一遍要一两秒的大目录，隔几十秒才重找一次，扫描最多占二十分之一的时间（`lib/project-docs-list.mts`）。
 
 ## 3. 清单上的标记
 
@@ -99,7 +107,7 @@ relay 没有声明 `show/1` 时，文档直接在「清单」标签里打开。
 | `ignored` | 已忽略 | 被 `.gitignore` 忽略 |
 | `clean` | 不标 | 与上次提交一致 |
 
-标题是 Markdown 正文前 4 KB 里的第一个标题；没有标题，或标题说的就是文件名时，只写文件名。过滤框按路径和标题找。
+标题在文件的前 4 KB 里找：Markdown 是第一个标题，HTML 是 `<title>`。没有标题，或标题说的就是文件名时，只写文件名。过滤框按路径和标题找。
 开发机按文件的大小和修改时间记住标题，没改过的不重读（`lib/doc-titles.mts`）。旧 daemon 不带标题，照旧只有文件名。
 
 状态来自**一次** `git status --porcelain=v1 -z --untracked-files=all --ignored -- <文档所在的那几个路径>`
@@ -194,8 +202,8 @@ markdown 引用的图片、单文件方式下 html 引用的样式 / 脚本 / �
     { path: 'README.md', kind: 'md', group: 'core', pinned: true, size: 1834, mtime: 1795999999000, title: '网上书店', git: 'modified' },
     { path: 'docs/report.html', kind: 'html', group: 'docs', pinned: false, size: 20481, mtime: 1795999990000, git: 'untracked' },
   ],
-  capsHit: [{ cap: 'maxDepth', limit: 6, dirs: ['docs/a/b/c/d/e/f'], dirCount: 1 }],   // 没到上限时为空数组
-  limits: { maxDocs: 400, maxDepth: 6, maxEntries: 20000 },
+  capsHit: [{ cap: 'maxDocs', limit: 1000 }],   // 没到上限时为空数组
+  limits: { maxDocs: 1000, maxEntries: 50000 },
   gitError: '…',                    // 只在 git status 失败时有
 }
 // 带了 knownHash 且清单没变
