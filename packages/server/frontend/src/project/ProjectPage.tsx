@@ -11,12 +11,14 @@ import type { PanelItems } from './panel-items';
 import { Act, Block, MenuButton } from './parts';
 import { WaitingBlock, WorkRows } from './rows';
 import { useCloseTasks } from './task-actions';
-import { UNFILED } from './waiting';
+import { UNFILED, type TaskDocument } from './waiting';
 import './project-page.css';
 
 interface Props {
   folder: { id: string; name: string; panel: FolderPanelData }; source: PageSource; items: PanelItems; feishu: ReturnType<typeof useFeishu>;
   token: string; mobile: boolean; visible: boolean; onClose?: () => void; onLaunch: (folderId: string) => void; openDocument: (id: string) => void;
+  /** The document being read is to be worked from: the page asks who does it, `onHanded` ends that. */
+  handing: TaskDocument | null; onHanded: (sent: boolean) => void;
 }
 
 /** The layer over the page. When it closes, the keyboard goes back to what opened it, or to the page if that is gone. */
@@ -37,11 +39,12 @@ function useLayer() {
 }
 
 /** One project on one page: what waits for the user, who does what, todos and documents (docs/project-page.md). */
-export default function ProjectPage({ folder, source, items, feishu, token, mobile, visible, onClose, onLaunch, openDocument }: Props) {
+export default function ProjectPage({ folder, source, items, feishu, token, mobile, visible, onClose, onLaunch, openDocument, handing, onHanded }: Props) {
   const value = usePageValue(folder.id, source, token, mobile, visible), { p, work, folders } = value;
-  const { layer, show, root } = useLayer(), [adding, setAdding] = useState(false);
+  const { layer: own, show, root } = useLayer(), [adding, setAdding] = useState(false);
   const { closing, close } = useCloseTasks(source.tasks, value);
   const page = useMemo(() => ({ ...value, openDocument, show, close, closing }), [value, openDocument, show, close, closing]);
+  const layer: Layer | null = handing ? { kind: 'work-from', document: handing, onDone: () => onHanded(true) } : own;
   const unfiled = folder.id === UNFILED;
   const parent = folders.find(f => f.id === folders.find(other => other.id === folder.id)?.parentId);
   const empty = ![work.waiting, work.oldReviews, work.work, work.todos, work.quiet, work.documents, work.sessionDocuments, work.roots, work.children, work.done.tasks, work.done.todos].some(list => list.length);
@@ -74,7 +77,7 @@ export default function ProjectPage({ folder, source, items, feishu, token, mobi
       {!unfiled && mobile && <footer className="pp-foot" inert={!!layer}>
         {adding ? <AddField items={items} autoFocus onDone={() => setAdding(false)} /> : <Act onClick={() => setAdding(true)}><Icon name="plus" size={18} />{p('add')}</Act>}
       </footer>}
-      <PageLayers layer={layer} onClose={() => show(null)} />
+      <PageLayers layer={layer} onClose={() => handing ? onHanded(false) : show(null)} />
     </div>
   </Page.Provider>;
 }

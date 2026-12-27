@@ -135,7 +135,7 @@ export function FolderDocumentViewer({
   initialPath,
   folderId,
   mobile,
-  onBack, actions, historyControls, onLocalLink, onDocumentLink, initialHash = '', initialSearch = '', seq = 0, visible = true, visit,
+  onBack, actions, historyControls, workFrom, onLocalLink, onDocumentLink, initialHash = '', initialSearch = '', seq = 0, visible = true, visit,
 }: {
   machineId: string;
   initialPath: string;
@@ -143,6 +143,8 @@ export function FolderDocumentViewer({
   folderId: string | null;
   mobile: boolean;
   onBack?: () => void; actions?: ReactNode; historyControls?: ReactNode; initialHash?: string; initialSearch?: string;
+  /** Have a session do what the document says */
+  workFrom?: { label: string; start: (path: string) => void };
   onLocalLink?: (path: string, hash: string, search?: string) => void; onDocumentLink?: (url: string) => void;
   /** 带着同一个锚点又打开一次时要变，好再滚过去 */
   seq?: number; visible?: boolean; visit?: object;
@@ -179,6 +181,7 @@ export function FolderDocumentViewer({
         touch={mobile}
         sitePreview={siteSupport(ctx.features, machine)}
         folderToolbar={toolbar}
+        workFrom={workFrom}
         annotated={annotated}
         onDocumentLink={onDocumentLink}
         onOpenDoc={onLocalLink ?? ((path: string, hash: string, search = '') => navigate((prev) => ({ path, hash, search, seq: prev.seq + 1 })))}

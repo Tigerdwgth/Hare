@@ -116,6 +116,21 @@ function sessionDocuments(sessions: Session[], shows: ProjectData['shows'], own:
   return [...found.values()].sort((a, b) => b.item.at - a.item.at);
 }
 
+/** A file is one per machine, a page is the same everywhere. */
+export const documentKey = (doc: { machineId: string; path: string } | { url: string }) => 'url' in doc ? doc.url : `${doc.machineId}\n${doc.path}`;
+
+/** What is being done from each document, and how much has been. */
+export function workFromDocuments(tasks: Task[]): Map<string, { doing: Task[]; done: number }> {
+  const work = new Map<string, { doing: Task[]; done: number }>();
+  for (const task of tasks) {
+    if (!task.doc || task.folderId === undefined || task.status === 'canceled') continue;
+    const key = documentKey(task.doc), found = work.get(key) ?? { doing: [], done: 0 };
+    if (task.status === 'done') found.done++; else found.doing.push(task);
+    work.set(key, found);
+  }
+  return work;
+}
+
 /** Names of sessions that are gone, as their tasks remember them. */
 export function rememberedNames(tasks: Task[]): Map<string, string> {
   const names = new Map<string, string>();

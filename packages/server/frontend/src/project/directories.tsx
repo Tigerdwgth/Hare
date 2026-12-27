@@ -13,6 +13,7 @@ import { shortMachineId } from '../machine-name';
 import { loadLastDir } from '../machine-prefs';
 import { basename, parentDir } from '../path-utils';
 import { useTheme } from '../theme';
+import { documentWork } from './document-work';
 import { usePage } from './page-context';
 import { Act, MenuButton } from './parts';
 import type { Root } from './project-work';
@@ -34,7 +35,7 @@ function useDirectory(root: Root, active: boolean) {
 
 /** Its documents, newest first. Read only while it is open and can be seen. */
 export function MountedRoot({ root, open: initial }: { root: Root; open: boolean }) {
-  const { p, visible, show, openDocument, pageDocuments } = usePage(), [open, setOpen] = useState(initial), T = useTheme(), t = useT();
+  const page = usePage(), { p, visible, show, openDocument, pageDocuments } = page, [open, setOpen] = useState(initial), T = useTheme(), t = useT();
   const { online, list, error, retry } = useDirectory(root, visible && open), name = basename(root.path);
   const recent = [...list?.docs ?? []].sort((a, b) => b.mtime - a.mtime).slice(0, RECENT);
   return <section aria-label={name}>
@@ -51,10 +52,11 @@ export function MountedRoot({ root, open: initial }: { root: Root; open: boolean
           : !list ? <p className="pp-note" role="status">{p('loading')}</p>
             : !recent.length && <p className="pp-note">{p('directoryEmpty')}</p>}
       {list && recent.map(doc => {
-        const path = docAbsPath(list.root, doc.path), news = hasNews(root.machineId, path, doc.mtime);
+        const path = docAbsPath(list.root, doc.path), news = hasNews(root.machineId, path, doc.mtime), work = documentWork(page, { machineId: root.machineId, path });
         const mark = news ? undefined : GIT_MARKS[doc.git as keyof typeof GIT_MARKS];
         return <button key={doc.path} type="button" className="pp-child" title={path} onClick={() => openDocument(directoryDocumentId(root.machineId, path))}>
           <span>{docLabel(doc)}</span>
+          {work && <small>{work}</small>}
           {news && <small style={{ color: T.accent }}>{t('docs.hasNews')}</small>}
           {mark && <small style={{ color: T[mark.tone as 'warning' | 'success'] ?? T.textMuted }}>{mark.label}</small>}
           <small>{formatRelativeTime(doc.mtime, list.receivedAt)}</small>

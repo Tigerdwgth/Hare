@@ -119,6 +119,7 @@ Raft 的看板四列 Todo / In progress / In review / Done，agent 认领、交�
   dispatch: { messageId, kind, at } | null,     // 最近一次派活消息（第 2.5 节）
   result: string | null,            // 完成时的结论，≤8000 字
   version, createdAt, updatedAt, claimedAt, doneAt,
+  doc: {machineId, path, name} | {url, name} | null,   // 依据的文档（第 2.11 节）
   folderId: string | null,          // 明确选过的项目文件夹，'none' = 选了不放进项目；下面这几个只发给浏览器（第 2.10 节）
   assigneeTitle, creatorTitle: string | null,                     // 接手、建任务的会话当时显示的名字
   handedBy: { user, ref?, title? } | null,                        // 最近一次是谁交办的
@@ -342,6 +343,12 @@ agent 建的任务只在项目所在的机器上开新会话：发起会话归�
 **谁交办的** `handedBy`：会话交办的带 `ref` 和 `title`，人交办的只有 `user`。自动指派、自己认领和旧任务没有交办人，用建任务的会话或人。
 会话做自己建的任务时为 `null`。
 
+### 2.11 任务依据的文档
+
+`doc` 是这件活依据的一份文档：某台开发机上的文件 `{machineId, path, name}`，或网页、飞书文档 `{url, name}`。只在网页上建任务时能给（项目页的「按这份做」），建好以后不能改。
+派活、交接、送审的消息里都带一行「依据的文档：…」；文件在另一台机器上时写明是哪台。它只是个位置，不带来任何权限：谁打开都按那份文档自己的规则。
+路径要是绝对路径，地址要是 http(s)，名字最长 200 字、不能换行，不合格时整个请求回 `bad_request`，不留下任务。实现在 `task-document.mts`，测试在 `packages/server/tests/task-document.test.mts`。
+
 ## 3. 任务看板：工具与协议
 
 ### 3.1 agent 入口
@@ -394,7 +401,7 @@ agent 建的任务只在项目所在的机器上开新会话：发起会话归�
 | 浏览器 → relay | `create_task` / `update_task` / `assign_task` / `review_task` / `set_task_worker` | 新增策略字段 `task: m => m.taskId`（校验任务归属）；指派类同时校验目标会话 `session` |
 | relay → 浏览器 | `tasks`（全量）、`task`（单条变更，含删除标记）、`task_result` / `task_error` / `task_fanout_result`（对请求的回复） | `PROJECTIONS` / `VISIBILITY` 登记，走 `_sendTo`；2.10 节的字段在投影里补上 |
 
-`create_task`、`fanout_tasks`（父任务和每个子任务）、`update_task` 可以带 `folderId`，须是任务主人自己的文件夹。建任务时不带或给 `null` 表示不指定，跟着会话走；`update_task` 给 `null` 表示不放进任何项目，之后不再跟着会话走。
+`create_task` 可以带 `doc`（第 2.11 节，relay 声明 `task-doc/1` 时）。`create_task`、`fanout_tasks`（父任务和每个子任务）、`update_task` 可以带 `folderId`，须是任务主人自己的文件夹。建任务时不带或给 `null` 表示不指定，跟着会话走；`update_task` 给 `null` 表示不放进任何项目，之后不再跟着会话走。
 文件夹不存在或不是本人的，回同一个 `task_error`，code 为 `folder_not_found`。
 只有项目跟着会话变了的任务，`version` 不变，以 `task` 摘要补发给任务主人声明了 `task-summary/1` 的页面。
 

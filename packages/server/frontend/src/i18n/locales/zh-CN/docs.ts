@@ -34,7 +34,7 @@ export default {
   capsUnreadable: '这些目录读不了：{dirs}{more}',
   filterPlaceholder: { other: '过滤 {count} 篇文档…' },
   filterLabel: '过滤文档',
-  noCoreDocs: '这个项目里没有找到核心文档（根目录的 markdown / html，以及 docs/、spec/、design/ 这些目录）',
+  noCoreDocs: '这个项目里没有找到核心文档（根目录的 markdown / html，以及 docs/、spec/、design/）',
   noMatch: '没有匹配「{filter}」的文档',
   gitStatusFailed: 'git 状态没取到：{error}',
   // ── 面板（ProjectDocsPanel.jsx） ──
@@ -90,5 +90,5 @@ export default {
   // ── 与开发机通信（doc-client.js） ──
   disconnected: '连接已断开',
   notConnected: '还没连上服务器',
-  noResponse: '开发机没有回应（可能不在线，或那台机器的 daemon 还没升级到支持项目文档的版本）',
+  noResponse: '开发机没有回应（可能不在线，或 daemon 版本太旧）',
 } as const satisfies Domain;

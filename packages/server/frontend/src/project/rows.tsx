@@ -8,6 +8,7 @@ import { shortMachineId } from '../machine-name';
 import { Act, Block, Light, MenuButton, RequestAct, type MenuItem, FirstOf } from './parts';
 import { usePage, type PageValue, type Question } from './page-context';
 import { arrival, reportOf, type Last, type ProjectWork, type State, type WorkRow } from './project-work';
+import { Basis } from './document-work';
 import { useTaskActions } from './task-actions';
 import { DAY, keyOf, type Session, type SessionRef, type Task } from './waiting';
 
@@ -101,6 +102,7 @@ function Waiting({ session, task, last }: ProjectWork['waiting'][number]) {
   return <Row phase={phase} title={title} tooltip={task?.id} at={at} onTitle={open} menu={task && menu(task, session)}
     state="waiting-you" facts={[reason, ...people(page, session, task), goneWorker(page, task)]}
     actions={review ? review.actions : !questions.length && <Act main onClick={() => openSession(session!, folderId)}>{p(phase === 'done' ? 'goLook' : 'goTerminal')}</Act>}>
+    <Basis document={task?.doc} />
     {questions.map(q => <div key={q.id} className="pp-ask">
       <p className="pp-question">{q.question}</p>
       <div className="pp-acts"><Answer q={q} /></div>
@@ -129,6 +131,7 @@ function OldReview({ task }: { task: Task }) {
   const page = usePage(), { menu } = useTaskActions(), open = useOpenRow(undefined, task), review = useReview(task)!, said = reportOf(task);
   return <Row phase={null} title={task.title} tooltip={task.id} at={task.statusSince} onTitle={open} menu={menu(task)}
     facts={[...people(page, undefined, task), goneWorker(page, task)]} actions={review.actions}>
+    <Basis document={task.doc} />
     <LastSaid last={said ? { said } : undefined} title={task.title} task={task} />
     {review.note}
   </Row>;
@@ -194,6 +197,7 @@ export function Work({ row }: { row: WorkRow }) {
     state={state} facts={[stateText(page, row), ...people(page, session, task), undelivered(page, task), row.quietDays > 0 && p('quietDays', { count: row.quietDays })]}
     actions={state === 'gone' ? <><Act main onClick={() => give(task!)}>{p('giveOther')}</Act><Act onClick={() => close([task!])}>{p('close')}</Act></>
       : state === 'nobody' && <Act main onClick={() => give(task!)}>{p('give')}</Act>}>
+    <Basis document={task?.doc} />
     <LastSaid last={last} title={title} session={session} task={task} />
   </Row>;
 }

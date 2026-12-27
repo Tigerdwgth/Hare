@@ -296,4 +296,64 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
     await phone.finish();
   });
+
+  test('work from a document: the session is told which, the rows say so, and a press leads back to it', async t => {
+    const plan = path.join(fs.realpathSync(rig.home), '拍摄方案.md');
+    fs.writeFileSync(plan, '# 拍摄方案\n\n' + '先拍结尾，再拍开头。\n\n'.repeat(60));
+    assert.equal((await edit({ collection: 'documents', action: 'add', kind: 'local', machineId: 'workbox', path: plan, name: '拍摄方案.md' })).status, 200);
+    zmx.start('摄影', [process.execPath, AGENT], { cwd: rig.home, env: rig.env({ LINE_AGENT_LOG: log('摄影') }) });
+    sessionOwners().setOwner('workbox', '摄影', 'admin');
+    await until(() => (rig.sessionOf('摄影') as { phase?: string } | undefined)?.phase === 'idle', 'the session is idle', 20_000, rig.logSince);
+    assignSession('admin', 'workbox', '摄影', site);
+    const documents = 'section[aria-label="文档"]', shown = '.folder-doc-viewer .md-body';
+    const on = await open(t, false);
+    await on.openPage();
+    // From the document being read. Changing one's mind leads back to the same place in it
+    await on.click(`${documents} .pp-title`, '拍摄方案.md');
+    await on.reads(shown, /先拍结尾/);
+    const place = "document.querySelector('.folder-doc-viewer [data-doc-scroll]').scrollTop";
+    await on.page.evaluate(`${place} = 300`);
+    await on.click('.folder-document-more', null);
+    await on.click('.folder-document-options button', '按这份做…');
+    await on.reads('.pp-layer', /按「拍摄方案\.md」做[^]*交给谁/);
+    await on.shot('desktop-work-from');
+    await on.click('.pp-layer .pp-more', '');
+    await on.reads(shown, /先拍结尾/);
+    assert.equal(await on.page.evaluate(place), 300);
+    await on.click('.folder-document-more', null);
+    await on.click('.folder-document-options button', '按这份做…');
+    await on.page.waitForEl('.pp-layer textarea');
+    await on.page.evaluate("document.querySelector('.pp-layer textarea').select()");
+    await on.type('.pp-layer textarea', '只拍结尾那场');
+    await on.choose('摄影');
+    // The page is back, with the new work in it
+    await on.reads('.project-page', /只拍结尾那场/);
+    const task = taskOf('只拍结尾那场') as StoredTask & { doc: object };
+    assert.deepEqual([task.doc, task.folderId], [{ machineId: 'workbox', path: plan, name: '拍摄方案.md' }, site]);
+    await until(() => prompts('摄影').some(text => text.includes(`依据的文档：${plan}`)), 'the document is named in the terminal', 20_000, rig.logSince);
+    await on.reads(documents, /拍摄方案\.md\s*摄影 在按它做/);
+    await on.shot('desktop-worked-from');
+    await on.click('.pp-row .pp-said', '依据 拍摄方案.md');
+    await on.reads(shown, /先拍结尾/);
+    await on.click('.folder-doc-viewer button[aria-label="返回列表"]', null);
+    await hare('摄影', 'task', 'review', task.id, '-m', '拍完了');
+    await on.press('section[aria-label="要你处理"]', '只拍结尾那场', '通过');
+    await on.reads(documents, /拍摄方案\.md\s*1 件做完/);
+    await on.finish();
+
+    // Phone: from the menu of its row
+    const phone = await open(t, true);
+    await phone.openPage();
+    await phone.page.clickEl('.pp-fold[aria-label^="文档"] > button');
+    await phone.menu('拍摄方案.md', '按这份做…');
+    await phone.reads('.pp-layer', /交给谁/);
+    assert.equal(await phone.page.evaluate("document.activeElement.matches('textarea')"), false, 'the keyboard stays down');
+    await phone.shot('phone-work-from');
+    assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
+    await phone.choose('摄影');
+    await phone.rowReads('按「拍摄方案.md」做', /摄影/);
+    await phone.shot('phone-worked-from');
+    assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
+    await phone.finish();
+  });
 });

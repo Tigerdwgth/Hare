@@ -22,6 +22,7 @@ const {
 } = require('./task-store');
 const { rankSessions, rankMachines, note, withoutCodes, pathRelation, AGENT_KINDS, PURPOSES } = require('./placement');
 const projectFolders = require('./session-folders.mts');
+const { taskDocument, documentLine } = require('./task-document.mts');
 const { browserTask, folderOfTask, folderToKeep, freshNames, sessionName, NO_PROJECT } = require('./task-project.mts');
 
 const TASKS_CAPABILITY = 'tasks/1';
@@ -407,9 +408,9 @@ class AgentTasks {
 
   // ── 派活 ─────────────────────────────────────────────────────
 
-  _dispatchText(task, kind, note) {
+  _dispatchText(task, kind, note, to) {
     const head = `# ${task.id} ${task.title}（${task.priority}）`;
-    const parts = [head, task.body || ''];
+    const parts = [head, task.doc && documentLine(task.doc, to.machineId), task.body || ''];
     if (kind === 'handoff') {
       if (note) parts.push(`交接备注：${note}`);
       const recent = task.events.slice(-HANDOFF_EVENTS)
@@ -432,7 +433,7 @@ class AgentTasks {
   _sendDispatch(task, kind, to, { from = null, fromUser = null, note = null, id = undefined,
     workerLaunchId = this.relay._workerSpawns.launchId(to.machineId, to.sessionId) } = {}) {
     const messageId = id ?? newId('m');
-    const text = this._dispatchText(task, kind, note);
+    const text = this._dispatchText(task, kind, note, to);
     const t = this._commit(task, { pendingAssignment: null, dispatch: { messageId, kind, at: this.now(), delivered: false,
       ...(from ? { from: normRef(from) } : {}), ...(workerLaunchId && { workerLaunchId }) } },
       id ? [] : [{ actor: SYSTEM, kind: 'dispatched', text: `${kind} 消息 ${messageId} → ${refText(to)}`, code: 'task_dispatched', params: { kind, messageId, target: refText(to) } }]);
@@ -787,6 +788,8 @@ class AgentTasks {
     const reviewer = msg.reviewer === undefined ? (who.human ? 'human' : null) : msg.reviewer;
     checkReviewerShape(reviewer);
     const requirements = cleanRequirements(msg.requirements);
+    const doc = who.human && msg.doc != null ? taskDocument(msg.doc) : null;
+    if (doc === undefined) throw bad('doc 须是 {machineId, path, name} 或 {url, name}');
     const owner = who.human ? who.name : who.caller.principal;
     const draft = { owner, status: 'todo', assignee: null };
     const entry = isRef(assign) ? this._checkTarget(draft, assign, who) : null;
@@ -796,7 +799,7 @@ class AgentTasks {
     }
     const projectScope = who.human ? null : this._projectScope(owner, who.caller);
     return {
-      owner, title: msg.title, body: msg.body || '', priority: msg.priority,
+      owner, title: msg.title, body: msg.body || '', doc, priority: msg.priority,
       createdBy: { user: owner, ...(who.human ? {} : { ref: normRef(who.caller) }) },
       creatorTitle: who.human ? null : sessionName(this._sessionEntry(who.caller)),
       folderId: who.human ? this._chosenFolder(who, owner, msg.folderId ?? null) : projectScope?.folderId ?? null,

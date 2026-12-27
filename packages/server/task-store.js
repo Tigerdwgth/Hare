@@ -164,7 +164,7 @@ function createTaskStore({
   function draft(id, fields, event) {
     const t = now();
     return {
-      id, owner: fields.owner, title: clip(fields.title, MAX_TITLE), body: clip(fields.body || ''),
+      id, owner: fields.owner, title: clip(fields.title, MAX_TITLE), body: clip(fields.body || ''), doc: fields.doc ?? null,
       status: fields.status ?? 'todo', priority: PRIORITIES.includes(fields.priority) ? fields.priority : 'P2',
       createdBy: fields.createdBy, assignee: fields.assignee ?? null, reviewer: fields.reviewer ?? null,
       requirements: fields.requirements || {}, auto: !!fields.auto, dispatch: null, result: null,

@@ -14,6 +14,7 @@ const { AccountQuotaStore, parseQuotaSnapshot } = require('./account-quota.mts')
 const identity = require('./agent-identity');
 const { AgentTasks, BROWSER_TYPES: TASK_BROWSER_TYPES } = require('./agent-tasks');
 const { PROJECT_PAGE_FEATURE } = require('./task-project.mts');
+const { TASK_DOCUMENT_FEATURE } = require('./task-document.mts');
 const projectPages = require('./project-pages.mts');
 const { PROJECT_DOCS_FEATURE } = require('./project-pages-http.mts');
 const { WorkerSpawns } = require('./worker-spawns.mts');
@@ -1426,7 +1427,7 @@ class RelayServer {
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
-    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE, NOTIFY_STREAM_FEATURE, PROJECT_PAGE_FEATURE, PROJECT_DOCS_FEATURE];
+    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE, NOTIFY_STREAM_FEATURE, PROJECT_PAGE_FEATURE, PROJECT_DOCS_FEATURE, TASK_DOCUMENT_FEATURE];
     if (this.feishu) features.push('feishu-doc-sync/1');
     this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin,
       serverId: notifyStore.serverId(), entries: this._entries(user) });

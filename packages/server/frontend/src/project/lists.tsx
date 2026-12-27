@@ -7,6 +7,7 @@ import { Icon } from '../icons';
 import { isAutoSessionId } from '../session-list-utils';
 import { TASK_TITLE_MAX } from '../tasks';
 import { MountedRoot } from './directories';
+import { Basis, documentWork, savedDocument, shownDocument, useWorkFrom } from './document-work';
 import { Act, Block, FirstOf, Fold, MenuButton, RequestAct, type MenuItem } from './parts';
 import { usePage } from './page-context';
 import { EditText, type PanelItems } from './panel-items';
@@ -93,6 +94,7 @@ function TodoTask({ task }: { task: Task }) {
     <span className="project-todo-check"><Icon name="circle" size={16} /></span>
     <div className="pp-row-main">
       <button type="button" className="pp-title" title={task.id} onClick={() => show({ kind: 'detail', taskId: task.id })}>{task.title}</button>
+      <Basis document={task.doc} />
       {note && <p className="pp-note">{p(note)}</p>}
     </div>
     <Act onClick={() => give(task)}>{p('give')}</Act>
@@ -112,7 +114,7 @@ export function TodoBlock({ items, all }: { items: PanelItems; all: Todo[] }) {
 const OPEN_ROOTS = 3;
 
 export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: ReturnType<typeof useFeishu> }) {
-  const { p, mobile, folderId, nameOf, isGone, openDocument, pageDocuments, work: { documents, sessionDocuments, roots } } = usePage(), order = useOrder('documents', documents, items);
+  const page = usePage(), { p, mobile, folderId, nameOf, isGone, openDocument, pageDocuments, work: { documents, sessionDocuments, roots } } = page, workFrom = useWorkFrom(), order = useOrder('documents', documents, items);
   const [renaming, setRenaming] = useState<string | null>(null);
   const count = documents.length + roots.length + sessionDocuments.length;
   if (!count) return null;
@@ -121,15 +123,17 @@ export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: Re
   const list = <>
     {feishu.error && <FeishuError error={feishu.error} />}
     {documents.map((row, i) => {
-      const synced = binding(row);
+      const synced = binding(row), work = documentWork(page, savedDocument(row));
       return <article key={row.id} className="pp-item" {...order.drag(row.id)}>
         <Icon name={row.kind === 'local' ? 'file-text' : row.kind === 'web' ? 'monitor' : 'book'} size={16} />
         <div className="pp-row-main">
           {renaming === row.id ? <Rename row={row as FeishuDocument} items={items} onDone={() => setRenaming(null)} />
             : <DocumentLink name={row.name || (row.kind === 'local' ? row.path : row.url)} target={row.kind === 'local' ? row.path : row.url} open={() => openDocument(row.id)} />}
           {synced && <FeishuStatus binding={synced} />}
+          {work && <p className="pp-who"><span>{work}</span></p>}
         </div>
         <MenuButton label={p('rowMenu', { title: row.name })} items={[
+          ...workFrom(savedDocument(row)),
           ...(row.kind === 'local' ? [] : [{ label: p('renameDocument'), icon: 'pencil', onClick: () => setRenaming(row.id) } as const]),
           ...order.menu(row.id, documents[i - 1]?.id, documents[i + 1]?.id),
         ]} />
@@ -140,9 +144,10 @@ export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: Re
       <Icon name={document.item.kind === 'web' ? 'monitor' : document.item.kind === 'feishu' ? 'book' : 'file-text'} size={16} />
       <div className="pp-row-main">
         <DocumentLink name={document.item.title} target={document.item.target} open={() => openDocument(sessionDocumentId(document))} />
-        <p className="pp-who"><span>{isGone(document.from) && isAutoSessionId(document.from.sessionId) ? p('fromEnded') : p('fromSession', { name: nameOf(document.from) })}</span></p>
+        <p className="pp-who"><span>{isGone(document.from) && isAutoSessionId(document.from.sessionId) ? p('fromEnded') : p('fromSession', { name: nameOf(document.from) })}</span>{[documentWork(page, shownDocument(document))].filter(Boolean).map(work => <span key={work}>{work}</span>)}</p>
       </div>
       {folderId !== UNFILED && <MenuButton label={p('rowMenu', { title: document.item.title })} items={[
+        ...workFrom(shownDocument(document)),
         { label: p('keepDocument'), icon: 'folder-plus', onClick: () => void items.send(documentToAdd(document.from.machineId, document.item.target, document.item)) },
         ...(pageDocuments.supported ? [{ label: p('takeOff'), icon: 'close', onClick: () => void pageDocuments.edit({ action: 'hide', machineId: document.from.machineId, kind: document.item.kind, target: document.item.target }) } as const] : []),
       ]} />}

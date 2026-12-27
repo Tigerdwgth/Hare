@@ -45,6 +45,9 @@
   - 选目录时，这个项目的会话正在用的目录排在最前，点一下就加；别处的一级一级点进去，或直接写路径。目录在 git 仓库里时，加进来的是整个仓库。主目录太大，不能整个加。哪些文件算文档见[项目文档](project-docs.md)。
 - 项目里的会话打开或展示过的，写着「来自会话 …」。会话停掉、退出以后还在，最多留 100 篇，先显示最近的 5 篇。菜单里「留在这个项目里」把它变成项目自己的文档，「从这里拿掉」以后不再出现，别的会话再打开它也一样。
 
+**按这份做**：文档行的 ⋯ 菜单里，或正在看的 Markdown、HTML 文件的 ⋯ 里。写一句要它做什么（已经替你写好「按「…」做」），点一个会话就交出去：
+会话在终端里收到任务和文档的位置（文档在别的机器上时写明是哪台），任务那一行写着「依据 …」，点它打开文档；文档旁边写着「摄影 在按它做」「2 件做完」。没交出去就返回，回到原来看的地方。
+
 从这里打开的文档看完返回，页面还在刚才的位置，展开的几块也还开着。
 
 **子文件夹**：直属的几个，写着各自有几件事等你。
@@ -72,8 +75,9 @@
 | `waiting.ts` | 什么在等你；文件夹行上的数字和页面用同一份结果。在首屏里 |
 | `project-work.ts` | 一页上的全部内容，纯函数，不碰网络 |
 | `directories.tsx` | 选目录、目录里的文档 |
+| `document-work.tsx` | 按一份文档派活，任务依据哪份、文档有谁在按它做 |
 | `ProjectPage.tsx` 与同目录其余文件 | 界面。点开项目页时才加载，文字也在这个分块里（`i18n/locales/*/projectPage.ts`） |
 
-relay 在 `whoami.features` 里声明 `project-page/1` 时才有项目页。旧 relay 上，点文件夹看到的仍是原来的待办与文档清单，文件夹行也仍是原来的几个数字。有 `project-docs/1` 时才能加目录、会话结束后文档才留着。开发机的 daemon 不用升级。
+relay 在 `whoami.features` 里声明 `project-page/1` 时才有项目页。旧 relay 上，点文件夹看到的仍是原来的待办与文档清单，文件夹行也仍是原来的几个数字。有 `project-docs/1` 时才能加目录、会话结束后文档才留着；有 `task-doc/1` 时才有「按这份做」。开发机的 daemon 不用升级。
 
 测试：`packages/server/frontend/tests/project-work.test.ts`（合并规则）、`packages/server/tests/project-pages.test.mts`（存取、谁能看）、`tests/project-page-browser.test.mts`（真 relay、真 daemon、私有 zmx 里的真会话）、`tests/project-page-crowded-browser.test.mts`（48 个会话、13 件任务）。给浏览器测试设 `SHOTS=<目录>` 会存截图。
