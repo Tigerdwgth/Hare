@@ -216,7 +216,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await on.finish();
   });
 
-  test('directories: two presses add one on either screen, it follows the files, documents of a stopped session stay', async t => {
+  test('directories: two presses add one, any other is found by walking, it follows the files, documents of a stopped session stay', async t => {
     // A repository with seven documents, one of them in the directory the user picks
     const repo = path.join(fs.realpathSync(rig.home), '短片项目'), write = (name: string, text: string, minutes: number) => {
       const file = path.join(repo, name), at = Date.now() / 1000 - minutes * 60;

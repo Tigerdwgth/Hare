@@ -134,6 +134,7 @@ export default {
   parentDirectory: '上一级',
   noDirectories: '这里没有别的目录。',
   addDirectory: '把「{name}」加进来',
+  homeDirectory: '主目录太大，不能整个加进来，请选里面的一个目录。',
   directoryMachine: '目录在哪台机器上',
   loading: '加载中…',
   retry: '重试',

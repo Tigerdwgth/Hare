@@ -7,7 +7,7 @@ import { Icon } from '../icons';
 import { isAutoSessionId } from '../session-list-utils';
 import { TASK_TITLE_MAX } from '../tasks';
 import { MountedRoot } from './directories';
-import { Act, Block, Fold, MenuButton, RequestAct, type MenuItem } from './parts';
+import { Act, Block, FirstOf, Fold, MenuButton, RequestAct, type MenuItem } from './parts';
 import { usePage } from './page-context';
 import { EditText, type PanelItems } from './panel-items';
 import type { TodoRow } from './project-work';
@@ -136,7 +136,7 @@ export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: Re
       </article>;
     })}
     {roots.map(root => <MountedRoot key={root.id} root={root} open={roots.length <= OPEN_ROOTS} />)}
-    {sessionDocuments.map(document => <article key={sessionDocumentId(document)} className="pp-item">
+    <FirstOf items={sessionDocuments} first={5}>{document => <article key={sessionDocumentId(document)} className="pp-item">
       <Icon name={document.item.kind === 'web' ? 'monitor' : document.item.kind === 'feishu' ? 'book' : 'file-text'} size={16} />
       <div className="pp-row-main">
         <DocumentLink name={document.item.title} target={document.item.target} open={() => openDocument(sessionDocumentId(document))} />
@@ -146,7 +146,7 @@ export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: Re
         { label: p('keepDocument'), icon: 'folder-plus', onClick: () => void items.send(documentToAdd(document.from.machineId, document.item.target, document.item)) },
         ...(pageDocuments.supported ? [{ label: p('takeOff'), icon: 'close', onClick: () => void pageDocuments.edit({ action: 'hide', machineId: document.from.machineId, kind: document.item.kind, target: document.item.target }) } as const] : []),
       ]} />}
-    </article>)}
+    </article>}</FirstOf>
   </>;
   return mobile ? <Fold label={`${p('documents')} ${count}`}>{list}</Fold> : <Block title={p('documents')} count={count}>{list}</Block>;
 }

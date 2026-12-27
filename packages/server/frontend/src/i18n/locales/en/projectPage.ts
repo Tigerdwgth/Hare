@@ -128,6 +128,7 @@ export default {
   parentDirectory: 'Up one level',
   noDirectories: 'There are no other directories here.',
   addDirectory: 'Add “{name}”',
+  homeDirectory: 'A home directory is too large to add. Choose a directory in it.',
   directoryMachine: 'Which machine the directory is on',
   loading: 'Loading…',
   retry: 'Retry',

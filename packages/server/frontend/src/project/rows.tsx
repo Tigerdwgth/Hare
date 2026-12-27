@@ -5,13 +5,12 @@ import { useT } from '../i18n/react';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import type { AgentPhase } from '../pixel-office/types';
 import { shortMachineId } from '../machine-name';
-import { Act, Block, Light, MenuButton, RequestAct, type MenuItem } from './parts';
+import { Act, Block, Light, MenuButton, RequestAct, type MenuItem, FirstOf } from './parts';
 import { usePage, type PageValue, type Question } from './page-context';
 import { arrival, reportOf, type Last, type ProjectWork, type State, type WorkRow } from './project-work';
 import { useTaskActions } from './task-actions';
 import { DAY, keyOf, type Session, type SessionRef, type Task } from './waiting';
 
-const SHOWN = 8;
 
 interface RowProps {
   phase: AgentPhase | null; title: string; tooltip?: string; at: number; onTitle: () => void; menu?: MenuItem[];
@@ -200,11 +199,5 @@ export function Work({ row }: { row: WorkRow }) {
 }
 
 export function WorkRows({ rows }: { rows: WorkRow[] }) {
-  const { p } = usePage(), [all, setAll] = useState(false);
-  const shown = all ? rows : rows.slice(0, SHOWN);
-  return <>
-    {shown.map(row => <Work key={row.key} row={row} />)}
-    {rows.length > SHOWN && <button type="button" className="pp-all" onClick={() => setAll(!all)}>
-      {all ? p('showLess') : p('showMore', { count: rows.length - SHOWN })}</button>}
-  </>;
+  return <FirstOf items={rows} first={8}>{row => <Work key={row.key} row={row} />}</FirstOf>;
 }

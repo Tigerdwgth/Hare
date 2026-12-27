@@ -78,6 +78,7 @@
 .pp-inside { padding: 0 0 6px 25px; }
 .pp-inside > :first-child { border-top: 0; }
 .pp-inside > .pp-child > span { color: var(--hare-accent); }
+.pp-child > .pp-machine { flex: none; }
 .pp-path-row { align-items: center; }
 .project-page .pp-path-row > .pp-more { margin: 0; }
 .pp-path { direction: rtl; }   /* the end of a path tells more than its beginning */

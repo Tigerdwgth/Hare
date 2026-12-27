@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test, type TestContext } from 'node:test';
+import projectDocs from '../lib/project-docs.js';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import { assignSession, createFolder, init as initFolders, listFolders, updatePanel } from '../packages/server/session-folders.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
@@ -17,7 +18,7 @@ const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const { S, waitFor } = taskRelay;
 const NOW = Date.now(), HOUR = 3_600_000;
 const at = (sessionId: string, machineId = 'workbox') => ({ machineId, sessionId });
-const CAPS = { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'titles/1', 'msg-push/1'] };
+const CAPS = { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'titles/1', 'msg-push/1', 'local-docs/1'] };
 const WAITING = 'section[aria-label="要你处理"]', WORK = 'section[aria-label="谁在做什么"]', TODOS = 'section[aria-label="待办"]';
 const DIALOG = '[role="alertdialog"], [role="dialog"]';
 type Stored = { id: string; title: string; status: string; parentId: string | null; folderId: string | null };
@@ -34,7 +35,7 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
   const stored = (title: string) => (h.relay as unknown as { _tasks: { store: { all(): Stored[] } } })._tasks.store.all().filter(task => task.title === title);
 
   before(async () => {
-    h = await taskRelay.startTaskRelay({ users: [['alice', 'password'], ['kai', 'password', 'admin']], machines: ['workbox', 'laptop-a'] });
+    h = await taskRelay.startTaskRelay({ users: [['alice', 'password', 'user'], ['kai', 'password', 'admin']], machines: ['workbox', 'laptop-a'] });
     cleanup.defer(() => h.stop());
     initFolders(h.dataDir);
     site = createFolder('alice', '官网改版')!.id;
@@ -296,6 +297,77 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     await cdp.sleep(500);
     assert.match(await waiting(), /旧链接都跳到首页？/, 'the second question is still open');
     await on.finish();
+  });
+
+  test('directories and old documents of someone who is no administrator: the machine of the session, home, long lists, no comments', async t => {
+    // The machine answers with real files, through the code of the daemon
+    const repo = path.join(fs.realpathSync(h.dataDir), 'site');
+    fs.mkdirSync(path.join(repo, 'docs'), { recursive: true });
+    for (const name of ['README.md', 'docs/看板.md']) fs.writeFileSync(path.join(repo, name), `# ${name}\n\n只给自己看。\n`);
+    laptop.on('message', raw => {
+      const msg = JSON.parse(String(raw)), reply = (body: object) => laptop.send(JSON.stringify({ requestId: msg.requestId, ...body }));
+      if (msg.type === 'list_dir') reply({ type: 'dir_entries', path: msg.path, directory: msg.path, entries: [] });
+      if (msg.type === 'list_project_docs') void projectDocs.listProjectDocs({ root: msg.cwd, git: false }).then((list: object) => reply({ type: 'project_docs', cwd: msg.cwd, ...list }));
+      if (msg.type === 'read_file') {
+        const { mtimeMs, size } = fs.statSync(msg.path);
+        reply({ type: 'file_content', path: msg.path, content: fs.readFileSync(msg.path, 'utf8'), mtime: mtimeMs, size, realPath: msg.path, projectRoot: repo });
+      }
+      if (msg.type === 'local_doc_check') reply({ type: 'local_doc_checked', path: msg.path, realPath: msg.path });
+    });
+    const remote = S('远端', { mtime: NOW, cwd: repo }), old = S('写稿', { mtime: NOW });
+    h.owners.setOwner('laptop-a', '写稿', 'alice');
+    assignSession('alice', 'laptop-a', '写稿', site);
+    await laptop.sessions([remote, old]);
+    for (let i = 1; i <= 7; i++) await laptop.call('写稿', 'agent_show', { item: { kind: 'md', target: i === 7 ? path.join(repo, 'README.md') : `/w/${i}.md`, title: `稿子 ${i}` } });
+    await laptop.sessions([remote]);
+    const DOCS = 'section[aria-label="文档"]';
+    const noComments = async (on: Awaited<ReturnType<typeof open>>) => {
+      await on.reads('.folder-doc-viewer .md-body', /只给自己看/);
+      await eventually(t, async () => assert.equal(await on.page.evaluate("document.querySelector('.annotation-list')?.innerText ?? null"), null));
+      assert.doesNotMatch(await on.page.evaluate("document.querySelector('.folder-doc-viewer').innerText"), /无权/);
+      await on.click('.folder-doc-viewer button[aria-label="返回列表"]', null);
+    };
+
+    const on = await open(t);
+    await on.openPage();
+    // Of a session that has ended: the newest five, the rest at a press
+    await on.reads(DOCS, /稿子 7[^]*稿子 3[^]*再看 3 个/);
+    assert.doesNotMatch(await on.page.evaluate(`document.querySelector('${DOCS}').innerText`), /稿子 2/);
+    await on.click(DOCS + ' .pp-all', '再看 3 个');
+    await on.reads(DOCS, /稿子 1/);
+
+    // The session works on a machine that is not the one new sessions start on
+    await on.press('.pp-add', null, '选目录…');
+    assert.equal(await on.page.evaluate("document.querySelector('.pp-layer select').value"), 'workbox');
+    await on.reads('.pp-layer', /这个项目的会话在用\s*site[^]*laptop-a/);
+    await on.choose('site');
+    await on.reads('section[aria-label="site"]', /README\.md[^]*看板\.md|看板\.md[^]*README\.md/);
+
+    await laptop.sessions([S('远端', { mtime: NOW })]);   // nothing of alice's works there any more
+    await on.click('section[aria-label="site"] .pp-child > span', '看板.md');
+    await noComments(on);
+    await on.click(DOCS + ' .pp-title', '稿子 7');
+    await noComments(on);
+    await on.finish();
+
+    // Phone: two presses as well, and a home directory is refused
+    const phone = await open(t, true);
+    await phone.openPage();
+    await phone.click('.pp-foot button', '添加');
+    await phone.press('.pp-foot', null, '选目录…');
+    await phone.page.evaluate("(el => { el.value = 'laptop-a'; el.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('.pp-layer select'))");
+    await phone.page.evaluate("document.querySelector('.pp-path-row input').select()");
+    await phone.type('.pp-path-row input', '/home/alice');
+    await phone.enter();
+    await phone.reads('.pp-layer', /主目录太大/);
+    assert.equal(await phone.page.evaluate("document.querySelector('.pp-add-directory button').disabled"), true);
+    await phone.click('.pp-layer .pp-more', '', "[document.querySelector('.pp-layer > header')]");
+    await laptop.sessions([S('远端', { mtime: NOW, cwd: path.join(repo, 'docs') })]);
+    await phone.press('.pp-foot', null, '选目录…');
+    await phone.choose('docs');
+    await phone.click('.pp-fold > button', '文档 10');
+    await phone.reads('section[aria-label="docs"]', /看板\.md/);
+    await phone.finish();
   });
 
   test('an administrator sees whose session a row is', async t => {

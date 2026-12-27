@@ -19,7 +19,7 @@ import { directoryDocumentId } from './session-documents';
 
 const DocList = lazyPanel(() => import('../docs/DocList'));
 const RECENT = 5;
-/** A session that works right in a home directory says nothing about the project. */
+/** Never one directory of a project: too much, most of it private, and slow to list again and again. */
 const HOME = /^(\/(home|Users)\/[^/]+|\/root|\/)$/;
 interface Doc { path: string; kind: string; group: string; mtime: number; git?: string }
 interface Entry { name: string; path: string; type: string }
@@ -77,16 +77,18 @@ export function AllDocuments({ root }: { root: Root }) {
 /** Where a session of the project works is one press away; anywhere else is found by walking the directories. */
 export function DirectoryPicker({ onDone }: { onDone: () => void }) {
   const { p, sessions, folderId, pageDocuments } = usePage(), { client, machines } = useContext(Docs)!;
-  const { machineId, choose } = useLaunchMachine(machines);
+  const { machineId, choose } = useLaunchMachine(machines), online = new Set(machines.map(m => m.machineId));
   const [adding, setAdding] = useState(false), [problem, setProblem] = useState('');
-  const used = [...new Set(sessions.filter(s => s.folderId === folderId && s.machineId === machineId && s.cwd && !HOME.test(s.cwd)).map(s => s.cwd!))];
+  // On whatever machine the sessions are, not only on the one chosen below
+  const used = [...new Map(sessions.filter(s => s.folderId === folderId && online.has(s.machineId) && s.cwd && !HOME.test(s.cwd)).map(s => [`${s.machineId}\n${s.cwd}`, { machineId: s.machineId, path: s.cwd! }])).values()];
   /** The machine says which directory the documents are listed of: inside a repository its top. */
-  async function add(path: string) {
+  async function add(machineId: string, path: string) {
     if (adding) return;
     setAdding(true); setProblem('');
     try {
       const { root } = await client.listDocs(machineId, path) as { root: string };
-      if (await pageDocuments.edit({ action: 'mount', machineId, path: root })) return onDone();
+      if (HOME.test(root)) setProblem(p('homeDirectory'));
+      else if (await pageDocuments.edit({ action: 'mount', machineId, path: root })) return onDone();
     } catch (error) { setProblem((error as Error).message); }
     setAdding(false);
   }
@@ -95,15 +97,17 @@ export function DirectoryPicker({ onDone }: { onDone: () => void }) {
     <div className="pp-scroll" aria-busy={adding}>
       <p className="pp-note">{p('pickHint')}</p>
       {(problem || pageDocuments.error) && <p className="pp-error" role="alert">{problem || pageDocuments.error}</p>}
+      {used.length > 0 && <>
+        <h3>{p('usedHere')}</h3>
+        {used.map(({ machineId, path }) => <button key={`${machineId}\n${path}`} type="button" className="pp-child" title={path} disabled={adding} onClick={() => void add(machineId, path)}>
+          <Icon name="folder-plus" size={16} /><span>{basename(path)}</span><small className="pp-path"><bdi>{path}</bdi></small><small className="pp-machine">{shortMachineId(machineId)}</small>
+        </button>)}
+        <h3>{p('browse')}</h3>
+      </>}
       {machines.length > 1 && <select className="pp-input" aria-label={p('directoryMachine')} value={machineId} onChange={event => choose(event.target.value)}>
         {machines.map(m => <option key={m.machineId} value={m.machineId}>{shortMachineId(m.machineId)}</option>)}
       </select>}
-      {used.length > 0 && <>
-        <h3>{p('usedHere')}</h3>
-        {used.map(path => <button key={path} type="button" className="pp-child" title={path} disabled={adding} onClick={() => void add(path)}><Icon name="folder-plus" size={16} /><span>{basename(path)}</span><small className="pp-path"><bdi>{path}</bdi></small></button>)}
-        <h3>{p('browse')}</h3>
-      </>}
-      <Browse key={machineId} machineId={machineId} adding={adding} add={path => void add(path)} />
+      <Browse key={machineId} machineId={machineId} adding={adding} add={path => void add(machineId, path)} />
     </div>
   </>;
 }
@@ -129,7 +133,8 @@ function Browse({ machineId, adding, add }: { machineId: string; adding: boolean
       <button type="button" className="pp-more" aria-label={p('parentDirectory')} title={p('parentDirectory')} onClick={() => go(parentDir(path))}><Icon name="arrow-up" size={16} /></button>
       <input ref={field} className="pp-input" aria-label={p('directoryPath')} value={draft ?? path} autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={event => setDraft(event.target.value)} />
     </form>
-    <div className="pp-acts pp-add-directory"><Act main disabled={adding || !shown?.entries || draft !== null} onClick={() => add(path)}>{p('addDirectory', { name: basename(path) })}</Act></div>
+    <div className="pp-acts pp-add-directory"><Act main disabled={adding || !shown?.entries || draft !== null || HOME.test(path)} onClick={() => add(path)}>{p('addDirectory', { name: basename(path) })}</Act></div>
+    {HOME.test(path) && <p className="pp-note">{p('homeDirectory')}</p>}
     {!shown ? <p className="pp-note" role="status">{p('loading')}</p>
       : shown.error ? <p className="pp-error" role="alert">{shown.error}</p>
         : !shown.entries!.length && <p className="pp-note">{p('noDirectories')}</p>}
