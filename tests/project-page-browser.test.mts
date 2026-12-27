@@ -5,7 +5,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test, type TestContext } from 'node:test';
-import { pageOf } from '../packages/server/project-pages.mts';
+import { editPage, pageOf } from '../packages/server/project-pages.mts';
 import { sessionOwners } from './helpers/legacy.mts';
 import { assignSession, createFolder, init as initFolders, listFolders } from '../packages/server/session-folders.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
@@ -354,6 +354,44 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await until(() => pageOf(folder).refused.length === 2, 'the refusal is stored');
     await t.waitFor(async () => assert.equal(await phone.page.evaluate("!!document.querySelector('article[aria-label=\"旧稿\"]')"), false), { timeout: 10_000 });
     await phone.finish();
+  });
+
+  test('a directory with more documents than are listed: the root and the newest are there, any of them is found and opened', async t => {
+    const repo = path.join(fs.realpathSync(rig.home), '资料库'), start = Date.now() / 1000;
+    for (let i = 0; i < 1100; i++) {
+      const file = path.join(repo, `第${Math.floor(i / 20)}章`, '素材', `记录-${i}.${i % 4 ? 'md' : 'html'}`), at = start - 60 - i * 60;
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, i % 4 ? `# 第 ${i} 份记录\n\n${'拍摄当天的记录。'.repeat(40)}\n` : `<!doctype html><title>第 ${i} 份看板</title><p>看板 ${i}</p>`);
+      fs.utimesSync(file, at, at);
+    }
+    fs.writeFileSync(path.join(repo, 'README.md'), '# 资料库\n');
+    fs.utimesSync(path.join(repo, 'README.md'), start - 1e6, start - 1e6);   // the oldest of all
+    execFileSync('git', ['init', '-q', repo]);
+    const folder = createFolder('admin', '纪录片')!.id;
+    editPage(folder, { action: 'mount', machineId: 'workbox', path: repo } as Parameters<typeof editPage>[1]);
+    for (const phone of [false, true]) {
+      const on = await pageDriver(t, browser, { origin: rig.relay.httpBase, token, phone, folder: '纪录片' });
+      const layer = '.pp-layer [data-doc-list]', rows = () => on.page.evaluate(`document.querySelectorAll('${layer} [data-doc-path]').length`);
+      const started = performance.now(), lap = (what: string) => t.diagnostic(`${phone ? 'phone' : 'desktop'}: ${what} after ${Math.round(performance.now() - started)} ms`);
+      await on.openPage();
+      if (phone) await on.click('.pp-fold > button', '文档 1');
+      await on.reads('section[aria-label="资料库"]', /第 0 份看板[^]*第 4 份看板[^]*全部 1000 篇/);
+      lap('newest');
+      await on.click('section[aria-label="资料库"] .pp-all', '全部 1000 篇');
+      await on.reads(layer, /资料库 README\.md/);
+      lap('all');
+      assert.equal(await rows(), 1000);
+      await on.reads('.pp-layer', /文档超过 1000 篇，只列出了根目录的和最近改过的，一共 1000 篇/);
+      assert.ok(await on.page.evaluate(`(el => el.scrollWidth <= el.clientWidth)(document.querySelector('${layer}'))`), 'nothing to scroll sideways');
+      await on.shot(`${phone ? 'phone' : 'desktop'}-many-documents`);
+      await on.type('.pp-layer input[type=search]', '第 997 份');
+      await t.waitFor(async () => assert.equal(await rows(), 1), { timeout: 10_000 });
+      lap('found');
+      await on.click(`${layer} [data-doc-path]`, null);
+      await on.reads('.folder-doc-viewer .md-body', /第 997 份记录/);
+      lap('read');
+      await on.finish();
+    }
   });
 
   test('work from a document: the session is told which, the rows say so, and a press leads back to it', async t => {
