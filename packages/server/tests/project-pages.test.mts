@@ -24,7 +24,7 @@ const titles = (body: { docs: { title: string }[] }) => body.docs.map(d => d.tit
 test('directories: one row per machine and path, ten at most, every page of the owner is told', async () => {
   const folder = folders.createFolder('alice', '官网')!, browser = await h.browser('alice'), other = await h.browser('bob');
   assert.ok(browser.msgs.find(m => m.type === 'whoami').features.includes('project-docs/1'));
-  assert.deepEqual((await read('alice', folder.id)).body, { roots: [], docs: [], hidden: [], suggested: [] });
+  assert.deepEqual((await read('alice', folder.id)).body, { roots: [], docs: [], hidden: [], main: null, suggested: [] });
   const added = await edit('alice', folder.id, { action: 'mount', machineId: 'workbox', path: '/home/alice/site/' });
   assert.equal(added.status, 200, JSON.stringify(added.body));
   assert.deepEqual(added.body.roots.map((r: pages.Root) => [r.machineId, r.path]), [['workbox', '/home/alice/site']]);
@@ -86,6 +86,28 @@ test('documents of a session stay when it is stopped or gone, until they are tak
   // From the disk again, as after a restart
   await pages.init();
   assert.deepEqual(titles((await read('alice', folder.id)).body), ['剪辑', '大纲']);
+});
+
+test('the project document: chosen, changed, taken back, kept over a restart and beside the rest of the page', async () => {
+  const folder = folders.createFolder('alice', '看板')!, browser = await h.browser('alice');
+  assert.ok(browser.msgs.find(m => m.type === 'whoami').features.includes('project-main/1'));
+  const plan = { machineId: 'workbox', path: '/home/alice/site/PLAN.md', name: 'PLAN.md' };
+  assert.deepEqual((await edit('alice', folder.id, { action: 'main', document: { ...plan, path: '/home/alice/x/../site/PLAN.md', extra: 1 } })).body.main, plan);
+  await helper.waitFor(() => browser.msgs.find(m => m.type === 'project_page_changed' && m.folderId === folder.id), 'the change');
+  await edit('alice', folder.id, { action: 'mount', machineId: 'workbox', path: '/home/alice/site' });
+  await pages.init();   // from the disk again, as after a restart
+  await edit('alice', folder.id, { action: 'hide', ...doc('分镜'), machineId: 'workbox' });
+  await pages.init();
+  const { main, roots, hidden } = (await read('alice', folder.id)).body;
+  assert.deepEqual([main, roots.length, hidden.length], [plan, 1, 1]);
+  const board = { url: 'https://example.com/board', name: '看板' };
+  assert.deepEqual((await edit('alice', folder.id, { action: 'main', document: board })).body.main, board);
+  for (const document of [undefined, 'PLAN.md', {}, { ...plan, path: 'PLAN.md' }, { ...plan, machineId: '' }, { url: 'file:///etc/hosts', name: 'x' }]) {
+    assert.deepEqual((await edit('alice', folder.id, { action: 'main', document })).body.params, { field: 'document' });
+  }
+  assert.equal((await edit('bob', folder.id, { action: 'main', document: plan })).body.code, 'folder_not_found');
+  assert.deepEqual((await read('alice', folder.id)).body.main, board, 'a refused change changes nothing');
+  assert.equal((await edit('alice', folder.id, { action: 'main', document: null })).body.main, null);
 });
 
 test('who loses the session loses its documents too', async () => {

@@ -39,12 +39,14 @@ export type Layer =
   | { kind: 'pick-session'; title: string; onPick: (ref: SessionRef) => void }
   | { kind: 'work-from'; document: TaskDocument; onDone?: () => void }
   | { kind: 'pick-directory' }
-  | { kind: 'documents'; root: Root }
+  | { kind: 'documents'; root: Root; /** Choose one instead of opening it */ onPick?: (path: string) => void }
+  | { kind: 'pick-main' }
+  | { kind: 'tell'; title: string; text: string; onSent?: () => void }
   | { kind: 'pick-folder'; title: string; onPick: (folderId: string | null) => void }
   | { kind: 'send-back'; taskId: string; title: string };
 
 export interface PageValue {
-  p: PageText; mobile: boolean; visible: boolean; now: number; folderId: string; source: PageSource;
+  p: PageText; mobile: boolean; visible: boolean; now: number; folderId: string; source: PageSource; token: string;
   pageDocuments: PageDocuments; openDocument: (id: string) => void;
   /** By documentKey: the tasks that are done from a document. */
   documentTasks: ReturnType<typeof workFromDocuments>;
@@ -97,5 +99,5 @@ export function usePageValue(folderId: string, source: PageSource, token: string
       isGone: (ref: SessionRef | null | undefined) => !!ref && gone(ref),
     };
   }, [sessions, list, reported, p]);
-  return { pageDocuments, p, mobile, visible, now, folderId, source, work, documentTasks, sessions, folders, messages, ...names };
+  return { pageDocuments, p, token, mobile, visible, now, folderId, source, work, documentTasks, sessions, folders, messages, ...names };
 }

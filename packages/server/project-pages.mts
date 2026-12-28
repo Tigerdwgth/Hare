@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type auth from './auth.js';
 import { SyncError } from '../../lib/doc-sync-error.mts';
+import { taskDocument, type TaskDocument } from './task-document.mts';
 
 // What a project page keeps besides the folder's own todos and documents (docs/project-page.md):
 //   roots   directories of any machine whose documents the page lists live
 //   docs    documents of sessions that were stopped, copied here before the session's own history is cleared
 //   hidden  session documents the user has taken off the page
 //   refused directories the user does not want here: none of them is ever added without a request
+//   main    the project document: the one that says what the project is for and where it stands. A pointer like the others
 // One row per folder in users.db. None of it gives access to anything: a directory is read under the rules of the file
 // browser, and the document of a session only by those who may see that session.
 //
@@ -21,12 +23,13 @@ export interface Root { id: string; machineId: string; path: string; at: number;
 /** What a daemon says of a directory; several: it has come to hold several projects, so it is none. */
 export interface ReportedRoot { path: string; level: 'mount' | 'suggest' | 'several' }
 export type KeptDocument = Shown & Ref;
-export interface ProjectPage { roots: Root[]; docs: KeptDocument[]; hidden: string[]; refused: string[] }
+export interface ProjectPage { roots: Root[]; docs: KeptDocument[]; hidden: string[]; refused: string[]; main: TaskDocument | null }
 export type PageEdit =
   | { action: 'mount'; machineId: string; path: string }
   | { action: 'unmount'; id: string }
   | { action: 'refuse'; machineId: string; path: string }
-  | { action: 'hide'; kind: Shown['kind']; machineId: string; target: string };
+  | { action: 'hide'; kind: Shown['kind']; machineId: string; target: string }
+  | { action: 'main'; document: TaskDocument | null };
 
 export const MAX_ROOTS = 10, MAX_AUTO = 3;
 const MAX_DOCS = 100, MAX_HIDDEN = 500, MAX_TEXT = 4096;
@@ -34,7 +37,7 @@ const KINDS = ['html', 'md', 'feishu', 'web'];
 
 let accounts: typeof auth, db: Awaited<ReturnType<typeof auth.getDb>> | null = null;
 const pages = new Map<string, ProjectPage>();
-const empty = (): ProjectPage => ({ roots: [], docs: [], hidden: [], refused: [] });
+const empty = (): ProjectPage => ({ roots: [], docs: [], hidden: [], refused: [], main: null });
 
 /** A file is one per machine, a link is the same everywhere. The browser builds the same key (project-work.ts). */
 export const documentKey = (kind: Shown['kind'], machineId: string, target: string) => kind === 'html' || kind === 'md' ? `${machineId}\n${target}` : target;
@@ -45,8 +48,8 @@ export async function init(): Promise<number> {
   db.run('CREATE TABLE IF NOT EXISTS project_pages (folder_id TEXT PRIMARY KEY, data TEXT NOT NULL)');
   pages.clear();
   for (const [id, data] of db.exec('SELECT folder_id, data FROM project_pages')[0]?.values ?? []) {
-    const { roots, docs, hidden, refused = [] } = JSON.parse(String(data));   // before 2026-12-28 nothing could be refused
-    pages.set(String(id), { roots, docs, hidden, refused });
+    const { roots, docs, hidden, refused = [], main = null } = JSON.parse(String(data));   // before 2026-12-28 there was neither of the two
+    pages.set(String(id), { roots, docs, hidden, refused, main });
   }
   return pages.size;
 }
@@ -88,6 +91,10 @@ export function parsePageEdit(input: unknown): PageEdit {
     return dir ? { action: body.action, machineId: text('machineId'), path: dir } : invalid('path');
   }
   if (body.action === 'unmount') return { action: 'unmount', id: text('id') };
+  if (body.action === 'main') {
+    const document = body.document === null ? null : taskDocument(body.document);
+    return document === undefined ? invalid('document') : { action: 'main', document };
+  }
   if (body.action !== 'hide') return invalid('action');
   if (!KINDS.includes(text('kind'))) return invalid('kind');
   return { action: 'hide', kind: body.kind as Shown['kind'], machineId: text('machineId'), target: text('target') };
@@ -107,6 +114,8 @@ export function editPage(folderId: string, edit: PageEdit): void {
     if (roots.length === page.roots.length) throw new SyncError('folder_item_not_found');
     const gone = page.roots.find(root => root.id === edit.id)!;
     save(new Map([[folderId, { ...page, roots, refused: [...page.refused.filter(key => key !== rootKey(gone)), rootKey(gone)] }]]));
+  } else if (edit.action === 'main') {
+    save(new Map([[folderId, { ...page, main: edit.document }]]));
   } else if (edit.action === 'refuse') {
     if (!page.refused.includes(rootKey(edit))) save(new Map([[folderId, { ...page, refused: [...page.refused, rootKey(edit)] }]]));
   } else {

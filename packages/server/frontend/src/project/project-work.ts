@@ -5,7 +5,7 @@ import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { FAILED_STATUSES, PENDING_STATUSES, involves, isAwaitingReply } from '../session-messages';
 import {
   DAY, goneFrom, heldTasks, isOldReview, keyOf, waitingCounts, waitingRows, waitsForUser,
-  type IsGone, type Session, type SessionRef, type Task, type WaitingRow,
+  type IsGone, type Session, type SessionRef, type Task, type TaskDocument, type WaitingRow,
 } from './waiting';
 
 // Everything one project page shows, merged from what the relay has already sent: sessions, tasks, live messages,
@@ -18,7 +18,7 @@ export interface Message {
 }
 export interface Folder { id: string; name: string; parentId: string | null; panel?: { todos: Todo[]; documents: FolderDocument[] } }
 /** What the relay keeps for the page (page-documents.ts). `docs`: opened in sessions of the project that have ended. */
-export interface KeptPage { roots: Root[]; docs: KeptDocument[]; hidden: string[]; suggested?: Pick<Root, 'machineId' | 'path'>[] }
+export interface KeptPage { roots: Root[]; docs: KeptDocument[]; hidden: string[]; suggested?: Pick<Root, 'machineId' | 'path'>[]; main?: TaskDocument | null }
 /** auto: nobody added it, sessions of the project work there. */
 export interface Root { id: string; machineId: string; path: string; auto?: true }
 export interface KeptDocument extends SessionRef { kind: ShowItem['kind']; target: string; title: string; at: number }

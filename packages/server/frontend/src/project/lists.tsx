@@ -14,8 +14,9 @@ import { EditText, type PanelItems } from './panel-items';
 import type { TodoRow } from './project-work';
 import { WorkRows } from './rows';
 import { sessionDocumentId } from './session-documents';
+import { useMain } from './ProjectOverview';
 import { useTaskActions } from './task-actions';
-import { UNFILED, type Task } from './waiting';
+import { UNFILED, type Task, type TaskDocument } from './waiting';
 
 /** Rows of one list move by drag on the desktop and by the ⋯ menu everywhere. */
 function useOrder(collection: 'todos' | 'documents', order: { id: string }[], items: PanelItems) {
@@ -114,7 +115,8 @@ export function TodoBlock({ items, all }: { items: PanelItems; all: Todo[] }) {
 const OPEN_ROOTS = 3;
 
 export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: ReturnType<typeof useFeishu> }) {
-  const page = usePage(), { p, mobile, folderId, nameOf, isGone, openDocument, pageDocuments, work: { documents, sessionDocuments, roots, suggested } } = page, workFrom = useWorkFrom(), order = useOrder('documents', documents, items);
+  const page = usePage(), { p, mobile, folderId, nameOf, isGone, openDocument, pageDocuments, work: { documents, sessionDocuments, roots, suggested } } = page, workFrom = useWorkFrom(), order = useOrder('documents', documents, items), { able, choose } = useMain();
+  const mainEntry = (document: TaskDocument): MenuItem[] => able && 'path' in document ? [{ label: p('makeMain'), icon: 'pin', onClick: () => void choose(document) }] : [];
   const [renaming, setRenaming] = useState<string | null>(null);
   const count = documents.length + roots.length + sessionDocuments.length;
   if (!count && !suggested.length) return null;
@@ -133,7 +135,7 @@ export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: Re
           {work && <p className="pp-who"><span>{work}</span></p>}
         </div>
         <MenuButton label={p('rowMenu', { title: row.name })} items={[
-          ...workFrom(savedDocument(row)),
+          ...workFrom(savedDocument(row)), ...mainEntry(savedDocument(row)),
           ...(row.kind === 'local' ? [] : [{ label: p('renameDocument'), icon: 'pencil', onClick: () => setRenaming(row.id) } as const]),
           ...order.menu(row.id, documents[i - 1]?.id, documents[i + 1]?.id),
         ]} />
@@ -148,7 +150,7 @@ export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: Re
         <p className="pp-who"><span>{isGone(document.from) && isAutoSessionId(document.from.sessionId) ? p('fromEnded') : p('fromSession', { name: nameOf(document.from) })}</span>{[documentWork(page, shownDocument(document))].filter(Boolean).map(work => <span key={work}>{work}</span>)}</p>
       </div>
       {folderId !== UNFILED && <MenuButton label={p('rowMenu', { title: document.item.title })} items={[
-        ...workFrom(shownDocument(document)),
+        ...workFrom(shownDocument(document)), ...mainEntry(shownDocument(document)),
         { label: p('keepDocument'), icon: 'folder-plus', onClick: () => void items.send(documentToAdd(document.from.machineId, document.item.target, document.item)) },
         ...(pageDocuments.supported ? [{ label: p('takeOff'), icon: 'close', onClick: () => void pageDocuments.edit({ action: 'hide', machineId: document.from.machineId, kind: document.item.kind, target: document.item.target }) } as const] : []),
       ]} />}

@@ -1,5 +1,5 @@
 import { FolderDocumentViewer } from './docs/FolderDocuments';
-import { memo, useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Icon } from './icons';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
@@ -10,12 +10,14 @@ import FeishuEmbed from './FeishuEmbed';
 import ExternalPage from './docs/ExternalPage';
 import { FolderDocumentHeader } from './docs/FolderDocumentHeader';
 import FolderLists from './project/FolderLists';
-import ProjectPage from './project/ProjectPage';
+import ProjectPage, { type PageActions } from './project/ProjectPage';
+import { PROJECT_MAIN } from './project/main-document';
+import { TASK_DOCUMENT } from './docs/task-document';
 import { usePanelItems } from './project/panel-items';
 import { sessionDocumentRow } from './project/session-documents';
 import type { PageSource } from './project/page-context';
 import { fileToWorkFrom } from './project/document-work';
-import type { TaskDocument } from './project/waiting';
+import { UNFILED, type TaskDocument } from './project/waiting';
 import { usePageText } from './project/text';
 export interface Todo { id: string; text: string; createdAt: number; completedAt: number | null }
 interface LocalDocument { kind: 'local'; id: string; machineId: string; path: string; name: string }
@@ -53,7 +55,7 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
     remember({ folderId: folder.id, visit });
     return () => remember(null);
   }, [visible, visit, folder.id, selected?.id]);
-  const [handing, setHanding] = useState<TaskDocument | null>(null), p = usePageText();
+  const [handing, setHanding] = useState<TaskDocument | null>(null), p = usePageText(), pageActions = useRef<PageActions>(null);
   function openRow(documentId: string) {
     setNavigation({ visits: [{ documentId }], index: 0 });
   }
@@ -77,14 +79,17 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
       {onClose && <button style={button} onClick={onClose} aria-label={t('project.close')}><Icon name="close" size={14} /></button>}
     </header>}
     {selected?.kind === 'local' ? (<div style={{ display: handing ? 'none' : 'contents' }}>
-      <FolderDocumentViewer key={JSON.stringify(visit)} visible={visible && !handing} workFrom={page ? { label: p('workFrom'), start: path => setHanding(fileToWorkFrom(selected.machineId, path)) } : undefined} visit={visit} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} seq={visit.hash ? navigation.index : 0} initialSearch={visit.search} onLocalLink={(path, hash, search) => follow({path, hash, search})} folderId={opened ? null : folder.id} sessionId={opened?.from?.sessionId} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
+      <FolderDocumentViewer key={JSON.stringify(visit)} visible={visible && !handing} entries={page && [
+        { feature: TASK_DOCUMENT, label: p('workFrom'), start: path => setHanding(fileToWorkFrom(selected.machineId, path)) },
+        ...(folder.id === UNFILED ? [] : [{ feature: PROJECT_MAIN, label: p('makeMain'), start: (path: string) => void pageActions.current!.makeMain(fileToWorkFrom(selected.machineId, path)).then(done => { if (done) backToList(); }) }]),
+      ]} visit={visit} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} seq={visit.hash ? navigation.index : 0} initialSearch={visit.search} onLocalLink={(path, hash, search) => follow({path, hash, search})} folderId={opened ? null : folder.id} sessionId={opened?.from?.sessionId} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     </div>) : selected ? (
       selected.kind === 'web' && !/(^|\.)(feishu\.cn|larksuite\.com)$/.test(new URL(selected.url).hostname)
         ? <><FolderDocumentHeader name={selected.name || selected.url} url={selected.url} externalLabel={t('docs.newTab')} onBack={backToList} actions={panelActions}/><ExternalPage key={selected.url} url={selected.url} title={selected.name} token={token}/></>
         : <FeishuEmbed key={selected.url} {...(opened ? { session: opened.from! } : { project: { folderId: folder.id, documentId: selected.id, url: visit.url } })} account={feishu.state} url={selected.url} name={selected.name} token={token} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     ) : !page && <FolderLists folderId={folder.id} panel={folder.panel} items={items} feishu={feishu} mobile={mobile} openRow={openRow} />}
     {/* Stays while a document is read: the way back leads to the same place, with the same blocks open */}
-    {page && <ProjectPage folder={folder} source={page} items={items} feishu={feishu} token={token} mobile={mobile} visible={visible && (!selected || !!handing)} handing={handing} onHanded={sent => { setHanding(null); if (sent) backToList(); }} onClose={onClose} onLaunch={onLaunch} openDocument={openRow} />}
+    {page && <ProjectPage folder={folder} source={page} items={items} feishu={feishu} token={token} mobile={mobile} visible={visible && (!selected || !!handing)} handing={handing} onHanded={sent => { setHanding(null); if (sent) backToList(); }} actions={pageActions} onClose={onClose} onLaunch={onLaunch} openDocument={openRow} />}
   </section>;
 }
 

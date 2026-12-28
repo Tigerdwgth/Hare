@@ -198,6 +198,14 @@ test('read_file：超过 100KB 的 markdown / html 照常打开，其它文件�
   assert.equal(huge.error, 'File too large (2049KB > 2048KB)');
 });
 
+test('read_file：文件没了、没权限，回执带 code，浏览器才说得出人话', { skip }, async () => {
+  assert.equal((await readFile(browser, path.join(REPO, 'nope.md'))).code, 'file_not_found');
+  if (process.getuid() === 0) return;   // root 什么都读得到
+  const secret = write('docs/locked.md', '# x\n');
+  fs.chmodSync(secret, 0);
+  try { assert.equal((await readFile(browser, secret)).code, 'access_denied'); } finally { fs.rmSync(secret); }
+});
+
 test('read_file 带 knownMtime：没变只回 unchanged，改过之后回新正文', { skip }, async () => {
   const file = write('docs/live.md', '# 第一版\n');
   const first = await readFile(browser, file);

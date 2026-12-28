@@ -80,14 +80,14 @@ export function SuggestedRoot({ root: { machineId, path } }: { root: Pick<Root, 
   </article>;
 }
 
-export function AllDocuments({ root }: { root: Root }) {
+export function AllDocuments({ root, onPick }: { root: Root; onPick?: (path: string) => void }) {
   const { p, visible, mobile, openDocument } = usePage(), [filter, setFilter] = useState('');
   const { client, online, list, error } = useDirectory(root, visible);
   const problem = !online ? p('directoryOffline', { machine: shortMachineId(root.machineId) }) : error;
   return <>
     {problem && <p className="pp-error" role="alert">{problem}</p>}
     {list && <LazyPanel frame={notice => notice}>
-      <DocList list={list} filter={filter} onFilter={setFilter} client={client} machineId={root.machineId} touch={mobile} onOpen={(path: string) => openDocument(directoryDocumentId(root.machineId, path))} />
+      <DocList list={list} filter={filter} onFilter={setFilter} client={client} machineId={root.machineId} touch={mobile} onOpen={onPick ?? ((path: string) => openDocument(directoryDocumentId(root.machineId, path)))} />
     </LazyPanel>}
   </>;
 }

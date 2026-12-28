@@ -32,6 +32,13 @@
   - 退回要写一句改什么。做它的会话已经不在时，再选一个会话接着改；它的机器没连上时，等连上了再发，24 小时还没连上就不发了，行上会写「要改的没送到」。
 - 等你点头超过 7 天的合成一行，不计入数字：「逐件看」或「全部关掉…」。关之前问一次。
 
+**现状**：项目文档里「现状」那一节。项目文档是说清楚这个项目为什么做、做到哪了、接下来做什么的那一份，一个项目最多一份，由你选，Markdown 和 HTML 都可以：
+- 还没选时只有一行「还没有项目文档」，点「选一份…」。先列最多 3 份现成的：根目录或 `docs/` 里的 `PROJECT.md`、你放进这个项目的文件、名字或标题像计划、进度、交接的（新的在前）、根目录的 README；再往下可以从整个目录里选。任何文档的 ⋯ 菜单里也有「设为项目文档」。
+- 都不合适时「让会话在 … 里写一份」：要发的话先给你看，改好再点一个会话发出去。文件是那个目录里的 `PROJECT.md`，写好以后自己出现。话里请会话先不要提交它，所以它没有历史，清理仓库会丢；要留历史就让会话提交。
+- 认得的标题：现状、状态、进度、进展、当前状态、Status、Progress 等，前面有编号、后面带日期都行，哪一级标题都行。没有这一节时显示开头 12 行并写明。HTML 只显示文字。这一块高度固定，看不全的点「看全文」。
+- 看得见的时候每 3 秒看一次文件变没变。文件没了、机器没连上时写明，已经读到的留着。
+- ⋯ 菜单里有「让会话更新现状…」（同样先看再发）、「换一份…」、「不用项目文档」。
+
 **谁在做什么**：一件任务或一个会话一行：状态、哪台机器上的谁、谁交办的、多久以前，下面是任务里最后的汇报，或会话之间最近的一条消息。
 消息前面写着是多久以前的；还没送到、没送到的会写明。
 一个会话手里有几件任务，它正在做的那件写它此刻的状态，其余各写各的。它在干的事和手里的任务对不上时（任务还没开始，或已经交出去），它自己另有一行。
@@ -74,8 +81,8 @@
 
 ## 实现
 
-页面由已经推送的会话、任务、消息、文件夹和会话文档合并出来（`packages/server/frontend/src/project/`），只多要一样：relay 替这一页存的目录、已经结束的会话的文档、拿掉了哪些
-（`GET /api/project-folders/:id/page`；改动是同一地址的 `POST`，`mount` / `unmount` / `refuse` / `hide`）。存在 `users.db` 的 `project_pages` 表里（`packages/server/project-pages.mts`），变了就给这个人的页面发
+页面由已经推送的会话、任务、消息、文件夹和会话文档合并出来（`packages/server/frontend/src/project/`），只多要一样：relay 替这一页存的目录、已经结束的会话的文档、拿掉了哪些、哪一份是项目文档
+（`GET /api/project-folders/:id/page`；改动是同一地址的 `POST`，`mount` / `unmount` / `refuse` / `hide` / `main`）。存在 `users.db` 的 `project_pages` 表里（`packages/server/project-pages.mts`），变了就给这个人的页面发
 `project_page_changed`。确认会话停掉时，relay 先把它展示过的文档抄到它所在的文件夹，再清掉会话自己的记录。目录里有什么由浏览器直接问开发机（`list_project_docs`）：
 
 | 文件 | 内容 |
@@ -83,14 +90,15 @@
 | `waiting.ts` | 什么在等你；文件夹行上的数字和页面用同一份结果。在首屏里 |
 | `project-work.ts` | 一页上的全部内容，纯函数，不碰网络 |
 | `directories.tsx` | 选目录、目录里的文档 |
+| `ProjectOverview.tsx`、`main-document.ts`、`excerpt.ts` | 项目文档：界面、推荐哪几份、从正文里取出「现状」。正文由浏览器直接问开发机（`read_file`） |
 | `document-work.tsx` | 按一份文档派活，任务依据哪份、文档有谁在按它做 |
 | `ProjectPage.tsx` 与同目录其余文件 | 界面。点开项目页时才加载，文字也在这个分块里（`i18n/locales/*/projectPage.ts`） |
 
-relay 在 `whoami.features` 里声明 `project-page/1` 时才有项目页。旧 relay 上，点文件夹看到的仍是原来的待办与文档清单，文件夹行也仍是原来的几个数字。有 `project-docs/1` 时才能加目录、会话结束后文档才留着；有 `task-doc/1` 时才有「按这份做」。自动加目录要新的 daemon，其余的不用升级。
+relay 在 `whoami.features` 里声明 `project-page/1` 时才有项目页。旧 relay 上，点文件夹看到的仍是原来的待办与文档清单，文件夹行也仍是原来的几个数字。有 `project-docs/1` 时才能加目录、会话结束后文档才留着；有 `task-doc/1` 时才有「按这份做」；有 `project-main/1` 时才能选项目文档。自动加目录要新的 daemon，其余的不用升级。
 
 会话在哪里干活由开发机数（`lib/project-roots.mts`）：每个 `PreToolUse` 事件带着当时的目录，按对话记在 `~/.hare/project-dirs.json`，第一次见到一个目录时就认好它属于哪个项目。
 daemon 第一次用上这个功能时，另起一个低优先级的进程，把开着的 Claude 对话以前的工具调用补数一遍（`lib/project-roots-seed.mts`），只做一次。
 会话行里多一个 `roots: [{ path, git, level }]`，`level` 是 `mount`、`suggest` 或 `several`（现在装着好几个项目）；不带次数，免得每用一次工具就重发一行。
 relay 收到会话列表或会话换文件夹时，按上面的规则加进页面。
 
-测试：`tests/project-roots.test.mts`（认目录、计数、补数）、`packages/server/frontend/tests/project-work.test.ts`（合并规则）、`packages/server/tests/project-pages.test.mts`（存取、谁能看）、`tests/project-page-browser.test.mts`（真 relay、真 daemon、私有 zmx 里的真会话）、`tests/project-page-crowded-browser.test.mts`（48 个会话、13 件任务）。给浏览器测试设 `SHOTS=<目录>` 会存截图。
+测试：`tests/project-roots.test.mts`（认目录、计数、补数）、`packages/server/frontend/tests/project-work.test.ts`（合并规则）、`packages/server/frontend/tests/main-document.test.ts`（取「现状」、推荐哪几份）、`packages/server/tests/project-pages.test.mts`（存取、谁能看）、`tests/project-page-browser.test.mts`（真 relay、真 daemon、私有 zmx 里的真会话）、`tests/project-page-crowded-browser.test.mts`（48 个会话、13 件任务）。给浏览器测试设 `SHOTS=<目录>` 会存截图。
