@@ -171,10 +171,10 @@ test('automatic placement starts a zmx worker on the requested machine and dispa
   alice.send(JSON.stringify({ type: 'create_task', requestId: 'zmx-worker', title, assign: 'auto', reviewer: null,
     requirements: { machine: 'zmig-b', cwd: B.work, agent: 'claude' } }));
   await until(() => B.agentLog().some(e => e.prompt?.includes(title) && e.prompt.includes('kind="assign"')), 'zmx worker receives assignment');
-  const list = alice.msgs.findLast(m => m.type === 'active_sessions' && m.machineId === 'zmig-b');
-  const worker = list?.sessions?.find(s => s.sessionId === 'check-automatic-placement');
-  assert.equal(worker?.backend, 'zmx');
-  assert.equal(worker?.agent, 'claude');
+  const worker = () => alice.msgs.findLast(m => m.type === 'active_sessions' && m.machineId === 'zmig-b')?.sessions?.find(s => s.sessionId === 'check-automatic-placement');
+  assert.equal(worker()?.backend, 'zmx');
+  // Which agent it is, is found out by looking at its processes, now and then after the assignment has arrived
+  await until(() => worker()?.agent === 'claude', 'the worker is known to be claude');
 });
 
 after(async () => {

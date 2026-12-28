@@ -6,6 +6,7 @@
 // shows it, and a file is read by the machine itself under the rules of its file browser. Text from another machine is
 // passed on because the user has chosen exactly that document for the project. Of an account that several people share, any
 // of them can ask in the name of the session: it gets nothing from other machines, no link and no to-dos.
+import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { FeishuSync } from './feishu-sync.mts';
 import type { TaskDocument } from './task-document.mts';
@@ -25,9 +26,9 @@ type Session = { sessionId?: string; id?: string; cwd?: string; title?: unknown;
 type Task = TaskRecord & { title: string; status: string; updatedAt: number };
 interface Relay {
   feishu: FeishuSync | null;
-  machines: Map<string, { sessions: Session[] }>;
+  machines: Map<string, { sessions: Session[]; capabilities: string[] }>;
   _tasks: { store: { all(): Task[]; get(id: string): Task | null } } | null;
-  readFile(machineId: string, path: string, signal: AbortSignal): Promise<{ content?: string; mtime?: number; error?: string; code?: string }>;
+  _ask(machineId: string, read: { type: 'read_file'; path: string; requestId: string }, reply: 'file_content', signal: AbortSignal, late: { code: string }): Promise<{ content?: string; mtime?: number; error?: string; code?: string }>;
 }
 
 const cut = (text: string) => ({ text: text.slice(0, MAX_TEXT), ...(text.length > MAX_TEXT && { truncated: true }) });
@@ -48,8 +49,10 @@ async function document(relay: Relay, main: TaskDocument | null, caller: Caller)
   if (!here && caller.shared) return { elsewhere: true, hint: identity.SHARED_ACCOUNT_HINT };
   if ('url' in main) return { url: main.url, name: main.name, ...await feishuText(relay, main.url, caller.principal) };
   const { machineId: machine, path } = main, place = { machine, path, here };
+  // Answers of an older daemon carry no number: a page may be reading the same file from it
+  if (relay.machines.get(machine)?.capabilities.includes('file-read-id/1') === false) return { ...place, problem: 'machine_upgrade' };
   try {
-    const { content, mtime, error, code } = await relay.readFile(machine, path, AbortSignal.timeout(READ_MS));
+    const { content, mtime, error, code } = await relay._ask(machine, { type: 'read_file', path, requestId: randomUUID() }, 'file_content', AbortSignal.timeout(READ_MS), { code: 'file_no_response' });
     // An HTML file is mostly markup: whoever wants it reads the file
     if (content === undefined) return { ...place, problem: code ?? error };
     return { ...place, changedAt: mtime, ...(!/\.html?$/i.test(path) && cut(content)) };

@@ -8,11 +8,11 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { test, after } from 'node:test';
 import WebSocket from 'ws';
+import { freePort } from '../../../tests/helpers/free-port.mts';
 
 const SERVER = path.join(import.meta.dirname, '..');
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-disk-full-')));
@@ -51,15 +51,6 @@ const SETUP = `
     console.log(JSON.stringify({ token }));
   })();
 `;
-
-async function freePort(): Promise<number> {
-  const s = net.createServer().listen(0, '127.0.0.1');
-  await once(s, 'listening');
-  const { port } = s.address() as net.AddressInfo;
-  s.close();
-  await once(s, 'close');
-  return port;
-}
 
 test('写不进任何文件：relay 起得来，开发机连上、继续回滚、自动指派都失败后仍在服务', { timeout: 40_000 }, async () => {
   fs.mkdirSync(path.join(root, 'home'));

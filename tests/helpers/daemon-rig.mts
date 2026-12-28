@@ -124,7 +124,8 @@ export async function createDaemonRig({ machine, prefix, zmx, host, extraEnv = {
   const logMark = (): LogMark => ({ out: read(daemonLog).length, log: read(ownLog).length });
   const logSince = (mark: LogMark = { out: 0, log: 0 }): string => `${read(daemonLog).slice(mark.out)}${read(ownLog).slice(mark.log)}`;
   const tail = (): string => logSince().slice(-2000);
-  const online = (): boolean => !!relay.relay.machines.get(machine)?.sessionsKnown;
+  // Connected is not enough: what it can do comes with its first message. Its sessions may come much later, while it recovers
+  const online = (): boolean => !!relay.relay.machines.get(machine)?.capabilities?.length;
 
   async function stopDaemon(): Promise<void> {
     const child = daemon;
