@@ -21,6 +21,7 @@ import { createRequire } from 'node:module';
 import { runAsync } from './helpers/release-fixtures.mts';
 import { relayUnit } from '../lib/relay-up.mts';
 import { installServiceManager, serviceCalls, stopManaged } from './helpers/service-manager.mts';
+import { freePort } from './helpers/free-port.mts';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -36,13 +37,6 @@ const env = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({
   HOME: home, HARE_HOME: hareHome, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, LANG: 'en_US.UTF-8', TMPDIR: os.tmpdir(), ...extra,
 });
 const cli = (args: string[], extra: Record<string, string> = {}) => runAsync(process.execPath, [CLI, ...args], { env: env(extra) });
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const s = net.createServer();
-    s.listen(0, '127.0.0.1', () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); });
-  });
-}
 
 before(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-si-')));

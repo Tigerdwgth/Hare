@@ -10,6 +10,7 @@ import net from 'node:net';
 import { once } from 'node:events';
 import WebSocket, { WebSocketServer } from 'ws';
 import { RelayEntry, httpOrigin, localAddresses, runsRelayLocally } from '../lib/relay-entry.mts';
+import { freePort } from './helpers/free-port.mts';
 
 test('httpOrigin：daemon 连的 ws(s) 地址换成入口要转去的 http(s) 地址', () => {
   assert.equal(httpOrigin('ws://100.64.0.1:3000/ws'), 'http://100.64.0.1:3000');
@@ -29,14 +30,6 @@ test('runsRelayLocally：集群里有一台就在本机（任一网卡地址或 
   assert.equal(runsRelayLocally(['ws://localhost:3000/ws'], local), true);
   assert.equal(runsRelayLocally(['ws://100.64.0.1:3000/ws', 'wss://relay.example.com/ws'], local), false);
 });
-
-async function freePort(): Promise<number> {
-  const s = net.createServer().listen(0, '127.0.0.1');
-  await once(s, 'listening');
-  const port = (s.address() as net.AddressInfo).port;
-  s.close();
-  return port;
-}
 
 test('还不知道转给谁：接口回 503 relay_switching，WebSocket 升级回 503', async () => {
   const entry = new RelayEntry({ target: () => null });

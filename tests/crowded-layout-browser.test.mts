@@ -243,7 +243,8 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
   };
   const GIT = { root: '/w/shop', repoRoot: '/w/shop', repoName: 'shop', head: 'c09a5e8', linked: false, worktree: null };
   const worktree = (name: string) => ({ ...GIT, root: `/w/.worktrees/${name}`, branch: `feature/${name}-for-the-checkout-page`, linked: true, worktree: name });
-  const finished = (name: string, timestamp: number, extra: object = {}) => taskRelay.S(name, { createdAt: 1000, mtime: Date.now() - 600_000, statusHook: { hookEvent: 'Stop', timestamp }, ...extra });
+  const tenMinutesAgo = Date.now() - 600_000;   // the same for all: a millisecond more would change their order
+  const finished = (name: string, timestamp: number, extra: object = {}) => taskRelay.S(name, { createdAt: 1000, mtime: tenMinutesAgo, statusHook: { hookEvent: 'Stop', timestamp }, ...extra });
   async function finishedSessions(t: TestContext) {
     const laptop = await relay.machine('laptop-a', [
       finished('newest', 5000), finished('middle', 4000), finished('oldest', 3000), finished(LONG_NAME, 2900),
