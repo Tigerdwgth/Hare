@@ -56,7 +56,7 @@ export interface BrowserSocket {
 
 export interface RealRelay {
   relay: {
-    machines: Map<string, { sessions?: RelaySession[]; sessionsKnown?: boolean; feedOff?: Set<string>; ws: { send(data: string): void } & NodeJS.EventEmitter }>;
+    machines: Map<string, { sessions?: RelaySession[]; capabilities?: string[]; feedOff?: Set<string>; ws: { send(data: string): void } & NodeJS.EventEmitter }>;
     _notifier: { byMachine: Map<string, Map<string, { phase: string }>>; lastSent: Map<string, number> };
     direct: { urls(machineId: string): string[] | undefined };
     _agents: { store: { get(id: string): { via?: string | null; status?: string } | null } };

@@ -15,7 +15,6 @@ import { spawn, execFileSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
@@ -24,6 +23,7 @@ import { parseClusterConfig, signRequest } from '../cluster-config.mts';
 import { LOCAL_FILES, SYNCED_FILES } from '../cluster-sync.mts';
 import { RelayEntry } from '../../../lib/relay-entry.mts';
 import { writeNodeFiles } from '../../../lib/relay-node.mts';
+import { freePort } from '../../../tests/helpers/free-port.mts';
 
 const SERVER_DIR = path.resolve(import.meta.dirname, '..');
 const SECRET = crypto.randomBytes(24).toString('hex');
@@ -35,14 +35,6 @@ const logs: Record<string, string> = { a: '', b: '', c: '' };
 type Node = 'a' | 'b' | 'c';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function freePort(): Promise<number> {
-  const s = net.createServer().listen(0, '127.0.0.1');
-  await once(s, 'listening');
-  const port = (s.address() as net.AddressInfo).port;
-  s.close();
-  return port;
-}
 
 async function until<T>(fn: () => Promise<T | undefined | null | false> | T | undefined | null | false, what: string, ms = 20000): Promise<T> {
   const end = Date.now() + ms;

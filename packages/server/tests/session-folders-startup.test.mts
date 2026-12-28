@@ -8,10 +8,10 @@ import { test, after } from 'node:test';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
+import { freePort } from '../../../tests/helpers/free-port.mts';
 
 const INDEX = path.join(import.meta.dirname, '..', 'index.js');
 const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-folders-startup-')));
@@ -28,18 +28,6 @@ async function waitFor<T>(fn: () => T | undefined | null | false, what: string, 
     await sleep(10);
   }
   throw new Error(`超时：${what}`);
-}
-
-/** 本机一个空闲端口（先占住再放开，马上交给子进程用）。 */
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const address = srv.address();
-      srv.close(() => (address && typeof address === 'object' ? resolve(address.port) : reject(new Error('拿不到端口'))));
-    });
-  });
 }
 
 function env(port: number): NodeJS.ProcessEnv {
