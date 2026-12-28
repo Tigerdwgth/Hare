@@ -4,8 +4,8 @@
 //
 // It gives a session nothing it could not reach before: sessions are the ones it can write to, tasks the ones hare_task_list
 // shows it, and a file is read by the machine itself under the rules of its file browser. Text from another machine is
-// passed on because the user has chosen exactly that document for the project; a session on an account that several people
-// share gets nothing from other machines, as with messages.
+// passed on because the user has chosen exactly that document for the project. Of an account that several people share, any
+// of them can ask in the name of the session: it gets nothing from other machines, no link and no to-dos.
 import type { TaskDocument } from './task-document.mts';
 import { folderOf, listFolders, folderSessions } from './session-folders.mts';
 import identity from './agent-identity.js';
@@ -29,10 +29,10 @@ interface Relay {
 
 async function document(relay: Relay, main: TaskDocument | null, caller: Caller) {
   if (!main) return null;
-  if ('url' in main) return { url: main.url, name: main.name };
-  const { machineId: machine, path } = main, here = machine === caller.machineId;
+  const here = 'path' in main && main.machineId === caller.machineId;
   if (!here && caller.shared) return { elsewhere: true, hint: identity.SHARED_ACCOUNT_HINT };
-  const place = { machine, path, here };
+  if ('url' in main) return { url: main.url, name: main.name };
+  const { machineId: machine, path } = main, place = { machine, path, here };
   try {
     const { content, mtime, error, code } = await relay.readFile(machine, path, AbortSignal.timeout(READ_MS));
     // An HTML file is mostly markup: whoever wants it reads the file
@@ -56,7 +56,7 @@ export async function projectFor(relay: Relay, caller: Caller) {
     project: { name: folder.name },
     document: await document(relay, main, caller),
     tasks: open.slice(0, MAX_ROWS).map(({ id, title, status, assignee }) => ({ id, title, status, assignee: assignee && `${assignee.machineId}/${assignee.sessionId}` })),
-    todos: folder.panel.todos.filter(todo => todo.completedAt === null).slice(0, MAX_ROWS).map(todo => todo.text),
+    todos: caller.shared ? [] : folder.panel.todos.filter(todo => todo.completedAt === null).slice(0, MAX_ROWS).map(todo => todo.text),
     sessions: live.slice(0, MAX_ROWS).map(({ machineId, sessionId, session }) => ({
       ref: `${machineId}/${sessionId}`, title: sessionName({ ...session, sessionId }), agent: session.agent ?? 'unknown', phase: session.phase ?? 'unknown',
       ...(machineId === caller.machineId && sessionId === caller.sessionId && { self: true }),

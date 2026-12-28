@@ -480,7 +480,10 @@ class RelayServer {
   }
 
   /** relay 自己读开发机上的一个文件（告诉会话它的项目文档，project-agent.mts）：能不能读、多大能读由开发机判。 */
-  readFile(machineId, path, signal) {
+  async readFile(machineId, path, signal) {
+    const machine = this.machines.get(machineId);
+    // 旧 daemon 的回执不带编号，只能按路径配对，会和浏览器正在读的同一个文件混起来
+    if (machine && !machine.capabilities.includes('file-read-id/1')) throw Object.assign(new Error('Daemon is too old'), { code: 'machine_upgrade' });
     return this._ask(machineId, { type: 'read_file', path, requestId: randomUUID() }, 'file_content', signal, { timeout: 'file_no_response' });
   }
 

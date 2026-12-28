@@ -14,7 +14,7 @@ interface Project {
 function describe(document: Project['document']): string {
   if (!document) return '项目文档：还没有选，在项目页上选';
   if ('url' in document) return `项目文档：${document.name} ${document.url}`;
-  if ('elsewhere' in document) return `项目文档在另一台机器上\n${document.hint}`;
+  if ('elsewhere' in document) return `项目文档不在这台机器上\n${document.hint}`;
   const { machine, path, here, text, truncated, problem } = document, place = here ? path : `${machine} 上的 ${path}`;
   if (problem) return `项目文档：${place}（读不到：${problem}）`;
   return text === undefined ? `项目文档：${place}` : `项目文档：${place}\n\n${text}${truncated ? '\n…（后面还有，看原文件）' : ''}\n`;

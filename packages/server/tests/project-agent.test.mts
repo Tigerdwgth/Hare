@@ -34,7 +34,7 @@ before(async () => {
   folders.assignSession('alice', 'workbox', '设计', site);
   folders.assignSession('alice', 'laptop-a', '前端', site);
   workbox = serve(await h.machine('workbox', [S('设计', { title: '画首页', phase: 'running' }), S('散工')], CAPS));
-  laptop = serve(await h.machine('laptop-a', [S('前端')], CAPS));
+  laptop = serve(await h.machine('laptop-a', [S('前端', { title: '搭骨架' })], CAPS));
 });
 after(async () => { await h.stop(); folders._resetForTest(); pages._resetForTest(); });
 
@@ -55,7 +55,7 @@ test('the project, what is still to be done, and who does what', async () => {
   assert.deepEqual(tasks, [{ id: open.id, title: '画定价页', status: open.status, assignee: null }]);
   assert.deepEqual([todos, directories], [['写更新日志'], [{ machine: 'workbox', path: '/w/site' }]]);
   assert.deepEqual(sessions.map((s: { ref: string; title: string; phase: string; self?: true }) => [s.ref, s.title, s.phase, !!s.self]).sort(), [
-    ['laptop-a/前端', sessions.find((s: { ref: string }) => s.ref === 'laptop-a/前端').title, 'idle', false], ['workbox/设计', '画首页', 'running', true]]);
+    ['laptop-a/前端', '搭骨架', 'idle', false], ['workbox/设计', '画首页', 'running', true]]);
 });
 
 test('its document: with its text, cut when it is long, from the machine it is on', async () => {
@@ -96,6 +96,9 @@ test('an account several people share gets nothing from other machines; nobody g
   const { document, sessions, directories } = await ask(laptop, '前端');
   assert.equal(document.elsewhere, true);
   assert.doesNotMatch(JSON.stringify(document), /内部资料|\/w\/site/);
+  assert.deepEqual((await ask(laptop, '前端')).todos, []);
+  pages.editPage(site, { action: 'main', document: { url: 'https://example.com/plan', name: '计划' } });
+  assert.doesNotMatch(JSON.stringify(await ask(laptop, '前端')), /example\.com|写更新日志/);
   assert.deepEqual([reads, directories, sessions.map((s: { ref: string }) => s.ref)], [[], [], ['laptop-a/前端']]);
   assert.deepEqual(await ask(laptop, '借来的'), { project: null });
   // Shared with bob, the session is still in the project of alice only
@@ -106,4 +109,21 @@ test('an account several people share gets nothing from other machines; nobody g
   h.owners.setOwner('workbox', '设计', 'bob');
   const theirs = await ask(workbox, '设计');
   assert.deepEqual([theirs.project.name, theirs.document, theirs.tasks, theirs.todos], ['我的', null, [], []]);
+});
+
+test('a folder inside a project is a project of its own, as on its page', async () => {
+  const inner = folders.createFolder('alice', '落地页', site)!.id;
+  folders.assignSession('alice', 'workbox', '散工', inner);
+  const { project, document, sessions } = await ask(workbox, '散工');
+  assert.deepEqual([project, document, sessions.map((s: { ref: string }) => s.ref)], [{ name: '落地页' }, null, ['workbox/散工']]);
+  folders.assignSession('alice', 'workbox', '散工', null);
+});
+
+test('a daemon too old to number its answers is not asked: a page may be reading the same file from it', async () => {
+  const old = serve(await h.machine('workbox', [S('散工')], { capabilities: ['messaging/1'] }));
+  const shed = folders.createFolder('alice', '仓库')!.id;
+  folders.assignSession('alice', 'workbox', '散工', shed);
+  pages.editPage(shed, { action: 'main', document: { machineId: 'workbox', path: '/w/site/PROJECT.md', name: 'PROJECT.md' } });
+  reads.length = 0;
+  assert.deepEqual([(await ask(old, '散工')).document.problem, reads], ['machine_upgrade', []]);
 });
