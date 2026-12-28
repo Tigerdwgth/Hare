@@ -519,7 +519,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await phone.shot('phone-status-feishu');
     assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
     await phone.click(`${block} .pp-more`, null);
-    await phone.click('[role=menuitem]', '让会话更新现状…');
+    await phone.click('.hare-sheet-up button', '让会话更新现状…');
     assert.match(await phone.page.evaluate("document.querySelector('.pp-layer textarea').value"), /example\.feishu\.cn\/docx\/Plan[^]*改不了的话/);
     await phone.finish();
     assert.deepEqual(pageOf(folder).main, { url, name: '方案' });
