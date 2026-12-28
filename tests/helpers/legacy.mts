@@ -38,7 +38,7 @@ export interface BrowserMessage {
   action?: string;
   code?: string;
   error?: string;
-  sessions?: RelaySession[];
+  sessions?: RelaySession[]; sessionsKnown?: boolean;
   /** hook_event：哪个 hook、发生在哪个 Hare 会话（zmx 会话也写在 tmuxSession 里）。 */
   hookEvent?: string;
   tmuxSession?: string;
@@ -56,7 +56,7 @@ export interface BrowserSocket {
 
 export interface RealRelay {
   relay: {
-    machines: Map<string, { sessions?: RelaySession[]; feedOff?: Set<string>; ws: { send(data: string): void } & NodeJS.EventEmitter }>;
+    machines: Map<string, { sessions?: RelaySession[]; sessionsKnown?: boolean; feedOff?: Set<string>; ws: { send(data: string): void } & NodeJS.EventEmitter }>;
     _notifier: { byMachine: Map<string, Map<string, { phase: string }>>; lastSent: Map<string, number> };
     direct: { urls(machineId: string): string[] | undefined };
     _agents: { store: { get(id: string): { via?: string | null; status?: string } | null } };

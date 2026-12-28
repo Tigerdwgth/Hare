@@ -210,7 +210,7 @@ describe('文档清单', { skip }, () => {
     root = createRoot(host);
     mount({ cwd: path.join(backend.tmp, 'no-such-dir') });
     await waitFor(() => host.querySelector('[role="alert"]')?.textContent.includes('文档清单读取失败'), '读取失败的说明');
-    expect(host.querySelector('[role="alert"]').textContent).toContain('ENOENT');
+    expect(host.querySelector('[role="alert"]').textContent).toContain('文件不存在');
     root.unmount();
     root = createRoot(host);
     mount({ cwd: '' });

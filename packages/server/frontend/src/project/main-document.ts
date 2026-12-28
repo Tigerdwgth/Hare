@@ -13,6 +13,7 @@ export interface Candidate extends LocalFile { title?: string; mtime?: number }
 export interface Listed { machineId: string; root: string; docs: { path: string; group: string; mtime: number; title?: string }[] }
 
 const OFFERED = 3;
+// i18n-allow: names people give such files
 const PLAN_NAME = /^(?:status|progress|plan|roadmap|hand-?(?:off|over)|overview|现状|进度|进展|计划|总纲|规划|交接)(?:[-_. ]|$)/i, PLAN_TITLE = /现状|进度|总纲|规划|交接/;
 /** Only the top and docs/: deeper down lie the plans of single pieces of work. */
 const isNear = (path: string) => /^(?:docs?\/)?[^/]+$/i.test(path);
