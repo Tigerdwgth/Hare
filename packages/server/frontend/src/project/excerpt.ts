@@ -8,8 +8,10 @@ export interface Excerpt { kind: 'markdown' | 'text'; text: string; /** false: t
 interface Line { text: string; heading?: { level: number; title: string } }
 
 const FIRST_LINES = 12, MAX_TEXT = 4000;
+// i18n-allow: the words people use for this heading in their own documents
 const STATUS = /^(?:(?:项目|当前|目前|最新)的?)?(?:现状|状态|进度|进展)$|^(?:current |project )?(?:status|state|progress)$|^where (?:it|we|things) stands?$/i;
 /** Without numbers, marks and what is in brackets: 「## 2. **现状**（12 月 28 日）」 is 现状. */
+// i18n-allow: numbering and brackets as they are written in documents
 const plain = (title: string) => title.replace(/[（(][^）)]*[）)]/g, '').replace(/^[\d一二三四五六七八九十]+[.、．]\s*/, '').replace(/^第.{1,3}[节章部分]+[：:、\s]*/, '')
   .replace(/[^\p{L}\p{N}\s]/gu, '').trim();
 

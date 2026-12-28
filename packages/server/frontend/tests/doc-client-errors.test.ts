@@ -1,6 +1,7 @@
 // A daemon from before 2026-12-28 answers with the words of the system and no code when a file is gone (docs/project-docs.md).
 // A real WebSocket connection; the other end sends what such a daemon sends.
 import { afterAll, expect, it } from 'vitest';
+// @ts-ignore: the package of the relay; its types are there only when the root is installed too
 import { WebSocket, WebSocketServer } from 'ws';
 import { createDocClient } from '../src/docs/doc-client.js';
 import { isRefusal } from '../src/docs/doc-store';
@@ -12,7 +13,7 @@ it('a file that is gone is said in plain words, whatever the age of the daemon',
   const answers: Record<string, object> = {
     '/old': { error: "ENOENT: no such file or directory, stat '/old'" }, '/new': { error: "ENOENT: no such file or directory, stat '/new'", code: 'file_not_found' }, '/other': { error: 'EIO: i/o error, read' },
   };
-  server.on('connection', ws => ws.on('message', raw => { const { requestId, path } = JSON.parse(String(raw)); ws.send(JSON.stringify({ type: 'file_content', requestId, path, ...answers[path] })); }));
+  server.on('connection', (ws: any) => ws.on('message', (raw: unknown) => { const { requestId, path } = JSON.parse(String(raw)); ws.send(JSON.stringify({ type: 'file_content', requestId, path, ...answers[path] })); }));
   const ws = new WebSocket(`ws://127.0.0.1:${(server.address() as { port: number }).port}`);
   await new Promise(open => { ws.once('open', open); });
   const client = createDocClient(ws as never), problem = (path: string) => client.readFile('workbox', path).then(() => null, (error: Error & { code?: string }) => error);
