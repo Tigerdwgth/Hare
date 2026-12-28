@@ -221,6 +221,8 @@ if (args[0] === 'msg') {
   require('../lib/messaging/show-cli.mts').run(args.slice(1)).then(code => { process.exitCode = code; });
 } else if (args[0] === 'docs') {
   require('../lib/messaging/show-cli.mts').runDocs(args.slice(1)).then(code => { process.exitCode = code; });
+} else if (args[0] === 'project') {
+  require('../lib/messaging/project-cli.mts').run(args.slice(1)).then(code => { process.exitCode = code; });
 } else if (args[0] === 'task') {
   // ── hare task：任务看板（docs/agent-tasks.md 3.1 节），与 msg 同一个本机 socket
   require('../lib/messaging/task-cli').runTask(args.slice(1)).then((code) => { process.exitCode = code; });

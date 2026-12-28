@@ -71,6 +71,21 @@
 
 手机上待办和文档也先折成一行。
 
+## 会话怎么用
+
+会话里的 agent 用工具 `hare_project`（命令行是 `hare project`，加 `--json` 输出同样的内容）查自己在哪个项目里：
+
+- 项目名；项目文档在哪台机器的哪个路径，Markdown 带正文，最多 8000 字，HTML 只给路径；
+- 没做完的任务、待办；项目里有哪些会话、各自在不在忙；项目目录。
+
+它只能看，不能改。项目是会话的主人把它放进的那个文件夹，没放就回 `project: null`。
+
+Hare 的工具服务在握手时带一段说明（MCP 的 `instructions`），Claude Code、Codex、OpenCode 都会交给模型：开始做项目里的事之前先调用它；项目文档里有「现状」一节时，做完一步就把这一节改写成现在的样子。
+正在跑的会话要重新开过才看得到这个工具。agy 没有 Hare 的工具，用页面上的「让会话更新现状…」。
+
+**不会多给什么**：会话只列它本来就发得了消息的；文件由那台机器自己读，大小和不许读的目录与文件浏览器相同；别的机器上的正文只因为你选了它做项目文档才给。
+几个人共用一个系统账号、又没有被管理员信任的机器上，别的机器的文档连路径也不给。同一个会话共享给别人时，别人的项目不会告诉它。
+
 ## 几条规则
 
 - **来往只有最近的消息。** 页面显示 relay 手里还有的那些；消息送到并回完，过一会儿就清掉（[会话间消息](session-messaging.md)），relay 重启也会清空。任务里的汇报在「看详情」里，一直都在。
@@ -101,4 +116,6 @@ daemon 第一次用上这个功能时，另起一个低优先级的进程，把�
 会话行里多一个 `roots: [{ path, git, level }]`，`level` 是 `mount`、`suggest` 或 `several`（现在装着好几个项目）；不带次数，免得每用一次工具就重发一行。
 relay 收到会话列表或会话换文件夹时，按上面的规则加进页面。
 
-测试：`tests/project-roots.test.mts`（认目录、计数、补数）、`packages/server/frontend/tests/project-work.test.ts`（合并规则）、`packages/server/frontend/tests/main-document.test.ts`（取「现状」、推荐哪几份）、`packages/server/tests/project-pages.test.mts`（存取、谁能看）、`tests/project-page-browser.test.mts`（真 relay、真 daemon、私有 zmx 里的真会话）、`tests/project-page-crowded-browser.test.mts`（48 个会话、13 件任务）。给浏览器测试设 `SHOTS=<目录>` 会存截图。
+会话查项目走 `agent_project`（`packages/server/project-agent.mts`；开发机一侧在 `lib/messaging/`）。relay 在 `relay_hello` 里带 `project/1` 时才有，没有时工具立即说明要升级。
+
+测试：`packages/server/tests/project-agent.test.mts`（会话查得到什么、查不到什么）、`tests/project-roots.test.mts`（认目录、计数、补数）、`packages/server/frontend/tests/project-work.test.ts`（合并规则）、`packages/server/frontend/tests/main-document.test.ts`（取「现状」、推荐哪几份）、`packages/server/tests/project-pages.test.mts`（存取、谁能看）、`tests/project-page-browser.test.mts`（真 relay、真 daemon、私有 zmx 里的真会话）、`tests/project-page-crowded-browser.test.mts`（48 个会话、13 件任务）。给浏览器测试设 `SHOTS=<目录>` 会存截图。

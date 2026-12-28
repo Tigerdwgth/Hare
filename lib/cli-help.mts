@@ -23,6 +23,7 @@ export const CLI_HELP = `用法: hare [命令] [选项]
   hare annotations           文档批注
   hare show                  在 Dashboard 里显示一个文件或网址
   hare docs                  本会话的会话文档：ls | attach | detach
+  hare project               本会话所在的项目：项目文档、没做完的事、谁在做什么
   hare machines              各机器的负载与推荐
   hare agents                接回或迁移 agent 对话：restore | migrate
   hare zmx                   用 Hare 的 socket 目录跑 zmx
