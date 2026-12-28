@@ -16,7 +16,7 @@ const { AgentTasks, BROWSER_TYPES: TASK_BROWSER_TYPES } = require('./agent-tasks
 const { PROJECT_PAGE_FEATURE } = require('./task-project.mts');
 const { TASK_DOCUMENT_FEATURE } = require('./task-document.mts');
 const projectPages = require('./project-pages.mts');
-const { PROJECT_DOCS_FEATURE } = require('./project-pages-http.mts');
+const { PROJECT_DOCS_FEATURE, PROJECT_MAIN_FEATURE, PROJECT_FEISHU_FEATURE } = require('./project-pages-http.mts');
 const { WorkerSpawns } = require('./worker-spawns.mts');
 const { sanitizeStats, recordPressure, AGENT_KINDS } = require('./placement');
 const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./migrations');
@@ -394,7 +394,7 @@ class RelayServer {
     // 回执到达即删；机器断线、浏览器断线时清掉各自的条目；等不到回执的超过 REPLY_TTL_MS 清掉，
     // 不会只增不减。
     this._pendingReplies = new Map();
-    this._httpDirectories = new Map();
+    this._ownRequests = new Map();
     this._replyTtlMs = REPLY_TTL_MS;
     // 会话间消息（agent_* 请求、投递回执、读输出转发、内存收件箱），见 agent-messaging.js
     this._agents = new AgentMessaging(this);
@@ -469,19 +469,24 @@ class RelayServer {
       requestId: msg.requestId, code: 'machine_unavailable', error: 'Machine unavailable' });
   }
 
-  /** 为 HTTP 调用保留目录回执，连接结束或等待到期时撤销登记。 */
-  async listDirectory(machineId, path, signal) {
+  /** 为 HTTP 调用保留目录回执。 */
+  listDirectory(machineId, path, signal) {
     const requestId = randomUUID();
-    const key = this._replyKey(machineId, 'dir_entries', requestId);
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
-    const { promise, resolve, reject } = Promise.withResolvers();
-    const abort = () => reject(Object.assign(new Error('Directory request timed out'), { code: 'directory_no_response' }));
-    const offline = () => reject(Object.assign(new Error('Machine offline'), { code: 'machine_offline' }));
     const machine = this.machines.get(machineId);
     // 旧 daemon 只回显请求路径；显式传入它在 register 中公布的起始目录。
     if (!path && machine && !machine.capabilities.includes('file-read-id/1')) path = machine.defaultWorkDir;
     const read = { type: 'list_dir', path, requestId };
-    this._httpDirectories.set(key, { resolve, offline, machineId, directory: this._pathOnlyDirectory(machineId, read) });
+    return this._ask(machineId, read, 'dir_entries', signal, { code: 'directory_no_response', directory: this._pathOnlyDirectory(machineId, read) });
+  }
+
+  /** relay 自己要的回执，不发给任何浏览器。连接结束或等待到期（code 说是哪一种）时撤销登记。 */
+  async _ask(machineId, read, reply, signal, { code, directory }) {
+    const key = this._replyKey(machineId, reply, read.requestId);
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+    const { promise, resolve, reject } = Promise.withResolvers();
+    const abort = () => reject(Object.assign(new Error('Machine did not answer'), { code }));
+    const offline = () => reject(Object.assign(new Error('Machine offline'), { code: 'machine_offline' }));
+    this._ownRequests.set(key, { resolve, offline, machineId, directory });
     deadline.addEventListener('abort', abort, { once: true });
     try {
       if (deadline.aborted) abort();
@@ -489,7 +494,7 @@ class RelayServer {
       return await promise;
     } finally {
       deadline.removeEventListener('abort', abort);
-      this._httpDirectories.delete(key);
+      this._ownRequests.delete(key);
     }
   }
 
@@ -497,7 +502,7 @@ class RelayServer {
   _deliverReply(machineId, msg) {
     const { field, sessionScoped } = REPLY_MATCH[REPLY_TYPES[msg.type]];
     const k = this._replyKey(machineId, msg.type, msg[field], sessionScoped ? msg.sessionId : undefined);
-    const http = this._httpDirectories.get(k);
+    const http = this._ownRequests.get(k);
     if (http) { http.resolve(msg); return; }
     const pending = this._pendingReplies.get(k);
     if (!pending) return;
@@ -527,7 +532,7 @@ class RelayServer {
     // Old daemons return the same listing for every caller of this path. Use
     // only live registrations, so one missing reply cannot block future reads.
     const machine = this.machines.get(machineId);
-    for (const registry of [this._pendingReplies, this._httpDirectories]) {
+    for (const registry of [this._pendingReplies, this._ownRequests]) {
       for (const { directory } of registry.values()) {
         if (directory && directory.machine === machine && directory.path === msg.path) {
           this._deliverReply(machineId, { ...listing, requestId: directory.requestId });
@@ -1270,7 +1275,7 @@ class RelayServer {
       }
     }
     for (const k of this._pendingReplies.keys()) if (k.startsWith(prefix)) this._pendingReplies.delete(k);
-    for (const pending of this._httpDirectories.values()) {
+    for (const pending of this._ownRequests.values()) {
       if (pending.machineId === machineId) pending.offline();
     }
   }
@@ -1456,8 +1461,8 @@ class RelayServer {
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
-    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE, NOTIFY_STREAM_FEATURE, PROJECT_PAGE_FEATURE, PROJECT_DOCS_FEATURE, TASK_DOCUMENT_FEATURE];
-    if (this.feishu) features.push('feishu-doc-sync/1');
+    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE, NOTIFY_STREAM_FEATURE, PROJECT_PAGE_FEATURE, PROJECT_DOCS_FEATURE, TASK_DOCUMENT_FEATURE, PROJECT_MAIN_FEATURE];
+    if (this.feishu) features.push('feishu-doc-sync/1', PROJECT_FEISHU_FEATURE);
     this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin,
       serverId: notifyStore.serverId(), entries: this._entries(user) });
     this.openPages.connected(browser);

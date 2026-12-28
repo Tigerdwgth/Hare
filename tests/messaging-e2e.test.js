@@ -47,6 +47,7 @@ async function until(pred, what, ms = 15000) {
 }
 
 let relay, server, port, machineTokens, daemon, adminToken;
+let folders, pages;
 const home = DATA && path.join(DATA, 'home');
 const hareHome = DATA && path.join(DATA, 'hare');
 const ipcDir = DATA && path.join(DATA, 'ipc');
@@ -119,6 +120,10 @@ before(async () => {
   await owners.init();
   await machineTokens.init();
   await pins.init();
+  folders = await import('../packages/server/session-folders.mts');
+  folders.init(DATA);
+  pages = await import('../packages/server/project-pages.mts');
+  await pages.init();
   const invite = machineTokens.createInvite({ machineId: MACHINE });
   const { machineToken } = machineTokens.redeemInvite(invite.code);
   owners.setOwner(MACHINE, 'alpha', 'alice');
@@ -416,10 +421,32 @@ test('MCP：官方 SDK 调用 hare_show、hare_send + hare_wait、hare_ask', { s
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
-      'hare_annotation', 'hare_ask', 'hare_docs', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_show', 'hare_spawn', 'hare_suggest_target',
+      'hare_annotation', 'hare_ask', 'hare_docs', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_project', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_show', 'hare_spawn', 'hare_suggest_target',
       'hare_task_claim', 'hare_task_create', 'hare_task_fanout', 'hare_task_get', 'hare_task_list', 'hare_task_review', 'hare_task_update',
       'hare_task_worker', 'hare_wait', 'hare_whoami',
     ]);
+    // 开场白在握手时就给，三家 CLI 都会交给模型；要紧的话在前 512 个字符里
+    assert.match(client.getInstructions(), /先调用 hare_project/);
+    assert.ok(client.getInstructions().length <= 512);
+    const nowhere = await client.callTool({ name: 'hare_project', arguments: {} });
+    assert.deepEqual(nowhere.structuredContent, { project: null });
+    assert.equal((await msg(panes['cc-alpha'], [], { command: 'project', json: false })).out, '这个会话不在任何项目文件夹里\n');
+    // 真 daemon 读真文件：正文、待办、同一个项目里的会话
+    const plan = path.join(home, 'PROJECT.md');
+    fs.writeFileSync(plan, '# 官网\n\n## 现状\n\n首页做完了。\n');
+    const site = folders.createFolder('alice', '官网').id;
+    for (const id of ['alpha', 'beta']) folders.assignSession('alice', MACHINE, id, site);
+    folders.updatePanel('alice', site, { collection: 'todos', action: 'add', text: '写更新日志' });
+    pages.editPage(site, { action: 'main', document: { machineId: MACHINE, path: plan, name: 'PROJECT.md' } });
+    const { project, document, todos, sessions } = (await client.callTool({ name: 'hare_project', arguments: {} })).structuredContent;
+    // bob 的会话也在这个系统账号下，谁都能冒用 alpha 的名义来问，所以不给待办
+    assert.deepEqual([project, todos, sessions.map(s => s.ref).sort()], [{ name: '官网' }, undefined, [`${MACHINE}/alpha`, `${MACHINE}/beta`]]);
+    assert.deepEqual([document.path, document.here, document.text], [plan, true, fs.readFileSync(plan, 'utf8')]);
+    const printed = await msg(panes['cc-alpha'], [], { command: 'project', json: false });
+    assert.match(printed.out, /^项目：官网\n项目文档：.*PROJECT\.md\n[^]*首页做完了。[^]*会话：[^]*\/alpha/);
+    fs.rmSync(plan);
+    assert.equal((await client.callTool({ name: 'hare_project', arguments: {} })).structuredContent.document.problem, 'file_not_found');
+    assert.equal((await msg(panes['cc-alpha'], ['extra'], { command: 'project', json: false })).code, 1);
     const who = await client.callTool({ name: 'hare_whoami', arguments: {} });
     assert.equal(who.structuredContent.ref, `${MACHINE}/alpha`);
     fs.writeFileSync(path.join(home, 'report.html'), '<title>Training</title>');

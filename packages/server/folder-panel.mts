@@ -82,7 +82,7 @@ export function parseEdit(input: unknown): PanelEdit {
   return input as PanelEdit;
 }
 /** Apply an item operation to the latest tree, rather than replacing a browser's stale snapshot. */
-export function editPanel(panel: FolderPanel, edit: PanelEdit, resolved?: { name: string; documentId: string }): FolderPanel {
+export function editPanel(panel: FolderPanel, edit: PanelEdit, resolved?: { name: string; documentId: string | null }): FolderPanel {
   const next = structuredClone(panel);
   const rows = next[edit.collection];
   if (edit.action === 'add') {

@@ -5,22 +5,14 @@ import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { RelayEntry } from '../../../lib/relay-entry.mts';
 import { OWN_PAGES_CAPABILITY } from '../open-pages.mts';
+import { freePort } from '../../../tests/helpers/free-port.mts';
 
 const SERVER_DIR = path.resolve(import.meta.dirname, '..');
-
-async function freePort(): Promise<number> {
-  const s = net.createServer().listen(0, '127.0.0.1');
-  await once(s, 'listening');
-  const { port } = s.address() as net.AddressInfo;
-  s.close();
-  return port;
-}
 
 async function until<T>(fn: () => T | Promise<T>, what: string): Promise<NonNullable<T>> {
   const end = Date.now() + 20_000;

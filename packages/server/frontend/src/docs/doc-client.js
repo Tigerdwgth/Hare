@@ -12,6 +12,8 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 
 /** 回执里给人看的错误：认识的 code 按当前语言，否则开发机 / relay 的原文（i18n/server-errors.ts） */
 const serverError = (msg) => describeServerMessage(msg, msg.error);
+/** 旧的开发机读不到文件时只给系统的原话（ENOENT: no such file…），不带 code */
+const codeOf = (msg) => msg.code ?? (/^ENOENT\b/.test(msg.error) ? 'file_not_found' : undefined);
 
 let nextRequest = 0;
 /** 浏览器内唯一、别人猜不到的请求号（relay 按它把回执配对回来）。 */
@@ -38,7 +40,7 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS, owner = {}
     const msg = parseWsMessage(event);
     if (!msg) return;
     if (msg.type === 'project_docs' || msg.type === 'dir_entries' || msg.type === 'project_asset' || msg.type === 'site_granted' || msg.type === 'file_content' || msg.type === 'show_result' || msg.type === 'show_state') {
-      settle(msg.requestId, (p) => ((msg.error || (msg.type === 'show_result' && msg.code)) ? p.reject(Object.assign(new Error(serverError(msg)), { code: msg.code })) : p.resolve(msg)));
+      settle(msg.requestId, (p) => ((msg.error || (msg.type === 'show_result' && msg.code)) ? p.reject(Object.assign(new Error(serverError({ ...msg, code: codeOf(msg) })), { code: codeOf(msg) })) : p.resolve(msg)));
     } else if (msg.type === 'site_changes_result') {
       // 凭据过期 / 作废只带 code、没有 error：照常交回去，由调用方去换一张新的
       settle(msg.requestId, (p) => (msg.error ? p.reject(new Error(serverError(msg))) : p.resolve(msg)));

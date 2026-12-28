@@ -6,10 +6,10 @@ import { startTaskRelay } from './helpers/task-relay.js';
 test('wiki component opens the underlying object on the tenant domain with its anchor', () => {
   const link = 'https://workbox.feishu.cn/drive/wiki/NodeToken?from=project#heading';
   for (const [type, path] of [['docx', 'docx'], ['doc', 'docs'], ['sheet', 'sheets']]) {
-    assert.equal(wikiComponentUrl(link, { obj_type: type, obj_token: 'ObjectToken' }),
+    assert.equal(wikiComponentUrl(link, { obj_type: type, obj_token: 'ObjectToken', title: '' }),
       `https://workbox.feishu.cn/${path}/ObjectToken?from=project#heading`);
   }
-  assert.throws(() => wikiComponentUrl(link, { obj_type: 'bitable', obj_token: 'ObjectToken' }), { code: 'embed_unsupported' });
+  assert.throws(() => wikiComponentUrl(link, { obj_type: 'bitable', obj_token: 'ObjectToken', title: '' }), { code: 'embed_unsupported' });
 });
 
 test('component signature matches the official millisecond SHA-1 vector', () => {

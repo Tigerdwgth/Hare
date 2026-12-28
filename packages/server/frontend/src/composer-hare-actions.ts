@@ -13,6 +13,7 @@ const a2a = [
   action('docsAttach', 'docs', 'docs attach "{path}"', { action: 'attach', target: '{path}' }),
   action('docsList', 'docs', 'docs ls', { action: 'list' }),
   action('docsDetach', 'docs', 'docs detach "{path}"', { action: 'detach', target: '{path}' }),
+  action('project', 'project', 'project'),
   action('whoami', 'whoami', 'msg whoami'),
   action('sessions', 'list_sessions', 'msg ls'),
   action('send', 'send', 'msg send @ -m "{message}"', { to: ['@'], text: '{message}' }),

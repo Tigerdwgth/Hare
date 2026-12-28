@@ -1,10 +1,11 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { FeishuError } from '../FeishuSync';
 import type { FolderPanelData } from '../FolderProjectPanel';
 import type { useFeishu } from '../feishu-client';
 import { Icon } from '../icons';
 import AddField from './AddField';
 import { PageLayers } from './layers';
+import { ProjectOverview } from './ProjectOverview';
 import { ChildBlock, DocumentBlock, FoldedBlocks, TodoBlock } from './lists';
 import { Page, usePageValue, type Layer, type PageSource } from './page-context';
 import type { PanelItems } from './panel-items';
@@ -19,7 +20,10 @@ interface Props {
   token: string; mobile: boolean; visible: boolean; onClose?: () => void; onLaunch: (folderId: string) => void; openDocument: (id: string) => void;
   /** The document being read is to be worked from: the page asks who does it, `onHanded` ends that. */
   handing: TaskDocument | null; onHanded: (sent: boolean) => void;
+  /** For the menu of the document being read. */
+  actions: Ref<PageActions>;
 }
+export interface PageActions { makeMain: (document: TaskDocument) => Promise<boolean> }
 
 /** The layer over the page. When it closes, the keyboard goes back to what opened it, or to the page if that is gone. */
 function useLayer() {
@@ -39,13 +43,14 @@ function useLayer() {
 }
 
 /** One project on one page: what waits for the user, who does what, todos and documents (docs/project-page.md). */
-export default function ProjectPage({ folder, source, items, feishu, token, mobile, visible, onClose, onLaunch, openDocument, handing, onHanded }: Props) {
+export default function ProjectPage({ folder, source, items, feishu, token, mobile, visible, onClose, onLaunch, openDocument, handing, onHanded, actions }: Props) {
   const value = usePageValue(folder.id, source, token, mobile, visible), { p, work, folders } = value;
   const { layer: own, show, root } = useLayer(), [adding, setAdding] = useState(false);
   const { closing, close } = useCloseTasks(source.tasks, value);
   const page = useMemo(() => ({ ...value, openDocument, show, close, closing }), [value, openDocument, show, close, closing]);
   const layer: Layer | null = handing ? { kind: 'work-from', document: handing, onDone: () => onHanded(true) } : own;
-  const unfiled = folder.id === UNFILED;
+  const unfiled = folder.id === UNFILED, { edit } = value.pageDocuments;
+  useImperativeHandle(actions, () => ({ makeMain: document => edit({ action: 'main', document }) }), [edit]);
   const parent = folders.find(f => f.id === folders.find(other => other.id === folder.id)?.parentId);
   const empty = ![work.waiting, work.oldReviews, work.work, work.todos, work.quiet, work.documents, work.sessionDocuments, work.roots, work.suggested, work.children, work.done.tasks, work.done.todos].some(list => list.length);
   const connected = feishu.state?.connection === 'connected';
@@ -68,6 +73,7 @@ export default function ProjectPage({ folder, source, items, feishu, token, mobi
         {value.pageDocuments.error && <p className="pp-error" role="alert">{value.pageDocuments.error}</p>}
         {empty && <p className="pp-note pp-empty">{p(unfiled ? 'emptyUnfiled' : mobile ? 'emptyPhone' : 'empty')}</p>}
         <WaitingBlock />
+        <ProjectOverview />
         {work.work.length > 0 && <Block title={p('work')}><WorkRows rows={work.work} /></Block>}
         <TodoBlock items={items} all={folder.panel.todos} />
         <DocumentBlock items={items} feishu={feishu} />

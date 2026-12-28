@@ -40,7 +40,7 @@ https://relay.example.com/api/feishu/callback
 
 OAuth state 同时绑定 Hare 用户和发起浏览器的 HttpOnly nonce cookie，五分钟有效、只能交换一次。cookie 为 SameSite=Lax，HTTPS 下带 Secure。断开账号会撤销待完成及正在交换 token 的授权；交换完成后保存前再次核对该授权仍有效。授权期间重启 relay，需重新发起。
 
-飞书使用 v3 令牌接口，Lark 使用其公开的 v2 接口。access token 到期前刷新，刷新请求按具体 refresh token 合并。旧请求的结果不能覆盖新连接，授权错误也只失效该次请求实际使用的凭据。保留原有 `JWT_SECRET` 或自动生成的 `jwt-secret` 文件；HKDF 派生 AES-256-GCM 密钥，更换 secret 后无法解密的连接显示需要重新授权。区域出站白名单只放行对应的 `open.*`、`accounts.*` 官方主机。
+飞书使用 v3 令牌接口，Lark 使用其公开的 v2 接口。access token 到期前刷新，刷新请求按具体 refresh token 合并。一天没人用的授权由 relay 每天续一次（每小时看一遍），不会因为几天没打开就要重新登录。旧请求的结果不能覆盖新连接，授权错误也只失效该次请求实际使用的凭据。保留原有 `JWT_SECRET` 或自动生成的 `jwt-secret` 文件；HKDF 派生 AES-256-GCM 密钥，更换 secret 后无法解密的连接显示需要重新授权。区域出站白名单只放行对应的 `open.*`、`accounts.*` 官方主机。
 
 打开「设置 → 飞书同步 → 连接飞书账号」（手机版点顶栏的头像进设置）。「断开账号」删除 token、暂停绑定；「解除绑定」只删除 Hare 的关联。
 

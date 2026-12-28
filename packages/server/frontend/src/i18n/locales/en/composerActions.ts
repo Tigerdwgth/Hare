@@ -16,6 +16,8 @@ export default {
   migrationId: '[migration ID]',
   path: '[absolute document path]',
   thread: '[thread ID]',
+  project: 'Look at my project',
+  projectHint: 'The project document, open work, and who does what.',
   whoami: 'Show my identity',
   whoamiHint: 'Get this session’s address, owner and pane.',
   sessions: 'List sessions',

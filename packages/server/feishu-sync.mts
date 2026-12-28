@@ -1,3 +1,4 @@
+import { FeishuTexts } from './feishu-text.mts';
 import { DocumentChannel, answerDocument } from './feishu-document.mts';
 import { randomUUID, randomBytes } from 'node:crypto';
 import path from 'node:path';
@@ -25,13 +26,17 @@ export class FeishuSync {
   states = new Map<string, { username: string; redirect: string; returnPath: string; expires: number; tv: number; nonce: string; exchanging: boolean }>();
   controller = new AbortController();
   timer: NodeJS.Timeout;
+  keeper: NodeJS.Timeout;
   creatingPaths = new Set<string>();
   accounts = new Map<string, AbortController>();
   documents = new DocumentChannel();
+  texts = new FeishuTexts(this);
   constructor(relay: Relay, store: FeishuStore, config: FeishuConfig) {
     this.relay = relay; this.store = store; this.config = config;
     this.timer = setInterval(() => this.detach(this.poll()), 20000);
     this.timer.unref();
+    this.keeper = setInterval(() => void this.keep(), 3600_000);
+    this.keeper.unref();
   }
   static async create(relay: Relay): Promise<FeishuSync | null> {
     const config = feishuConfig();
@@ -50,7 +55,7 @@ export class FeishuSync {
     void consume();
   }
   close(): void {
-    clearInterval(this.timer); this.controller.abort();
+    clearInterval(this.timer); clearInterval(this.keeper); this.controller.abort();
     for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new SyncError('sync_offline')); }
     this.pending.clear(); this.states.clear(); this.documents.close();
     this.store.flush();
@@ -80,6 +85,13 @@ export class FeishuSync {
       } finally { if (this.refreshes.get(username)?.refresh === tokens.refresh) this.refreshes.delete(username); }
     })();
     this.refreshes.set(username, { refresh: tokens.refresh, promise: refresh }); return refresh;
+  }
+  /** A sign-in ends when it is not renewed for some days. Once a day is enough for those nobody uses meanwhile. */
+  async keep(renew: (username: string) => Promise<unknown> = username => this.accessToken(username)): Promise<void> {
+    for (const username of this.store.unusedSince(Date.now() - 22 * 3600_000)) {
+      try { await renew(username); }
+      catch (error) { console.error('[feishu] sign-in not renewed:', error instanceof SyncError ? error.code : error); }
+    }
   }
   finishRefresh(username: string, previous: Tokens, next: Tokens): void {
     const current = this.store.connection(username);
@@ -111,6 +123,7 @@ export class FeishuSync {
   finishAuthorization(stateKey: string, state: NonNullable<ReturnType<typeof this.states.get>>, tokens: Tokens): void {
     if (this.states.get(stateKey) !== state || auth.tokenVersionOf(state.username) !== state.tv) throw new SyncError('sync_oauth_state');
     this.store.connect(state.username, tokens);
+    this.texts.forget(state.username);
   }
   connectionStatus(username: string): 'connected' | 'disconnected' | 'reauthorize' {
     try { return this.store.connection(username) ? 'connected' : 'disconnected'; }
@@ -227,6 +240,7 @@ export class FeishuSync {
   async poll(): Promise<void> {
     // A long-running document can span poll rounds. Commit finished work before starting the next round.
     this.store.flush();
+    this.texts.prune();
     const runs: Promise<Binding>[] = [];
     for (const id of this.store.bindings.keys()) {
       if (this.running.has(id) || this.removing.has(id)) continue;
@@ -350,6 +364,7 @@ export class FeishuSync {
     for (const [key, state] of this.states) if (state.username === username) this.states.delete(key);
     this.accounts.get(username)?.abort(new SyncError('sync_reauthorize'));
     this.accounts.delete(username);
+    this.texts.forget(username);
     this.store.disconnect(username);
     await Promise.all([...this.store.bindings.values()].filter(b => b.username === username).map(b => this.running.get(b.id)));
   }

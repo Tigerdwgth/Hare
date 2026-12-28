@@ -77,7 +77,11 @@ export interface DocumentPort {
   read(id: string, filePath: string): Promise<RemoteSnapshot>;
   write(id: string, markdown: string, revision: number, readImage: (relative: string) => Promise<ImageFile>, baseline: Baseline | null): Promise<{ revision: number; blocks: import('./feishu-api.mts').Block[] }>;
 }
+/** For reading only: names of people and pictures are left out, so it is never written back. */
+export interface DocumentText { id: string; title: string; revision: number; changedAt?: number; markdown: string }
 export type DocumentOperation =
+  | { kind: 'describe'; link: string; accept(value: { name: string; documentId: string | null }): void }
+  | { kind: 'text'; link: string; known: DocumentText | null; /** null: it is still the known one */ accept(value: DocumentText | null): void }
   | { kind: 'revision'; id: string; accept(value: number): void }
   | { kind: 'read'; id: string; path: string; accept(value: RemoteSnapshot): void }
   | { kind: 'write'; id: string; markdown: string; revision: number; baseline: Baseline | null; readImage(relative: string): Promise<ImageFile>; accept(value: { revision: number; blocks: import('./feishu-api.mts').Block[] }): void };
@@ -89,7 +93,7 @@ export class DocumentChannel {
   queued: DocumentRequest[] = [];
   waiting: ((request: DocumentRequest) => void)[] = [];
   pending = new Set<DocumentRequest>();
-  send<T>(username: string, signal: AbortSignal, operation: Omit<DocumentOperation, 'accept'> | { kind: 'read'; id: string; path: string } | { kind: 'write'; id: string; markdown: string; revision: number; baseline: Baseline | null; readImage(relative: string): Promise<ImageFile> }): Promise<T> {
+  send<T>(username: string, signal: AbortSignal, operation: { kind: 'revision'; id: string } | { kind: 'describe'; link: string } | { kind: 'text'; link: string; known: DocumentText | null } | { kind: 'read'; id: string; path: string } | { kind: 'write'; id: string; markdown: string; revision: number; baseline: Baseline | null; readImage(relative: string): Promise<ImageFile> }): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const request = { ...operation, username, signal,
         accept: (value: T) => { this.pending.delete(request); resolve(value); },
@@ -120,6 +124,8 @@ export async function answerDocument(request: DocumentRequest, api: FeishuApi): 
   try {
     request.signal.throwIfAborted();
     switch (request.kind) {
+      case 'describe': request.accept(await api.describe(request.link)); break;
+      case 'text': request.accept(await api.text(request.link, request.known)); break;
       case 'revision': request.accept(await api.revision(request.id)); break;
       case 'read': request.accept(await api.read(request.id, request.path)); break;
       case 'write': {

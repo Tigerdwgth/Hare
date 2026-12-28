@@ -2,7 +2,6 @@ import { createPortal } from 'react-dom';
 import { FolderDocumentTools } from './FolderDocumentHeader';
 import { AddToFolder } from './FolderDocuments';
 import { Docs } from './FolderDocsProvider';
-import { TASK_DOCUMENT } from './task-document';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AnnotationRefresh } from './AnnotationPanel';
 import { useTheme } from '../theme';
@@ -48,7 +47,7 @@ const headerBtn = (T, touch, active = false) => ({
  * @param {object} props
  * @param {HTMLElement | null} [props.folderToolbar]
  * @param {HTMLElement | null} [props.sessionToolbar]
- * @param {{ label: string, start: (path: string) => void }} [props.workFrom]  让一个会话按这份文档做；不给就没有这一项
+ * @param {{ feature: string, label: string, start: (path: string) => void }[]} [props.entries]  项目页能拿这份文档做的事（按这份做、设为项目文档）；relay 不认识 feature 时不显示那一项
  * @param {(url: string) => void} [props.onSiteUrl]
  * @param {boolean} [props.annotated]
  * @param {import('./doc-store').DocClient} props.client      文档客户端（doc-client.js）
@@ -81,7 +80,7 @@ export default function DocViewer(props) {
 function Document({
   client, machineId, path, annotated = false, hash = '', search = '', seq = 0, visit, reload = 0, busy: opening = false, root: sessionRoot,
   includeProjectRoot = false, assetCwd, visible,
-  onOpenDoc, onDocumentLink, onBack, onInsertPath, workFrom, actions, folderToolbar, sessionToolbar, onSiteUrl, touch = false,
+  onOpenDoc, onDocumentLink, onBack, onInsertPath, entries, actions, folderToolbar, sessionToolbar, onSiteUrl, touch = false,
   sitePreview = /** @type {import('./site-preview').SiteSupport} */ ({ mode: 'legacy', reason: null }), sessionId,
 }) {
   const T = useTheme();
@@ -173,7 +172,7 @@ function Document({
         {kind === 'md' && toc.length > 0 && (
           <button type="button" onClick={toggleToc} aria-pressed={tocOpen} title={t('docs.tocTitle')} style={headerBtn(T, touch, tocOpen)}>{t('docs.toc')}</button>
         )}
-        {workFrom && features?.includes(TASK_DOCUMENT) && <button type="button" onClick={() => workFrom.start(path)} style={headerBtn(T, touch)}>{workFrom.label}</button>}
+        {entries?.map(({ feature, label, start }) => features?.includes(feature) && <button key={feature} type="button" onClick={() => start(path)} style={headerBtn(T, touch)}>{label}</button>)}
         {onInsertPath && (
           <button
             type="button"

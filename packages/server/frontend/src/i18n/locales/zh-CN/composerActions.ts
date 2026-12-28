@@ -15,6 +15,8 @@ export default {
   migrationId: '[迁移编号]',
   path: '[文档绝对路径]',
   thread: '[批注线程编号]',
+  project: '看所在的项目',
+  projectHint: '项目文档、没做完的事、谁在做什么。',
   whoami: '查看当前身份',
   whoamiHint: '查看本会话的地址、主人和窗格。',
   sessions: '列出会话',

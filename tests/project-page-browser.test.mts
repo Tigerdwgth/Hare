@@ -394,6 +394,137 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     }
   });
 
+  test('the project document: chosen from what is there, its status follows the file, a session writes one, another machine state is said', async t => {
+    const repo = path.join(fs.realpathSync(rig.home), '纪念册'), plan = path.join(repo, 'PLAN.md'), report = path.join(repo, '看板.html');
+    fs.mkdirSync(path.join(repo, 'docs'), { recursive: true });
+    fs.writeFileSync(plan, '# 纪念册计划\n\n## 目标\n\n给外婆八十岁。\n\n## 现状\n\n照片收齐了，**排版**做到第三章。见 [样稿](docs/样稿.md)。\n\n- 甲管照片\n- 乙管文字\n\n## 决定\n\n- 用方开本\n');
+    fs.writeFileSync(path.join(repo, 'README.md'), '# 纪念册\n\n第一段说明。\n');
+    fs.writeFileSync(path.join(repo, 'docs/样稿.md'), '# 样稿\n\n第三章的样子。\n');
+    fs.writeFileSync(report, '<!doctype html><title>进度看板</title><h1>纪念册</h1><h2>当前进度</h2><p>印刷厂已经排期。</p><h2>决定</h2><p>不用</p>');
+    fs.utimesSync(plan, Date.now() / 1000 - 3600, Date.now() / 1000 - 3600);   // of two that look alike the newer one is first
+    execFileSync('git', ['init', '-q', repo]);
+    const folder = createFolder('admin', '外婆')!.id, block = 'section[aria-label="现状"]', body = `${block} .pp-status-text`;
+    editPage(folder, { action: 'mount', machineId: 'workbox', path: repo });
+    zmx.start('排版', [process.execPath, AGENT], { cwd: repo, env: rig.env({ LINE_AGENT_LOG: log('排版') }) });
+    sessionOwners().setOwner('workbox', '排版', 'admin');
+    await until(() => (rig.sessionOf('排版') as { phase?: string } | undefined)?.phase === 'idle', 'the session is idle', 20_000, rig.logSince);
+    assignSession('admin', 'workbox', '排版', folder);
+    const driver = (phone: boolean) => pageDriver(t, browser, { origin: rig.relay.httpBase, token, phone, folder: '外婆' });
+
+    const on = await driver(false);
+    await on.openPage();
+    await on.reads('section[aria-label="项目文档"]', /还没有项目文档/);
+    await on.shot('desktop-no-main');
+    await on.click('button', '选一份…');
+    await on.reads('.pp-layer', /现成的\s*进度看板 看板\.html[^]*纪念册计划 PLAN\.md[^]*纪念册 README\.md[^]*从 纪念册 里选/);
+    await on.shot('desktop-pick-main');
+    await on.click('.pp-layer .pp-child > span', '纪念册计划 PLAN.md');
+    await on.reads(body, /照片收齐了，排版做到第三章[^]*甲管照片/);
+    assert.deepEqual(pageOf(folder).main, { machineId: 'workbox', path: plan, name: 'PLAN.md' });
+    assert.doesNotMatch(await on.page.evaluate(`document.querySelector('${body}').innerText`), /外婆八十岁|方开本/);
+    await on.shot('desktop-status');
+
+    // Its height is the same whatever it says: nothing below it moves while it is read or changed
+    const height = () => on.page.evaluate(`document.querySelector('${body}').offsetHeight`), before = await height();
+    fs.writeFileSync(plan, fs.readFileSync(plan, 'utf8').replace(/照片收齐了[^]*乙管文字/, '全部印完了。'));
+    await on.reads(body, /^全部印完了。$/);
+    assert.equal(await height(), before);
+    fs.writeFileSync(plan, '# 纪念册计划\n\n见 [样稿](docs/样稿.md)。\n');
+    await on.reads(block, /里面没有「现状」一节，这是开头几行[^]*见 样稿/);
+    await on.click(`${body} a`, '样稿');
+    await on.reads('.folder-doc-viewer .md-body', /第三章的样子/);
+
+    // From the document being read: this one instead, and the page is back
+    await on.click('.folder-document-more', null);
+    await on.click('.folder-document-options button', '设为项目文档');
+    await on.reads(body, /第三章的样子/);
+
+    // An HTML file from the whole list: its text only
+    await on.click(`${block} .pp-more`, null);
+    await on.click('[role=menuitem]', '换一份…');
+    await on.click('.pp-layer .pp-child > span', '从 纪念册 里选');
+    await on.click(`.pp-layer [data-doc-path="看板.html"]`, null);
+    await on.reads(body, /^印刷厂已经排期。$/);
+    await on.shot('desktop-status-html');
+    await on.click(`${block} button`, '看全文');
+    await on.click('.folder-doc-viewer button[aria-label="返回列表"]', null);
+
+    fs.rmSync(report);
+    await on.reads(block, /看板\.html[^]*文件不存在[^]*印刷厂已经排期/);
+
+    // A session keeps it current: what it is told can be read and changed first
+    await on.click(`${block} .pp-more`, null);
+    await on.click('[role=menuitem]', '让会话更新现状…');
+    assert.match(await on.page.evaluate("document.querySelector('.pp-layer textarea').value"), new RegExp(`${report}（在 workbox 上）里的「现状」一节`));
+    await on.shot('desktop-ask-update');
+    await on.page.evaluate("document.querySelector('.pp-layer textarea').select()");
+    await on.type('.pp-layer textarea', '把现状改成今天的');
+    await on.choose('排版');
+    await until(() => prompts('排版').some(text => text.includes('把现状改成今天的')), 'the message is in the terminal', 20_000, rig.logSince);
+    await t.waitFor(async () => assert.equal(await on.page.evaluate("!!document.querySelector('.pp-layer')"), false), { timeout: 10_000 });
+    await on.click(`${block} .pp-more`, null);
+    await on.click('[role=menuitem]', '不用项目文档');
+    await on.reads('section[aria-label="项目文档"]', /还没有项目文档/);
+    await on.finish();
+
+    // Phone: a new one, which shows as soon as the session has written it
+    const phone = await driver(true);
+    await phone.openPage();
+    await phone.click('button', '选一份…');
+    await phone.reads('.pp-layer', /让会话在 纪念册 里写一份/);
+    await phone.shot('phone-pick-main');
+    assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
+    await phone.click('.pp-layer .pp-child > span', '让会话在 纪念册 里写一份');
+    await phone.page.waitForEl('.pp-layer textarea');
+    assert.equal(await phone.page.evaluate("document.activeElement.matches('textarea')"), false, 'the keyboard stays down');
+    await phone.shot('phone-ask-write');
+    await phone.choose('排版');
+    const written = path.join(repo, 'PROJECT.md');
+    await until(() => prompts('排版').some(text => text.includes(written)), 'the request is in the terminal', 20_000, rig.logSince);
+    await phone.reads(block, /PROJECT\.md[^]*文件不存在/);
+    fs.writeFileSync(written, '# 纪念册\n\n## 现状\n\n刚开始排版。\n');
+    await phone.reads(body, /刚开始排版/);
+    await phone.shot('phone-status');
+    assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
+    await rig.stopDaemon();
+    await phone.reads(block, /workbox 没连上，暂时读不到[^]*刚开始排版/);
+    await phone.finish();
+    await rig.startDaemon();
+  });
+
+  test('a Feishu document as the project document: read by the relay, its state on the page and in the answer to a session', async t => {
+    const { FeishuSync } = await import('../packages/server/feishu-sync.mts'), { FeishuStore } = await import('../packages/server/feishu-store.mts'), auth = await import('../packages/server/auth.js');
+    const store = new FeishuStore(await auth.getDb(), auth.deriveHkdfSecret('feishu-tokens')), relay = rig.relay.relay as unknown as { feishu: InstanceType<typeof FeishuSync> | null };
+    const feishu = new FeishuSync(relay as never, store, { appId: 'example', appSecret: 'example', domain: 'feishu' }), url = 'https://example.feishu.cn/docx/Plan', later = Date.now() + 7_200_000;
+    t.after(() => { feishu.close(); relay.feishu = null; });
+    relay.feishu = feishu;
+    // What Feishu would answer: the version, and the text when that is new
+    let text = { id: 'Plan', title: '改版方案', revision: 1, markdown: '## 一、目标\n\n好看。\n\n## 二、**现状**\n\n@… 在画首页，**定价页**等文案。\n\n## 三、决定\n\n不用弹窗\n' };
+    void (async () => { for (;;) { const asked = await feishu.documents.next(); if (asked.kind === 'text') asked.accept(asked.known?.revision === text.revision ? null : text); } })();
+    const folder = createFolder('admin', '改版')!.id, block = 'section[aria-label="现状"]', body = `${block} .pp-status-text`;
+    assert.equal((await rig.relay.request('POST', `/api/project-folders/${folder}/items`, { token, body: { collection: 'documents', action: 'add', url, name: '方案' } })).status, 200);
+    const driver = (phone: boolean) => pageDriver(t, browser, { origin: rig.relay.httpBase, token, phone, folder: '改版' });
+    const on = await driver(false);
+    await on.openPage();
+    await on.click('section[aria-label="文档"] .pp-more', null);
+    await on.click('[role=menuitem]', '设为项目文档');
+    await on.reads(block, /方案[^]*飞书授权失效/);
+    store.connect('admin', { access: 'a', refresh: 'r', expiresAt: later, refreshExpiresAt: later });
+    await on.finish();
+
+    const phone = await driver(true);
+    await phone.openPage();
+    await phone.reads(body, /^@… 在画首页，定价页等文案。$/);
+    await phone.reads(block, /改版方案/);
+    await phone.shot('phone-status-feishu');
+    assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
+    await phone.click(`${block} .pp-more`, null);
+    await phone.click('.hare-sheet-up button', '让会话更新现状…');
+    assert.match(await phone.page.evaluate("document.querySelector('.pp-layer textarea').value"), /example\.feishu\.cn\/docx\/Plan[^]*改不了的话/);
+    await phone.finish();
+    assert.deepEqual(pageOf(folder).main, { url, name: '方案' });
+  });
+
   test('work from a document: the session is told which, the rows say so, and a press leads back to it', async t => {
     const plan = path.join(fs.realpathSync(rig.home), '拍摄方案.md');
     fs.writeFileSync(plan, '# 拍摄方案\n\n' + '先拍结尾，再拍开头。\n\n'.repeat(60));

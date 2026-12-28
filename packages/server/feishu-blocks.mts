@@ -34,14 +34,22 @@ export const markdownDestination = (url: string): string => '<' + url.replace(/&
 
 // Document blocks are already parsed by Feishu. This only serializes that tree;
 // all Markdown input continues to use the official conversion API.
-export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Map<string, string>): string {
+/** Feishu's own time zone: a reminder says only its moment. */
+const day = (moment: string | number): string => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(Number(moment));
+/**
+ * With `imagePaths` null it is only for reading: whatever Markdown cannot say is left out or named briefly. Otherwise the
+ * text is written to a file that is synchronised both ways, so anything that would be lost is an error.
+ */
+export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Map<string, string> | null): string {
   const byId = new Map(blocks.map(block => [block.block_id, block]));
+  // Sessions read it as it is: no codes for spaces, which only matter when it is turned back into blocks
+  const escaped = (text: string) => imagePaths ? escapeMarkdown(text) : text.replace(/[\\`*_{}\[\]()#+\-.!|~<>&]/g, '\\$&').replace(/\n{2,}/g, '\n');
   function elements(text: Text, code = false): string {
     return text.elements.map(element => {
       if (element.text_run) {
         const run = element.text_run, style = run.text_element_style;
         if (code) return run.content;
-        let value = escapeMarkdown(run.content);
+        let value = escaped(run.content);
         if (style) {
           if (style.inline_code) {
             const fence = '`'.repeat(Math.max(0, ...[...run.content.matchAll(/`+/g)].map(m => m[0].length)) + 1);
@@ -55,10 +63,15 @@ export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Ma
         return value;
       }
       if (element.equation) return `$${element.equation.content}$`;
+      if (!imagePaths) {
+        if (element.mention_user) return '@…';
+        if (element.reminder) return day(element.reminder.expire_time);
+        if (!element.mention_doc && !element.inline_block?.block_id && !element.file?.source_block_id) return '';
+      }
       // The block API has no user display name; never substitute an opaque ID
       // for visible text. These elements require a richer export than Markdown.
       if (element.mention_user || element.reminder || element.undefined_element) throw new SyncError('sync_element_unsupported', { element: Object.keys(element)[0] });
-      if (element.mention_doc) return `[${escapeMarkdown(element.mention_doc.title || '')}](${markdownDestination(decodeURIComponent(element.mention_doc.url))})`;
+      if (element.mention_doc) return `[${escaped(element.mention_doc.title || '')}](${markdownDestination(decodeURIComponent(element.mention_doc.url))})`;
       if (element.inline_block?.block_id) return render(element.inline_block.block_id).trim();
       if (element.file?.source_block_id) return render(element.file.source_block_id).trim();
       throw new SyncError('sync_element_unsupported', { element: Object.keys(element)[0] });
@@ -66,7 +79,10 @@ export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Ma
   }
   function render(id: string, ordinal = 1): string {
     const b = byId.get(id);
-    if (!b) throw new SyncError('sync_block_unsupported', { type: 'missing_child' });
+    if (!b) {
+      if (!imagePaths) return '';
+      throw new SyncError('sync_block_unsupported', { type: 'missing_child' });
+    }
     const type = b.block_type;
     const body = () => sequence(blockChildren(b));
     if (type === 1) return body(); // Page title is metadata, not a body heading.
@@ -93,6 +109,7 @@ export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Ma
       case 24: return blockChildren(b).map(child => render(child)).join('\n');
       case 25: case 32: case 33: case 44: case 45: case 47: case 49: return body();
       case 27: {
+        if (!imagePaths) return '';
         const image = imagePaths.get(id);
         if (!image) throw new SyncError('sync_image_export');
         return `![](${image})\n\n`;
@@ -120,15 +137,15 @@ export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Ma
       }
       case 34: return body().split('\n').map(line => '> ' + line).join('\n') + '\n\n';
       default:
-        if (isOmittedResource(b)) return body();
+        if (isOmittedResource(b) || !imagePaths) return body();
         throw new SyncError('sync_block_unsupported', { type });
     }
   }
   function sequence(ids: string[]): string {
     let ordinal = 0;
     return ids.map(id => {
-      const block = byId.get(id)!;
-      if (block.block_type === 13) {
+      const block = byId.get(id);
+      if (block?.block_type === 13) {
         const sequence = (block.ordered as Text).style?.sequence;
         ordinal = sequence && sequence !== 'auto' ? Number(sequence) : ordinal + 1;
       } else ordinal = 0;
