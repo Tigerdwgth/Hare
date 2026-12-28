@@ -439,10 +439,11 @@ test('MCP：官方 SDK 调用 hare_show、hare_send + hare_wait、hare_ask', { s
     folders.updatePanel('alice', site, { collection: 'todos', action: 'add', text: '写更新日志' });
     pages.editPage(site, { action: 'main', document: { machineId: MACHINE, path: plan, name: 'PROJECT.md' } });
     const { project, document, todos, sessions } = (await client.callTool({ name: 'hare_project', arguments: {} })).structuredContent;
-    assert.deepEqual([project, todos, sessions.map(s => s.ref).sort()], [{ name: '官网' }, ['写更新日志'], [`${MACHINE}/alpha`, `${MACHINE}/beta`]]);
+    // bob 的会话也在这个系统账号下，谁都能冒用 alpha 的名义来问，所以不给待办
+    assert.deepEqual([project, todos, sessions.map(s => s.ref).sort()], [{ name: '官网' }, [], [`${MACHINE}/alpha`, `${MACHINE}/beta`]]);
     assert.deepEqual([document.path, document.here, document.text], [plan, true, fs.readFileSync(plan, 'utf8')]);
     const printed = await msg(panes['cc-alpha'], [], { command: 'project', json: false });
-    assert.match(printed.out, /^项目：官网\n项目文档：.*PROJECT\.md\n[^]*首页做完了。[^]*待办：\n {2}写更新日志\n会话：[^]*\/alpha/);
+    assert.match(printed.out, /^项目：官网\n项目文档：.*PROJECT\.md\n[^]*首页做完了。[^]*会话：[^]*\/alpha/);
     fs.rmSync(plan);
     assert.equal((await client.callTool({ name: 'hare_project', arguments: {} })).structuredContent.document.problem, 'file_not_found');
     assert.equal((await msg(panes['cc-alpha'], ['extra'], { command: 'project', json: false })).code, 1);

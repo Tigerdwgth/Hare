@@ -476,23 +476,15 @@ class RelayServer {
     // 旧 daemon 只回显请求路径；显式传入它在 register 中公布的起始目录。
     if (!path && machine && !machine.capabilities.includes('file-read-id/1')) path = machine.defaultWorkDir;
     const read = { type: 'list_dir', path, requestId };
-    return this._ask(machineId, read, 'dir_entries', signal, { timeout: 'directory_no_response', directory: this._pathOnlyDirectory(machineId, read) });
+    return this._ask(machineId, read, 'dir_entries', signal, { code: 'directory_no_response', directory: this._pathOnlyDirectory(machineId, read) });
   }
 
-  /** relay 自己读开发机上的一个文件（告诉会话它的项目文档，project-agent.mts）：能不能读、多大能读由开发机判。 */
-  async readFile(machineId, path, signal) {
-    const machine = this.machines.get(machineId);
-    // 旧 daemon 的回执不带编号，只能按路径配对，会和浏览器正在读的同一个文件混起来
-    if (machine && !machine.capabilities.includes('file-read-id/1')) throw Object.assign(new Error('Daemon is too old'), { code: 'machine_upgrade' });
-    return this._ask(machineId, { type: 'read_file', path, requestId: randomUUID() }, 'file_content', signal, { timeout: 'file_no_response' });
-  }
-
-  /** relay 自己要的回执，不发给任何浏览器。连接结束或等待到期时撤销登记。 */
-  async _ask(machineId, read, reply, signal, { timeout, directory }) {
+  /** relay 自己要的回执，不发给任何浏览器。连接结束或等待到期（code 说是哪一种）时撤销登记。 */
+  async _ask(machineId, read, reply, signal, { code, directory }) {
     const key = this._replyKey(machineId, reply, read.requestId);
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
     const { promise, resolve, reject } = Promise.withResolvers();
-    const abort = () => reject(Object.assign(new Error('Machine did not answer'), { code: timeout }));
+    const abort = () => reject(Object.assign(new Error('Machine did not answer'), { code }));
     const offline = () => reject(Object.assign(new Error('Machine offline'), { code: 'machine_offline' }));
     this._ownRequests.set(key, { resolve, offline, machineId, directory });
     deadline.addEventListener('abort', abort, { once: true });
