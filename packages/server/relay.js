@@ -16,7 +16,7 @@ const { AgentTasks, BROWSER_TYPES: TASK_BROWSER_TYPES } = require('./agent-tasks
 const { PROJECT_PAGE_FEATURE } = require('./task-project.mts');
 const { TASK_DOCUMENT_FEATURE } = require('./task-document.mts');
 const projectPages = require('./project-pages.mts');
-const { PROJECT_DOCS_FEATURE, PROJECT_MAIN_FEATURE } = require('./project-pages-http.mts');
+const { PROJECT_DOCS_FEATURE, PROJECT_MAIN_FEATURE, PROJECT_FEISHU_FEATURE } = require('./project-pages-http.mts');
 const { WorkerSpawns } = require('./worker-spawns.mts');
 const { sanitizeStats, recordPressure, AGENT_KINDS } = require('./placement');
 const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./migrations');
@@ -1470,7 +1470,7 @@ class RelayServer {
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
     const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE, NOTIFY_STREAM_FEATURE, PROJECT_PAGE_FEATURE, PROJECT_DOCS_FEATURE, TASK_DOCUMENT_FEATURE, PROJECT_MAIN_FEATURE];
-    if (this.feishu) features.push('feishu-doc-sync/1');
+    if (this.feishu) features.push('feishu-doc-sync/1', PROJECT_FEISHU_FEATURE);
     this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin,
       serverId: notifyStore.serverId(), entries: this._entries(user) });
     this.openPages.connected(browser);

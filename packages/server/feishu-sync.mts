@@ -1,3 +1,4 @@
+import { FeishuTexts } from './feishu-text.mts';
 import { DocumentChannel, answerDocument } from './feishu-document.mts';
 import { randomUUID, randomBytes } from 'node:crypto';
 import path from 'node:path';
@@ -28,6 +29,7 @@ export class FeishuSync {
   creatingPaths = new Set<string>();
   accounts = new Map<string, AbortController>();
   documents = new DocumentChannel();
+  texts = new FeishuTexts(this);
   constructor(relay: Relay, store: FeishuStore, config: FeishuConfig) {
     this.relay = relay; this.store = store; this.config = config;
     this.timer = setInterval(() => this.detach(this.poll()), 20000);

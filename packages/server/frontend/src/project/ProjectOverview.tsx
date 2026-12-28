@@ -1,9 +1,13 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Docs } from '../docs/FolderDocsProvider';
 import { docKindOf } from '../docs/doc-paths';
 import { peekList } from '../docs/doc-store';
 import useDocContent from '../docs/useDocContent';
+import { failureOf } from '../feishu-client';
+import { feishuDocumentUrl } from '../feishu-link';
+import { feishuErrorMessage } from '../FeishuSync';
 import { formatRelativeTime } from '../i18n';
+import { useLocale } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
 import { Icon } from '../icons';
 import { lazyPanel } from '../lazy-chunk';
@@ -11,42 +15,46 @@ import { LazyPanel } from '../LazyPanel';
 import { shortMachineId } from '../machine-name';
 import { basename } from '../path-utils';
 import { describeReason } from '../session-messages';
-import { excerptOf } from './excerpt';
+import { readSessionToken } from '../session-ticket';
+import { documentIdOf, savedDocument } from './document-work';
+import { excerptOf, type Excerpt } from './excerpt';
 import { SessionPicker } from './layers';
-import { MAIN_NAME, PROJECT_MAIN, mainCandidates, type Listed, type LocalFile } from './main-document';
+import { MAIN_NAME, PROJECT_FEISHU, PROJECT_MAIN, mainCandidates, type Listed, type LocalFile } from './main-document';
 import { usePage } from './page-context';
 import { Act, Block, MenuButton } from './parts';
-import type { Root } from './project-work';
+import { documentKey, type Root } from './project-work';
 import { directoryDocumentId } from './session-documents';
-import type { SessionRef } from './waiting';
+import type { SessionRef, TaskDocument } from './waiting';
 
 // The project document on the page (docs/project-page.md): where the project stands, in the words of the one document
 // the user has chosen for that. Sessions write it, the page only reads it.
 
 const MarkdownDoc = lazyPanel(() => import('../docs/MarkdownDoc'));
-const RETRY_MS = 10_000;
+const RETRY_MS = 10_000, FEISHU_MS = 60_000;
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/';
 
 /** Whether this relay keeps a project document, and what is chosen; undefined until it has answered. */
 export function useMain() {
   const { pageDocuments: { supported, kept, edit } } = usePage(), { features } = useContext(Docs)!;
-  const able = supported && !!features?.includes(PROJECT_MAIN);
-  return { able, main: able ? kept?.main : undefined, choose: (document: LocalFile | null) => edit({ action: 'main', document }) };
+  const able = supported && !!features?.includes(PROJECT_MAIN), feishu = able && !!features?.includes(PROJECT_FEISHU);
+  /** Files, and the documents of Feishu this relay can read; any other page only has an address. */
+  const canBe = (document: TaskDocument) => 'path' in document ? able && docKindOf(document.path) !== null : feishu && feishuDocumentUrl(document.url) !== null;
+  return { canBe, main: able ? kept?.main : undefined, choose: (document: TaskDocument | null) => edit({ action: 'main', document }) };
 }
 
 export function ProjectOverview() {
-  const { p, show, work: { roots, documents } } = usePage(), { main } = useMain();
+  const { p, show, work: { roots, documents } } = usePage(), { main, canBe } = useMain();
   if (main === undefined) return null;
-  if (main && 'path' in main) return <Status key={`${main.machineId}\n${main.path}`} main={main} />;
+  if (main) return 'path' in main ? <FileStatus key={documentKey(main)} main={main} /> : <FeishuStatus key={main.url} main={main} />;
   // One line, the same before and after anything is known of the directories
-  if (!roots.length && !documents.some(row => row.kind === 'local')) return null;
+  if (!roots.length && !documents.map(savedDocument).some(canBe)) return null;
   return <section className="pp-block" aria-label={p('mainDocument')}>
     <div className="pp-item pp-no-main"><Icon name="file-text" size={16} /><div className="pp-row-main">{p('noMain')}</div><Act onClick={() => show({ kind: 'pick-main' })}>{p('pickMain')}</Act></div>
   </section>;
 }
 
-function Status({ main }: { main: LocalFile }) {
-  const { p, visible, now, openDocument, show } = usePage(), { client, machines } = useContext(Docs)!, { choose } = useMain();
+function FileStatus({ main }: { main: LocalFile }) {
+  const { p, visible, now, openDocument } = usePage(), { client, machines } = useContext(Docs)!;
   const { machineId, path } = main, online = machines.some(m => m.machineId === machineId), kind = docKindOf(path) as 'md' | 'html';
   const [attempt, setAttempt] = useState(0);
   const { doc, error, refreshError, loadAsset } = useDocContent({ client, machineId, path, assetCwd: parentOf(path), includeProjectRoot: true, skip: !online, visible: visible && online, reloadSeq: attempt });
@@ -59,14 +67,55 @@ function Status({ main }: { main: LocalFile }) {
   }, [error, visible, online, attempt]);
   const open = (file = path) => openDocument(directoryDocumentId(machineId, file));
   const problem = !online ? p('mainOffline', { machine: shortMachineId(machineId) }) : error ?? refreshError;
+  return <Status name={main.name} place={`${shortMachineId(machineId)}: ${path}`} time={doc && formatRelativeTime(doc.mtime, { now })} excerpt={excerpt} problem={problem}
+    onOpen={() => open()} request={p('askUpdateText', { path, machine: machineId })}>
+    {text => <MarkdownDoc content={text} docPath={path} root={doc!.projectRoot} loadAsset={loadAsset}
+      onNavigate={(target: { type: string; path?: string; kind?: string | null }) => open(target.type === 'file' && target.kind ? target.path : undefined)} />}
+  </Status>;
+}
+
+const noAsset = () => Promise.reject(new Error('Not in the text'));
+
+interface FeishuDoc { title: string; revision: number; content: string }
+/** The relay reads it with the user's own Feishu account, and again every minute while the page is shown. */
+function FeishuStatus({ main }: { main: { url: string; name: string } }) {
+  const page = usePage(), { p, visible, folderId, token, openDocument, work } = page, locale = useLocale();
+  const [doc, setDoc] = useState<FeishuDoc | null>(null), shown = useRef<FeishuDoc>(null), [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (!visible) return undefined;
+    const stop = new AbortController();
+    const read = async () => {
+      try {
+        const response = await fetch(`/api/project-folders/${encodeURIComponent(folderId)}/main?${new URLSearchParams(shown.current ? { url: main.url, revision: `${shown.current.revision}` } : {})}`, { headers: { Authorization: `Bearer ${readSessionToken() ?? token}` }, signal: stop.signal });
+        const answer = await response.json();
+        if (stop.signal.aborted) return;
+        if (response.ok) { shown.current = { ...shown.current, ...answer }; setDoc(shown.current); setProblem(null); } else setProblem(feishuErrorMessage(locale, failureOf(answer)));
+      } catch (error) { if (!stop.signal.aborted) setProblem(feishuErrorMessage(locale, failureOf(error))); }
+    };
+    void read();
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void read(); }, FEISHU_MS);
+    return () => { stop.abort(); clearInterval(timer); };
+  }, [visible, folderId, token, main.url, locale]);
+  const content = doc?.content, excerpt = useMemo(() => content === undefined ? null : excerptOf(content, 'md'), [content]), id = documentIdOf(work, main);
+  const open = () => { if (id !== null) openDocument(id); else window.open(main.url, '_blank', 'noopener'); };
+  return <Status name={doc?.title || main.name} place={main.url} excerpt={excerpt} problem={problem} onOpen={open} request={p('askUpdateFeishu', { url: main.url })}>
+    {text => <MarkdownDoc content={text} docPath="" root="" loadAsset={noAsset} onNavigate={open} />}
+  </Status>;
+}
+
+/** Where the project stands: the name of its document, when it was changed, and the section that says so. */
+function Status({ name, place, time, excerpt, problem, request, onOpen, children }: {
+  name: string; place: string; time?: string | null; excerpt: Excerpt | null | undefined; problem: string | null | undefined; request: string; onOpen: () => void;
+  children: (markdown: string) => ReactNode;
+}) {
+  const { p, show } = usePage(), { choose } = useMain();
   const note = excerpt && (problem ?? (excerpt.section ? null : p('noStatusSection')));
   return <Block title={p('status')}>
     <div className="pp-status">
-      <p className="pp-who"><span title={`${shortMachineId(machineId)}: ${path}`}><strong>{main.name}</strong></span>
-        {doc && <span>{formatRelativeTime(doc.mtime, { now })}</span>}{note && <span>{note}</span>}</p>
-      <Act onClick={() => open()}>{p('fullText')}</Act>
-      <MenuButton label={p('rowMenu', { title: main.name })} items={[
-        { label: p('askUpdate'), icon: 'pencil', onClick: () => show({ kind: 'tell', title: p('askUpdateTitle'), text: p('askUpdateText', { path, machine: machineId }) }) },
+      <p className="pp-who"><span title={place}><strong>{name}</strong></span>{time && <span>{time}</span>}{note && <span>{note}</span>}</p>
+      <Act onClick={onOpen}>{p('fullText')}</Act>
+      <MenuButton label={p('rowMenu', { title: name })} items={[
+        { label: p('askUpdate'), icon: 'pencil', onClick: () => show({ kind: 'tell', title: p('askUpdateTitle'), text: request }) },
         { label: p('changeMain'), icon: 'file-text', onClick: () => show({ kind: 'pick-main' }) },
         { label: p('dropMain'), icon: 'close', onClick: () => void choose(null) },
       ]} />
@@ -76,8 +125,7 @@ function Status({ main }: { main: LocalFile }) {
         : !excerpt ? <p className="pp-note" role="status">{p('loading')}</p>
           : !excerpt.text ? <p className="pp-note">{p('statusEmpty')}</p>
             : excerpt.kind === 'text' ? <p>{excerpt.text}</p>
-              : <LazyPanel frame={notice => notice}><MarkdownDoc content={excerpt.text} docPath={path} root={doc!.projectRoot} loadAsset={loadAsset}
-                onNavigate={(target: { type: string; path?: string; kind?: string | null }) => open(target.type === 'file' && target.kind ? target.path : undefined)} /></LazyPanel>}
+              : <LazyPanel frame={notice => notice}>{children(excerpt.text)}</LazyPanel>}
     </div>
   </Block>;
 }
@@ -101,9 +149,9 @@ function useListed(roots: Root[]): { listed: Listed[]; reading: boolean } {
 
 /** Choosing the project document: the likely ones first, then any other, last a new one. */
 export function PickMain({ onDone }: { onDone: () => void }) {
-  const { p, now, show, folderId, folders, pageDocuments, work: { roots, documents } } = usePage(), { choose } = useMain(), { listed, reading } = useListed(roots);
-  const candidates = mainCandidates(documents, listed), project = folders.find(folder => folder.id === folderId)?.name ?? '';
-  const pick = async (file: LocalFile) => { if (await choose(file)) onDone(); };
+  const { p, now, show, folderId, folders, pageDocuments, work: { roots, documents } } = usePage(), { choose, canBe } = useMain(), { listed, reading } = useListed(roots);
+  const candidates = mainCandidates(documents.map(savedDocument).filter(canBe), listed), project = folders.find(folder => folder.id === folderId)?.name ?? '';
+  const pick = async (file: TaskDocument) => { if (await choose(file)) onDone(); };
   const write = ({ machineId, path }: Root) => {
     const file = { machineId, path: `${path.replace(/\/$/, '')}/${MAIN_NAME}`, name: MAIN_NAME };
     show({ kind: 'tell', title: p('askWriteTitle'), text: p('askWriteText', { project, path: file.path, machine: machineId }), onSent: () => void choose(file) });
@@ -112,8 +160,9 @@ export function PickMain({ onDone }: { onDone: () => void }) {
     <p className="pp-note">{p('mainHint')}</p>
     {pageDocuments.error && <p className="pp-error" role="alert">{pageDocuments.error}</p>}
     {(reading || candidates.length > 0) && <h3>{p('mainExisting')}</h3>}
-    {candidates.map(file => <button key={`${file.machineId}\n${file.path}`} type="button" className="pp-child" title={file.path} onClick={() => void pick({ machineId: file.machineId, path: file.path, name: file.name })}>
-      <Icon name="file-text" size={16} /><span>{file.title ?? file.name}{file.title && <small> {file.name}</small>}</span>{file.mtime !== undefined && <small>{formatRelativeTime(file.mtime, { now })}</small>}
+    {candidates.map(file => <button key={documentKey(file)} type="button" className="pp-child" title={'path' in file ? file.path : file.url}
+      onClick={() => void pick('path' in file ? { machineId: file.machineId, path: file.path, name: file.name } : { url: file.url, name: file.name })}>
+      <Icon name={'path' in file ? 'file-text' : 'book'} size={16} /><span>{file.title ?? file.name}{file.title && <small> {file.name}</small>}</span>{file.mtime !== undefined && <small>{formatRelativeTime(file.mtime, { now })}</small>}
     </button>)}
     {reading && <p className="pp-note" role="status">{p('loading')}</p>}
     {roots.length > 0 && <>

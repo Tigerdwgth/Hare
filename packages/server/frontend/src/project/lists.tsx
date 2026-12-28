@@ -115,8 +115,8 @@ export function TodoBlock({ items, all }: { items: PanelItems; all: Todo[] }) {
 const OPEN_ROOTS = 3;
 
 export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: ReturnType<typeof useFeishu> }) {
-  const page = usePage(), { p, mobile, folderId, nameOf, isGone, openDocument, pageDocuments, work: { documents, sessionDocuments, roots, suggested } } = page, workFrom = useWorkFrom(), order = useOrder('documents', documents, items), { able, choose } = useMain();
-  const mainEntry = (document: TaskDocument): MenuItem[] => able && 'path' in document ? [{ label: p('makeMain'), icon: 'pin', onClick: () => void choose(document) }] : [];
+  const page = usePage(), { p, mobile, folderId, nameOf, isGone, openDocument, pageDocuments, work: { documents, sessionDocuments, roots, suggested } } = page, workFrom = useWorkFrom(), order = useOrder('documents', documents, items), { canBe, choose } = useMain();
+  const mainEntry = (document: TaskDocument): MenuItem[] => canBe(document) ? [{ label: p('makeMain'), icon: 'pin', onClick: () => void choose(document) }] : [];
   const [renaming, setRenaming] = useState<string | null>(null);
   const count = documents.length + roots.length + sessionDocuments.length;
   if (!count && !suggested.length) return null;

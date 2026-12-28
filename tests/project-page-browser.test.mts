@@ -492,6 +492,39 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await rig.startDaemon();
   });
 
+  test('a Feishu document as the project document: read by the relay, its state on the page and in the answer to a session', async t => {
+    const { FeishuSync } = await import('../packages/server/feishu-sync.mts'), { FeishuStore } = await import('../packages/server/feishu-store.mts'), auth = await import('../packages/server/auth.js');
+    const store = new FeishuStore(await auth.getDb(), auth.deriveHkdfSecret('feishu-tokens')), relay = rig.relay.relay as unknown as { feishu: InstanceType<typeof FeishuSync> | null };
+    const feishu = new FeishuSync(relay as never, store, { appId: 'example', appSecret: 'example', domain: 'feishu' }), url = 'https://example.feishu.cn/docx/Plan', later = Date.now() + 7_200_000;
+    t.after(() => { feishu.close(); relay.feishu = null; });
+    relay.feishu = feishu;
+    // What Feishu would answer: the version, and the text when that is new
+    let text = { id: 'Plan', title: '改版方案', revision: 1, markdown: '## 一、目标\n\n好看。\n\n## 二、**现状**\n\n@… 在画首页，**定价页**等文案。\n\n## 三、决定\n\n不用弹窗\n' };
+    void (async () => { for (;;) { const asked = await feishu.documents.next(); if (asked.kind === 'text') asked.accept(asked.known?.revision === text.revision ? null : text); } })();
+    const folder = createFolder('admin', '改版')!.id, block = 'section[aria-label="现状"]', body = `${block} .pp-status-text`;
+    assert.equal((await rig.relay.request('POST', `/api/project-folders/${folder}/items`, { token, body: { collection: 'documents', action: 'add', url, name: '方案' } })).status, 200);
+    const driver = (phone: boolean) => pageDriver(t, browser, { origin: rig.relay.httpBase, token, phone, folder: '改版' });
+    const on = await driver(false);
+    await on.openPage();
+    await on.click('section[aria-label="文档"] .pp-more', null);
+    await on.click('[role=menuitem]', '设为项目文档');
+    await on.reads(block, /方案[^]*飞书授权失效/);
+    store.connect('admin', { access: 'a', refresh: 'r', expiresAt: later, refreshExpiresAt: later });
+    await on.finish();
+
+    const phone = await driver(true);
+    await phone.openPage();
+    await phone.reads(body, /^@… 在画首页，定价页等文案。$/);
+    await phone.reads(block, /改版方案/);
+    await phone.shot('phone-status-feishu');
+    assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
+    await phone.click(`${block} .pp-more`, null);
+    await phone.click('[role=menuitem]', '让会话更新现状…');
+    assert.match(await phone.page.evaluate("document.querySelector('.pp-layer textarea').value"), /example\.feishu\.cn\/docx\/Plan[^]*改不了的话/);
+    await phone.finish();
+    assert.deepEqual(pageOf(folder).main, { url, name: '方案' });
+  });
+
   test('work from a document: the session is told which, the rows say so, and a press leads back to it', async t => {
     const plan = path.join(fs.realpathSync(rig.home), '拍摄方案.md');
     fs.writeFileSync(plan, '# 拍摄方案\n\n' + '先拍结尾，再拍开头。\n\n'.repeat(60));

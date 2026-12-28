@@ -1,15 +1,16 @@
-import { docKindOf, docTitle } from '../docs/doc-paths';
-import type { FolderDocument } from '../FolderProjectPanel';
+import { docTitle } from '../docs/doc-paths';
 import { basename } from '../path-utils';
 import { documentKey } from './project-work';
 import type { TaskDocument } from './waiting';
 
 /** The relay keeps which document says what the project is for and where it stands (packages/server/project-pages.mts). */
 export const PROJECT_MAIN = 'project-main/1';
+/** The same for a Feishu document, whose text the relay reads. */
+export const PROJECT_FEISHU = 'project-main-feishu/1';
 export const MAIN_NAME = 'PROJECT.md';
 
 export type LocalFile = Extract<TaskDocument, { path: string }>;
-export interface Candidate extends LocalFile { title?: string; mtime?: number }
+export type Candidate = TaskDocument & { title?: string; mtime?: number };
 export interface Listed { machineId: string; root: string; docs: { path: string; group: string; mtime: number; title?: string }[] }
 
 const OFFERED = 3;
@@ -28,9 +29,9 @@ function rank(path: string, title = ''): number | undefined {
 }
 
 /** Existing documents that may well be the project document: a PROJECT.md, what the user has put on the page, plans by their name, the README. */
-export function mainCandidates(saved: FolderDocument[], listed: Listed[]): Candidate[] {
+export function mainCandidates(saved: TaskDocument[], listed: Listed[]): Candidate[] {
   const found = [
-    ...saved.flatMap(row => row.kind === 'local' && docKindOf(row.path) ? [{ rank: 1, file: { machineId: row.machineId, path: row.path, name: row.name || basename(row.path) } as Candidate }] : []),
+    ...saved.map(file => ({ rank: 1, file: file as Candidate })),
     ...listed.flatMap(({ machineId, root, docs }) => docs.flatMap(doc => {
       const at = rank(doc.path, doc.title), path = `${root.replace(/\/$/, '')}/${doc.path}`;
       return at === undefined ? [] : [{ rank: at, file: { machineId, path, name: basename(path), title: docTitle(doc) ?? undefined, mtime: doc.mtime } as Candidate }];

@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { prepare } from './outbound-guard.mts';
 import { SyncError, assetDirectory, type ImageFile } from '../../lib/doc-sync-files.mts';
 import { blocksToMarkdown, type Block } from './feishu-blocks.mts';
-import { retryUpload, RateLimited, type EditGuard } from './feishu-document.mts';
+import { retryUpload, RateLimited, type DocumentText, type EditGuard } from './feishu-document.mts';
 import type { RemoteSnapshot } from './feishu-sync-state.mts';
 
 export type FeishuDomain = 'feishu' | 'lark';
@@ -150,6 +150,10 @@ export class FeishuApi {
     }
     if (await this.revision(id) !== revision) throw new SyncError('sync_remote_changed');
     return { revision, markdown: blocksToMarkdown(blocks, id, imagePaths), images, blocks };
+  }
+  async text(link: string, known: DocumentText | null): Promise<DocumentText | null> {
+    const id = known?.id ?? await this.resolve(link), { revision_id: revision, title } = await this.document(id);
+    return known?.revision === revision ? null : { id, title, revision, markdown: blocksToMarkdown(await this.blocks(id, revision), id, null) };
   }
   async block(id: string, blockId: string): Promise<Block> {
     const data = await this.request<{ block: Block }>('GET', `docx/v1/documents/${id}/blocks/${blockId}`);

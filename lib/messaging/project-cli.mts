@@ -6,16 +6,16 @@ const usage = 'hare project [--json]          这个会话所在的项目：项�
 interface Place { machine: string; path: string; here: boolean; text?: string; truncated?: boolean; problem?: string }
 interface Project {
   project: { name: string } | null;
-  document: Place | { url: string; name: string } | { elsewhere: true; hint: string } | null;
+  document: Place | { url: string; name: string; text?: string; truncated?: boolean; problem?: string } | { elsewhere: true; hint: string } | null;
   tasks: { id: string; title: string; status: string; assignee: string | null }[]; todos: string[];
   sessions: { ref: string; title: string; phase: string; self?: true }[]; directories: { machine: string; path: string }[];
 }
 
 function describe(document: Project['document']): string {
   if (!document) return '项目文档：还没有选，在项目页上选';
-  if ('url' in document) return `项目文档：${document.name} ${document.url}`;
   if ('elsewhere' in document) return `项目文档不在这台机器上\n${document.hint}`;
-  const { machine, path, here, text, truncated, problem } = document, place = here ? path : `${machine} 上的 ${path}`;
+  const { text, truncated, problem } = document;
+  const place = 'url' in document ? `${document.name} ${document.url}` : document.here ? document.path : `${document.machine} 上的 ${document.path}`;
   if (problem) return `项目文档：${place}（读不到：${problem}）`;
   return text === undefined ? `项目文档：${place}` : `项目文档：${place}\n\n${text}${truncated ? '\n…（后面还有，看原文件）' : ''}\n`;
 }

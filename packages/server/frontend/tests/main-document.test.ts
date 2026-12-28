@@ -44,15 +44,21 @@ describe('the status section', () => {
   });
 });
 
+it('a heading as the relay writes it from Feishu: numbers and marks are escaped or bold', () => {
+  for (const heading of ['## 2\\. 现状', '## **2\\. 现状**', '## **现状**', '## 一、现状（12\\-28）'])
+    expect(excerptOf(`# 纪念册\n\n${heading}\n\n排版中。\n\n## 决定\n`, 'md'), heading).toMatchObject({ section: true, text: '排版中。' });
+});
+
 describe('the documents offered', () => {
   const listed = (docs: [string, number, string?][], root = '/w/site', machineId = 'workbox'): Listed => ({ machineId, root, docs: docs.map(([path, mtime, title]) => ({ path, group: path.includes('/') ? path.split('/')[0] : 'core', mtime, title })) });
-  const paths = (...args: Parameters<typeof mainCandidates>) => mainCandidates(...args).map(file => file.path);
+  const paths = (...args: Parameters<typeof mainCandidates>) => mainCandidates(...args).map(file => 'path' in file ? file.path : file.url);
 
   it('are PROJECT.md, then what is on the page, then plans, then the README; three at most', () => {
     const docs = listed([['README.md', 9], ['docs/roadmap.md', 5], ['PLAN.md', 7], ['docs/PROJECT.html', 1], ['notes.md', 99]]);
     expect(paths([], [docs])).toEqual(['/w/site/docs/PROJECT.html', '/w/site/PLAN.md', '/w/site/docs/roadmap.md']);
-    const saved = { kind: 'local' as const, id: 'a', machineId: 'workbox', path: '/w/site/README.md', name: '说明' };
-    expect(paths([saved, { id: 'b', url: 'https://example.com', name: '网页', kind: 'web' }], [docs])).toEqual(['/w/site/docs/PROJECT.html', '/w/site/README.md', '/w/site/PLAN.md']);
+    const saved = { machineId: 'workbox', path: '/w/site/README.md', name: '说明' }, feishu = { url: 'https://example.feishu.cn/docx/Plan', name: '方案' };
+    expect(paths([saved], [docs])).toEqual(['/w/site/docs/PROJECT.html', '/w/site/README.md', '/w/site/PLAN.md']);
+    expect(paths([feishu], [docs])).toEqual(['/w/site/docs/PROJECT.html', 'https://example.feishu.cn/docx/Plan', '/w/site/PLAN.md']);
   });
   it('leave out plans of single pieces of work, translations and names that only begin alike', () => {
     expect(paths([], [listed([['docs/plans/plan.md', 5], ['README.zh-CN.md', 5], ['docs/README.md', 5], ['planets.md', 5], ['docs/project-docs.md', 5]])])).toEqual([]);

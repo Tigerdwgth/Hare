@@ -32,11 +32,13 @@
   - 退回要写一句改什么。做它的会话已经不在时，再选一个会话接着改；它的机器没连上时，等连上了再发，24 小时还没连上就不发了，行上会写「要改的没送到」。
 - 等你点头超过 7 天的合成一行，不计入数字：「逐件看」或「全部关掉…」。关之前问一次。
 
-**现状**：项目文档里「现状」那一节。项目文档是说清楚这个项目为什么做、做到哪了、接下来做什么的那一份，一个项目最多一份，由你选，Markdown 和 HTML 都可以：
+**现状**：项目文档里「现状」那一节。项目文档是说清楚这个项目为什么做、做到哪了、接下来做什么的那一份，一个项目最多一份，由你选，开发机上的 Markdown、HTML 和飞书文档（docx，或知识库里的 docx 页面）都可以：
 - 还没选时只有一行「还没有项目文档」，点「选一份…」。先列最多 3 份现成的：根目录或 `docs/` 里的 `PROJECT.md`、你放进这个项目的文件、名字或标题像计划、进度、交接的（新的在前）、根目录的 README；再往下可以从整个目录里选。任何文档的 ⋯ 菜单里也有「设为项目文档」。
 - 都不合适时「让会话在 … 里写一份」：要发的话先给你看，改好再点一个会话发出去。文件是那个目录里的 `PROJECT.md`，写好以后自己出现。话里请会话先不要提交它，所以它没有历史，清理仓库会丢；要留历史就让会话提交。
 - 认得的标题：现状、状态、进度、进展、当前状态、Status、Progress 等，前面有编号、后面带日期都行，哪一级标题都行。没有这一节时显示开头 12 行并写明。HTML 只显示文字。这一块高度固定，看不全的点「看全文」。
 - 看得见的时候每 3 秒看一次文件变没变。文件没了、机器没连上时写明，已经读到的留着。
+- 飞书文档由 relay 用你自己的飞书授权读，页面开着时每分钟看一次有没有新版本。正文只在内存里放 10 分钟，不写进任何文件，断开飞书就清掉。
+  @人 只显示「@…」（文档接口不给名字），图片、嵌入的表格和画板不显示。Hare 不往飞书文档里写；「让会话更新现状…」写给会话的话里会说明这一点。
 - ⋯ 菜单里有「让会话更新现状…」（同样先看再发）、「换一份…」、「不用项目文档」。
 
 **谁在做什么**：一件任务或一个会话一行：状态、哪台机器上的谁、谁交办的、多久以前，下面是任务里最后的汇报，或会话之间最近的一条消息。
@@ -75,7 +77,7 @@
 
 会话里的 agent 用工具 `hare_project`（命令行是 `hare project`，加 `--json` 输出同样的内容）查自己在哪个项目里：
 
-- 项目名；项目文档在哪台机器的哪个路径，Markdown 带正文，最多 8000 字，HTML 只给路径；
+- 项目名；项目文档在哪台机器的哪个路径，Markdown 和飞书文档带正文，最多 8000 字，HTML 只给路径；
 - 没做完的任务、待办；项目里有哪些会话、各自在不在忙；项目目录。
 
 它只能看，不能改。项目是会话的主人把它放进的那个文件夹，没放就回 `project: null`；放在子文件夹里就是子文件夹，和页面一样各算各的。
@@ -106,7 +108,7 @@ Hare 的工具服务在握手时带一段说明（MCP 的 `instructions`），Cl
 | `waiting.ts` | 什么在等你；文件夹行上的数字和页面用同一份结果。在首屏里 |
 | `project-work.ts` | 一页上的全部内容，纯函数，不碰网络 |
 | `directories.tsx` | 选目录、目录里的文档 |
-| `ProjectOverview.tsx`、`main-document.ts`、`excerpt.ts` | 项目文档：界面、推荐哪几份、从正文里取出「现状」。正文由浏览器直接问开发机（`read_file`） |
+| `ProjectOverview.tsx`、`main-document.ts`、`excerpt.ts` | 项目文档：界面、推荐哪几份、从正文里取出「现状」。开发机上的正文由浏览器直接问开发机（`read_file`），飞书的问 relay（`GET /api/project-folders/:id/main`，`packages/server/feishu-text.mts`） |
 | `document-work.tsx` | 按一份文档派活，任务依据哪份、文档有谁在按它做 |
 | `ProjectPage.tsx` 与同目录其余文件 | 界面。点开项目页时才加载，文字也在这个分块里（`i18n/locales/*/projectPage.ts`） |
 
@@ -119,4 +121,4 @@ relay 收到会话列表或会话换文件夹时，按上面的规则加进页�
 
 会话查项目走 `agent_project`（`packages/server/project-agent.mts`；开发机一侧在 `lib/messaging/`）。relay 在 `relay_hello` 里带 `project/1` 时才有，没有时工具立即说明要升级。
 
-测试：`packages/server/tests/project-agent.test.mts`（会话查得到什么、查不到什么）、`tests/project-roots.test.mts`（认目录、计数、补数）、`packages/server/frontend/tests/project-work.test.ts`（合并规则）、`packages/server/frontend/tests/main-document.test.ts`（取「现状」、推荐哪几份）、`packages/server/tests/project-pages.test.mts`（存取、谁能看）、`tests/project-page-browser.test.mts`（真 relay、真 daemon、私有 zmx 里的真会话）、`tests/project-page-crowded-browser.test.mts`（48 个会话、13 件任务）。给浏览器测试设 `SHOTS=<目录>` 会存截图。
+测试：`packages/server/tests/project-agent.test.mts`（会话查得到什么、查不到什么）、`packages/server/tests/feishu-text.test.mts`（飞书正文：转换、谁能看、多久读一次）、`tests/project-roots.test.mts`（认目录、计数、补数）、`packages/server/frontend/tests/project-work.test.ts`（合并规则）、`packages/server/frontend/tests/main-document.test.ts`（取「现状」、推荐哪几份）、`packages/server/tests/project-pages.test.mts`（存取、谁能看）、`tests/project-page-browser.test.mts`（真 relay、真 daemon、私有 zmx 里的真会话）、`tests/project-page-crowded-browser.test.mts`（48 个会话、13 件任务）。给浏览器测试设 `SHOTS=<目录>` 会存截图。

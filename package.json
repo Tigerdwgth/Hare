@@ -45,6 +45,7 @@
     "packages/server/task-document.mts",
     "packages/server/task-project.mts",
     "packages/server/project-agent.mts",
+    "packages/server/feishu-text.mts",
     "packages/server/worker-spawns.mts",
     "packages/server/agent-identity.js",
     "packages/server/agent-tasks.js",

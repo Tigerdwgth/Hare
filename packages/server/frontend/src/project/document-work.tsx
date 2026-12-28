@@ -6,7 +6,7 @@ import { TASK_TITLE_MAX } from '../tasks';
 import { SessionPicker } from './layers';
 import type { MenuItem } from './parts';
 import { usePage, type PageValue } from './page-context';
-import { documentKey, type SessionDocument } from './project-work';
+import { documentKey, type SessionDocument, type ProjectWork } from './project-work';
 import type { FolderDocument } from '../FolderProjectPanel';
 import { directoryDocumentId, sessionDocumentId } from './session-documents';
 import { UNFILED, type SessionRef, type TaskDocument } from './waiting';
@@ -57,13 +57,18 @@ export function WorkFrom({ document, onDone }: { document: TaskDocument; onDone:
   </SessionPicker>;
 }
 
+/** Where the page opens a document; null for a page with an address that is no longer among the documents of the project. */
+export function documentIdOf({ documents, sessionDocuments }: ProjectWork, document: TaskDocument): string | null {
+  const key = documentKey(document);
+  const saved = documents.find(row => documentKey(savedDocument(row)) === key), shown = sessionDocuments.find(row => documentKey(shownDocument(row)) === key);
+  return saved ? saved.id : shown ? sessionDocumentId(shown) : 'path' in document ? directoryDocumentId(document.machineId, document.path) : null;
+}
+
 /** Under the title of a task: the document it is done from. A press opens it. */
 export function Basis({ document }: { document?: TaskDocument | null }) {
-  const { p, openDocument, work: { documents, sessionDocuments } } = usePage();
+  const { p, openDocument, work } = usePage();
   if (!document) return null;
-  const key = documentKey(document), text = p('workBasis', { name: document.name });
-  const saved = documents.find(row => documentKey(savedDocument(row)) === key), shown = sessionDocuments.find(row => documentKey(shownDocument(row)) === key);
-  const id = saved ? saved.id : shown ? sessionDocumentId(shown) : 'path' in document ? directoryDocumentId(document.machineId, document.path) : null;
+  const id = documentIdOf(work, document), text = p('workBasis', { name: document.name });
   if (id !== null) return <button type="button" className="pp-said" title={'path' in document ? document.path : document.url} onClick={() => openDocument(id)}>{text}</button>;
   // A page that has been taken off this project since
   return <a className="pp-said" href={'url' in document ? document.url : undefined} target="_blank" rel="noopener noreferrer">{text}</a>;
