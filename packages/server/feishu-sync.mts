@@ -123,6 +123,7 @@ export class FeishuSync {
   finishAuthorization(stateKey: string, state: NonNullable<ReturnType<typeof this.states.get>>, tokens: Tokens): void {
     if (this.states.get(stateKey) !== state || auth.tokenVersionOf(state.username) !== state.tv) throw new SyncError('sync_oauth_state');
     this.store.connect(state.username, tokens);
+    this.texts.forget(state.username);
   }
   connectionStatus(username: string): 'connected' | 'disconnected' | 'reauthorize' {
     try { return this.store.connection(username) ? 'connected' : 'disconnected'; }
@@ -239,6 +240,7 @@ export class FeishuSync {
   async poll(): Promise<void> {
     // A long-running document can span poll rounds. Commit finished work before starting the next round.
     this.store.flush();
+    this.texts.prune();
     const runs: Promise<Binding>[] = [];
     for (const id of this.store.bindings.keys()) {
       if (this.running.has(id) || this.removing.has(id)) continue;
@@ -362,6 +364,7 @@ export class FeishuSync {
     for (const [key, state] of this.states) if (state.username === username) this.states.delete(key);
     this.accounts.get(username)?.abort(new SyncError('sync_reauthorize'));
     this.accounts.delete(username);
+    this.texts.forget(username);
     this.store.disconnect(username);
     await Promise.all([...this.store.bindings.values()].filter(b => b.username === username).map(b => this.running.get(b.id)));
   }

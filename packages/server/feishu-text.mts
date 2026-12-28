@@ -7,13 +7,21 @@ import { parseFeishuLink } from './feishu-api.mts';
 import type { DocumentText } from './feishu-document.mts';
 
 const FRESH_MS = 60_000, KEEP_MS = 10 * 60_000;
-type Kept = DocumentText & { at: number; account: AbortSignal };
+type Kept = DocumentText & { at: number };
 
 export class FeishuTexts {
   sync: FeishuSync;
   kept = new Map<string, Kept>();
   reading = new Map<string, { account: AbortSignal; text: Promise<Kept> }>();
   constructor(sync: FeishuSync) { this.sync = sync; }
+
+  prune(): void {
+    for (const [key, { at }] of this.kept) if (at < Date.now() - KEEP_MS) this.kept.delete(key);
+  }
+  /** Signed out and in again it may be another Feishu account: nothing of the one before is used. */
+  forget(username: string): void {
+    for (const key of this.kept.keys()) if (JSON.parse(key)[0] === username) this.kept.delete(key);
+  }
 
   /** Whether the address is one of a document that can be read. */
   readable(link: string): boolean {
@@ -25,14 +33,13 @@ export class FeishuTexts {
     parseFeishuLink(link, this.sync.config.domain, ['docx', 'wiki']);
     if (this.sync.connectionStatus(username) !== 'connected') throw new SyncError('sync_reauthorize');
     const now = Date.now(), key = JSON.stringify([username, link]), account = this.sync.accountSignal(username);
-    // Signed out and in again it may be another Feishu account: nothing of the one before is used
-    for (const [other, { at, account }] of this.kept) if (account.aborted || at < now - KEEP_MS) this.kept.delete(other);
+    this.prune();
     const known = this.kept.get(key);
     if (known && known.at > now - FRESH_MS) return known;
     const running = this.reading.get(key);
     if (running && running.account === account) return running.text;
     const text = this.sync.documents.send<DocumentText | null>(username, account, { kind: 'text', link, known: known ?? null }).then(newer => {
-      const kept = { ...(newer ?? known!), at: Date.now(), account };
+      const kept = { ...(newer ?? known!), at: Date.now() };
       if (!account.aborted) this.kept.set(key, kept);
       return kept;
     }).finally(() => { if (this.reading.get(key)?.text === text) this.reading.delete(key); });

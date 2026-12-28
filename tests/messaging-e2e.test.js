@@ -440,7 +440,7 @@ test('MCP：官方 SDK 调用 hare_show、hare_send + hare_wait、hare_ask', { s
     pages.editPage(site, { action: 'main', document: { machineId: MACHINE, path: plan, name: 'PROJECT.md' } });
     const { project, document, todos, sessions } = (await client.callTool({ name: 'hare_project', arguments: {} })).structuredContent;
     // bob 的会话也在这个系统账号下，谁都能冒用 alpha 的名义来问，所以不给待办
-    assert.deepEqual([project, todos, sessions.map(s => s.ref).sort()], [{ name: '官网' }, [], [`${MACHINE}/alpha`, `${MACHINE}/beta`]]);
+    assert.deepEqual([project, todos, sessions.map(s => s.ref).sort()], [{ name: '官网' }, undefined, [`${MACHINE}/alpha`, `${MACHINE}/beta`]]);
     assert.deepEqual([document.path, document.here, document.text], [plan, true, fs.readFileSync(plan, 'utf8')]);
     const printed = await msg(panes['cc-alpha'], [], { command: 'project', json: false });
     assert.match(printed.out, /^项目：官网\n项目文档：.*PROJECT\.md\n[^]*首页做完了。[^]*会话：[^]*\/alpha/);

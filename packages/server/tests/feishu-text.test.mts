@@ -94,6 +94,7 @@ test('signed out: nothing kept is shown any more, also not to whoever signs in n
   await choose({ url: URL_1, name: '方案' });
   assert.equal((await read()).body.revision, 4);
   await sync.disconnect('alice');
+  assert.equal(sync.texts.kept.size, 0);
   assert.equal((await read()).body.code, 'sync_reauthorize');
   connect('alice');
   const again = read(); await answer(URL_1, null, { revision: 1, markdown: '别的账号看到的' });

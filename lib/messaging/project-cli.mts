@@ -7,7 +7,7 @@ interface Place { machine: string; path: string; here: boolean; text?: string; t
 interface Project {
   project: { name: string } | null;
   document: Place | { url: string; name: string; text?: string; truncated?: boolean; problem?: string } | { elsewhere: true; hint: string } | null;
-  tasks: { id: string; title: string; status: string; assignee: string | null }[]; todos: string[];
+  tasks: { id: string; title: string; status: string; assignee: string | null }[]; todos?: string[]; sharedAccountHint?: string;
   sessions: { ref: string; title: string; phase: string; self?: true }[]; directories: { machine: string; path: string }[];
 }
 
@@ -20,7 +20,7 @@ function describe(document: Project['document']): string {
   return text === undefined ? `项目文档：${place}` : `项目文档：${place}\n\n${text}${truncated ? '\n…（后面还有，看原文件）' : ''}\n`;
 }
 
-function render({ project, document, tasks, todos, sessions, directories }: Project): string {
+function render({ project, document, tasks, todos = [], sharedAccountHint, sessions, directories }: Project): string {
   if (!project) return '这个会话不在任何项目文件夹里';
   const block = (title: string, rows: string[]) => rows.length ? [`${title}：`, ...rows.map(row => `  ${row}`)] : [];
   return [
@@ -29,6 +29,7 @@ function render({ project, document, tasks, todos, sessions, directories }: Proj
     ...block('待办', todos),
     ...block('会话', sessions.map(s => `${s.self ? '*' : ' '} ${s.ref}  ${s.phase}  「${s.title}」`)),
     ...block('目录', directories.map(d => `${d.machine}: ${d.path}`)),
+    ...(sharedAccountHint ? [`待办和别的机器上的内容没有给出：${sharedAccountHint}`] : []),
   ].join('\n');
 }
 

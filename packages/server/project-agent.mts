@@ -74,7 +74,9 @@ export async function projectFor(relay: Relay, caller: Caller) {
     project: { name: folder.name },
     document: await document(relay, main, caller),
     tasks: open.slice(0, MAX_ROWS).map(({ id, title, status, assignee }) => ({ id, title, status, assignee: assignee && `${assignee.machineId}/${assignee.sessionId}` })),
-    todos: caller.shared ? [] : folder.panel.todos.filter(todo => todo.completedAt === null).slice(0, MAX_ROWS).map(todo => todo.text),
+    // Said to be withheld: an empty list would mean that there is nothing left to do
+    ...(caller.shared ? { sharedAccount: true, sharedAccountHint: identity.SHARED_ACCOUNT_HINT }
+      : { todos: folder.panel.todos.filter(todo => todo.completedAt === null).slice(0, MAX_ROWS).map(todo => todo.text) }),
     sessions: live.slice(0, MAX_ROWS).map(({ machineId, sessionId, session }) => ({
       ref: `${machineId}/${sessionId}`, title: sessionName({ ...session, sessionId }), agent: session.agent ?? 'unknown', phase: session.phase ?? 'unknown',
       ...(machineId === caller.machineId && sessionId === caller.sessionId && { self: true }),

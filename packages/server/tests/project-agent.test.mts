@@ -96,7 +96,8 @@ test('an account several people share gets nothing from other machines; nobody g
   const { document, sessions, directories } = await ask(laptop, '前端');
   assert.equal(document.elsewhere, true);
   assert.doesNotMatch(JSON.stringify(document), /内部资料|\/w\/site/);
-  assert.deepEqual((await ask(laptop, '前端')).todos, []);
+  const told = await ask(laptop, '前端');
+  assert.deepEqual([told.todos, told.sharedAccount], [undefined, true], 'withheld, and said so');
   pages.editPage(site, { action: 'main', document: { url: 'https://example.com/plan', name: '计划' } });
   assert.doesNotMatch(JSON.stringify(await ask(laptop, '前端')), /example\.com|写更新日志/);
   assert.deepEqual([reads, directories, sessions.map((s: { ref: string }) => s.ref)], [[], [], ['laptop-a/前端']]);
@@ -108,7 +109,7 @@ test('an account several people share gets nothing from other machines; nobody g
   assert.equal((await ask(workbox, '设计')).project.name, '官网');
   h.owners.setOwner('workbox', '设计', 'bob');
   const theirs = await ask(workbox, '设计');
-  assert.deepEqual([theirs.project.name, theirs.document, theirs.tasks, theirs.todos], ['我的', null, [], []]);
+  assert.deepEqual([theirs.project.name, theirs.document, theirs.tasks, theirs.todos], ['我的', null, [], undefined]);
 });
 
 test('a folder inside a project is a project of its own, as on its page', async () => {
