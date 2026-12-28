@@ -39,7 +39,7 @@ async function feishuText({ feishu }: Relay, url: string, username: string) {
   const late = delay(FEISHU_MS, null, { ref: false });
   try {
     const read = await Promise.race([feishu.texts.read(username, url), late]);
-    return read ? cut(read.markdown) : { problem: 'feishu_no_response' };
+    return read ? { ...(read.changedAt && { changedAt: read.changedAt }), ...cut(read.markdown) } : { problem: 'feishu_no_response' };
   } catch (error) { return { problem: (error as { code?: string }).code ?? String(error) }; }
 }
 

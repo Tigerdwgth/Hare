@@ -921,7 +921,7 @@ export function _resetForTest(): void {
 }
 
 /** Ownership is checked again after external document requests, which may outlive a folder. */
-export function updatePanel(username: string, folderId: string, edit: PanelEdit, resolved?: { name: string; documentId: string }): void {
+export function updatePanel(username: string, folderId: string, edit: PanelEdit, resolved?: { name: string; documentId: string | null }): void {
   const folder = ownedFolder(username, folderId);
   if (!folder) throw new SyncError('folder_not_found');
   const panel = editPanel(folder.panel, edit, resolved);

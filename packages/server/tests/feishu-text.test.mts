@@ -15,7 +15,7 @@ const connect = (user: string) => store.connect(user, { access: 'a', refresh: 'r
 const read = async (user = 'alice', folder = site) => h.request('GET', `/api/project-folders/${folder}/main`, { token: h.jwts[user] });
 const choose = (document: object) => h.request('POST', `/api/project-folders/${site}/page`, { token: h.jwts.alice, body: { action: 'main', document } });
 /** The next thing asked of Feishu, answered. */
-async function answer(link: string, known: number | null, text: { revision: number; markdown: string } | null) {
+async function answer(link: string, known: number | null, text: { revision: number; changedAt?: number; markdown: string } | null) {
   const asked = await sync.documents.next();
   assert.ok(asked.kind === 'text');
   assert.deepEqual([asked.link, asked.known?.revision ?? null], [link, known]);
@@ -58,8 +58,8 @@ test('the page gets the chosen document and no other; only the owner, and only s
   connect('alice'); connect('bob');
   assert.equal((await read('bob')).body.code, 'folder_not_found');
   const [first, second] = [read(), read()];
-  await answer(URL_1, null, { revision: 3, markdown: '## 现状\n\n排版中。\n' });
-  assert.deepEqual((await first).body, { url: URL_1, title: '方案', revision: 3, content: '## 现状\n\n排版中。\n' });
+  await answer(URL_1, null, { revision: 3, changedAt: 5000, markdown: '## 现状\n\n排版中。\n' });
+  assert.deepEqual((await first).body, { url: URL_1, title: '方案', revision: 3, changedAt: 5000, content: '## 现状\n\n排版中。\n' });
   assert.deepEqual((await second).body, (await first).body, 'asked twice at once, read once');
   assert.equal(sync.documents.pending.size, 0);
   assert.equal((await read()).body.revision, 3, 'within a minute nothing is asked');
@@ -68,7 +68,7 @@ test('the page gets the chosen document and no other; only the owner, and only s
   const same = read(); await answer(URL_1, 3, null);
   assert.equal((await same).body.content, '## 现状\n\n排版中。\n', 'unchanged: only the version was asked for');
   const again = await h.request('GET', `/api/project-folders/${site}/main?${new URLSearchParams({ url: URL_1, revision: '3' })}`, { token: h.jwts.alice });
-  assert.deepEqual(again.body, { url: URL_1, title: '方案', revision: 3 }, 'the page has it already');
+  assert.deepEqual(again.body, { url: URL_1, title: '方案', revision: 3, changedAt: 5000 }, 'the page has it already');
   later();
   const newer = read(); await answer(URL_1, 3, { revision: 4, markdown: '## 现状\n\n印好了。\n' });
   assert.deepEqual([(await newer).body.revision, (await newer).body.content], [4, '## 现状\n\n印好了。\n']);
@@ -99,4 +99,17 @@ test('signed out: nothing kept is shown any more, also not to whoever signs in n
   const again = read(); await answer(URL_1, null, { revision: 1, markdown: '别的账号看到的' });
   assert.equal((await again).body.content, '别的账号看到的');
   assert.equal(sync.texts.kept.size, 1);
+});
+
+test('a link to a sheet or slides of the knowledge base can be put into a project like any other', async () => {
+  const add = (url: string) => h.request('POST', `/api/project-folders/${site}/items`, { token: h.jwts.alice, body: { collection: 'documents', action: 'add', url, name: '' } });
+  const found = async (link: string, found: { name: string; documentId: string | null }) => {
+    const asked = await sync.documents.next();
+    assert.ok(asked.kind === 'describe' && asked.link === link);
+    asked.accept(found);
+  };
+  const [sheet] = await Promise.all([add('https://example.feishu.cn/wiki/Sheet'), found('https://example.feishu.cn/wiki/Sheet', { name: '排期表', documentId: null })]);
+  const [plan] = await Promise.all([add(URL_1), found(URL_1, { name: '方案', documentId: 'Plan' })]);
+  assert.deepEqual([sheet.status, plan.status], [200, 200], JSON.stringify([sheet.body, plan.body]));
+  assert.deepEqual(folders.listFolders('alice').find(f => f.id === site)!.panel.documents.map(d => 'documentId' in d && [d.name, d.documentId]), [['排期表', null], ['方案', 'Plan']]);
 });

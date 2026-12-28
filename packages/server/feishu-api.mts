@@ -11,7 +11,7 @@ import { retryUpload, RateLimited, type DocumentText, type EditGuard } from './f
 import type { RemoteSnapshot } from './feishu-sync-state.mts';
 
 export type FeishuDomain = 'feishu' | 'lark';
-export interface WikiObject { obj_type: string; obj_token: string }
+export interface WikiObject { obj_type: string; obj_token: string; title: string; /** Seconds, as text */ obj_edit_time?: string }
 export interface FeishuConfig { appId: string; appSecret: string; domain: FeishuDomain }
 export function feishuConfig(env = process.env): FeishuConfig | null {
   if (!env.HARE_FEISHU_APP_ID && !env.HARE_FEISHU_APP_SECRET) return null;
@@ -117,6 +117,13 @@ export class FeishuApi {
     if (node.obj_type !== 'docx') throw new SyncError('sync_not_docx');
     return node.obj_token;
   }
+  /** What a link leads to, for the list of a project: a page of the knowledge base can also be a sheet, slides or a file, which have no document id. */
+  async describe(link: string): Promise<{ name: string; documentId: string | null }> {
+    const { kind, token } = parseFeishuLink(link, this.domain, ['docx', 'wiki']);
+    if (kind === 'docx') return { name: (await this.document(token)).title, documentId: token };
+    const { obj_type, obj_token, title } = await this.wikiNode(token);
+    return { name: title, documentId: obj_type === 'docx' ? obj_token : null };
+  }
   async wikiNode(token: string): Promise<WikiObject> {
     const data = await this.request<{ node: WikiObject }>('GET', `wiki/v2/spaces/get_node?token=${encodeURIComponent(token)}`);
     return data.node;
@@ -152,8 +159,14 @@ export class FeishuApi {
     return { revision, markdown: blocksToMarkdown(blocks, id, imagePaths), images, blocks };
   }
   async text(link: string, known: DocumentText | null): Promise<DocumentText | null> {
-    const id = known?.id ?? await this.resolve(link), { revision_id: revision, title } = await this.document(id);
-    return known?.revision === revision ? null : { id, title, revision, markdown: blocksToMarkdown(await this.blocks(id, revision), id, null) };
+    const { kind, token } = parseFeishuLink(link, this.domain, ['docx', 'wiki']);
+    let node = kind === 'wiki' && !known ? await this.wikiNode(token) : null;
+    if (node && node.obj_type !== 'docx') throw new SyncError('sync_not_docx');
+    const id = known?.id ?? node?.obj_token ?? token, { revision_id: revision, title } = await this.document(id);
+    if (known?.revision === revision) return null;
+    // Only the knowledge base says when a document was changed, without a further permission
+    if (kind === 'wiki') node ??= await this.wikiNode(token);
+    return { id, title, revision, ...(node?.obj_edit_time && { changedAt: Number(node.obj_edit_time) * 1000 }), markdown: blocksToMarkdown(await this.blocks(id, revision), id, null) };
   }
   async block(id: string, blockId: string): Promise<Block> {
     const data = await this.request<{ block: Block }>('GET', `docx/v1/documents/${id}/blocks/${blockId}`);

@@ -26,12 +26,10 @@ export function registerFolderPanelRoutes(app: App, authenticated: Handler, curr
         catch (error) { throw new SyncError('folder_document_unlinked', { url, detail: String(error) }); }
       } else {
         const edit = parseEdit(req.body);
-        let resolved: { name: string; documentId: string } | undefined;
+        let resolved: { name: string; documentId: string | null } | undefined;
         if (edit.collection === 'documents' && edit.kind === 'local' && edit.action === 'add') edit.path = (await relay.localDocs.check(edit.machineId!, edit.path!)).path;
-        if (edit.kind === 'feishu' && edit.collection === 'documents' && edit.action === 'add' && sync && sync.connectionStatus(owner) === 'connected') {
-          const api = sync.api(owner), documentId = await api.resolve(edit.url!);
-          resolved = { name: (await api.document(documentId)).title, documentId };
-        }
+        if (edit.kind === 'feishu' && edit.collection === 'documents' && edit.action === 'add' && sync && sync.connectionStatus(owner) === 'connected')
+          resolved = await sync.documents.send(owner, sync.accountSignal(owner), { kind: 'describe', link: edit.url! });
         folders.updatePanel(owner, folder.id, edit, resolved);
       }
       relay._pushProjectFolders(owner);

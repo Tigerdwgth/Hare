@@ -76,10 +76,10 @@ function FileStatus({ main }: { main: LocalFile }) {
 
 const noAsset = () => Promise.reject(new Error('Not in the text'));
 
-interface FeishuDoc { title: string; revision: number; content: string }
+interface FeishuDoc { title: string; revision: number; changedAt?: number; content: string }
 /** The relay reads it with the user's own Feishu account, and again every minute while the page is shown. */
 function FeishuStatus({ main }: { main: { url: string; name: string } }) {
-  const page = usePage(), { p, visible, folderId, token, openDocument, work } = page, locale = useLocale();
+  const page = usePage(), { p, visible, now, folderId, token, openDocument, work } = page, locale = useLocale();
   const [doc, setDoc] = useState<FeishuDoc | null>(null), shown = useRef<FeishuDoc>(null), [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     if (!visible) return undefined;
@@ -98,14 +98,14 @@ function FeishuStatus({ main }: { main: { url: string; name: string } }) {
   }, [visible, folderId, token, main.url, locale]);
   const content = doc?.content, excerpt = useMemo(() => content === undefined ? null : excerptOf(content, 'md'), [content]), id = documentIdOf(work, main);
   const open = () => { if (id !== null) openDocument(id); else window.open(main.url, '_blank', 'noopener'); };
-  return <Status name={doc?.title || main.name} place={main.url} excerpt={excerpt} problem={problem} onOpen={open} request={p('askUpdateFeishu', { url: main.url })}>
+  return <Status name={doc?.title || main.name} place={main.url} time={doc?.changedAt && formatRelativeTime(doc.changedAt, { now })} excerpt={excerpt} problem={problem} onOpen={open} request={p('askUpdateFeishu', { url: main.url })}>
     {text => <MarkdownDoc content={text} docPath="" root="" loadAsset={noAsset} onNavigate={open} />}
   </Status>;
 }
 
 /** Where the project stands: the name of its document, when it was changed, and the section that says so. */
 function Status({ name, place, time, excerpt, problem, request, onOpen, children }: {
-  name: string; place: string; time?: string | null; excerpt: Excerpt | null | undefined; problem: string | null | undefined; request: string; onOpen: () => void;
+  name: string; place: string; time?: string | number | null; excerpt: Excerpt | null | undefined; problem: string | null | undefined; request: string; onOpen: () => void;
   children: (markdown: string) => ReactNode;
 }) {
   const { p, show } = usePage(), { choose } = useMain();

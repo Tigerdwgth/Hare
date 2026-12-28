@@ -54,10 +54,10 @@ export function registerProjectPageRoutes(app: App, authenticated: Handler, curr
       const { main } = pageOf(folderId);
       if (!main || !('url' in main)) throw new SyncError('sync_bad_link');
       if (!feishu) throw new SyncError('sync_disabled');
-      const { title, revision, markdown } = await feishu.texts.read(user.username, main.url);
+      const { title, revision, changedAt, markdown } = await feishu.texts.read(user.username, main.url);
       // Asked every minute, and some are hundreds of pages long
       const same = req.query.revision === `${revision}` && req.query.url === main.url;
-      res.set('Cache-Control', 'no-store').json({ url: main.url, title, revision, ...(!same && { content: markdown }) });
+      res.set('Cache-Control', 'no-store').json({ url: main.url, title, revision, changedAt, ...(!same && { content: markdown }) });
     })().catch(error => { if (error instanceof SyncError) res.status(400).json(syncErrorFields(error)); else next(error); });
   });
   app.get('/api/project-folders/:folderId/page', authenticated, route(false));
