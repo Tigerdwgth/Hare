@@ -38,6 +38,14 @@ export class FeishuStore {
     try { return openTokens(row[0] as string, this.key, username); }
     catch { this.expire(username); throw new SyncError('sync_reauthorize'); }
   }
+  /** Accounts nobody has used since: their access token ran out before that moment and was not replaced. */
+  unusedSince(moment: number): string[] {
+    const names: string[] = [], s = this.db.prepare('SELECT username FROM feishu_connections WHERE reauthorize=0');
+    try { while (s.step()) names.push(s.get()[0] as string); } finally { s.free(); }
+    return names.filter(name => {
+      try { return this.connection(name)!.expiresAt < moment; } catch { return false; }
+    });
+  }
   connect(username: string, tokens: Tokens): void {
     this.db.run('INSERT OR REPLACE INTO feishu_connections VALUES (?, ?, 0)', [username, sealTokens(tokens, this.key, username)]); auth.saveDb(this.db);
   }

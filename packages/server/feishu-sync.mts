@@ -26,6 +26,7 @@ export class FeishuSync {
   states = new Map<string, { username: string; redirect: string; returnPath: string; expires: number; tv: number; nonce: string; exchanging: boolean }>();
   controller = new AbortController();
   timer: NodeJS.Timeout;
+  keeper: NodeJS.Timeout;
   creatingPaths = new Set<string>();
   accounts = new Map<string, AbortController>();
   documents = new DocumentChannel();
@@ -34,6 +35,8 @@ export class FeishuSync {
     this.relay = relay; this.store = store; this.config = config;
     this.timer = setInterval(() => this.detach(this.poll()), 20000);
     this.timer.unref();
+    this.keeper = setInterval(() => void this.keep(), 3600_000);
+    this.keeper.unref();
   }
   static async create(relay: Relay): Promise<FeishuSync | null> {
     const config = feishuConfig();
@@ -52,7 +55,7 @@ export class FeishuSync {
     void consume();
   }
   close(): void {
-    clearInterval(this.timer); this.controller.abort();
+    clearInterval(this.timer); clearInterval(this.keeper); this.controller.abort();
     for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new SyncError('sync_offline')); }
     this.pending.clear(); this.states.clear(); this.documents.close();
     this.store.flush();
@@ -82,6 +85,13 @@ export class FeishuSync {
       } finally { if (this.refreshes.get(username)?.refresh === tokens.refresh) this.refreshes.delete(username); }
     })();
     this.refreshes.set(username, { refresh: tokens.refresh, promise: refresh }); return refresh;
+  }
+  /** A sign-in ends when it is not renewed for some days. Once a day is enough for those nobody uses meanwhile. */
+  async keep(renew: (username: string) => Promise<unknown> = username => this.accessToken(username)): Promise<void> {
+    for (const username of this.store.unusedSince(Date.now() - 22 * 3600_000)) {
+      try { await renew(username); }
+      catch (error) { console.error('[feishu] sign-in not renewed:', error instanceof SyncError ? error.code : error); }
+    }
   }
   finishRefresh(username: string, previous: Tokens, next: Tokens): void {
     const current = this.store.connection(username);

@@ -113,3 +113,16 @@ test('a link to a sheet or slides of the knowledge base can be put into a projec
   assert.deepEqual([sheet.status, plan.status], [200, 200], JSON.stringify([sheet.body, plan.body]));
   assert.deepEqual(folders.listFolders('alice').find(f => f.id === site)!.panel.documents.map(d => 'documentId' in d && [d.name, d.documentId]), [['排期表', null], ['方案', 'Plan']]);
 });
+
+test('a sign-in nobody has used for a day is renewed; one in use, one that has ended and one that fails are not in the way', async () => {
+  const hours = (n: number) => Date.now() + n * 3600_000, tokens = { access: 'a', refresh: 'r', refreshExpiresAt: hours(100) };
+  store.connect('alice', { ...tokens, expiresAt: hours(-23) });
+  store.connect('bob', { ...tokens, expiresAt: hours(-23) });
+  store.connect('carol', { ...tokens, expiresAt: hours(-3) });
+  store.connect('dave', { ...tokens, expiresAt: hours(-50) });
+  store.expire('dave');
+  const renewed: string[] = [];
+  await sync.keep(async name => { renewed.push(name); if (name === 'alice') throw new Error('no network'); });
+  assert.deepEqual(renewed.sort(), ['alice', 'bob']);
+  assert.equal(sync.connectionStatus('alice'), 'connected', 'tried again the next hour');
+});
