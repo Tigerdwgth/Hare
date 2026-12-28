@@ -61,7 +61,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | 归属与共享 | 每个会话都属于一个用户。普通用户只看得到自己的会话和别人共享给自己的会话。每台机器可以设一个默认主人，窗口可以共享给指定用户。被共享的人能一起看、一起敲，停止会话、删除对话记录只有主人（或管理员）能做。管理员可以在会话右键菜单（手机上是会话操作）里「转交给…」别的用户 |
 | 置顶 | 任意层级的文件夹和不同机器上的会话都可以置顶到列表最上面。文件夹带完整子树，排在置顶会话前面，可调整置顶顺序。置顶按用户记在 relay 上，所以桌面版和手机版看到的是同一份 |
 | git 标记 | 会话行上显示它所在的仓库、分支和工作树（[docs/git-worktree-display.md](docs/git-worktree-display.md)） |
-| 项目文档 | 在 Dashboard 里看会话所在项目的 markdown / HTML 文档，文件变了自动刷新。桌面版在侧栏顶部的「文档」，手机版在会话的 ⋯ 里。每个会话还有一份「会话文档」清单，列在面板顶部，agent 用 `hare_docs` / `hare docs` 挂上或取下（[docs/project-docs.md](docs/project-docs.md)） |
+| 项目文档 | 在 Dashboard 里看会话所在项目的 markdown / HTML 文档，文件变了自动刷新。桌面版在侧栏顶部的「文档」，手机版在会话的 ⋯ 里。每个会话还有一份「会话文档」清单，列在面板顶部，agent 用 `hare_docs` / `hare docs` 挂上或取下（[docs/project-docs.md](docs/project-docs.md)）。在[项目页](docs/project-page.md)上可以把一份 Markdown 或 HTML 设为项目文档：页面显示里面的「现状」，agent 开工前用 `hare_project` / `hare project` 查它 |
 | HTML 看板 | agent 生成的 HTML 看板 / 报告像真正的静态网站一样直接浏览，在文档面板里或新标签页打开：相对的脚本和样式、`fetch` 取数据文件、ES 模块、CSS 里的图片和字体、页间跳转、锚点都能用。「目录」Tab 里点 `.html` 也这样打开。页面取过的任何文件变了就重新载入。页面跑在不透明源的沙箱里，碰不到 Dashboard 的登录态和接口。relay 或 daemon 是旧版本时面板退回单文件方式并写明原因（[docs/project-docs.md](docs/project-docs.md) 第 11 节） |
 | 手机版 `/m` | 单独为手机做的界面。桌面版「设置 → 手机」有它的二维码，相机一扫就能在手机上打开。发送键在输入框里；下面一排是 Esc、^C、Tab、方向键（按住连发）、回到最新输出，「更多」里是桌面版的其他快捷键（`/clear`、`/compact`、粘贴、Shift+← 等） |
 | 断线与重连 | 打开页面还没连上时，会话列表显示「连接中…」，不会误报没有开发机。连接断开两秒还没连回来，终端的标题行里倒数下一次重试，点一下马上重连（没开着终端时是顶部横幅）；这期间终端的大小、位置都不变，选中的字留到重新连上为止。relay 重启后，会话列表照原样留着等开发机回来；等了五秒还没报来会话的开发机，会话才从列表里去掉，标题行和列表末尾会说它不在线还是正在连；管理员移除了的开发机，会话当场去掉。手机锁屏、换网之后回到页面，会先确认原来的连接还通不通，不通就马上换一条。断线期间（或开发机掉线时）在终端里敲的字先存着，最多 4 KB，连上并重新打开终端后按原顺序发出，会话已经结束的不再存；终端底部的输入框照样能打字，连上后再按一次回车发出。刚发出去的一句如果连接先断了、没得到确认，或者开发机刚好不在了，会放回输入框并提示，由你决定要不要再发。正往回翻历史时断线重连，画面重放后回到离末尾同样远的地方。没发出的字、还没得到确认的一句，在刷新页面、手机系统收掉页面之后还在（不含附件；手机上保留一天，退出登录就删）。「目录」里开发机不在线时当场报错，15 秒没有回应也提示，都能点「重试」 |
@@ -201,6 +201,7 @@ hare --install-messaging      # --remove-messaging 卸载
 # 协作（在 agent 会话里或终端里用；加 --json 输出机器可读结果）
 hare msg whoami|ls|send|read|wait|inbox|reply|ask   # 会话间消息；ask 向人提问
 hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait
+hare project                              # 本会话所在的项目：项目文档、没做完的事、谁在做什么
 hare docs [ls] | attach <target> [--title <title>] | detach <target>   # 本会话的会话文档：列出、挂上（不弹出）、取下
 hare machines [--suggest new|task|migrate]      # 机器负载与推荐
 hare agents restore [--dry-run] [--session <会话名>]   # 手动在已有的空闲窗格里接回对话
