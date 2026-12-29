@@ -20,6 +20,8 @@ import { copyTextToClipboard as copyToClipboard } from './clipboard';
 import { selectionAsCommand, selectionText } from './terminal-command-copy';
 import { continueLine, sendAgentCommand } from './agent-line';
 import TerminalToolbar from './TerminalToolbar';
+import ModelPicker from './ModelPicker';
+import { hasModelKey } from './agent-model';
 import { isAgySendNow } from './agy-send-now';
 import { KEY_SEQUENCES } from './mobile/key-sequences';
 import TerminalComposer from './TerminalComposer';
@@ -51,7 +53,7 @@ function TerminalTab({ visible = true, ...props }) {
   return <MountWhenShown visible={visible}><TerminalPanel {...props} visible={visible} /></MountWhenShown>;
 }
 
-function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, style }) {
+function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, supportsModel = false, asking = false, folderId = undefined, directUrls = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notifyUpload(message, true));
@@ -670,6 +672,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         sendKey={sendText} sendLine={sendLine} sendNow={harness === 'agy' ? () => composerRef.current.sendNow() : undefined} insertNewline={() => composerRef.current.insertNewline()}
         scrollToBottom={scrollToBottom} resume={() => sendToProgram(continueLine(harness))}
         slash={cmd => sendAgentCommand(sendText, cmd, harness)}
+        picker={hasModelKey({ harness, supportsModel }) ? <ModelPicker context={{ ws, machineId, sessionId, harness, supportsModel }} asking={asking}
+          onSend={text => { sendText(text); scrollToBottom(); }} /> : undefined}
         copy={copyTerminal} copyCommand={copyAsCommand} paste={pasteClipboard} />
     </div>
   );

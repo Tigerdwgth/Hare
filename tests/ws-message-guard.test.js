@@ -417,6 +417,16 @@ test('doc sync messages validate fields and return their own request-scoped erro
   } finally { await relay.close(); }
 });
 
+test('a malformed question for the model is answered, not dropped', async () => {
+  const relay = await connectRelay();
+  try {
+    relay.send({ type: 'read_agent_model', requestId: 'bad-model', sessionId: [] });
+    const error = await relay.waitFor(m => m.type === 'agent_model' && m.requestId === 'bad-model');
+    assert.equal(error.code, 'invalid_message_field');
+    assert.equal(error.params.field, 'sessionId');
+  } finally { await relay.close(); }
+});
+
 test('skill discovery rejects malformed requests without closing the terminal', async () => {
   const relay = await connectRelay();
   try {

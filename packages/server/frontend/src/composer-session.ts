@@ -71,7 +71,9 @@ export function composerSession(ref: SessionRef, sessions: ListedSession[], mach
     away: relayReady && machines !== null && !machine && !active,
     harness: active ? sessionHarness(active)?.id : undefined,
     permissionPending: active && effectiveSessionPhase(active) === 'permission',
+    asking: !!active && ['permission', 'question'].includes(effectiveSessionPhase(active)),
     supportsSkills: machine?.capabilities?.includes('agent-skills/1') === true,
+    supportsModel: machine?.capabilities?.includes('agent-model/1') === true,
   };
 }
 

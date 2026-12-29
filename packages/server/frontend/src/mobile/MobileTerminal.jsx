@@ -22,6 +22,8 @@ import TerminalComposer from '../TerminalComposer';
 import { draftOf } from '../composer-draft';
 import { createDraftStore } from '../composer-drafts';
 import { useDelivery } from '../native/share';
+import ModelPicker from '../ModelPicker';
+import { hasModelKey } from '../agent-model';
 import MobileKeyBar, { MobileSendKeys } from './MobileKeyBar';
 import { CopySheet, PasteSheet } from './ClipboardSheets';
 import { createTouchSelection } from './terminal-touch-select';
@@ -71,7 +73,7 @@ function MobileTerminalTab(props) {
   return <MountWhenShown visible={props.visible}><MobileTerminal {...props} /></MountWhenShown>;
 }
 
-function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: listedHarness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible, permissionPending: listedPermission, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, onClose }) {
+function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: listedHarness = undefined, supportsSkills = false, supportsModel = false, asking = false, folderId = undefined, directUrls = undefined, visible, permissionPending: listedPermission, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, onClose }) {
   const t = useT();
   // 开发机不在线时会话不在列表里：照最后知道的画，按键行和输入框就不会收起一块又长回来
   const harness = useLastKnown(listedHarness), permissionPending = useLastKnown(ended ? false : listedPermission);
@@ -590,6 +592,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
         scrolledUp={scrolledUp}
         onPaste={paste}
         onSlashCommand={(cmd) => sendAgentCommand(sendText, cmd, harness)}
+        picker={hasModelKey({ harness, supportsModel }) ? <ModelPicker context={{ ws, machineId, sessionId, harness, supportsModel }} asking={asking}
+          onSend={text => { sendText(text); scrollToBottom(); }} /> : undefined}
         onCopyAll={() => {
           const term = termRef.current;
           if (!term) return;

@@ -15,6 +15,8 @@ export const DAEMON_ERROR_CODES = [
   'name_conflict',
   'spawn_failed',
   'agent_skills_read_failed',
+  'agent_model_read_failed',
+  'agent_model_unsupported', // 这个会话里的助手不是 Claude Code 或 Codex
   // ── 会话改名（lib/pty-manager.js 的 renameSession）
   'rename_empty_name',       // 名称不能为空
   'rename_session_not_found',// 会话不存在: X

@@ -16,6 +16,7 @@ interface Reply extends BrowserMessage {
   requestId?: string;
   code?: string;
   skills?: { name: string; description: string }[];
+  models?: { id: string }[];
 }
 function request(browser: BrowserSocket, type: string, requestId: string, extra = {}) {
   browser.send(JSON.stringify({ type, requestId, machineId, sessionId, ...extra }));
@@ -60,10 +61,11 @@ test('composer discovery uses the live session directory and returns only to its
 
   // The admin browser can hide other owners. An unauthorized discovery must leave its open terminal alone.
   observer.send(JSON.stringify({ type: 'set_visibility_scope', ownOnly: true }));
-  for (const type of ['list_agent_skills', 'list_composer_targets']) {
+  for (const [type, answer] of [['list_agent_skills', 'agent_skills'], ['list_composer_targets', 'composer_targets'], ['read_agent_model', 'agent_model']]) {
     const denied = await request(observer, type, 'denied-' + type, { sessionId: 'review' });
     assert.equal(denied.code, 'session_forbidden');
-    assert.equal(denied.type, type === 'list_agent_skills' ? 'agent_skills' : 'composer_targets');
+    assert.equal(denied.type, answer);
+    assert.equal(denied.models, undefined);
     assert.equal(denied.skills, undefined);
     assert.equal(denied.sessions, undefined);
   }
@@ -86,6 +88,19 @@ test('composer discovery uses the live session directory and returns only to its
   assert.ok(sharedSkills.skills?.some(s => s.name === 'summarize'));
   const sharedTargets = await request(bob, 'list_composer_targets', 'visible-and-reachable');
   assert.deepEqual(sharedTargets.sessions?.map(s => s.sessionId).sort(), [sessionId, 'review'].sort());
+  await t.test('the model of a session: from the conversation its agent is in, and only to who asked', async () => {
+    assert.equal((await request(observer, 'read_agent_model', 'not-an-agent', { sessionId: 'review' })).code, 'agent_model_unsupported');
+    const conversation = '11111111-2222-4333-8444-555555555555';
+    const transcript = path.join(rig.home, '.claude', 'projects', '-notes', `${conversation}.jsonl`);
+    fs.mkdirSync(path.dirname(transcript), { recursive: true });
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'assistant', effort: 'xhigh', message: { model: 'claude-opus-5-6', content: [] } }) + '\n');
+    rig.hookFrom({ ZMX_SESSION: sessionId, ZMX_DIR: zmx.dir }, { hook_event_name: 'UserPromptSubmit', session_id: conversation, transcript_path: transcript, cwd: project, prompt: 'hi' });
+    await until(() => (rig.sessionOf(sessionId) as { agent?: string } | undefined)?.agent === 'claude', 'the relay knows the agent');
+    const { models, ...reply } = await request(rig.browser, 'read_agent_model', 'opus');
+    assert.deepEqual(reply, { type: 'agent_model', sessionId, machineId, requestId: 'opus', model: 'opus', name: 'Opus 5.6', effort: 'xhigh' });
+    assert.deepEqual(models?.map(m => m.id), ['fable', 'opus', 'sonnet', 'haiku']);
+    assert.ok(!(observer.msgs as Reply[]).some(m => m.requestId === 'opus'));
+  });
   await t.test('discovery errors keep malformed user configuration private from shared viewers', async () => {
     const userCommands = path.join(rig.home, '.claude', 'commands');
     fs.mkdirSync(userCommands, { recursive: true });

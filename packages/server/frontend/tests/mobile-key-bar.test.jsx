@@ -81,7 +81,7 @@ describe('按键发出的字节', () => {
   test('常用键的顺序：Esc、^C、Tab，连成一组的 ← ↓ ↑ →，回到最新，更多；低频操作收在更多里', () => {
     render();
     const bar = Array.from(host.querySelectorAll('button')).filter(b => !b.closest('[popover]'));
-    expect(bar.map(b => b.title)).toEqual(['Escape', 'Ctrl+C（中断当前命令）', 'Tab', '左方向键', '下方向键', '上方向键', '右方向键', '回到最新输出', '先打断，再发送 /clear', '先打断，再发送 /compact', '更多']);
+    expect(bar.map(b => b.title)).toEqual(['Escape', 'Ctrl+C（中断当前命令）', 'Tab', '左方向键', '下方向键', '上方向键', '右方向键', '回到最新输出', '更多']);
     expect(bar.map(b => b.getAttribute('aria-label'))).toEqual(bar.map(b => b.title));
     const arrows = host.querySelector('[role=group][aria-label="方向键"]');
     expect(Array.from(arrows.children)).toEqual(bar.slice(3, 7));

@@ -32,7 +32,7 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     cleanup.defer(() => relay.stop());
     await serveFrontend(relay.server, relay.dataDir);
     const machine = await relay.machine('workbox', ['shop-api', 'deploy'].map(name => taskRelay.S(name, { phase: 'waiting' })),
-      { capabilities: ['messaging/1', 'stats/1', 'quota/1', 'migrate/2'] });
+      { capabilities: ['messaging/1', 'stats/1', 'quota/1', 'migrate/2', 'agent-model/1'] });
     for (const session of ['shop-api', 'deploy']) relay.owners.setOwner('workbox', session, 'alice');
     const second = await relay.machine(LONG_MACHINE, [taskRelay.S(LONG_NAME), taskRelay.S('nightly', { phase: 'running' })]);
     for (const session of [LONG_NAME, 'nightly']) relay.owners.setOwner(LONG_MACHINE, session, 'alice');
@@ -161,13 +161,13 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     }
   });
 
-  test('desktop page in half a tablet screen: /clear and /compact are in sight, not in More', async t => {
+  test('desktop page in half a tablet screen: /clear, /compact and Model are in sight, not in More', async t => {
     for (const width of [560, 600, 640, 700]) {
       const page = await open('/', width, 900, t.signal, {}, true);
       await page.goto(`http://127.0.0.1:${relay.port}/?open=workbox%3A%3Ashop-api`, 0);
       await page.waitForEl('.terminal-toolbar:enabled');
       const inRow = () => page.evaluate(`[...document.querySelectorAll('.terminal-toolbar > [role=group] button')].map(b => b.textContent)`) as Promise<string[]>;
-      await t.waitFor(async () => { const keys = await inRow(); for (const key of ['/clear', '/compact', 'Esc', '^C']) assert.ok(keys.includes(key), `${width}: ${keys}`); }, { timeout: 5000 });
+      await t.waitFor(async () => { const keys = await inRow(); for (const key of ['/clear', '/compact', 'Model', 'Esc', '^C', '⏎', ...width >= 640 ? ['↑', '↓'] : []]) assert.ok(keys.includes(key), `${width}: ${keys}`); }, { timeout: 5000 });
       assert.ok(await page.evaluate(`(e => e.scrollWidth <= e.clientWidth)(document.querySelector('.terminal-toolbar'))`), String(width));
       await page.close();
     }

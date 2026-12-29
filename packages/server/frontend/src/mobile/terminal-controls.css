@@ -87,7 +87,6 @@ fieldset:where(.mobile-terminal-dock *, .mobile-more-panel *) { min-width: 0; ma
   margin: 0;
   border: 0;
   padding: 0 calc(6px + var(--safe-right)) 0 calc(6px + var(--safe-left));
-  container-type: inline-size;
 }
 .mobile-key-scroll-wrap { position: relative; flex: 8 1 304px; min-width: 0; }
 .mobile-key-scroll { display: flex; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
@@ -99,10 +98,8 @@ fieldset:where(.mobile-terminal-dock *, .mobile-more-panel *) { min-width: 0; ma
   padding: var(--key-pad);
 }
 /* 平板（半屏也算）放得下写着字的键，手机上它们只在「更多」里 */
-.mobile-key-scroll > .mobile-key-wide { flex-basis: auto; }
-.mobile-key-wide > .mobile-key-cap { padding: 0 9px; font-size: var(--hare-caption); }
-@container (max-width: 519px) { .mobile-key-scroll > .mobile-key-wide { display: none; } }
-@container (min-width: 520px) { .mobile-more-grid > .mobile-key-in-bar { display: none; } }
+:is(.mobile-key-scroll, .mobile-terminal-keys) > .mobile-key-wide { flex-basis: auto; }
+.mobile-key-wide > .mobile-key-cap { padding: 0 6px; font-size: var(--hare-caption); }
 .mobile-key-cap {
   display: grid;
   flex: 1;
@@ -202,7 +199,7 @@ fieldset:where(.mobile-terminal-dock *, .mobile-more-panel *) { min-width: 0; ma
   overflow-wrap: anywhere;
 }
 /* 输入框和按键并排：手机横过来（矮），或者宽得两边都放得下。平板半屏弹出键盘时也是宽大于高，但仍是上下两行，不然写着字的键就没地方了 */
-@media (orientation: landscape) and (max-height: 430px), (orientation: landscape) and (min-width: 900px) {
+@media (orientation: landscape) and (max-height: 360px), (min-aspect-ratio: 7/4) and (max-height: 430px), (orientation: landscape) and (min-width: 960px) {
   .terminal-permission-answers.numbered { max-height: calc(var(--app-height) * .42); }
   .mobile-terminal-dock {
     --key-foot: 0px;

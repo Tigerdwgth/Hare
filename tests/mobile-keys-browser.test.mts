@@ -12,8 +12,13 @@ import { serveFrontend } from './helpers/serve-frontend.mts';
 
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 type Box = { left: number; top: number; right: number; bottom: number };
+const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'], CODEX_EFFORTS = [...CLAUDE_EFFORTS, 'ultra', 'persistent'];
+const MODELS = {
+  notes: { model: 'opus', name: 'Opus 5.6', effort: 'high', models: ['Fable', 'Opus', 'Sonnet', 'Haiku'].map(name => ({ id: name.toLowerCase(), name, efforts: CLAUDE_EFFORTS })) },
+  codex: { model: 'gpt-a', effort: 'xhigh', models: [{ id: 'gpt-a', name: 'GPT-A', efforts: CODEX_EFFORTS }, { id: 'gpt-b', name: 'GPT-B', efforts: ['low', 'xhigh'] }, { id: 'gpt-c', name: 'GPT-C', efforts: ['low'] }] },
+};
 const FOUR_LINES = 'one\ntwo\nthree\nfour';
-const SEND = '.mobile-send', LATEST = '.mobile-key-scroll > [title="Jump to the latest output"]', MORE = '.mobile-terminal-keys [popovertarget]', PANEL = '.mobile-more-panel';
+const SEND = '.mobile-send', LATEST = '.mobile-key-scroll > [title="Jump to the latest output"]', MORE = '.mobile-terminal-keys > [title="More"]', PANEL = '.mobile-more-panel';
 const COMPOSER = '[data-terminal-composer]', UP = '.mobile-arrow-keys > :nth-child(3)';
 
 describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
@@ -27,10 +32,12 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
     relay = await taskRelay.startRelay({ users: [['alice', 'password']], machines: ['workbox'] });
     cleanup.defer(() => relay.stop());
     await serveFrontend(relay.server, relay.dataDir);
-    for (const session of ['notes', 'agy']) relay.owners.setOwner('workbox', session, 'alice');
-    machine = await relay.machine('workbox', [taskRelay.S('notes'), taskRelay.S('agy', { tool: 'agy', agent: 'agy' })]);
+    for (const session of ['notes', 'agy', 'codex', 'asks']) relay.owners.setOwner('workbox', session, 'alice');
+    machine = await relay.machine('workbox', [taskRelay.S('notes'), taskRelay.S('agy', { tool: 'agy', agent: 'agy' }), taskRelay.S('codex', { tool: 'codex', agent: 'codex' }),
+      taskRelay.S('asks', { phase: 'waiting' })], { capabilities: ['messaging/1', 'stats/1', 'agent-model/1'] });
     machine.on('message', raw => {
-      const { type, sessionId, browserId } = JSON.parse(raw.toString());
+      const { type, sessionId, browserId, requestId } = JSON.parse(raw.toString());
+      if (type === 'read_agent_model') machine.send(JSON.stringify({ type: 'agent_model', sessionId, requestId, ...MODELS[sessionId as keyof typeof MODELS] }));
       if (type === 'pty_open') viewer = { sessionId, browserId };
       const data = Buffer.from(Array.from({ length: 90 }, (_, i) => `line ${i + 1}`).join('\r\n')).toString('base64');
       if (type === 'pty_open') machine.send(JSON.stringify({ type: 'pty_data', sessionId, browserId, data }));
@@ -77,7 +84,7 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
       },
       value: () => page.evaluate(`document.querySelector('${COMPOSER}').value`) as Promise<string>,
       icon: () => page.evaluate(`document.querySelector('${SEND} svg').dataset.icon`) as Promise<string>,
-      open: () => page.evaluate(`document.querySelector('.mobile-more-layer').matches(':popover-open')`) as Promise<boolean>,
+      open: () => page.evaluate(`document.querySelector('.mobile-more-layer[aria-label="More"]').matches(':popover-open')`) as Promise<boolean>,
       settle: () => page.evaluate(`Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))).then(() => true)`),
       focused: () => page.evaluate(`document.activeElement === document.querySelector('${COMPOSER}')`) as Promise<boolean>,
       color: (selector: string, property: string) => page.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)}))[${JSON.stringify(property)}]`) as Promise<string>,
@@ -111,23 +118,75 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
   });
 
   test('on a tablet, half of its screen too, /clear and /compact are in the row and not in More', async t => {
-    const inRow = '.mobile-key-wide', inPanel = '.mobile-key-in-bar';
-    for (const [width, height] of [[600, 900], [640, 900], [640, 500], [800, 1280], [1280, 800]]) {
-      const p = await open(t, 'notes', { width, height }), at = `${width}x${height}`;
+    const inRow = '.mobile-key-scroll > .mobile-key-wide';
+    const inPanel = () => p.page.evaluate(`[...document.querySelectorAll('${PANEL} button')].filter(b => b.checkVisibility()).map(b => b.innerText)`) as Promise<string[]>;
+    let p: Awaited<ReturnType<typeof open>>;
+    // With the keyboard open, half a tablet is wider than high
+    for (const [width, height] of [[560, 900], [600, 900], [640, 500], [570, 400], [800, 1280], [960, 600], [1280, 800]]) {
+      p = await open(t, 'notes', { width, height, bottom: 0 });
+      const at = `${width}x${height}`;
       const keys = await p.boxes(inRow), row = await p.box('.mobile-key-scroll');
       assert.equal(keys.length, 2, at);
       for (const key of keys) assert.ok(inside(key, row) && key.bottom - key.top >= 44, `${at}: ${JSON.stringify({ key, row })}`);
       assert.deepEqual(await p.page.evaluate(`[...document.querySelectorAll('${inRow} .mobile-key-cap')].map(e => [e.innerText, e.scrollWidth <= e.clientWidth])`), [['/clear', true], ['/compact', true]], at);
       await p.tap(MORE);
       await p.wait(async () => assert.equal(await p.open(), true));
-      assert.equal((await p.boxes(inPanel)).length, 0, at);
+      assert.ok(!(await inPanel()).some(key => ['/clear', '/compact', 'Model'].includes(key)), at);
       await p.page.close();
     }
-    const phone = await open(t, 'notes', { width: 400 });
-    assert.equal((await phone.boxes(inRow)).length, 0);
-    await phone.tap(MORE);
-    await phone.wait(async () => assert.equal((await phone.boxes(inPanel)).length, 2));
-    await phone.page.close();
+    p = await open(t, 'notes', { width: 400 });
+    assert.equal((await p.boxes('.mobile-key-wide')).length, 0);
+    await p.tap(MORE);
+    await p.wait(async () => assert.deepEqual((await inPanel()).filter(key => ['/clear', '/compact', 'Model'].includes(key)), ['/clear', '/compact', 'Model']));
+    await p.page.close();
+  });
+
+  test('model and effort: shows what is used, sends what the agent takes, and never interrupts it', async t => {
+    const MODEL = '.mobile-terminal-keys > .mobile-key-wide';
+    const state = (p: Awaited<ReturnType<typeof open>>) => p.page.evaluate(`[...document.querySelectorAll('.model-picker button')].filter(b => b.checkVisibility()).map(b => [b.innerText, b.getAttribute('aria-pressed') === 'true'])`) as Promise<[string, boolean][]>;
+    const show = async (p: Awaited<ReturnType<typeof open>>, key: string) => {
+      await p.tap(key);
+      if (key === MORE) { await p.wait(async () => assert.equal(await p.open(), true)); await p.settle(); await p.tap(`${PANEL} [data-keep-open]`); }
+    };
+    const pick = async (p: Awaited<ReturnType<typeof open>>, key: string, name: string) => {
+      const before = p.typed().length;
+      await show(p, key);
+      await p.wait(async () => assert.ok((await state(p)).some(([text]) => text === name)));
+      await p.settle();
+      await p.page.evaluate(`[...document.querySelectorAll('.model-picker button')].find(b => b.checkVisibility() && b.innerText === ${JSON.stringify(name)}).dataset.pick = '1'`);
+      const { left, right, top, bottom } = await p.box('[data-pick]');
+      assert.ok(bottom - top >= 44 && left >= 0 && right <= await p.page.evaluate('innerWidth'), name);
+      await p.tap('[data-pick]');
+      await p.wait(async () => { assert.ok(p.typed().length > before); assert.equal((await state(p)).length, 0, 'closed'); });
+      return p.typed().slice(before);
+    };
+    for (const [width, key] of [[640, MODEL], [360, MORE]] as const) {
+      const claude = await open(t, 'notes', { width });
+      await show(claude, key);
+      await claude.wait(async () => assert.deepEqual((await state(claude)).filter(([, on]) => on).map(([text]) => text), ['Opus', 'high']));
+      assert.deepEqual(await claude.page.evaluate(`[...document.querySelectorAll('.model-picker button')].filter(b => b.scrollWidth > b.clientWidth).map(b => b.innerText)`), []);
+      await claude.tap(key);
+      await claude.wait(async () => assert.equal((await state(claude)).length, 0));
+      assert.equal(await pick(claude, key, 'Sonnet'), '\x15/model sonnet\r');
+      assert.equal(await pick(claude, key, 'low'), '\x15/effort low\r');
+      await claude.page.close();
+
+      const codex = await open(t, 'codex', { width });
+      assert.equal(await pick(codex, key, 'GPT-B'), '\x15\x1b[200~/model gpt-b --reasoning=xhigh\x1b[201~\r');
+      assert.equal(await pick(codex, key, 'GPT-C'), '\x15\x1b[200~/model gpt-c\x1b[201~\r');   // it has no xhigh
+      assert.equal(await pick(codex, key, 'persistent'), '\x15\x1b[200~/model --reasoning=persistent\x1b[201~\r');
+      await codex.page.close();
+
+      const agy = await open(t, 'agy', { width });
+      assert.equal(await pick(agy, key, 'Open the model list'), '\x15/model\r');
+      await agy.page.close();
+
+      const asks = await open(t, 'asks', { width });
+      await show(asks, key);
+      await asks.wait(async () => assert.match(await asks.page.evaluate(`document.querySelector('.model-picker')?.innerText ?? ''`), /Answer it first/));
+      assert.deepEqual(await state(asks), []);
+      await asks.page.close();
+    }
   });
 
   test('at 320 px the row scrolls and More stays; sideways the keys are beside the input', async t => {
@@ -302,7 +361,7 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
       const panel = await p.box(PANEL), input = await p.box(COMPOSER);
       assert.ok(panel.bottom <= input.top && panel.top >= 0 && panel.left >= 0 && panel.right <= width, JSON.stringify({ panel, input }));
       const tiles = await p.boxes('.mobile-more-grid > button');
-      assert.equal(tiles.length, 9);
+      assert.equal(tiles.length, 10);
       for (const tile of tiles) {
         assert.ok(inside(tile, panel));
         near(tile.right - tile.left, tiles[0].right - tiles[0].left, 'width'); near(tile.bottom - tile.top, tiles[0].bottom - tiles[0].top, 'height');

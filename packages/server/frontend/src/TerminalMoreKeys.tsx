@@ -6,7 +6,11 @@ import { useT } from './i18n/react';
 import { useTheme } from './theme';
 
 type Props = {
-  children: ReactNode;
+  /** A function gets whether the popover is open: what asks the machine is mounted only then */
+  children: ReactNode | ((open: boolean) => ReactNode);
+  /** Text on the key, for a popover that is not More */
+  label?: string;
+  title?: string;
   /**
    * 面板开在整个底部面板上面，输入框（可能已经长高）始终看得见；样子在 mobile/terminal-controls.css。
    * 弹出的是从屏幕顶到底部面板的透明一层，面板在里面：xterm 不让终端上的触摸变成 click，浏览器就不会因为点了终端而收起弹层；
@@ -17,8 +21,9 @@ type Props = {
   visible?: boolean;
 };
 
-export default function TerminalMoreKeys({ children, mobile = false, visible = true }: Props) {
+export default function TerminalMoreKeys({ children, label, title, mobile = false, visible = true }: Props) {
   const t = useT();
+  const name = title ?? t('common.more');
   const T = useTheme();
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -50,17 +55,18 @@ export default function TerminalMoreKeys({ children, mobile = false, visible = t
     for (const el of [button.current!.closest('.mobile-terminal-dock')!.parentElement!, ...dockParts()]) observer.observe(el);
     return () => observer.disconnect();
   }, [mobile, open]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const content = typeof children === 'function' ? children(open) : children;
   return <>
-    <button ref={button} type="button" popoverTarget={id} title={t('common.more')} aria-label={t('common.more')}
-      className={mobile ? 'mobile-key' + (open ? ' on' : '') : undefined}
+    <button ref={button} type="button" popoverTarget={id} title={name} aria-label={name}
+      className={mobile ? 'mobile-key' + (label ? ' mobile-key-wide' : '') + (open ? ' on' : '') : undefined}
       style={mobile ? undefined : { minWidth: 36, minHeight: 36, flexShrink: 0, cursor: 'pointer', display: 'grid',
-        placeItems: 'center', color: T.termText, border: `1px solid ${T.termBorder}`,
+        placeItems: 'center', color: T.termText, ...(label && { padding: '0 7px', fontFamily: T.fontMono, fontSize: T.fontCaption, whiteSpace: 'nowrap' as const }), border: `1px solid ${T.termBorder}`,
         background: T.termPanel, borderRadius: T.radiusMd }}
       {...mobile ? KEY_PRESS : { onPointerDown: event => event.preventDefault() }}
       onClick={place}>
-      {mobile ? <span className="mobile-key-cap"><Icon name="more" size={20} /></span> : <Icon name="more" size={18} />}
+      {mobile ? <span className="mobile-key-cap">{label ?? <Icon name="more" size={20} />}</span> : label ?? <Icon name="more" size={18} />}
     </button>
-    <div ref={popup} id={id} popover="auto" aria-label={t('common.more')} className={mobile ? 'mobile-more-layer' : undefined}
+    <div ref={popup} id={id} popover="auto" aria-label={name} className={mobile ? 'mobile-more-layer' : undefined}
       onPointerDown={mobile ? event => event.preventDefault() : undefined}
       onToggle={event => setOpen(event.newState === 'open')}
       style={mobile ? undefined : { inset: 'auto', margin: 0, width: 'max-content', maxWidth: 'min(330px, calc(100vw - 16px))',
@@ -68,9 +74,9 @@ export default function TerminalMoreKeys({ children, mobile = false, visible = t
         borderRadius: T.radiusMd, background: T.termBase, boxShadow: T.shadow }}
       onClick={event => {
         const beside = mobile && event.target === event.currentTarget;
-        if ((beside || (event.target as HTMLElement).closest('button')) && popup.current!.matches(':popover-open')) popup.current!.hidePopover();
+        if ((beside || (event.target as HTMLElement).closest('button:not([data-keep-open])')) && popup.current!.matches(':popover-open')) popup.current!.hidePopover();
       }}>
-      {mobile ? <div className="mobile-more-panel">{children}</div> : <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{children}</div>}
+      {mobile ? <div className="mobile-more-panel">{content}</div> : <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{content}</div>}
     </div>
   </>;
 }

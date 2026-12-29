@@ -97,6 +97,7 @@ const BROWSER_POLICY = {
   // 往开发机写文件：只能对自己的会话做，否则等于拿到了别人机器的落盘权
   upload_file:     { session: m => m.sessionId },
   list_agent_skills: { session: m => m.sessionId, composerReply: 'agent_skills' },
+  read_agent_model: { session: m => m.sessionId, composerReply: 'agent_model' },
   list_composer_targets: { session: m => m.sessionId, composerReply: 'composer_targets' },
   rename_session:  { session: m => m.sessionId },
   // 显示会话里的名字（agent 的标题）还是 Hare 里的名字：与改名同一条规则
@@ -166,6 +167,7 @@ function isClaimableSessionId(id) {
 // 「谁在等哪条回执」，回执到达时只发给这些浏览器。键里带上用来配对的字段（daemon 原样回传）。
 const REPLY_MATCH = {
   list_agent_skills: { reply: 'agent_skills', field: 'requestId', sessionScoped: true },
+  read_agent_model: { reply: 'agent_model', field: 'requestId', sessionScoped: true },
   list_dir:       { reply: 'dir_entries',     field: 'requestId' },
   read_file:      { reply: 'file_content',    field: 'requestId' },
   // 同一个目录会被定时重复请求（面板的自动刷新），所以按浏览器每次生成的 requestId 配对，不按路径
@@ -1605,6 +1607,18 @@ class RelayServer {
       }
       return;
     }
+    if (msg.type === 'agent_model') {
+      if (typeof msg.sessionId !== 'string' || typeof msg.requestId !== 'string') return;
+      const { sessionId, requestId, type } = msg;
+      const text = v => v === undefined || typeof v === 'string';
+      const valid = [msg.model, msg.name, msg.effort, msg.effortFixedBy].every(text) && Array.isArray(msg.models)
+        && msg.models.every(m => m && typeof m.id === 'string' && typeof m.name === 'string' && Array.isArray(m.efforts) && m.efforts.every(e => typeof e === 'string'));
+      const answer = typeof msg.code === 'string' ? { code: msg.code, params: msg.params }
+        : valid ? { model: msg.model, name: msg.name, effort: msg.effort, effortFixedBy: msg.effortFixedBy, models: msg.models.map(({ id, name, efforts }) => ({ id, name, efforts })) }
+          : { code: 'invalid_message_field', params: { field: 'models' } };
+      this._deliverReply(machineId, { type, sessionId, requestId, ...answer });
+      return;
+    }
     // 会话间消息：agent_* 请求、msg_* 回执、读输出结果（没登记的 agent_* 在里面直接丢弃）
     if (this._agents.handleMachineMessage(machineId, msg)) return;
     if (msg.type === 'pty_error' && (!msg.action || msg.action === 'pty_open')) {
@@ -1958,13 +1972,15 @@ class RelayServer {
       // 开发机不在线：当场回一条，页面不会一直停在「加载中…」。旧页面只看 error，所以 code 和 error 都带上
       else this._sendTo(browser, { type: REPLY_MATCH[msg.type].reply, machineId: msg.machineId, path: msg.path,
         requestId: msg.requestId, code: 'machine_unavailable', error: 'Machine unavailable' });
-    } else if (msg.type === 'list_agent_skills') {
+    } else if (msg.type === 'list_agent_skills' || msg.type === 'read_agent_model') {
       const { sessionId, machineId, requestId } = msg;
-      const reply = { type: 'agent_skills', machineId, sessionId, requestId };
+      const [capability, outdated] = msg.type === 'list_agent_skills' ? ['agent-skills/1', { code: 'agent_skills_upgrade' }]
+        : ['agent-model/1', { code: 'agent_model_upgrade' }];
+      const reply = { type: REPLY_MATCH[msg.type].reply, machineId, sessionId, requestId };
       const machine = this.machines.get(machineId);
       if (!machine) this._sendTo(browser, { ...reply, code: 'machine_unavailable' });
       else if (!this._machineHasSession(machineId, sessionId)) this._sendTo(browser, { ...reply, code: 'session_not_found' });
-      else if (!machine.capabilities.includes('agent-skills/1')) this._sendTo(browser, { ...reply, code: 'agent_skills_upgrade' });
+      else if (!machine.capabilities.includes(capability)) this._sendTo(browser, { ...reply, ...outdated });
       else if (this._toMachine(machineId, { type: msg.type, sessionId, requestId })) this._expectReply(browserId, machineId, msg);
       else this._sendTo(browser, { ...reply, code: 'machine_unavailable' });
     } else if (msg.type === 'direct_ticket') {

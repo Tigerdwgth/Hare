@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
 import { KEY_SEQUENCES } from './mobile/key-sequences';
@@ -9,8 +9,13 @@ type Props = {
   shell: boolean; disabled: boolean;
   sendKey: (key: string) => void; sendLine: () => void; sendNow?: () => void; insertNewline: () => void;
   scrollToBottom: () => void; resume: () => void; slash: (cmd: string) => void;
+  /** What the Model key opens; none for an agent that cannot be switched */
+  picker?: ReactNode;
   copy: () => void; copyCommand: () => void; paste: () => void;
 };
+
+/** Before the arrows. In a pane too narrow for the key the choices are in More themselves. */
+const MODEL_RANK = 5.8;
 
 export default function TerminalToolbar(props: Props) {
   const t = useT();
@@ -38,6 +43,7 @@ export default function TerminalToolbar(props: Props) {
       // In sight in half a tablet screen too: only the keys an answer needs come before them
       ...SLASH_COMMANDS.map((cmd, i) => action(2, 5.6 + i / 10, cmd, t('terminal.slashTitle', { cmd }), () => props.slash(cmd))),
     ]),
+    ...(props.picker ? [action(2, MODEL_RANK, t('terminal.model'), t('terminal.modelTitle'), () => {})] : []),
     action(3, 1, t('common.copy'), t('mobile.copyTitle'), props.copy),
     action(3, 2, t('terminal.paste'), t('mobile.pasteTitle'), props.paste),
     action(3, 11, t('terminal.copyCommand'), t('terminal.copyCommandTitle'), props.copyCommand),
@@ -69,7 +75,7 @@ export default function TerminalToolbar(props: Props) {
     observer.observe(measure.current!);
     fit();
     return () => observer.disconnect();
-  }, [t, props.shell]);
+  }, [t, props.shell, !props.picker]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const keyStyle: CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
     minWidth: 'max(36px, var(--hare-control-size))', minHeight: 'max(36px, var(--hare-control-size))',
@@ -78,6 +84,8 @@ export default function TerminalToolbar(props: Props) {
     borderRadius: T.radiusSm, background: T.termPanel, color: T.termText };
   const button = (key: typeof keys[number]) => <button key={key.rank} type="button" title={key.title}
     style={{ ...keyStyle, cursor: props.disabled ? 'default' : 'pointer' }} onPointerDown={e => e.preventDefault()} onClick={key.run}>{key.label}</button>;
+  const inRow = (key: typeof keys[number]) => key.rank === MODEL_RANK
+    ? <TerminalMoreKeys key={key.rank} label={key.label} title={key.title}>{open => open && props.picker}</TerminalMoreKeys> : button(key);
   const overflow = keys.filter(key => key.rank > priority);
   return <fieldset disabled={props.disabled} ref={row} className="terminal-toolbar"
     style={{ position: 'relative', flexShrink: 0, border: 0, minWidth: 0, margin: 0, padding: '4px 8px',
@@ -91,8 +99,11 @@ export default function TerminalToolbar(props: Props) {
       const separator = keys.some(key => key.group < group && key.rank <= priority);
       return visible.length > 0 && <div role="group" aria-label={name} key={group}
         style={{ display: 'flex', gap: 4, paddingLeft: separator ? 4 : 0,
-          borderLeft: separator ? `1px solid ${T.termBorder}` : undefined }}>{visible.map(button)}</div>;
+          borderLeft: separator ? `1px solid ${T.termBorder}` : undefined }}>{visible.map(inRow)}</div>;
     })}
-    {overflow.length > 0 && <TerminalMoreKeys>{overflow.map(button)}</TerminalMoreKeys>}
+    {overflow.length > 0 && <TerminalMoreKeys>{open => <>
+      {overflow.filter(key => key.rank !== MODEL_RANK).map(button)}
+      {open && overflow.some(key => key.rank === MODEL_RANK) && props.picker}
+    </>}</TerminalMoreKeys>}
   </fieldset>;
 }
