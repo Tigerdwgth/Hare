@@ -68,6 +68,8 @@ export default function TerminalMoreKeys({ children, label, title, mobile = fals
     </button>
     <div ref={popup} id={id} popover="auto" aria-label={name} className={mobile ? 'mobile-more-layer' : undefined}
       onPointerDown={mobile ? event => event.preventDefault() : undefined}
+      // Closed and opened again at once, the browser sends one toggle event, from open to open: closing is only seen here
+      onBeforeToggle={event => { if (event.newState === 'closed') setOpen(false); }}
       onToggle={event => setOpen(event.newState === 'open')}
       style={mobile ? undefined : { inset: 'auto', margin: 0, width: 'max-content', maxWidth: 'min(330px, calc(100vw - 16px))',
         padding: 8, overflowY: 'auto', border: `1px solid ${T.termBorder}`, color: T.termText,

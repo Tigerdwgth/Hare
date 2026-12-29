@@ -203,6 +203,25 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
     }
   });
 
+  test('More opened again at once after a pick shows its keys, not the models', async t => {
+    const p = await open(t, 'notes', { width: 360 });
+    await p.tap(MORE);
+    await p.wait(async () => assert.equal(await p.open(), true));
+    await p.settle();
+    await p.tap(`${PANEL} [data-keep-open]`);
+    await p.wait(async () => assert.equal((await p.boxes('.model-picker')).length, 1));
+    // On a busy phone both taps come before the browser tells of the first: it then tells of one change, from open to open
+    await p.page.evaluate(`new Promise(done => {
+      const layer = document.querySelector('.mobile-more-layer[aria-label="More"]');
+      layer.hidePopover();
+      queueMicrotask(() => { layer.showPopover(); setTimeout(done, 100, true); });
+    })`);
+    assert.equal(await p.open(), true);
+    await p.wait(async () => assert.equal((await p.boxes(`${PANEL} [data-keep-open]`)).length, 1));
+    assert.equal((await p.boxes('.model-picker')).length, 0);
+    await p.page.close();
+  });
+
   test('at 320 px the row scrolls and More stays; sideways the keys are beside the input', async t => {
     const narrow = await open(t, 'notes', { width: 320, height: 640, bottom: 0 });
     for (const key of await narrow.boxes('.mobile-terminal-keys button')) assert.ok(key.right - key.left >= 38, JSON.stringify(key));
