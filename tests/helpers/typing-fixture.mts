@@ -91,8 +91,11 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
     const p = {
       page, wait, evaluate, frames,
       connections: () => connections,
-      /** Every line sent so far is known to have arrived */
-      answered: () => wait(() => assert.ok(unanswered.relay.pings <= 0 && unanswered.direct.pings <= 0)),
+      /** The page knows of every line sent so far that it arrived: it no longer keeps any to give back. One too long to be kept is known by its pong */
+      answered: () => wait(async () => {
+        assert.ok(unanswered.relay.pings <= 0 && unanswered.direct.pings <= 0);
+        assert.deepEqual(await evaluate(`JSON.parse(${mobile ? 'localStorage' : 'sessionStorage'}.getItem('hare:drafts') ?? '[]').slice(1).flatMap(([, , , sent]) => sent)`), []);
+      }),
       value: () => evaluate(`document.querySelector('${BOX}').value`) as Promise<string>,
       notice: () => evaluate(`document.querySelector('[data-composer-notice]')?.textContent ?? ''`) as Promise<string>,
       /** What the line above the terminal reads. A bar of its own would take height from the terminal, so there must be none */
