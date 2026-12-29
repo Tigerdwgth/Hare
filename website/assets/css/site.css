@@ -238,7 +238,7 @@ code, kbd, pre { font-family: var(--mono); font-size: 0.9em; }
 .frame img { display: block; width: 100%; }
 .shot figcaption { font-size: 13px; line-height: 1.6; color: var(--muted); margin-top: 16px; }
 .shot figcaption b { color: var(--ink-2); font-weight: 600; }
-.phones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.phones { display: grid; grid-template-columns: repeat(2, minmax(0, 340px)); justify-content: center; gap: 18px; }
 .phones .frame { box-shadow: 6px 6px 0 var(--shadow); }
 @media (max-width: 560px) { .phones { gap: 10px; } .phones .frame { box-shadow: 4px 4px 0 var(--shadow); } .phones .bar { display: none; } }
 

@@ -58,10 +58,9 @@ async function main() {
       assert.equal(await mobile.evaluate(`document.querySelector('.usage-panel').scrollWidth <= document.querySelector('.usage-panel').clientWidth`), true);
     }
     // Top-bar navigation must leave the usage overlay, not open a hidden page below it.
-    for (const name of ['会话列表', '消息', '看板']) {
+    for (const name of ['会话列表']) {
       await mobile.clickEl(`button[aria-label="${name}"]`);
       assert.equal(await mobile.evaluate(`document.querySelector('.usage-panel') === null`), true);
-      if (name === '看板') break;
       await mobile.clickEl('button[aria-label="用量"]'); await ready(mobile);
     }
     // English comes from the same account preference as the real product.

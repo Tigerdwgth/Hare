@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
-import type * as Harness from '../../../packages/server/tests/helpers/task-relay.js';
+import type * as Harness from '../../../packages/server/tests/helpers/test-relay.js';
 
 const username = 'alice';
 const probe = { sessionId: 'load-probe', sessionName: 'load-probe', machineId: 'workbox' };
@@ -43,8 +43,8 @@ function sessionId(i: number) {
 
 async function runRelay(options: Options, home: string) {
   const load = createRequire(path.join(serverDirectory(options, home), 'package.json'));
-  const { startTaskRelay, S, waitFor }: typeof Harness = load('./tests/helpers/task-relay.js');
-  const h = await startTaskRelay({ users: [[username, randomUUID(), 'admin']], machines: machineIds });
+  const { startRelay, S, waitFor }: typeof Harness = load('./tests/helpers/test-relay.js');
+  const h = await startRelay({ users: [[username, randomUUID(), 'admin']], machines: machineIds });
   await load('./auth.js').updateProfile(username, { language: 'zh-CN' });
   const folders: typeof import('../../../packages/server/session-folders.mts') = load('./session-folders.mts');
   folders.init(h.dataDir);
@@ -89,9 +89,7 @@ async function runRelay(options: Options, home: string) {
     for (const { ws, id } of outputs) ws.send(JSON.stringify({ type: 'pty_data', sessionId: id, data }));
   }, 250);
 
-  const control = await h.browser(username);
   const { ws, sessions } = peers[0];
-  let questionId = '';
   const events = parentPort!;
   events.postMessage({ origin: `http://127.0.0.1:${h.port}`, token: h.jwts[username] });
   events.on('message', async (action: Action) => {
@@ -103,35 +101,15 @@ async function runRelay(options: Options, home: string) {
       events.close();
       return;
     }
-    let sentAt: number;
-    if (action.type === 'phase') {
-      const running = action.phase === 'running';
-      sessions[0].isRunning = running;
-      sessions[0].phase = action.phase;
-      const frame = JSON.stringify({ type: 'hook_event', sessionId: probe.sessionId, tmuxSession: probe.sessionId,
-        hookEvent: running ? 'UserPromptSubmit' : 'Stop', hookState: running ? 'running' : 'done' });
-      sentAt = performance.timeOrigin + performance.now();
-      ws.send(frame);
-    } else if (action.open) {
-      const requestId = randomUUID();
-      const frame = JSON.stringify({ type: 'agent_ask', requestId, fromSessionId: probe.sessionId, question: 'Continue?' });
-      sentAt = performance.timeOrigin + performance.now();
-      ws.send(frame);
-      const result = await waitFor(() => ws.msgs.find(m => m.type === 'agent_result' && m.requestId === requestId), 'agent_ask');
-      assert.equal(result.error, undefined);
-      questionId = result.result.question.id;
-    } else {
-      assert.ok(questionId, 'probe must have an open question');
-      const requestId = randomUUID();
-      const frame = JSON.stringify({ type: 'answer_session_question', requestId, machineId: probe.machineId,
-        sessionId: probe.sessionId, questionId, text: 'Continue' });
-      sentAt = performance.timeOrigin + performance.now();
-      control.send(frame);
-      const result = await waitFor(() => control.msgs.find(m => m.type === 'session_question_result' && m.requestId === requestId), 'answer');
-      assert.equal(result.error, undefined);
-      questionId = '';
-    }
-    control.msgs.length = 0;
+    const asking = action.type === 'question' && action.open;
+    const running = action.type === 'phase' && action.phase === 'running';
+    sessions[0].isRunning = running;
+    sessions[0].phase = asking ? 'waiting' : running ? 'running' : 'idle';
+    const frame = JSON.stringify({ type: 'hook_event', sessionId: probe.sessionId, tmuxSession: probe.sessionId,
+      hookState: running ? 'running' : 'done',
+      ...(asking ? { hookEvent: 'Notification', notificationType: 'ask_user' } : { hookEvent: running ? 'UserPromptSubmit' : 'Stop' }) });
+    const sentAt = performance.timeOrigin + performance.now();
+    ws.send(frame);
     events.postMessage(sentAt);
   });
 }

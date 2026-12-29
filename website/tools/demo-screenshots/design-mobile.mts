@@ -38,7 +38,7 @@ async function terminalChecks({page, click, wait, shot, setRelayOnline, before}:
   if (!before) await wait('!' + composer + '.disabled && ' + composer + ".value.includes('草稿')");
 }
 
-/** Run once per fresh design demo: this answers a question and launches a bash session. */
+/** Run once per fresh design demo: this launches a bash session. */
 export default async function mobile(ctx: DesignContext) {
   const { page, click, wait, key, shot, before } = ctx;
   const has = (selector: string) => `!!document.querySelector(${JSON.stringify(selector)})`;
@@ -49,11 +49,7 @@ export default async function mobile(ctx: DesignContext) {
   const insert = (text: string) => page.s('Input.insertText', { text });
   const shotStage = async (name: string, selector: string) => { await appears(selector); await shot(name); };
   const menu = '.hare-sheet-up';
-  await wait(`document.querySelectorAll('button[aria-label="会话操作"]').length === 6`);
-  await shotStage('mobile-question', '[role=group] button[title]');
-  await tap('[role=group] button', '只用 v3');
-  await disappears('[role=group] button[title]');
-  if (!before) await appears('div:has(> button[aria-label="eval-nightly"]) > .sess-msg-badge');
+  await wait(`document.querySelectorAll('button[aria-label="会话操作"]').length >= 6`);
   await shotStage('mobile-sessions', label('文件夹操作 Project'));
   if (!before) {
     // Round the original 390px demo rows up to whole CSS pixels.
@@ -98,24 +94,6 @@ export default async function mobile(ctx: DesignContext) {
   await appears('.project-page');
   await tap('.pp-head ' + label('返回'));
   await disappears(project);
-  await tap('button[title="会话间消息"]');
-  await shotStage('mobile-messages', '[data-thread-id]');
-  const trainingThread = await page.evaluate(`[...document.querySelectorAll('[data-thread-id]')].find(row => row.textContent.includes('train-rover')).dataset.threadId`);
-  await tap('[data-thread-id=' + JSON.stringify(trainingThread) + ']');
-  await shotStage('mobile-thread', label('返回消息列表'));
-  await tap(label('返回消息列表')); await appears(label('关闭消息'));
-  await tap(label('关闭消息')); await disappears(label('关闭消息'));
-  await tap(label('看板'));
-  await shotStage('mobile-tasks', '[aria-label="任务列表"]');
-  await tap('section[data-status=in_review] [data-task-id]');
-  await shotStage('mobile-task-detail', label('返回任务列表'));
-  await tap(label('返回任务列表')); await appears('[aria-label="任务列表"]');
-  if (before) {
-    // The original sheet has no Close control. Touch its exposed backdrop.
-    await page.s('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints:[{x:12,y:56}]});
-    await page.s('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints:[]});
-  } else await tap(menu + ' button[aria-label="关闭"]');
-  await disappears(menu);
   await tap(label(before ? '个人信息' : '设置'));
   await shotStage('mobile-profile', '#profile-nickname');
   await (before ? tap('button', '取消') : tap(label('关闭'))); await disappears('#profile-nickname');

@@ -42,15 +42,7 @@ async function main() {
     await title(page, 'desktop-session', 'shop-api · workbox — Hare');
     await page.shot(path.join(output, 'desktop-session.png'));
     await open(page, 'gpubox1', 'eval-nightly');
-    await title(page, 'desktop-waiting', '● eval-nightly · gpubox1 — Hare');
-    await page.shot(path.join(output, 'desktop-waiting.png'));
-    // Real answer goes through the UI to relay and clears the sidebar flag.
-    await page.clickEl('button', '只用 v3');
-    await title(page, 'desktop-answered', 'eval-nightly · gpubox1 — Hare');
-    await page.clickEl('button', '看板');
-    await title(page, 'desktop-board', '看板 — Hare');
-    await waitFor(page, `document.querySelector('.task-card') !== null`);
-    await page.shot(path.join(output, 'desktop-board.png'));
+    await title(page, 'desktop-second', 'eval-nightly · gpubox1 — Hare');
     await page.clickEl('button', '像素');
     await title(page, 'desktop-pixel', '像素 — Hare');
     await page.clickEl('button', '用量');

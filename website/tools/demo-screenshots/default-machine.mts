@@ -5,12 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import harness from '../../../packages/server/tests/helpers/task-relay.js';
+import harness from '../../../packages/server/tests/helpers/test-relay.js';
 import cdp from './cdp.js';
 const require = createRequire(import.meta.url);
 async function main() {
   const output = path.resolve(process.argv[2]); fs.mkdirSync(output, { recursive: true });
-  const h = await harness.startTaskRelay({ users: [['alice', 'demo-pass'], ['bob', 'demo-pass']], machines: ['laptop-a', 'workbox', 'gpubox1'] });
+  const h = await harness.startRelay({ users: [['alice', 'demo-pass'], ['bob', 'demo-pass']], machines: ['laptop-a', 'workbox', 'gpubox1'] });
   const peers = new Map();
   for (const id of ['laptop-a', 'workbox']) {
     const peer = await h.machine(id, []);

@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import harness from '../../../packages/server/tests/helpers/task-relay.js';
+import harness from '../../../packages/server/tests/helpers/test-relay.js';
 import * as folders from '../../../packages/server/session-folders.mts';
 import { FixtureCleanup } from '../../../tests/helpers/fixture-cleanup.mts';
 import { stopChild } from '../../../tests/helpers/stop-child.mts';
@@ -23,7 +23,7 @@ const sessionName = names[0];
 const projectName = 'Project notes';
 const documentTitle = 'review.md';
 
-function mountBuild(h: Awaited<ReturnType<typeof harness.startTaskRelay>>, dist: string) {
+function mountBuild(h: Awaited<ReturnType<typeof harness.startRelay>>, dist: string) {
   const express = createRequire(path.join(root, 'packages/server/package.json'))('express');
   const app = express();
   app.get(['/m', '/m/*'], (_req: unknown, res: any) => res.sendFile(path.join(dist, 'mobile.html')));
@@ -62,7 +62,7 @@ async function setup(cleanup: FixtureCleanup, dist: string, links: LinkTimes) {
   cleanup.defer(() => zmx.kill());
   const env = machineEnv(dir, zmx);
   const project = path.join(env.HOME, 'project');
-  const h = await harness.startTaskRelay({ users: [['alice', randomUUID(), 'admin']], machines: ['workbox'] });
+  const h = await harness.startRelay({ users: [['alice', randomUUID(), 'admin']], machines: ['workbox'] });
   cleanup.defer(() => h.stop());
   mountBuild(h, dist);
   const browserPort = await delayedLink(h.port, links.browserRtt, cleanup);

@@ -14,7 +14,7 @@ const env = await createRuntimeEnv(dist);
 try {
   const metrics: Record<string, number> = {};
   const scenarios = values['counts-only']
-    ? { react: (env, page) => runReact(env, page, [], true), xterm: runXtermCounts }
+    ? { react: (env, page) => runReact(env, page, true), xterm: runXtermCounts }
     : values['stream-only'] ? { stream: runStream } : { react: runReact, xterm: runXterm, soak: runSoak };
   for (const [scenario, measure] of Object.entries(scenarios)) {
     const page = await env.openPage(scenario === 'react' ? reactProbeScript : undefined);

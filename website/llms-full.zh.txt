@@ -1,6 +1,6 @@
 # Hare（狡兔）—— 全文说明
 
-网站作者 yijunliu · 2026-12-16
+网站作者 yijunliu · 2026-12-29
 
 新电脑接入 — 在已连接的开发机运行 hare pair host，保持窗口打开。在新电脑运行 hare pair connect，输入临时配对码，用原账号登录。下次用 hare pair open 重连。
 
@@ -16,7 +16,7 @@
 
 ## Hare 是什么
 
-Hare 是给「同时跑好几个编码 agent 的人」用的网页控制台，有桌面版 `/` 和手机版 `/m`（可以加到主屏幕当 PWA）。agent（Claude Code、Codex、OpenCode）跑在一台或多台开发机的终端会话里：会话由 zmx（https://zmx.sh）托管。Hare 把这些会话列在一个列表里，每个会话一盏状态灯；点开任意会话就是浏览器里的完整终端；agent 之间可以通过 MCP 工具和命令行互发消息、派任务；会话需要人处理时，通过手机系统通知（Web Push）和飞书群机器人提醒。
+Hare 是给「同时跑好几个编码 agent 的人」用的网页控制台，有桌面版 `/` 和手机版 `/m`（可以加到主屏幕当 PWA）。agent（Claude Code、Codex、OpenCode）跑在一台或多台开发机的终端会话里：会话由 zmx（https://zmx.sh）托管。Hare 把这些会话列在一个列表里，每个会话一盏状态灯；点开任意会话就是浏览器里的完整终端；一个项目的会话、文档和待办放在一页上；agent 之间可以通过 MCP 工具和命令行互发消息；会话需要人处理时，通过手机系统通知（Web Push）和飞书群机器人提醒。
 
 ADE 是 Agentic Development Environment 的缩写。Hare 用它指「面向 agent 的开发环境」：IDE 围绕人写代码来组织界面，ADE 围绕人指挥多个编码 agent 来组织界面——看它们的状态、给它们派活、在它们需要确认时介入。
 
@@ -26,7 +26,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 
 ## 术语
 
-- **relay**：中央服务器，一个 Node.js 进程（`packages/server/`）。负责账号登录、会话归属与共享、置顶、消息收件箱、任务看板、迁移编排和通知下发，并在浏览器与开发机之间转发数据。转发给浏览器的数据都先按用户过滤。
+- **relay**：中央服务器，一个 Node.js 进程（`packages/server/`）。负责账号登录、会话归属与共享、置顶、项目文件夹、会话间消息、迁移编排和通知下发，并在浏览器与开发机之间转发数据。转发给浏览器的数据都先按用户过滤。
 - **daemon**：跑在每台开发机上的后台进程（`lib/`、`hooks/`、`bin/`）。扫描本机 zmx 会话（包括手动创建的会话），给浏览器开 PTY 终端，读 agent 的 hook 事件算出会话状态，上报 CPU、内存、GPU 负载，通过本机 unix socket 给 agent 提供 MCP 工具和命令行。它通过 WebSocket 主动连到 relay。
 - **会话**：一个终端会话，里面通常跑着一个 agent 或普通 shell。会话托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话。
 - **终端后端**：托管会话的程序。zmx 为每个会话启动一个独立的守护进程。详见 docs/terminal-backends.md。
@@ -39,7 +39,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 
 - **工作中**：agent 正在跑。
 - **完成 · 等你**：这一轮做完了，等输入。
-- **等你确认**：停在权限请求或提问框（`AskUserQuestion`、`ExitPlanMode`、Codex 的 `request_user_input`）上，或者 agent 用 `hare_ask` 向人提了问题。
+- **等你确认**：停在权限请求或提问框（`AskUserQuestion`、`ExitPlanMode`、Codex 的 `request_user_input`）上。
 
 ## 功能
 
@@ -65,11 +65,10 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 
 ### 多 agent 协作
 
-- 会话间消息：agent 给别的机器上的会话发消息、等回复。消息先进 relay 收件箱，对方 agent 空闲时才粘贴进它的终端；对方正在跑或停在确认框时，消息排队。回信会主动送回发送方的会话。投递是「至多一次」。消息只存在 relay 的内存里。 在桌面 SESSIONS / 手机会话列表标题行点信封图标（带未读数）查看全部消息；点会话消息角标或会话菜单里的消息项查看该会话记录。
-- 向人提问：`hare_ask` / `hare msg ask` 提一个问题，可带 0 个或 2–6 个选项（问题最长 2000 字）；Dashboard 和手机上显示成按钮；回答送回提问的会话。
-- 任务看板：跨机器、跨 agent 的工作项，状态有 todo、in_progress、in_review、done、canceled，优先级 P0–P3。agent 可以建任务、认领、交接、review。会话可以标成「接活」，自动指派只派给标了接活的空闲会话。任务落盘在 relay 的 `tasks.jsonl`。
+- 项目页：点文件夹名打开，列出等你的会话、谁在做什么、待办和文档。可以选一份 Markdown、HTML 或飞书文档作项目文档，agent 用 `hare_project` 读它；待办可以作为一句话发给一个会话。
+- 会话间消息：agent 可以看有哪些会话、读别的会话的输出、给它发一句话，也能新开一个会话把一件事交给它。消息先在 relay 里排队，对方 agent 空闲时才粘贴进它的终端；对方正在跑或停在确认框时继续排队。回信会粘回发送方的会话。投递是「至多一次」。消息只存在 relay 的内存里。
 - 跨机迁移：把一个 agent 对话迁到另一台机器接着跑。没提交、没推送的改动一起带走，在目标机新开一个 git worktree（分支 `hare/migrate/<id>`）还原；源机的会话关掉，对话归档 30 天。agent 不能迁移自己所在的会话。
-- 负载感知：开发机上报 CPU、内存和 GPU 显存；`hare machines --suggest new|task|migrate` 按负载推荐机器。
+- 负载感知：开发机上报 CPU、内存和 GPU 显存；新建会话和迁移时按负载推荐机器。
 
 ### 运维与账号
 
@@ -85,14 +84,14 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
  开发机 A ─┐  终端会话（zmx）：claude / codex / opencode / shell
  开发机 B ─┼─ daemon ──WebSocket──▶ relay（中央服务器）◀── 浏览器：桌面版 / 手机版 /m
  开发机 C ─┘   ├ hooks/status.js      agent 状态事件      ◀── macOS 菜单栏状态灯
-               ├ MCP 服务 + 命令行     消息 / 任务 / 迁移   ──▶ Web Push / 飞书群机器人
+               ├ MCP 服务 + 命令行     消息 / 项目 / 迁移   ──▶ Web Push / 飞书群机器人
                └ 负载上报、对话绑定台账、上传落盘
 ```
 
 | 部分 | 位置 | 职责 |
 |---|---|---|
 | daemon | `lib/`、`hooks/`、`bin/` | 每台开发机一个：扫描会话、开 PTY 终端、hook 事件算状态、上报负载、本机 socket 上的 MCP 工具和命令行 |
-| relay | `packages/server/` | 登录、归属与共享、置顶、消息收件箱（只存内存）、任务看板（`tasks.jsonl`）、迁移编排、通知下发 |
+| relay | `packages/server/` | 登录、归属与共享、置顶、项目文件夹、会话间消息（只存内存）、迁移编排、通知下发 |
 | 前端 | `packages/server/frontend/` | React；桌面版 `/` 和手机版 `/m` |
 | 菜单栏 | `packages/menubar-macos/` | Swift 写的 macOS 小应用，只显示状态灯和会话名 |
 
@@ -144,7 +143,7 @@ hare upgrade --ref main     # 原子切换、重启（会话不受影响），�
 
 `--ref main` 装 main 分支的源码并执行 `npm ci`。还没有发布过 Release 整包；发布之后不带 `--ref` 就是装最新 Release，整包自带全部依赖。慢网络的镜像变量：`HARE_NODE_MIRROR`、`HARE_NPM_REGISTRY`、`HARE_GITHUB_PROXY`，或标准的 `https_proxy`。装在 `~/.local/share/hare`，配置与状态照旧在 `~/.hare`。细节见 `docs/install.md`。
 
-relay 的环境变量：`PORT`（默认 3000）、`HOST`（默认 0.0.0.0）、`DB_PATH`（默认 `packages/server/users.db`，`server init` 写成 `~/.hare/relay/users.db`；`jwt-secret`、`tasks.jsonl`、`migrations.jsonl` 和它放在同一个目录）、`JWT_SECRET`（不设时首次启动自动生成）、`SSL_CERT` / `SSL_KEY`（两个文件都存在时用 HTTPS）、`MACHINE_TOKENS`（旧的开发机凭据名单）。
+relay 的环境变量：`PORT`（默认 3000）、`HOST`（默认 0.0.0.0）、`DB_PATH`（默认 `packages/server/users.db`，`server init` 写成 `~/.hare/relay/users.db`；`jwt-secret`、`migrations.jsonl` 和它放在同一个目录）、`JWT_SECRET`（不设时首次启动自动生成）、`SSL_CERT` / `SSL_KEY`（两个文件都存在时用 HTTPS）、`MACHINE_TOKENS`（旧的开发机凭据名单）。
 
 然后浏览器打开 `http://relay.example.com:3000`（手机版是 `/m`）。Web Push 和读剪贴板要求页面是 https（`SSL_CERT` / `SSL_KEY`，或者前面放一层带证书的反向代理，比如 `tailscale serve`）。README 推荐把 relay 和开发机放进同一个 Tailscale 网络，不向公网开端口。
 
@@ -159,9 +158,9 @@ hare service install|uninstall|status
 hare --install-status-hooks
 hare --install-messaging      # --remove-messaging 卸载
 
-hare msg whoami|ls|send|read|wait|inbox|reply|ask
-hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait
-hare machines [--suggest new|task|migrate]
+hare msg whoami|ls|send|read|reply|spawn
+hare project
+hare machines
 hare agents restore [--dry-run] [--session <会话名>]
 hare agents migrate …
 
@@ -180,7 +179,7 @@ hare --usage-schedule install     # macOS：launchd 每小时上报一次
 hare --crontab install            # Linux：每小时上报，同时装 daemon 的开机自启和看门狗
 ```
 
-`msg`、`task`、`machines`、`agents` 这几组命令都可以加 `--json`。
+`msg`、`project`、`machines`、`agents` 这几组命令都可以加 `--json`。
 
 ## MCP 工具
 
@@ -190,27 +189,20 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 |---|---|---|
 | `hare_whoami` | `hare msg whoami` | 返回调用方自己的会话地址、主人和所在窗格 |
 | `hare_list_sessions` | `hare msg ls` | 列出能触达的会话，带 agent 类型、状态（running / idle / waiting / unknown）和工作目录 |
+| `hare_project` | `hare project` | 返回会话所在的项目：项目文档的正文、待办、项目里的会话和目录 |
 | `hare_send` | `hare msg send` | 给 1–10 个会话发消息（最长 8000 字） |
-| `hare_read_output` | `hare msg read` | 读另一个会话窗格最近的输出（纯文本），在目标机上脱敏后返回（尽力而为） |
-| `hare_wait` | `hare msg wait` | 等回复、等会话状态变化或等任务变化；MCP 每次最多等 50 秒 |
-| `hare_inbox` | `hare msg inbox` | 列出发给自己的消息和自己发出的消息收到的回复 |
 | `hare_reply` | `hare msg reply` | 回复一条发给自己的消息 |
-| `hare_ask` | `hare msg ask` | 向会话的主人提问，可带选项 |
-| `hare_task_list` | `hare task ls` | 列出主人看板上的任务 |
-| `hare_task_get` | `hare task show` | 取一个任务及其最近的事件 |
-| `hare_task_create` | `hare task new` | 建任务，可以立即指派 |
-| `hare_task_fanout` | `hare task fanout` | 批量建立子任务，在依赖完成时派发 |
-| `hare_spawn { taskId, name }` | `hare task spawn T-42 --name "登录页修复"` | 优先分配空闲 worker，需要时在主人的配额内启动会话。name 必填，用几个字说明用途，只用于新会话。复用的 worker 保留原地址。 |
-| `hare_task_claim` | `hare task claim` | 认领一个 todo 任务（并发认领只有一个成功） |
-| `hare_task_update` | `hare task note` / `done` / `review` / `handoff` / `release` | 记进展、完成、提交 review、交接、放回 |
-| `hare_task_review` | `hare task approve` / `reject` | 作为 reviewer 给结论 |
-| `hare_suggest_target` | `hare machines --suggest` | 按 CPU、内存、GPU 余量和在跑的会话数推荐目标机器 |
+| `hare_read_output` | `hare msg read` | 读另一个会话窗格最近的输出（纯文本），在目标机上脱敏后返回（尽力而为） |
+| `hare_spawn` | `hare msg spawn` | 新开一个会话并把一件事交给它，数量以主人的设置为限 |
+| `hare_show` | `hare show` | 在会话旁展示一份文档、看板或网页 |
+| `hare_docs` | `hare docs` | 列出、挂上、取下会话文档 |
+| `hare_annotation` | `hare annotations` | 读、回复、解决文档上的批注 |
 | `hare_migrate` | `hare agents migrate` | 把主人自己的一个空闲 agent 对话迁到另一台机器 |
 
 ## 数据与隐私
 
 - 全部跑在用户自己部署的机器上，没有官方托管服务。
-- relay 的存储：`users.db`（账号、归属与共享、置顶、通知设置和推送密钥）、`tasks.jsonl`、`migrations.jsonl`。agent 之间的消息只放在内存里。
+- relay 的存储：`users.db`（账号、归属与共享、置顶、通知设置和推送密钥）、`project-folders.json`、`migrations.jsonl`。agent 之间的消息只放在内存里。
 - 开发机的配置：`~/.hare/config.json`，权限 0600（`HARE_HOME` 可以换目录）。
 - 手机推送经浏览器厂商的服务，飞书通知发到配置的机器人。Tailcat 配对和文件传输使用公共 DERP 服务建立连接，无法直连时通过它中继加密流量。
 - 无需开放公网端口。开发机主动连接 relay。在 Tailscale 网络中，开发机可通过 7383 端口提供看板入口，也可以为终端直连监听专用端口。
@@ -237,7 +229,7 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 | 入口 | 浏览器（桌面版、手机 PWA）、macOS 菜单栏 | 终端 | 通常是桌面应用或本机的终端界面 |
 | agent 状态 | 由 agent hook 上报，三种状态 | 只有窗口活动和响铃提示 | 视产品而定 |
 | agent 之间通信 | MCP 工具和命令行，可以跨机器 | 没有现成机制 | 视产品而定，一般限于本机 |
-| 任务分派 | 任务看板 | 没有 | 视产品而定 |
+| 项目 | 文档、待办和会话在一页上 | 没有 | 视产品而定 |
 | 不在电脑前 | 手机 PWA、Web Push、飞书群机器人 | 手机上的 ssh 客户端 | 视产品而定 |
 | 换机器接着跑 | 迁移对话，连同未提交的改动 | 没有 | 一般不涉及 |
 | 部署成本 | 自己起 relay，每台开发机装 daemon，Node.js ≥ 22.18 + zmx，通过安装脚本安装 | 装上 tmux 即可 | 通常装一个应用即可 |
@@ -246,9 +238,9 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 
 ## 常见问题
 
-**Hare 是什么？** 一个自托管的开源网页控制台（ADE，Agentic Development Environment），把多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一个页面，提供状态灯、终端、agent 间消息、任务看板和通知。
+**Hare 是什么？** 一个自托管的开源网页控制台（ADE，Agentic Development Environment），把多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一个页面，提供状态灯、终端、项目页、会话间消息和通知。
 
-**和直接用 tmux、zmx 相比多了什么？** zmx 在每台开发机上托管会话。Hare 提供跨机器的会话列表、浏览器和手机入口、基于 hook 的状态灯、agent 之间的消息与提问、任务看板、对话迁移，以及手机和飞书通知。
+**和直接用 tmux、zmx 相比多了什么？** zmx 在每台开发机上托管会话。Hare 提供跨机器的会话列表、浏览器和手机入口、基于 hook 的状态灯、按项目分组的文档与待办、会话间消息、对话迁移，以及手机和飞书通知。
 
 **支持哪些 agent？** Claude Code、Codex、OpenCode。普通 shell 会话（zmx）也会列出、可以打开，但没有 agent 状态，也不会被投递消息。
 
@@ -270,6 +262,7 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 
 ## 最近更新
 
+- 2026-12-29：项目页：选一份 Markdown、HTML 或飞书文档作项目文档，agent 用 `hare_project` 读它。去掉了任务看板、消息页和 `hare_ask`。
 - 2026-12-16：新电脑可配对访问现有看板。支持一次性收发文件、管理员转交会话及多入口故障切换。
 - 2026-12-02：Hare 统一使用 zmx 托管会话。开机时，daemon 会从台账接回原对话。
 - 2026-11-30: 新建会话时在表单里选择开发机并记住上次选择；目录页单独选择并记忆开发机。

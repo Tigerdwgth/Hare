@@ -74,14 +74,14 @@
       "isPartOf": { "@id": "https://tigerdwgth.github.io/Hare/#website" },
       "about": { "@id": "https://tigerdwgth.github.io/Hare/#software" },
       "primaryImageOfPage": "https://tigerdwgth.github.io/Hare/assets/img/og-image.png",
-      "dateModified": "2026-12-16"
+      "dateModified": "2026-12-29"
     },
     {
       "@type": "SoftwareApplication",
       "@id": "https://tigerdwgth.github.io/Hare/#software",
       "name": "Hare",
       "alternateName": "狡兔",
-      "description": "自托管的开源 ADE（Agentic Development Environment）：一个网页控制台（桌面版与手机 PWA），把多台开发机上的 Claude Code、Codex、OpenCode 会话（由 zmx 托管）汇到一处，提供状态灯、完整终端、agent 之间的消息与提问、任务看板、跨机迁移，以及 Web Push 与飞书群机器人通知。",
+      "description": "自托管的开源 ADE（Agentic Development Environment）：一个网页控制台（桌面版与手机 PWA），把多台开发机上的 Claude Code、Codex、OpenCode 会话（由 zmx 托管）汇到一处，提供状态灯、完整终端、按项目分组的文档与待办、会话间消息、跨机迁移，以及 Web Push 与飞书群机器人通知。",
       "url": "https://tigerdwgth.github.io/Hare/",
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Agentic Development Environment",
@@ -100,8 +100,8 @@
         "daemon 重启时，zmx 保持终端会话运行",
         "浏览器里的完整终端（桌面版与手机版 /m）",
         "Claude Code、Codex、OpenCode 的会话状态灯",
-        "agent 之间的消息与向人提问（MCP 工具与命令行）",
-        "跨机器、跨 agent 的任务看板",
+        "会话间消息与新开会话（MCP 工具与命令行）",
+        "项目页：一个项目的文档、待办和会话",
         "把 agent 对话迁移到另一台机器",
         "Web Push 系统通知与飞书群机器人通知",
         "会话行上的 git 仓库、分支、工作树标记",
@@ -130,7 +130,7 @@
         {
           "@type": "Question",
           "name": "Hare 是什么？",
-          "acceptedAnswer": { "@type": "Answer", "text": "Hare（狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一个页面：看每个会话的状态、打开完整终端、让 agent 互发消息和派任务，并在会话需要你时提醒你。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "Hare（狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一个页面：看每个会话的状态、打开完整终端、按项目看文档和待办、让 agent 互相发消息，并在会话需要你时提醒你。" }
         },
         {
           "@type": "Question",
@@ -140,7 +140,7 @@
         {
           "@type": "Question",
           "name": "和直接用 tmux、zmx 或其他终端复用器相比，多了什么？",
-          "acceptedAnswer": { "@type": "Answer", "text": "zmx 在每台开发机上托管会话。Hare 提供跨机器的统一会话列表、浏览器和手机入口、基于 agent hook 的状态灯、agent 之间的消息与提问、任务看板、把对话迁到另一台机器，以及手机系统通知和飞书提醒。会话本身托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "zmx 在每台开发机上托管会话。Hare 提供跨机器的统一会话列表、浏览器和手机入口、基于 agent hook 的状态灯、按项目分组的文档与待办、会话间消息、把对话迁到另一台机器，以及手机系统通知和飞书提醒。会话本身托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话。" }
         },
         {
           "@type": "Question",
@@ -155,7 +155,7 @@
         {
           "@type": "Question",
           "name": "数据放在哪里？会经过第三方吗？",
-          "acceptedAnswer": { "@type": "Answer", "text": "账号、会话归属和任务看板存放在自托管的 relay 上。手机推送经浏览器厂商的服务，飞书通知发到配置的机器人。Tailcat 配对和文件传输使用公共 DERP 服务建立连接，无法直连时通过它中继加密流量。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "账号、会话归属和项目文件夹存放在自托管的 relay 上。手机推送经浏览器厂商的服务，飞书通知发到配置的机器人。Tailcat 配对和文件传输使用公共 DERP 服务建立连接，无法直连时通过它中继加密流量。" }
         },
         {
           "@type": "Question",
@@ -170,7 +170,7 @@
         {
           "@type": "Question",
           "name": "agent 之间怎么互相发消息？",
-          "acceptedAnswer": { "@type": "Answer", "text": "执行 hare --install-messaging 之后，三家 agent 都会多出一组 MCP 工具（hare_send、hare_wait、hare_inbox、hare_reply、hare_read_output、hare_list_sessions 等），也可以用命令行 hare msg。消息先进 relay 的收件箱，对方 agent 空闲时才粘贴进它的终端；对方正在跑或停在确认框时，消息排队。回信会主动送回发送方的会话。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "执行 hare --install-messaging 之后，三家 agent 都会多出一组 MCP 工具（hare_list_sessions、hare_read_output、hare_send、hare_reply、hare_spawn 等），也可以用命令行 hare msg。消息先在 relay 里排队，对方 agent 空闲时才粘贴进它的终端；对方正在跑或停在确认框时，消息排队。回信会主动送回发送方的会话。" }
         },
         {
           "@type": "Question",
@@ -247,7 +247,7 @@
         <picture>
           <source type="image/webp" srcset="assets/img/screenshots/desktop-terminal-1020.webp 1020w, assets/img/screenshots/desktop-terminal.webp 2040w" sizes="(max-width: 960px) calc(100vw - 40px), 580px">
           <img src="assets/img/screenshots/desktop-terminal.webp" width="2040" height="1275" fetchpriority="high" decoding="async"
-               alt="Hare 桌面版界面截图：左栏平铺 gpubox1 和 workbox 上的六个会话，每行标出机器名，每个会话带状态灯、git 仓库与分支标记，其中四个是 zmx 会话、带 zmx 小标签；右侧是 zmx 会话 shop-api 的终端；右上角是另一台机器上的 agent 提出的带三个选项的问题。">
+               alt="Hare 桌面版界面截图：左栏上方是「需要你」的三个会话，下面是项目文件夹「网店」和没归类的会话，每个会话带状态灯、机器名、git 仓库与分支标记；右侧是会话 shop-api 的终端。">
         </picture>
       </div>
       <figcaption><b>界面截图 · 演示环境。</b>前端是真实的；后端是用仓库代码在临时目录里起的 relay 和两个 daemon（扮演 workbox、gpubox1 两台开发机）。会话里跑的都是占位程序，终端里的文字不是真实 agent 的输出。</figcaption>
@@ -257,7 +257,7 @@
     <ul class="lamps" aria-label="三种会话状态">
       <li><b><span class="lamp run" aria-hidden="true"></span>工作中</b><span class="d">agent 正在跑。提交了 prompt、工具调用的心跳都会点亮它。</span></li>
       <li><b><span class="lamp" aria-hidden="true"></span>完成 · 等你</b><span class="d">这一轮做完了，停下来等你的下一句话。</span></li>
-      <li><b><span class="lamp wait" aria-hidden="true"></span>等你确认</b><span class="d">停在权限请求或提问框上，或者 agent 用 <code>hare_ask</code> 问了你一个问题。</span></li>
+      <li><b><span class="lamp wait" aria-hidden="true"></span>等你确认</b><span class="d">停在权限请求或提问框上。</span></li>
     </ul>
   </div>
 </section>
@@ -276,12 +276,12 @@
     <h3 class="sr-only">术语</h3>
     <dl class="terms">
       <div><dt>ADE</dt><dd>Agentic Development Environment。Hare 用它指「面向 agent 的开发环境」：界面围绕「人指挥多个编码 agent」来组织，而不是围绕「人写代码」。</dd></div>
-      <div><dt>relay</dt><dd>中央服务器，一个 Node.js 进程。负责账号登录、会话归属与共享、消息收件箱、任务看板、迁移编排和通知下发，并在浏览器与开发机之间转发数据。</dd></div>
+      <div><dt>relay</dt><dd>中央服务器，一个 Node.js 进程。负责账号登录、会话归属与共享、项目文件夹、会话间消息、迁移编排和通知下发，并在浏览器与开发机之间转发数据。</dd></div>
       <div><dt>daemon</dt><dd>跑在每台开发机上的后台进程。扫描本机的 zmx 会话、给浏览器开终端、读 agent 的 hook 事件算出状态、上报负载，并主动连到 relay。</dd></div>
       <div><dt>会话</dt><dd>开发机上的一个终端会话，里面通常跑着一个 agent（或普通 shell）。会话由 zmx 托管，daemon 或 relay 重启时仍会运行。</dd></div>
       <div><dt>终端后端</dt><dd>托管会话的程序：<a href="https://zmx.sh" rel="noopener">zmx</a>，每个会话有一个独立守护进程。</dd></div>
       <div><dt>状态 hook</dt><dd>agent 在提交 prompt、调用工具、停下、请求权限时触发的回调。Hare 用它得到会话状态，由 <code>hare --install-status-hooks</code> 安装。</dd></div>
-      <div><dt>MCP 工具</dt><dd>Hare 注册给 agent 的一组工具（<code>hare_send</code>、<code>hare_ask</code>、<code>hare_task_*</code> 等），让 agent 自己发消息、提问、认领任务。</dd></div>
+      <div><dt>MCP 工具</dt><dd>Hare 注册给 agent 的一组工具（<code>hare_project</code>、<code>hare_send</code>、<code>hare_spawn</code> 等），让 agent 自己读项目文档、给别的会话发消息、新开会话。</dd></div>
     </dl>
   </div>
 </section>
@@ -312,7 +312,7 @@
           <picture>
             <source type="image/webp" srcset="assets/img/screenshots/desktop-docs-1020.webp 1020w, assets/img/screenshots/desktop-docs.webp 2040w" sizes="(max-width: 1160px) calc(100vw - 40px), 1080px">
             <img src="assets/img/screenshots/desktop-docs.webp" width="2040" height="1275" loading="lazy" decoding="async"
-                 alt="Hare 桌面版截图：终端右侧并排打开项目文档面板，上方是文档清单，下方渲染了一篇带表格的 Markdown 设计文档，工具栏有「把路径给 agent」「复制路径」「刷新」按钮。">
+                 alt="Hare 桌面版截图：终端右侧并排打开一篇 Markdown 设计文档，渲染出表格和流程图；上方是标签，可以切回文档清单。">
           </picture>
         </div>
         <figcaption><b>界面截图 · 演示环境。</b>终端和项目文档并排；文档是为演示写的示例内容。</figcaption>
@@ -343,23 +343,22 @@
     <div class="group">
       <h3><span class="lamp wait" aria-hidden="true"></span>多 agent 协作</h3>
       <div class="cards">
-        <article class="card"><h4>会话间消息</h4><p>agent 可以给别的机器上的会话发消息、等回复：MCP 工具 <code>hare_send</code> / <code>hare_wait</code> / <code>hare_inbox</code> / <code>hare_reply</code> / <code>hare_read_output</code> / <code>hare_list_sessions</code>，或命令行 <code>hare msg</code>。对方空闲时才投递，忙的时候排队；回信会主动送回发送方。 在桌面 SESSIONS / 手机会话列表标题行点信封图标（带未读数）查看全部消息；点会话消息角标或会话菜单里的消息项查看该会话记录。</p><p class="src">docs/session-messaging.md</p></article>
-        <article class="card"><h4>向人提问</h4><p>agent 用 <code>hare_ask</code> 或 <code>hare msg ask</code> 提一个带选项的问题。Dashboard 和手机上显示成按钮，状态灯变红；点选项或写一句话，回答就送回提问的会话。</p></article>
-        <article class="card"><h4>任务看板</h4><p>跨机器、跨 agent 的工作项：建任务、认领、交接、review。会话可以标成「接活」，自动指派只派给标了接活的空闲会话，并按负载推荐派给谁（MCP 工具 <code>hare_task_*</code>，命令行 <code>hare task</code>）。</p><p class="src">docs/agent-tasks.md</p></article>
+        <article class="card"><h4>项目页</h4><p>点文件夹名打开：哪些会话在等你、谁在做什么、待办和文档都在一页上。选一份 Markdown、HTML 或飞书文档作项目文档，项目里的 agent 开工前用 <code>hare_project</code> 读它。待办可以直接交给一个会话。</p><p class="src">docs/project-page.md</p></article>
+        <article class="card"><h4>会话间消息</h4><p>agent 可以看有哪些会话、读别的会话的输出、给它发一句话，也能新开一个会话把一件事交给它：MCP 工具 <code>hare_list_sessions</code> / <code>hare_read_output</code> / <code>hare_send</code> / <code>hare_reply</code> / <code>hare_spawn</code>，或命令行 <code>hare msg</code>。对方空闲时才送到，忙的时候排队；回信会粘回发送方的会话。</p><p class="src">docs/session-messaging.md</p></article>
         <article class="card"><h4>跨机迁移</h4><p>把一个 agent 对话迁到另一台机器接着跑。没提交、没推送的改动一起带走，在目标机新开一个 worktree（分支 <code>hare/migrate/&lt;id&gt;</code>）还原；源机的会话关掉，对话归档 30 天。</p></article>
-        <article class="card"><h4>负载感知</h4><p>每台开发机上报 CPU、内存和 GPU 显存。<code>hare machines --suggest new|task|migrate</code> 按负载推荐机器。</p></article>
+        <article class="card"><h4>负载感知</h4><p>每台开发机上报 CPU、内存和 GPU 显存。新建会话和迁移时按负载推荐机器；机器持续吃紧时，提示哪些空闲会话可以迁走。</p><p class="src">docs/machine-load-and-migration.md</p></article>
         <article class="card"><h4>崩溃恢复</h4><p>机器重启后，daemon 根据台账把丢失的 zmx agent 会话建回，沿用原名、工作目录和面板归属，接回原对话。</p><p class="src">docs/terminal-backends.md</p></article>
       </div>
       <figure class="shot">
         <div class="frame">
-          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>📋 看板</span></div>
+          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>项目页</span></div>
           <picture>
-            <source type="image/webp" srcset="assets/img/screenshots/desktop-board-1020.webp 1020w, assets/img/screenshots/desktop-board.webp 2040w" sizes="(max-width: 1160px) calc(100vw - 40px), 1080px">
-            <img src="assets/img/screenshots/desktop-board.webp" width="2040" height="1275" loading="lazy" decoding="async"
-                 alt="Hare 任务看板截图：Todo、In progress、In review、Done 四列，共七个任务卡片，卡片上有任务号、优先级、认领它的机器与会话，以及最新一条进展。">
+            <source type="image/webp" srcset="assets/img/screenshots/desktop-project-1020.webp 1020w, assets/img/screenshots/desktop-project.webp 2040w" sizes="(max-width: 1160px) calc(100vw - 40px), 1080px">
+            <img src="assets/img/screenshots/desktop-project.webp" width="2040" height="1275" loading="lazy" decoding="async"
+                 alt="Hare 项目页截图：终端右侧打开「网店」这个项目，依次列出要你处理的两个会话、正在做事的会话、两条待办和一份文档，每条待办旁边有「交给会话」按钮。">
           </picture>
         </div>
-        <figcaption><b>界面截图 · 演示环境。</b>任务由演示会话通过真实的 <code>hare task</code> 命令创建、认领和提交 review。</figcaption>
+        <figcaption><b>界面截图 · 演示环境。</b>一个项目文件夹的项目页。</figcaption>
       </figure>
     </div>
 
@@ -370,12 +369,7 @@
           <div class="frame">
             <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>/m</span></div>
             <img src="assets/img/screenshots/mobile-list.webp" width="780" height="1560" loading="lazy" decoding="async"
-                 alt="Hare 手机版截图：顶部是 gpubox1 和 workbox 两台机器的负载条，下面列出 workbox 上的四个会话及其状态灯和 git 标记。">
-          </div>
-          <div class="frame">
-            <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>/m · 提问</span></div>
-            <img src="assets/img/screenshots/mobile-question.webp" width="780" height="1560" loading="lazy" decoding="async"
-                 alt="Hare 手机版截图：gpubox1 上的 eval-nightly 会话提出一个问题，三个选项显示成按钮，也可以自己写一句话回答。">
+                 alt="Hare 手机版截图：最上面是「需要你」的三个会话，下面是项目文件夹「网店」和没归类的会话，每行带状态灯、机器名和 git 标记。">
           </div>
           <div class="frame">
             <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>/m · 终端</span></div>
@@ -383,7 +377,7 @@
                  alt="Hare 手机版截图：train-rover 会话的终端，底部是输入框和 Esc、Tab、方向键等按键条。">
           </div>
         </div>
-        <figcaption><b>界面截图 · 演示环境。</b>手机版 <code>/m</code>：会话列表、agent 的提问、终端。顶栏的应用图标换成了本站的像素兔标志（应用现用的图标不是项目自有素材）。</figcaption>
+        <figcaption><b>界面截图 · 演示环境。</b>手机版 <code>/m</code>：会话列表和终端。</figcaption>
       </figure>
     </div>
 
@@ -465,8 +459,8 @@
         <text class="t-h on-relay" x="580" y="144" text-anchor="middle">relay</text>
         <text class="t-s on-relay" x="580" y="166" text-anchor="middle">中央服务器</text>
         <text class="t-s on-relay" x="580" y="200" text-anchor="middle">账号 · 归属与共享</text>
-        <text class="t-s on-relay" x="580" y="222" text-anchor="middle">消息收件箱</text>
-        <text class="t-s on-relay" x="580" y="244" text-anchor="middle">任务看板 · 迁移编排</text>
+        <text class="t-s on-relay" x="580" y="222" text-anchor="middle">项目文件夹 · 消息</text>
+        <text class="t-s on-relay" x="580" y="244" text-anchor="middle">迁移编排</text>
         <text class="t-s on-relay" x="580" y="266" text-anchor="middle">通知下发</text>
         <text class="t-s on-relay" x="580" y="304" text-anchor="middle">Node.js + WebSocket</text>
         <!-- 客户端 -->
@@ -510,8 +504,8 @@
         <text class="t-m" x="194" y="190">WebSocket · 开发机连出</text>
         <rect class="box-relay" x="50" y="208" width="260" height="112"/>
         <text class="t-h on-relay" x="180" y="236" text-anchor="middle">relay（中央服务器）</text>
-        <text class="t-s on-relay" x="180" y="262" text-anchor="middle">账号 · 归属 · 消息收件箱</text>
-        <text class="t-s on-relay" x="180" y="284" text-anchor="middle">任务看板 · 迁移 · 通知</text>
+        <text class="t-s on-relay" x="180" y="262" text-anchor="middle">账号 · 归属 · 项目</text>
+        <text class="t-s on-relay" x="180" y="284" text-anchor="middle">消息 · 迁移 · 通知</text>
         <text class="t-s on-relay" x="180" y="306" text-anchor="middle">Node.js + WebSocket</text>
         <path class="wire" d="M180 320V346M64 346H296M64 346V362M180 346V362M296 346V362"/>
         <path class="head" d="M58 362l6 12 6-12zM174 362l6 12 6-12zM290 362l6 12 6-12z"/>
@@ -535,7 +529,7 @@
         <thead><tr><th scope="col">部分</th><th scope="col">位置</th><th scope="col">职责</th></tr></thead>
         <tbody>
           <tr><th scope="row">daemon</th><td class="path"><code>lib/</code> <code>hooks/</code> <code>bin/</code></td><td>跑在每台开发机上：扫描本机 zmx 会话；给浏览器开 PTY 终端；读 agent 的 hook 事件算出会话状态；上报 CPU、内存、GPU 负载；通过本机 socket 给 agent 提供 MCP 工具和命令行。</td></tr>
-          <tr><th scope="row">relay</th><td class="path"><code>packages/server/</code></td><td>账号登录、会话归属与共享、置顶、消息收件箱（只存内存）、任务看板（<code>tasks.jsonl</code>）、迁移编排和通知下发。转发给浏览器的数据都先按用户过滤。</td></tr>
+          <tr><th scope="row">relay</th><td class="path"><code>packages/server/</code></td><td>账号登录、会话归属与共享、置顶、项目文件夹、会话间消息（只存内存）、迁移编排和通知下发。转发给浏览器的数据都先按用户过滤。</td></tr>
           <tr><th scope="row">前端</th><td class="path"><code>packages/server/frontend/</code></td><td>React 写的前端，两个入口：桌面版 <code>/</code> 和手机版 <code>/m</code>。</td></tr>
           <tr><th scope="row">菜单栏</th><td class="path"><code>packages/menubar-macos/</code></td><td>Swift 写的 macOS 小应用，只显示状态灯和会话名。</td></tr>
         </tbody>
@@ -594,7 +588,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
         </div>
       </li>
     </ol>
-    <p class="note">在 agent 会话里或终端里可以直接用：<code>hare msg whoami|ls|send|read|wait|inbox|reply|ask</code>、<code>hare task ls|show|new|claim|note|done|review|handoff|…</code>、<code>hare machines</code>、<code>hare agents restore|migrate</code>。完整命令见 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%91%BD%E4%BB%A4" rel="noopener">README 的「命令」一节</a>。</p>
+    <p class="note">在 agent 会话里或终端里可以直接用：<code>hare msg whoami|ls|send|read|reply|spawn</code>、<code>hare project</code>、<code>hare machines</code>、<code>hare agents restore|migrate</code>。完整命令见 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%91%BD%E4%BB%A4" rel="noopener">README 的「命令」一节</a>。</p>
   </div>
 </section>
 
@@ -609,8 +603,8 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
         <h3><span class="lamp" aria-hidden="true"></span>适合</h3>
         <ul>
           <li>同时在两台以上机器（笔记本、工作站、GPU 服务器）上跑编码 agent，会话跑在 zmx 里。</li>
-          <li>想在离开电脑时用手机看进度，回答 agent 的确认和提问。</li>
-          <li>想让几个 agent 分工：互相发消息，按看板认领、交接、互相 review。</li>
+          <li>想在离开电脑时用手机看进度，批准 agent 的权限请求、回答它的提问。</li>
+          <li>一个项目有好几个会话在做，想让它们照着同一份文档干活，也能互相发消息。</li>
           <li>希望一切自托管、放在内网（比如 Tailscale）里。</li>
           <li>小团队共用几台开发机，需要按人隔离、按需共享会话。</li>
         </ul>
@@ -646,7 +640,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
           <tr><th scope="row">入口</th><td class="hare">浏览器（桌面版 <code>/</code>、手机版 <code>/m</code>）、macOS 菜单栏</td><td>终端</td><td>通常是桌面应用或本机的终端界面</td></tr>
           <tr><th scope="row">agent 状态</th><td class="hare">由 hook 上报：工作中 / 完成·等你 / 等你确认</td><td>只有窗口活动和响铃提示（<code>monitor-activity</code>、<code>monitor-bell</code>），不区分 agent 的状态</td><td>视产品而定</td></tr>
           <tr><th scope="row">agent 之间通信</th><td class="hare">MCP 工具和命令行，可以跨机器</td><td>没有现成机制，要自己写脚本</td><td>视产品而定，一般限于本机</td></tr>
-          <tr><th scope="row">任务分派</th><td class="hare">任务看板：建任务、认领、交接、review</td><td>没有</td><td>视产品而定</td></tr>
+          <tr><th scope="row">项目</th><td class="hare">项目页：文档、待办和会话在一页上</td><td>没有</td><td>视产品而定</td></tr>
           <tr><th scope="row">不在电脑前</th><td class="hare">手机 PWA、Web Push 系统通知、飞书群机器人</td><td>要在手机上用 ssh 客户端</td><td>视产品而定</td></tr>
           <tr><th scope="row">换机器接着跑</th><td class="hare">跨机迁移对话，连同未提交的改动</td><td>没有</td><td>一般不涉及</td></tr>
           <tr><th scope="row">部署成本</th><td class="hare">要自己起一台 relay，每台开发机装 daemon；Node.js ≥ 22.18 + zmx；通过安装脚本安装</td><td>装上 tmux 即可</td><td>通常装一个应用即可</td></tr>
@@ -661,7 +655,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       <li>只管理 zmx 里的会话。</li>
       <li>读 zmx 会话的输出时，超过终端宽度的长行按屏幕折行返回，不拼回一行。</li>
       <li>zmx 会话的重启恢复只建回跑过 agent 对话的会话；升级 zmx 可能结束所有正在跑的 zmx 会话，版本固定在 1.0.2。</li>
-      <li>agent 之间的消息只存在 relay 的内存里，不落盘；投递是「至多一次」，对方一直不空闲时消息会排队，最长 24 小时后过期。任务看板是落盘的。</li>
+      <li>agent 之间的消息只存在 relay 的内存里，不落盘；投递是「至多一次」，对方一直不空闲时消息会排队，最长 24 小时后过期。</li>
       <li>系统通知要求页面是 https；安卓 Chrome 的推送要求 relay 所在的服务器连得上 <code>fcm.googleapis.com</code>。</li>
       <li>agent 读别的会话输出时，凭据脱敏是尽力而为：只认得出带识别前缀的密钥。</li>
       <li>agent 不能迁移自己所在的会话。</li>
@@ -680,7 +674,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
     <div class="faq">
       <details open>
         <summary>Hare 是什么？</summary>
-        <div class="a"><p>Hare（狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一个页面：看每个会话的状态、打开完整终端、让 agent 互发消息和派任务，并在会话需要你时提醒你。</p></div>
+        <div class="a"><p>Hare（狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一个页面：看每个会话的状态、打开完整终端、按项目看文档和待办、让 agent 互相发消息，并在会话需要你时提醒你。</p></div>
       </details>
       <details>
         <summary>ADE 是什么意思？</summary>
@@ -688,7 +682,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       </details>
       <details>
         <summary>和直接用 tmux、zmx 或其他终端复用器相比，多了什么？</summary>
-        <div class="a"><p>zmx 在每台开发机上托管会话。Hare 提供跨机器的统一会话列表、浏览器和手机入口、基于 agent hook 的状态灯、agent 之间的消息与提问、任务看板、把对话迁到另一台机器，以及手机系统通知和飞书提醒。会话本身托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话。</p></div>
+        <div class="a"><p>zmx 在每台开发机上托管会话。Hare 提供跨机器的统一会话列表、浏览器和手机入口、基于 agent hook 的状态灯、按项目分组的文档与待办、会话间消息、把对话迁到另一台机器，以及手机系统通知和飞书提醒。会话本身托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话。</p></div>
       </details>
       <details>
         <summary>支持哪些 agent？</summary>
@@ -700,7 +694,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       </details>
       <details>
         <summary>数据放在哪里？会经过第三方吗？</summary>
-        <div class="a"><p>账号、会话归属和任务看板存放在自托管的 relay 上。手机推送经浏览器厂商的服务，飞书通知发到配置的机器人。Tailcat 配对和文件传输使用公共 DERP 服务建立连接，无法直连时通过它中继加密流量。</p></div>
+        <div class="a"><p>账号、会话归属和项目文件夹存放在自托管的 relay 上。手机推送经浏览器厂商的服务，飞书通知发到配置的机器人。Tailcat 配对和文件传输使用公共 DERP 服务建立连接，无法直连时通过它中继加密流量。</p></div>
       </details>
       <details>
         <summary>需要把服务暴露到公网吗？</summary>
@@ -712,7 +706,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       </details>
       <details>
         <summary>agent 之间怎么互相发消息？</summary>
-        <div class="a"><p>执行 hare --install-messaging 之后，三家 agent 都会多出一组 MCP 工具（hare_send、hare_wait、hare_inbox、hare_reply、hare_read_output、hare_list_sessions 等），也可以用命令行 hare msg。消息先进 relay 的收件箱，对方 agent 空闲时才粘贴进它的终端；对方正在跑或停在确认框时，消息排队。回信会主动送回发送方的会话。</p></div>
+        <div class="a"><p>执行 hare --install-messaging 之后，三家 agent 都会多出一组 MCP 工具（hare_list_sessions、hare_read_output、hare_send、hare_reply、hare_spawn 等），也可以用命令行 hare msg。消息先在 relay 里排队，对方 agent 空闲时才粘贴进它的终端；对方正在跑或停在确认框时，消息排队。回信会主动送回发送方的会话。</p></div>
       </details>
       <details>
         <summary>怎么安装？发布到 npm 了吗？</summary>
@@ -735,9 +729,10 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
     <div class="sec-head">
       <span class="sec-no">08 / 最近更新</span>
       <h2 id="log-title">最近更新</h2>
-      <p>当前版本 4.3.0（<code>package.json</code>）。本页最后更新：<time datetime="2026-12-16">2026-12-16</time>。</p>
+      <p>当前版本 4.3.0（<code>package.json</code>）。本页最后更新：<time datetime="2026-12-29">2026-12-29</time>。</p>
     </div>
     <ol class="log">
+      <li><time datetime="2026-12-29">2026-12-29</time><p>项目页：选一份 Markdown、HTML 或飞书文档作项目文档，agent 用 <code>hare_project</code> 读它。去掉了任务看板、消息页和 <code>hare_ask</code>。</p></li>
       <li><time datetime="2026-12-16">2026-12-16</time><p>新电脑可配对访问现有看板。支持一次性收发文件、管理员转交会话及多入口故障切换。</p></li>
       <li><time datetime="2026-12-02">2026-12-02</time><p>Hare 统一使用 zmx 托管会话。开机时，daemon 会从台账接回原对话。</p></li>
       <li><time datetime="2026-12-01">2026-12-01</time><p>会话行显示当前 harness 的图标和短名；归属显示在分组标题中。会话消息总览移至列表工具栏。演示截图已更新。</p></li>
@@ -751,7 +746,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       <li><time datetime="2026-11-29">2026-11-29</time><p>项目文档面板（Markdown / HTML，文件变了自动刷新）；会话行上的 git 仓库 / 分支 / 工作树标记。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">project-docs.md</a> · <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/git-worktree-display.md" rel="noopener">git-worktree-display.md</a></p></li>
       <li><time datetime="2026-11-28">2026-11-28</time><p>手机系统通知（Web Push）与飞书群机器人通知。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">notifications.md</a></p></li>
       <li><time datetime="2026-11-27">2026-11-27</time><p>回信主动推送回发送方的会话；agent 向人提带选项的问题（<code>hare_ask</code>）。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">session-messaging.md</a> 3.6、3.7 节</p></li>
-      <li><time datetime="2026-11-25">2026-11-25</time><p>任务看板、负载上报与跨机迁移第一期的设计与实现记录。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/agent-tasks.md" rel="noopener">agent-tasks.md</a></p></li>
+      <li><time datetime="2026-11-25">2026-11-25</time><p>任务看板、负载上报与跨机迁移第一期的设计与实现记录。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/machine-load-and-migration.md" rel="noopener">machine-load-and-migration.md</a></p></li>
       <li><time datetime="2026-11-20">2026-11-20</time><p>会话间消息：方案定稿，并记录了三家真实 agent 的实测结果。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">session-messaging.md</a> 7.3、11 节</p></li>
       <li><time datetime="2026-02-26">2026-02-26</time><p>项目开始：GitHub 仓库创建。原名 VibeAnything，2026-11-29 改名为 Hare，公开的 git 历史在改名时重新开始。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/rename-to-hare.md" rel="noopener">rename-to-hare.md</a></p></li>
     </ol>
@@ -787,7 +782,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
         <ul>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md" rel="noopener">README</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">会话间消息</a></li>
-          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/agent-tasks.md" rel="noopener">任务看板与迁移</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/machine-load-and-migration.md" rel="noopener">负载与跨机迁移</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">手机 / 飞书通知</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">项目文档面板</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">终端后端（zmx）</a></li>

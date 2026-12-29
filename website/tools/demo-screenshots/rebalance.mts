@@ -2,14 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import harness from '../../../packages/server/tests/helpers/task-relay.js';
+import harness from '../../../packages/server/tests/helpers/test-relay.js';
+import protocol from '../../../lib/messaging/protocol.js';
 import cdp from './cdp.js';
 
 const require = createRequire(import.meta.url);
 const { build, preview } = require('../../../packages/server/frontend/node_modules/vite');
 const output = path.resolve(process.argv[2]);
 fs.mkdirSync(output, { recursive: true });
-const h = await harness.startTaskRelay({ users: [['alice', 'demo-pass']], machines: ['workbox', 'laptop-a'] });
+const h = await harness.startRelay({ users: [['alice', 'demo-pass']], machines: ['workbox', 'laptop-a'] });
 const browser = await cdp.launch();
 const frontend = { root: path.resolve('packages/server/frontend'), build: { outDir: path.join(h.dataDir, 'site') } };
 await build(frontend);
@@ -20,7 +21,7 @@ const vite = await preview({ ...frontend, preview: {
 } }] });
 
 try {
-  const caps = { capabilities: ['messaging/1', 'stats/1', 'tasks/1', 'migrate/1'] };
+  const caps = { capabilities: ['messaging/1', 'stats/1', protocol.MIGRATE_CAPABILITY] };
   const mtime = Date.now() - 60000;
   const coord = harness.S('coordinator', { cwd: '/work/release', phase: 'running', isRunning: true, mtime });
   const docs = harness.S('docs', { cwd: '/work/guide', conversationId: 'demo-guide', mtime });
@@ -35,24 +36,6 @@ try {
       if (JSON.parse(String(raw)).type === 'scan_active') peer.send(JSON.stringify({ type: 'active_sessions', sessions }));
     });
   }
-  const fanout = await workbox.call('coordinator', 'agent_task_fanout', { title: '发布指南与回归验证', children: [
-    { key: 'docs', title: '更新发布指南', body: '核对升级步骤和恢复说明。', assignTo: { machineId: 'workbox', sessionId: 'docs' } },
-    { key: 'tests', title: '验证回归用例', body: '运行兼容性用例并汇总结果。', assignTo: { machineId: 'laptop-a', sessionId: 'tests' }, reviewer: 'human' },
-    { key: 'publish', title: '整理发布清单', body: '汇总文档和验证结果。', blockedBy: ['docs', 'tests'] },
-  ] });
-  assert.ok(fanout.result, JSON.stringify(fanout.error));
-  const [guide, checks] = fanout.result.tasks;
-  for (const [peer, task, sid, report, status] of [
-    [workbox, guide, 'docs', '已核对升级步骤与恢复说明。', 'done'],
-    [laptop, checks, 'tests', '回归检查全部通过，可以审核。', 'in_review'],
-  ]) {
-    const sent = await peer.deliver(msg => msg.taskId === task.id);
-    peer.receipt('msg_delivered', sent.messageId, { sessionId: sid, via: 'zmx' });
-    peer.receipt('msg_auto_reply', sent.messageId, { sessionId: sid, text: report });
-    const update = await peer.call(sid, 'agent_task_update', { id: task.id, status, result: report });
-    assert.ok(update.result, JSON.stringify(update.error));
-  }
-
   const stats = (peer, at: number, util: number) => peer.send(JSON.stringify({ type: 'machine_stats', at,
     cpu: { cores: 8, util }, mem: { availMB: 8000, totalMB: 16000 }, agents: { claude: '2.0.0', codex: '1.0.0' }, gpus: [] }));
   const first = Date.now() - 122000;
@@ -60,7 +43,6 @@ try {
   for (const offset of [0, 60000, 120000]) stats(workbox, first + offset, 0.98);
   const base = 'http://127.0.0.1:' + vite.httpServer.address().port;
   const desktop = await browser.newPage({ width: 1200, height: 820, scale: 1 });
-  const phone = await browser.newPage({ width: 390, height: 844, scale: 1, mobile: true, isolated: true });
   async function capture(page, name: string) {
     await page.evaluate('Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished))');
     assert.equal(await page.evaluate('document.documentElement.scrollWidth > window.innerWidth'), false);
@@ -74,24 +56,15 @@ try {
       await browser.sleep(50);
     }
   }
-  for (const [page, route, mode] of [[desktop, '/', 'desktop'], [phone, '/m', 'mobile']]) {
-    await page.goto(base);
-    await page.evaluate('localStorage.setItem("token",' + JSON.stringify(h.jwts.alice) + ');localStorage.setItem("hare:locale","zh-CN")');
-    await page.goto(base + route);
-    const button = 'button[aria-label="看板"]';
-    await wait(page, button);
-    await page.clickEl(button);
-    await wait(page, '[aria-label="任务树"]');
-    await capture(page, mode + '-tree');
-    await page.clickEl('button', '查看编排');
-    await wait(page, '[aria-label="编排详情"]');
-    await capture(page, mode + '-orchestration');
-  }
+  await desktop.goto(base);
+  await desktop.evaluate('localStorage.setItem("token",' + JSON.stringify(h.jwts.alice) + ');localStorage.setItem("hare:locale","zh-CN")');
+  await desktop.goto(base);
+  await wait(desktop, 'button[aria-label="设置"]');
   await desktop.clickEl('button[aria-label="设置"]');
   await desktop.clickEl('button[role=tab]', '开发机负载');
-  await wait(desktop, '[aria-label="设置"] [aria-label="再均衡建议"] button');
+  await wait(desktop, '[aria-label="设置"] [aria-label="机器忙，建议迁走"] button');
   await capture(desktop, 'rebalance');
-  await desktop.clickEl('[aria-label="设置"] [aria-label="再均衡建议"] button');
+  await desktop.clickEl('[aria-label="设置"] [aria-label="机器忙，建议迁走"] button');
   await wait(desktop, '.migrate-candidate[aria-pressed="true"]');
   await capture(desktop, 'rebalance-target');
 } finally {

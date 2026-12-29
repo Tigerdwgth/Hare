@@ -3,15 +3,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import harness from '../../../packages/server/tests/helpers/task-relay.js';
+import harness from '../../../packages/server/tests/helpers/test-relay.js';
 import * as folders from '../../../packages/server/session-folders.mts';
 const require = createRequire(import.meta.url);
 const { createServer } = require('../../../packages/server/frontend/node_modules/vite');
-const { startTaskRelay, S, waitFor } = harness;
+const { startRelay, S, waitFor } = harness;
 const CAPS = ['messaging/1', 'migrate/2'];
 const CONVERSATION = '11111111-2222-3333-4444-555555555555';
 async function main() {
-  const h = await startTaskRelay({ users: [['alice', 'demo-pass', 'admin'], ['bob', 'demo-pass']], machines: ['workbox', 'laptop-a', 'gpubox1'] });
+  const h = await startRelay({ users: [['alice', 'demo-pass', 'admin'], ['bob', 'demo-pass']], machines: ['workbox', 'laptop-a', 'gpubox1'] });
   folders.init(h.dataDir);
   const project = folders.createFolder('alice', 'Project', null)!;
   const child = folders.createFolder('alice', 'Training', project.id)!;

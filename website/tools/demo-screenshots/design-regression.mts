@@ -17,7 +17,7 @@ assert(!onlyTheme || ['dark','light'].includes(onlyTheme), 'Unknown theme');
 const directory = path.dirname(fileURLToPath(import.meta.url));
 
 async function capture(suite: string, width: number, theme: string) {
-  // Answering questions and creating sessions mutate the demo. Start a fresh one for each run.
+  // Creating sessions mutates the demo. Start a fresh one for each run.
   const privateDir = await fs.mkdtemp(path.join(os.tmpdir(),'hare-ui-'));
   const demoDir = path.join(privateDir, 'demo'), home = path.join(privateDir, 'home');
   await fs.mkdir(home);

@@ -48,10 +48,9 @@ async function machine(url: string, token: string, m: number) {
     if (msg.type === 'relay_hello') canDelta = msg.capabilities.includes('session-delta/1');
     if (msg.type === 'scan_active') report(true);
     if (msg.type === 'pty_open') opened = true;
-    if (msg.type === 'msg_deliver') send({ type: 'msg_delivered', messageId: msg.messageId });
   });
   await once(ws, 'open');
-  send({ type: 'register', machineId: id, capabilities: ['messaging/1', 'tasks/1', ...(encoder ? ['session-delta/1'] : [])], defaultWorkDir: '/home/alice' });
+  send({ type: 'register', machineId: id, capabilities: ['messaging/1', ...(encoder ? ['session-delta/1'] : [])], defaultWorkDir: '/home/alice' });
   report(true);
   return {
     rows, send, ws, opened: () => opened,
@@ -141,17 +140,13 @@ async function run() {
     await until(async () => sessionsSynced && peers[0].opened() && await readyDOM(), 'desktop with 300 sessions, 80 folders and a terminal');
     await page.evaluate('document.fonts.ready.then(() => true)');
     await page.evaluate(observeOutput);
-    const light: number[] = [], unread: number[] = [];
+    const light: number[] = [];
     const indicators = async (i: number) => {
       const working = i % 2 === 0;
       const lightSelector = working ? '[title="working"]' : '[title="done · waiting for you" i]';
       light.push(await waitChange(page, lightSelector, () => {
         peers[0].rows[0].isRunning = working;
         peers[0].send({ type: 'hook_event', hookEvent: working ? 'PreToolUse' : 'Stop', hookState: working ? 'running' : 'done', sessionId: 'demo-000', tmuxSession: 'demo-000' });
-      }));
-      unread.push(await waitChange(page, `[aria-label="${i + 1} unread message${i === 0 ? '' : 's'}"]`, () => {
-        peers[0].send({ type: 'agent_send', requestId: `demo-${i}`, fromSessionId: 'demo-001',
-          to: [{ machineId: 'workbox', sessionId: 'demo-000' }], text: `Demo check ${i + 1}`, expectReply: false });
       }));
     };
     await page.s('Tracing.start', { categories: 'devtools.timeline', transferMode: 'ReportEvents' });
@@ -167,7 +162,7 @@ async function run() {
           peer.send({ type: 'pty_data', sessionId, data });
         }
       }
-      // Exercise both the state indicator and unread message counter during output.
+      // Exercise the state indicator during output.
       if (tick % 20 === 10) await indicators((tick - 10) / 20);
     }
     await until(() => page.evaluate(`Object.keys(wireOutput).length === ${ticks}`), 'all terminal markers painted');
@@ -197,13 +192,13 @@ async function run() {
         machineBytesPerMinute: perMinute(after.machine - before.machine),
         machineUploadBytesPerMinute: perMinute(after.upstream - before.upstream),
         ptyP50Ms: round(percentile(pty, .5)), ptyP95Ms: round(percentile(pty, .95)),
-        statusLightMs: round(percentile(light, .5)), unreadBadgeMs: round(percentile(unread, .5)),
+        statusLightMs: round(percentile(light, .5)),
         reconnectBytes: reconnected.browser, reconnectMs: round((sessionsSynced - handshake) * 1000),
         relayCpuPercent: round((after.cpuUs - before.cpuUs) / elapsed / 10),
         relayRssMiB: round(after.rss / 1048576),
       },
       evidence: {
-        elapsedMs: round(elapsed), frames, ptySamples: pty.length, light, unread, trace, dom,
+        elapsedMs: round(elapsed), frames, ptySamples: pty.length, light, trace, dom,
         chromeTaskSeconds: browserMetrics.metrics.find(m => m.name === 'TaskDuration').value,
         extensions: { browser: after.browserExtensions, machines: after.machineExtensions },
       },

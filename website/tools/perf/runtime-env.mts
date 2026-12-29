@@ -6,14 +6,14 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import harness from '../../../packages/server/tests/helpers/task-relay.js';
+import harness from '../../../packages/server/tests/helpers/test-relay.js';
 import * as folders from '../../../packages/server/session-folders.mts';
 import cdp from '../demo-screenshots/cdp.js';
 
 const require = createRequire(import.meta.url);
 const machines = ['workbox', 'laptop-a', 'gpubox1', 'workbox-b', 'laptop-b', 'gpubox2'];
 const username = 'alice';
-type Relay = Awaited<ReturnType<typeof harness.startTaskRelay>>;
+type Relay = Awaited<ReturnType<typeof harness.startRelay>>;
 type Peer = Awaited<ReturnType<Relay['machine']>>;
 
 function makeSessions() {
@@ -68,25 +68,8 @@ async function createPeers(h: Relay) {
         case 'pty_input':
           peer.send(JSON.stringify({ type: 'pty_data', sessionId: msg.sessionId, data: msg.data }));
           break;
-        case 'msg_deliver':
-          peer.receipt('msg_delivered', msg.messageId, { via: 'zmx' });
-          break;
       }
     });
-  }
-  async function call(i: number, type: string, body: object) {
-    const s = sessions[i];
-    const reply = await peers.get(s.machineId)!.call(s.sessionId, type, body);
-    assert(!reply.error, JSON.stringify(reply.error));
-    return reply.result;
-  }
-  function message(to = 0, from = 1) {
-    const { sessionId, machineId } = sessions[to];
-    return call(from, 'agent_send', { to: [{ sessionId, machineId }], text: 'Demo progress update' });
-  }
-  for (let i = 0; i < 30; i++) {
-    await call(i + 40, 'agent_task_create', { title: 'Demo task ' + (i + 1) });
-    await message(i + 70, i + 40);
   }
   let tick = 0;
   function stream(ticks = 1) {
@@ -100,7 +83,7 @@ async function createPeers(h: Relay) {
     return 'tick-' + tick;
   }
   return {
-    sessions, active, snapshot, stream, message: () => message(),
+    sessions, active, snapshot, stream,
     async unchangedSnapshot() {
       // The relay can suppress identical snapshots. Both TCP connections have to
       // drain before the probe inspects the browser's next committed frame.
@@ -120,10 +103,6 @@ async function createPeers(h: Relay) {
       sessions[0].phase = running ? 'running' : 'idle';
       snapshot(0);
     },
-    async ask() {
-      const { question } = await call(0, 'agent_ask', { question: 'Continue demo?', options: ['Continue', 'Pause'] });
-      return question.id as string;
-    },
     untilWatching(count: number) {
       return harness.waitFor(() => [...h.relay.browsers.values()].some(b => b.watching.size === count), count + ' open terminals', 30_000);
     },
@@ -133,7 +112,7 @@ async function createPeers(h: Relay) {
 export async function createRuntimeEnv(dist: string) {
   const root = path.resolve(dist);
   fs.accessSync(path.join(root, 'index.html'));
-  const h = await harness.startTaskRelay({ users: [[username, randomUUID(), 'admin']], machines });
+  const h = await harness.startRelay({ users: [[username, randomUUID(), 'admin']], machines });
   const cleanups: (() => Promise<void>)[] = [() => h.stop()];
   const close = async () => { for (const dispose of cleanups.reverse()) await dispose(); };
   try {

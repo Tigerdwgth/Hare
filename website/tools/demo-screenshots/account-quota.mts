@@ -7,7 +7,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import cdp from './cdp.js';
-import harness from '../../../packages/server/tests/helpers/task-relay.js';
+import harness from '../../../packages/server/tests/helpers/test-relay.js';
 import { createIsolatedZmx } from '../../../tests/helpers/isolated-zmx.mts';
 import { preview } from '../../../packages/server/frontend/node_modules/vite/dist/node/index.js';
 
@@ -56,7 +56,7 @@ try {
   ].join('\n'));
   zmx.start('notes', ['/bin/bash', '--noprofile', '--rcfile', rc, '-i'], { cwd: workspace, env: { USER: 'alice', LOGNAME: 'alice' } });
   const password = randomBytes(20).toString('hex');
-  const h = await harness.startTaskRelay({ users: [['alice', password, 'admin']], machines: ['workbox', 'laptop-a', 'gpubox1'] });
+  const h = await harness.startRelay({ users: [['alice', password, 'admin']], machines: ['workbox', 'laptop-a', 'gpubox1'] });
   close.push(() => h.stop());
   h.owners.setOwner('workbox', 'notes', 'alice');
   const { WsClient } = require('../../../lib/ws-client.js'), { PtyManager } = require('../../../lib/pty-manager.js');

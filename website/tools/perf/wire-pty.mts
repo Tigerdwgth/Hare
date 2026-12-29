@@ -59,14 +59,14 @@ async function daemon() {
 }
 
 async function trial(compressed: boolean) {
-  const { startTaskRelay } = target('./packages/server/tests/helpers/task-relay.js');
+  const { startRelay } = target('./packages/server/tests/helpers/test-relay.js');
   const { createIsolatedZmx } = target('./tests/helpers/isolated-zmx.mts');
   const { launch } = require('../demo-screenshots/cdp.js');
   const iso = createIsolatedZmx('hare-wire-zmx-');
   assert(iso, 'zmx is required');
   try {
     iso.start('notes', [process.execPath, self, '--pane'], { cwd: os.homedir() });
-    const h = await startTaskRelay({ users: [['alice', randomUUID(), 'admin']], machines: ['workbox'] });
+    const h = await startRelay({ users: [['alice', randomUUID(), 'admin']], machines: ['workbox'] });
     try {
       // An intermediary can omit the optional extension offer. This exercises
       // both handshakes without adding a benchmark switch to the relay.

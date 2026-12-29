@@ -2,11 +2,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import harness from '../../../packages/server/tests/helpers/task-relay.js';
+import harness from '../../../packages/server/tests/helpers/test-relay.js';
 const require = createRequire(import.meta.url);
 const { createServer } = require('../../../packages/server/frontend/node_modules/vite');
 async function main() {
-  const h = await harness.startTaskRelay({ users: [['alice', 'demo-password', 'admin'], ['bob', 'demo-password']], machines: ['workbox', 'laptop-a', 'gpubox1'] });
+  const h = await harness.startRelay({ users: [['alice', 'demo-password', 'admin'], ['bob', 'demo-password']], machines: ['workbox', 'laptop-a', 'gpubox1'] });
   await h.machine('workbox', []); await h.machine('laptop-a', []);
   const records = [];
   for (let day = 0; day < 12; day++) {

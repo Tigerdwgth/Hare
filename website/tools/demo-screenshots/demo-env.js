@@ -237,35 +237,21 @@ process.on('SIGINT', () => shutdown(0));
   await until(() => Object.entries(SESSIONS).every(([mid, names]) => names.every((n) => sessionsOf(mid).some((s) => s.sessionId === n))), 'sessions reported', 45000);
   await sleep(3000);
 
-  // ── 任务、消息、提问（都走真 CLI → 本机 socket → daemon → relay）──
-  const t = async (m, pane, args) => (await m.cli(pane, ['task', ...args])).json;
-  const idOf = (r) => r?.task?.id || r?.id;
-  const t1 = idOf(await t(wb, 'shop-api', ['new', '-t', '结账接口补幂等键', '-m', '重复提交同一个 Idempotency-Key 不能生成第二个订单。设计见 docs/checkout-idempotency.md。', '--priority', 'P1', '--review', 'human']));
-  await t(wb, 'shop-api', ['claim', t1]);
-  await t(wb, 'shop-api', ['note', t1, '-m', 'handler 与 store 已改，正在跑测试']);
-  const t2 = idOf(await t(wb, 'shop-web', ['new', '-t', '修复购物车合计差一分', '-m', '三件商品时合计比逐行相加少一分。', '--priority', 'P1', '--review', 'human']));
-  await t(wb, 'shop-web', ['claim', t2]);
-  await t(wb, 'shop-web', ['review', t2, '--to', 'human', '-m', '改成最后统一舍入，18 个用例通过']);
-  const t3 = idOf(await t(wb, 'docs-site', ['new', '-t', '文档站补上部署章节', '--priority', 'P2', '--review', 'none']));
-  await t(wb, 'docs-site', ['claim', t3]);
-  await t(wb, 'docs-site', ['done', t3, '-m', '新增 docs/deploy.md 并从首页链接']);
-  const t4 = idOf(await t(gb, 'train-rover', ['new', '-t', '学习率扫描：跑完 5 组并汇总曲线', '--priority', 'P2']));
-  await t(gb, 'train-rover', ['claim', t4]);
-  await t(gb, 'train-rover', ['note', t4, '-m', '第 3 / 5 组在跑']);
-  await t(gb, 'eval-nightly', ['new', '-t', '夜间评测结果整理成对比表', '--priority', 'P2']);
-  await t(wb, 'shop-api', ['new', '-t', '给订单表加索引前先评估锁表时间', '--priority', 'P3']);
-  await t(wb, 'shop-api', ['new', '-t', '把支付回调的重试改成指数退避', '--priority', 'P3']);
-
-  await wb.cli('shop-api', ['msg', 'send', 'gpubox1/train-rover', '-m', '扫描跑完后把最好的一组 lr 和验证集 loss 发我，我要写进结账服务的推荐模型配置。']);
-  if (process.argv[3] === 'design' && process.argv[4] === 'mobile') {
-    await wb.cli('shop-api', ['msg', 'send', 'gpubox1/eval-nightly', '-m', '请核对评测表的划分。']);
+  // ── 项目文件夹：文档、待办（relay 自己的模块）；会话间消息走真 CLI → 本机 socket → daemon → relay ──
+  if (process.argv[3] !== 'design') {
+    const { assignSession, createFolder, updatePanel } = require(path.join(ROOT, 'packages/server/session-folders.mts'));
+    const folder = createFolder(USER, '网店');
+    for (const name of ['shop-api', 'shop-web', 'docs-site']) assignSession(USER, 'workbox', name, folder.id);
+    updatePanel(USER, folder.id, { collection: 'documents', action: 'add', kind: 'local', name: 'checkout-idempotency.md',
+      path: path.join(shop, 'docs', 'checkout-idempotency.md'), machineId: 'workbox' });
+    for (const text of ['给订单表加索引前先评估锁表时间', '把支付回调的重试改成指数退避']) updatePanel(USER, folder.id, { collection: 'todos', action: 'add', text });
   }
-  await gb.cli('eval-nightly', ['msg', 'ask', '-m', '评测结果里有 v2 和 v3 两个划分，对比表用哪一个？', '--options', '只用 v3|v2 和 v3 都列|先只出 v2']);
+  await wb.cli('shop-api', ['msg', 'send', 'gpubox1/train-rover', '-m', '扫描跑完后把最好的一组 lr 和验证集 loss 发我，我要写进结账服务的推荐模型配置。']);
 
   if (process.argv[3] === 'feishu') await require('./feishu-fixtures.mts').installFeishuFixtures(relay, shop);
   if (process.argv[3] === 'design') await require('./design-seed.mts').seed(relay, shop, tokens, port);
 
   const token = (await request(port, 'POST', '/api/login', { body: { username: USER, password: PASSWORD } })).body.token;
-  fs.writeFileSync(path.join(DEMO, 'state.json'), JSON.stringify({ port, token, tasks: { t1, t2, t3, t4 } }), { mode: 0o600 });
+  fs.writeFileSync(path.join(DEMO, 'state.json'), JSON.stringify({ port, token }), { mode: 0o600 });
   console.log(`READY port=${port}`);
 })().catch(async (e) => { console.error('FAILED', e); await shutdown(1); });

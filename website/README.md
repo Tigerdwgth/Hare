@@ -51,7 +51,7 @@ website/tools/set-base-url.sh https://hare.example.com/
 npm install && npm install --prefix packages/server    # 仓库根目录执行，演示环境要用到这两处依赖
 node website/tools/demo-screenshots/demo-env.js /tmp/hare-demo &     # 打印 READY 之后再拍；记下 PID
 (cd packages/server/frontend && npm ci && npx vite build --outDir /tmp/hare-build)
-# 验证消息入口和断线状态，并调用 shots.js 拍全套官网图
+# 验证断线提示，并调用 shots.js 拍全套官网图
 node website/tools/demo-screenshots/toppills-shots.mts /tmp/hare-demo /tmp/hare-build /tmp/hare-shots
 node website/tools/demo-screenshots/pin-shots.mts /tmp/hare-demo /tmp/hare-shots # 文件夹置顶、手机排序、桌面拖拽与取消置顶
 node website/tools/demo-screenshots/flat-shots.mts /tmp/hare-demo /tmp/hare-shots # shots.js 后验证平铺、拖出文件夹、管理员视图
@@ -60,11 +60,11 @@ node website/tools/demo-screenshots/selection-shots.mts /tmp/hare-demo /tmp/hare
 node website/tools/demo-screenshots/harness-shots.mts /tmp/hare-demo /tmp/hare-build /tmp/hare-harness-shots
 kill <demo-env 的 PID>       # 按 PID 停掉自己起的 daemon、逐个 zmx kill 私有目录里的会话，再删掉 /tmp/hare-demo
 # 转成站点用的 WebP：桌面图 2040 宽（另出一份 1020 宽的 *-1020.webp），手机图 780 宽
-for f in desktop-terminal desktop-docs desktop-board desktop-town; do
+for f in desktop-terminal desktop-docs desktop-project desktop-town; do
   cwebp -q 80 -m 6 -resize 2040 1275 /tmp/hare-shots/$f.png -o website/assets/img/screenshots/$f.webp
   cwebp -q 80 -m 6 -resize 1020 638 /tmp/hare-shots/$f.png -o website/assets/img/screenshots/$f-1020.webp
 done
-for f in mobile-list mobile-question mobile-terminal; do
+for f in mobile-list mobile-terminal; do
   cwebp -q 80 -m 6 -resize 780 1560 /tmp/hare-shots/$f.png -o website/assets/img/screenshots/$f.webp
 done
 ```
@@ -74,7 +74,7 @@ done
 - 每一次 zmx 调用都显式带私有目录（`HARE_ZMX_DIR` / `ZMX_DIR`；PATH 里的入口链接到真实二进制，由进程环境传入私有目录），不碰 zmx 的默认目录。
 - 会话里跑的是占位程序 `demo-agent.js`（打印一段演示文字，经真实的 `hooks/status.js` 上报状态），不是真实 agent。
   zmx 会话里按绝对路径直接启动它，不靠 PATH 让 shell 去找名叫 claude / codex 的命令（登录 shell 会把真程序排在前面）。
-  任务、消息、提问都是用真实的 `hare task` / `hare msg` 命令建的。
+  会话间消息用真实的 `hare msg` 命令发，项目文件夹和待办由 relay 自己的模块写入。
 - `shots.js` 按 `aria-label` / `title` / `data-*` 属性找元素并在页面里调 `click()`（`cdp.js` 的 `clickEl`），不按坐标点：
   点错一个按钮（例如「新建会话」）就会开出真实的登录 shell，把主机名拍进去。
 - 页面上的内容没有任何改动（应用自己的标志、默认头像都是项目自有素材）。图注里都写明了「演示环境」。

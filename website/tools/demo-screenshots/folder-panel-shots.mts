@@ -3,14 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import * as folders from '../../../packages/server/session-folders.mts';
-import helper from '../../../packages/server/tests/helpers/task-relay.js';
+import helper from '../../../packages/server/tests/helpers/test-relay.js';
 const require = createRequire(import.meta.url);
 const { launch, sleep } = require('./cdp.js');
 async function main() {
   const output = process.argv[2];
   if (!output) throw new Error('Provide the screenshot output directory');
   fs.mkdirSync(output, { recursive: true });
-  const h = await helper.startTaskRelay({ users: [['alice', 'demo-password']], machines: [] });
+  const h = await helper.startRelay({ users: [['alice', 'demo-password']], machines: [] });
   const frontend = process.argv[3];
   if (frontend) {
     const express = createRequire(new URL('../../../packages/server/package.json', import.meta.url))('express');

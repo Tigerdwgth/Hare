@@ -80,7 +80,7 @@ const SCRIPTS = {
     body: [
       `${C.c}●${C.x} Reading results/nightly/*.json  (6 files)`,
       `${C.c}●${C.x} Two evaluation splits are present: v2 (1 200 items) and v3 (1 450 items)`,
-      `${C.c}●${C.x} Asked the owner which split to report (hare_ask) — waiting for the answer`,
+      `${C.c}●${C.x} Wrote results/nightly/compare.md  (v3, six models)`,
     ],
   },
 };

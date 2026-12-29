@@ -32,30 +32,24 @@ if (!DEMO || !OUT) { console.error('usage: node shots.js <demoDir> <outDir>'); p
   const M = { width: 390, height: 780, scale: 3, mobile: true };
   const pill = (name) => `button.view-pill[aria-label="${name}"]`;
 
-  // ① 有一个 agent 的提问还没人答时：桌面终端（zmx 会话 shop-api）+ 手机提问卡片
+  // ① 桌面：终端（zmx 会话 shop-api）、文档、项目页、像素小镇
   const p = await open(D, `/?open=${encodeURIComponent('workbox::shop-api')}`);
   await p.shot(path.join(OUT, 'desktop-terminal.png'));
-  const q = await open(M, '/m', 5000);
-  await q.shot(path.join(OUT, 'mobile-question.png'));
-  await q.close();
-  // ② 在页面上点选项回答这个问题（真实交互），之后的图里就没有提问浮层了。
-  //    选项按钮没有自己的 aria-label：用提问卡片的 aria-label 限定范围，再认按钮的完整文字
-  await p.clickEl('[role="group"][aria-label="gpubox1/eval-nightly 的提问"] button', '只用 v3');
-  await sleep(2500);
   await p.clickEl(pill('文档'));
   await sleep(2000);
   await p.clickEl('button[data-doc-path="docs/checkout-idempotency.md"]');
   await sleep(5000);
   await p.shot(path.join(OUT, 'desktop-docs.png'));
-  await p.clickEl(pill('看板'));
+  await p.clickEl(pill('文档'));
+  await p.clickEl('.folder-row[aria-label="文件夹 网店"] button[aria-label="项目面板"]');
   await sleep(2500);
-  await p.shot(path.join(OUT, 'desktop-board.png'));
+  await p.shot(path.join(OUT, 'desktop-project.png'));
   await p.clickEl(pill('像素'));
   await sleep(10000);
   await p.shot(path.join(OUT, 'desktop-town.png'));
   if (p.logs.length) console.log('console:', JSON.stringify(p.logs.slice(0, 8)));
   await p.close();
-  // ③ 手机：会话列表（全部开发机）与终端（zmx 会话 train-rover）
+  // ② 手机：会话列表（全部开发机）与终端（zmx 会话 train-rover）
   const l = await open(M, '/m', 5000);
   await sleep(1500);
   await l.shot(path.join(OUT, 'mobile-list.png'));

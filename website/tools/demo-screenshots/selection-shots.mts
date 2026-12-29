@@ -1,5 +1,5 @@
 // Real browser + demo relay/daemons: machine selection belongs to each operation.
-// Run after shots.js (which answers the demo question).
+// Run after shots.js.
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';

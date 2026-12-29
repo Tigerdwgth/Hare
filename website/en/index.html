@@ -74,14 +74,14 @@
       "isPartOf": { "@id": "https://tigerdwgth.github.io/Hare/#website" },
       "about": { "@id": "https://tigerdwgth.github.io/Hare/#software" },
       "primaryImageOfPage": "https://tigerdwgth.github.io/Hare/assets/img/og-image.png",
-      "dateModified": "2026-12-16"
+      "dateModified": "2026-12-29"
     },
     {
       "@type": "SoftwareApplication",
       "@id": "https://tigerdwgth.github.io/Hare/#software",
       "name": "Hare",
       "alternateName": "狡兔",
-      "description": "An open-source, self-hosted ADE (Agentic Development Environment): a web console (desktop and mobile PWA) that gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx), with status lights, full terminals, agent-to-agent messaging and questions, a task board, cross-machine migration, and Web Push and Feishu bot notifications.",
+      "description": "An open-source, self-hosted ADE (Agentic Development Environment): a web console (desktop and mobile PWA) that gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx), with status lights, full terminals, documents and to-dos grouped by project, messages between sessions, cross-machine migration, and Web Push and Feishu bot notifications.",
       "url": "https://tigerdwgth.github.io/Hare/en/",
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Agentic Development Environment",
@@ -100,8 +100,8 @@
         "zmx keeps terminal sessions running when the Hare daemon restarts",
         "Full terminal in the browser (desktop and mobile /m)",
         "Status lights for Claude Code, Codex and OpenCode sessions",
-        "Agent-to-agent messaging and questions to the human (MCP tools and CLI)",
-        "Task board across machines and agents",
+        "Messages between sessions and starting new ones (MCP tools and CLI)",
+        "Project page: the documents, to-dos and sessions of one project",
         "Migrating an agent conversation to another machine",
         "Web Push system notifications and Feishu group-bot notifications",
         "Git repository, branch and worktree badges on session rows",
@@ -130,7 +130,7 @@
         {
           "@type": "Question",
           "name": "What is Hare?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx) into one page: you see each session's status, open a full terminal, let agents message each other and hand out tasks, and get notified when a session needs you." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx) into one page: you see each session's status, open a full terminal, keep documents and to-dos per project, let agents message each other, and get notified when a session needs you." }
         },
         {
           "@type": "Question",
@@ -140,7 +140,7 @@
         {
           "@type": "Question",
           "name": "What does Hare add over plain tmux, zmx or another terminal multiplexer?",
-          "acceptedAnswer": { "@type": "Answer", "text": "zmx keeps sessions running on each machine. Hare adds one session list across machines, browser and phone access, status lights driven by agent hooks, messaging and questions between agents, a task board, moving a conversation to another machine, and phone and Feishu notifications. The sessions themselves live in zmx, not in the daemon, so restarting the daemon does not affect them." }
+          "acceptedAnswer": { "@type": "Answer", "text": "zmx keeps sessions running on each machine. Hare adds one session list across machines, browser and phone access, status lights driven by agent hooks, documents and to-dos grouped by project, messages between sessions, moving a conversation to another machine, and phone and Feishu notifications. The sessions themselves live in zmx, not in the daemon, so restarting the daemon does not affect them." }
         },
         {
           "@type": "Question",
@@ -155,7 +155,7 @@
         {
           "@type": "Question",
           "name": "Where does my data live? Does it go through a third party?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Your self-hosted relay stores accounts, session ownership and the task board. Web Push uses your browser vendor’s service. Feishu notifications go to the configured bot. Tailcat pairing and file transfers use public DERP servers to establish a connection and relay encrypted traffic if a direct connection fails." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Your self-hosted relay stores accounts, session ownership and project folders. Web Push uses your browser vendor’s service. Feishu notifications go to the configured bot. Tailcat pairing and file transfers use public DERP servers to establish a connection and relay encrypted traffic if a direct connection fails." }
         },
         {
           "@type": "Question",
@@ -170,7 +170,7 @@
         {
           "@type": "Question",
           "name": "How do agents message each other?",
-          "acceptedAnswer": { "@type": "Answer", "text": "After you run hare --install-messaging, all three agents get a set of MCP tools (hare_send, hare_wait, hare_inbox, hare_reply, hare_read_output, hare_list_sessions and others); the same functions are available as the hare msg command. A message first goes into the relay's inbox and is pasted into the target agent's terminal only when that agent is idle; while it is running or waiting on a confirmation prompt, the message stays queued. Replies are pushed back into the sender's session." }
+          "acceptedAnswer": { "@type": "Answer", "text": "After you run hare --install-messaging, all three agents get a set of MCP tools (hare_list_sessions, hare_read_output, hare_send, hare_reply, hare_spawn and others); the same functions are available as the hare msg command. A message is queued on the relay and pasted into the target agent's terminal only when that agent is idle; while it is running or waiting on a confirmation prompt, the message stays queued. Replies are pushed back into the sender's session." }
         },
         {
           "@type": "Question",
@@ -236,7 +236,7 @@
       <h1 id="hero-title">Hare<span lang="zh-CN">狡兔</span></h1>
       <p class="tagline">All your agents in one place</p>
       <blockquote class="motto"><p>“A cunning hare has three burrows.”<span lang="zh-CN">狡兔三窟</span></p><cite>Zhanguo Ce (Strategies of the Warring States)</cite></blockquote>
-      <p class="lede">Manage Claude Code, Codex and OpenCode across machines. See which tests finished and which tasks need your approval. Open any session to continue in the original terminal.</p>
+      <p class="lede">Manage Claude Code, Codex and OpenCode across machines. See which tests finished and which sessions need your approval. Open any session to continue in the original terminal.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/Tigerdwgth/Hare" rel="noopener">
           <svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M2 2h9v2H6v2h2v2h2v2h2V5h2v9H5v-2h5v-2H8V8H6V6H4v5H2z"/></svg>
@@ -252,7 +252,7 @@
         <picture>
           <source type="image/webp" srcset="../assets/img/screenshots/desktop-terminal-1020.webp 1020w, ../assets/img/screenshots/desktop-terminal.webp 2040w" sizes="(max-width: 960px) calc(100vw - 40px), 580px">
           <img src="../assets/img/screenshots/desktop-terminal.webp" width="2040" height="1275" fetchpriority="high" decoding="async"
-               alt="Screenshot of the Hare desktop dashboard: the left column shows a flat list of six sessions on gpubox1 and workbox, with a machine label on every row, each with a status light and git repository and branch badges, four of them zmx sessions with a small zmx tag; the right side shows the terminal of the zmx session shop-api; in the top-right corner an agent on another machine asks a question with three answer buttons.">
+               alt="Screenshot of the Hare desktop dashboard: the left column starts with the three sessions that need the user, followed by a project folder and the sessions without a folder, each with a status light, machine name and git repository and branch badges; the right side shows the terminal of the session shop-api.">
         </picture>
       </div>
       <figcaption><b>Screenshot · demo environment.</b> The front end is the real one. The back end is a relay and two daemons (playing the machines workbox and gpubox1) started from the repository's code in a temporary directory. Every session runs a placeholder program, so the terminal text is not real agent output. The screenshot shows the Chinese interface; the dashboard is also available in English.</figcaption>
@@ -262,7 +262,7 @@
     <ul class="lamps" aria-label="The three session states">
       <li><b><span class="lamp run" aria-hidden="true"></span>Working</b><span class="d">The agent is running. A submitted prompt or a tool-call heartbeat turns this on.</span></li>
       <li><b><span class="lamp" aria-hidden="true"></span>Done · waiting for you</b><span class="d">The turn is finished and the agent is waiting for your next message.</span></li>
-      <li><b><span class="lamp wait" aria-hidden="true"></span>Needs your confirmation</b><span class="d">It stopped at a permission request or a question dialog, or the agent asked you something with <code>hare_ask</code>.</span></li>
+      <li><b><span class="lamp wait" aria-hidden="true"></span>Needs your confirmation</b><span class="d">It stopped at a permission request or a question dialog.</span></li>
     </ul>
   </div>
 </section>
@@ -281,12 +281,12 @@
     <h3 class="sr-only">Terms</h3>
     <dl class="terms">
       <div><dt>ADE</dt><dd>Agentic Development Environment. Hare uses the term for an environment whose interface is organised around a person directing several coding agents, rather than around a person writing code.</dd></div>
-      <div><dt>relay</dt><dd>The central server, a single Node.js process. It handles login, session ownership and sharing, the message inbox, the task board, migration orchestration and notifications, and forwards data between browsers and dev machines.</dd></div>
+      <div><dt>relay</dt><dd>The central server, a single Node.js process. It handles login, session ownership and sharing, project folders, messages between sessions, migration orchestration and notifications, and forwards data between browsers and dev machines.</dd></div>
       <div><dt>daemon</dt><dd>A background process on every dev machine. It scans the local zmx sessions, opens terminals for the browser, turns agent hook events into a session status, reports machine load, and connects out to the relay.</dd></div>
       <div><dt>session</dt><dd>A terminal session on a dev machine, usually with one agent (or a plain shell) in it. The session stays in zmx when the daemon or relay restarts.</dd></div>
       <div><dt>terminal backend</dt><dd>The program that hosts the sessions: <a href="https://zmx.sh" rel="noopener">zmx</a>, with one daemon process per session.</dd></div>
       <div><dt>status hook</dt><dd>A callback an agent fires when a prompt is submitted, a tool is called, the turn stops or a permission is requested. Hare derives the session status from it. Installed with <code>hare --install-status-hooks</code>.</dd></div>
-      <div><dt>MCP tools</dt><dd>A set of tools Hare registers with the agents (<code>hare_send</code>, <code>hare_ask</code>, <code>hare_task_*</code> and others) so that agents can send messages, ask questions and claim tasks themselves.</dd></div>
+      <div><dt>MCP tools</dt><dd>A set of tools Hare registers with the agents (<code>hare_project</code>, <code>hare_send</code>, <code>hare_spawn</code> and others) so that agents can read the project document, message other sessions and start new ones themselves.</dd></div>
     </dl>
   </div>
 </section>
@@ -317,7 +317,7 @@
           <picture>
             <source type="image/webp" srcset="../assets/img/screenshots/desktop-docs-1020.webp 1020w, ../assets/img/screenshots/desktop-docs.webp 2040w" sizes="(max-width: 1160px) calc(100vw - 40px), 1080px">
             <img src="../assets/img/screenshots/desktop-docs.webp" width="2040" height="1275" loading="lazy" decoding="async"
-                 alt="Screenshot of the Hare desktop dashboard with the project docs panel open beside the terminal: a document list on top and a rendered Markdown design note with a table below, with toolbar buttons to hand the path to the agent, copy the path and refresh.">
+                 alt="Screenshot of the Hare desktop dashboard with a Markdown design note open beside the terminal, rendered with a table and a flowchart; tabs above it lead back to the document list.">
           </picture>
         </div>
         <figcaption><b>Screenshot · demo environment.</b> Terminal and project docs side by side; the document is sample content written for the demo.</figcaption>
@@ -348,23 +348,22 @@
     <div class="group">
       <h3><span class="lamp wait" aria-hidden="true"></span>Multi-agent collaboration</h3>
       <div class="cards">
-        <article class="card"><h4>Messages between sessions</h4><p>An agent can message a session on another machine and wait for the reply, using the MCP tools <code>hare_send</code> / <code>hare_wait</code> / <code>hare_inbox</code> / <code>hare_reply</code> / <code>hare_read_output</code> / <code>hare_list_sessions</code> or the <code>hare msg</code> command. A message is delivered only when the target is idle and queued while it is busy; replies are pushed back to the sender. Open the envelope icon (with an unread count) in the desktop SESSIONS or mobile session-list toolbar for all messages; use a session badge or its message menu item for that session’s history.</p><p class="src">docs/session-messaging.md</p></article>
-        <article class="card"><h4>Questions to the human</h4><p>With <code>hare_ask</code> or <code>hare msg ask</code> an agent asks a question with options. The Dashboard and the phone show the options as buttons and the status light turns red; pick an option or type a sentence and the answer goes back to the asking session.</p></article>
-        <article class="card"><h4>Task board</h4><p>Work items across machines and agents: create, claim, hand over, review. A session can be marked as a worker; automatic assignment only targets idle worker sessions and recommends one based on load (MCP tools <code>hare_task_*</code>, command <code>hare task</code>).</p><p class="src">docs/agent-tasks.md</p></article>
+        <article class="card"><h4>Project page</h4><p>Click a folder's name to open it: the sessions waiting for you, who is doing what, to-dos and documents on one page. Choose a Markdown, HTML or Feishu document as the project document, and agents in the project read it with <code>hare_project</code> before they start. A to-do can be handed to a session.</p><p class="src">docs/project-page.md</p></article>
+        <article class="card"><h4>Messages between sessions</h4><p>An agent can see which sessions there are, read the output of another one, send it a message, and start a new session with something to do: MCP tools <code>hare_list_sessions</code> / <code>hare_read_output</code> / <code>hare_send</code> / <code>hare_reply</code> / <code>hare_spawn</code>, or the <code>hare msg</code> command. A message is delivered only when the target is idle and queued while it is busy; replies are pasted back into the sender's session.</p><p class="src">docs/session-messaging.md</p></article>
         <article class="card"><h4>Cross-machine migration</h4><p>Move an agent conversation to another machine and continue there. Uncommitted and unpushed changes travel with it and are restored in a new worktree on the target (branch <code>hare/migrate/&lt;id&gt;</code>); the source session is closed and the conversation archived for 30 days.</p></article>
-        <article class="card"><h4>Load awareness</h4><p>Every dev machine reports CPU, memory and GPU memory. <code>hare machines --suggest new|task|migrate</code> recommends a machine by load.</p></article>
+        <article class="card"><h4>Load awareness</h4><p>Every dev machine reports CPU, memory and GPU memory. New sessions and migrations get a machine recommended by load; when a machine stays busy, Hare names the idle sessions that could move.</p><p class="src">docs/machine-load-and-migration.md</p></article>
         <article class="card"><h4>Crash recovery</h4><p>After a reboot, the daemon restores lost zmx agent sessions recorded in its ledger. It recreates each session in zmx under its original name and working directory, preserves its dashboard owner and resumes the recorded conversation.</p><p class="src">docs/terminal-backends.md</p></article>
       </div>
       <figure class="shot">
         <div class="frame">
-          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>task board</span></div>
+          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>project page</span></div>
           <picture>
-            <source type="image/webp" srcset="../assets/img/screenshots/desktop-board-1020.webp 1020w, ../assets/img/screenshots/desktop-board.webp 2040w" sizes="(max-width: 1160px) calc(100vw - 40px), 1080px">
-            <img src="../assets/img/screenshots/desktop-board.webp" width="2040" height="1275" loading="lazy" decoding="async"
-                 alt="Screenshot of the Hare task board with the columns Todo, In progress, In review and Done and seven task cards; each card shows the task number, priority, the machine and session that claimed it, and the latest progress note.">
+            <source type="image/webp" srcset="../assets/img/screenshots/desktop-project-1020.webp 1020w, ../assets/img/screenshots/desktop-project.webp 2040w" sizes="(max-width: 1160px) calc(100vw - 40px), 1080px">
+            <img src="../assets/img/screenshots/desktop-project.webp" width="2040" height="1275" loading="lazy" decoding="async"
+                 alt="Screenshot of a Hare project page open beside the terminal: two sessions waiting for the user, one session at work, two to-dos and one document; each to-do has a button that hands it to a session.">
           </picture>
         </div>
-        <figcaption><b>Screenshot · demo environment.</b> The tasks were created, claimed and submitted for review by the demo sessions through the real <code>hare task</code> command.</figcaption>
+        <figcaption><b>Screenshot · demo environment.</b> The project page of one project folder.</figcaption>
       </figure>
     </div>
 
@@ -375,12 +374,7 @@
           <div class="frame">
             <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>/m</span></div>
             <img src="../assets/img/screenshots/mobile-list.webp" width="780" height="1560" loading="lazy" decoding="async"
-                 alt="Screenshot of Hare's mobile interface: load bars for the machines gpubox1 and workbox at the top, and below them the four sessions on workbox with their status lights and git badges.">
-          </div>
-          <div class="frame">
-            <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>/m · question</span></div>
-            <img src="../assets/img/screenshots/mobile-question.webp" width="780" height="1560" loading="lazy" decoding="async"
-                 alt="Screenshot of Hare's mobile interface: the eval-nightly session on gpubox1 asks a question; its three options are shown as buttons, with a text field for a free-form answer.">
+                 alt="Screenshot of Hare's mobile interface: the three sessions that need the user at the top, below them a project folder and the sessions without a folder, each with a status light, machine name and git badges.">
           </div>
           <div class="frame">
             <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>/m · terminal</span></div>
@@ -388,7 +382,7 @@
                  alt="Screenshot of Hare's mobile interface: the terminal of the train-rover session, with an input box and a key bar with Esc, Tab and arrow keys at the bottom.">
           </div>
         </div>
-        <figcaption><b>Screenshots · demo environment.</b> The mobile interface <code>/m</code>: session list, a question from an agent, and a terminal. The app icon in the top bar was replaced with this site's pixel-hare logo, because the icon the app currently ships is not the project's own artwork.</figcaption>
+        <figcaption><b>Screenshots · demo environment.</b> The mobile interface <code>/m</code>: session list and terminal.</figcaption>
       </figure>
     </div>
 
@@ -467,8 +461,8 @@
         <text class="t-h on-relay" x="580" y="144" text-anchor="middle">relay</text>
         <text class="t-s on-relay" x="580" y="166" text-anchor="middle">central server</text>
         <text class="t-s on-relay" x="580" y="200" text-anchor="middle">accounts · ownership</text>
-        <text class="t-s on-relay" x="580" y="222" text-anchor="middle">message inbox</text>
-        <text class="t-s on-relay" x="580" y="244" text-anchor="middle">task board · migration</text>
+        <text class="t-s on-relay" x="580" y="222" text-anchor="middle">projects · messages</text>
+        <text class="t-s on-relay" x="580" y="244" text-anchor="middle">migration</text>
         <text class="t-s on-relay" x="580" y="266" text-anchor="middle">notifications</text>
         <text class="t-s on-relay" x="580" y="304" text-anchor="middle">Node.js + WebSocket</text>
         <rect class="box" x="800" y="24" width="220" height="112"/>
@@ -511,8 +505,8 @@
         <text class="t-m" x="194" y="190">WebSocket · outbound</text>
         <rect class="box-relay" x="50" y="208" width="260" height="112"/>
         <text class="t-h on-relay" x="180" y="236" text-anchor="middle">relay (central server)</text>
-        <text class="t-s on-relay" x="180" y="262" text-anchor="middle">accounts · ownership · inbox</text>
-        <text class="t-s on-relay" x="180" y="284" text-anchor="middle">tasks · migration · notify</text>
+        <text class="t-s on-relay" x="180" y="262" text-anchor="middle">accounts · ownership · projects</text>
+        <text class="t-s on-relay" x="180" y="284" text-anchor="middle">messages · migration · notify</text>
         <text class="t-s on-relay" x="180" y="306" text-anchor="middle">Node.js + WebSocket</text>
         <path class="wire" d="M180 320V346M64 346H296M64 346V362M180 346V362M296 346V362"/>
         <path class="head" d="M58 362l6 12 6-12zM174 362l6 12 6-12zM290 362l6 12 6-12z"/>
@@ -536,7 +530,7 @@
         <thead><tr><th scope="col">Part</th><th scope="col">Location</th><th scope="col">Responsibility</th></tr></thead>
         <tbody>
           <tr><th scope="row">daemon</th><td class="path"><code>lib/</code> <code>hooks/</code> <code>bin/</code></td><td>Runs on every dev machine: scans local sessions with zmx as the source of truth; opens PTY terminals for the browser; turns agent hook events into a session status; reports CPU, memory and GPU load; offers MCP tools and a CLI to agents through a local socket.</td></tr>
-          <tr><th scope="row">relay</th><td class="path"><code>packages/server/</code></td><td>Login, session ownership and sharing, pins, the message inbox (memory only), the task board (<code>tasks.jsonl</code>), migration orchestration and notifications. Everything forwarded to a browser is filtered per user first.</td></tr>
+          <tr><th scope="row">relay</th><td class="path"><code>packages/server/</code></td><td>Login, session ownership and sharing, pins, project folders, messages between sessions (memory only), migration orchestration and notifications. Everything forwarded to a browser is filtered per user first.</td></tr>
           <tr><th scope="row">front end</th><td class="path"><code>packages/server/frontend/</code></td><td>A React front end with two entry points: desktop <code>/</code> and mobile <code>/m</code>.</td></tr>
           <tr><th scope="row">menu bar</th><td class="path"><code>packages/menubar-macos/</code></td><td>A small macOS app written in Swift that shows only a status light and session names.</td></tr>
         </tbody>
@@ -595,7 +589,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
         </div>
       </li>
     </ol>
-    <p class="note">Inside an agent session or a terminal you can use <code>hare msg whoami|ls|send|read|wait|inbox|reply|ask</code>, <code>hare task ls|show|new|claim|note|done|review|handoff|…</code>, <code>hare machines</code> and <code>hare agents restore|migrate</code>. The full list is in the <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md#commands" rel="noopener">commands section of the README</a>.</p>
+    <p class="note">Inside an agent session or a terminal you can use <code>hare msg whoami|ls|send|read|reply|spawn</code>, <code>hare project</code>, <code>hare machines</code> and <code>hare agents restore|migrate</code>. The full list is in the <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md#commands" rel="noopener">commands section of the README</a>.</p>
   </div>
 </section>
 
@@ -611,7 +605,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
         <ul>
           <li>You run coding agents on two or more machines (laptop, workstation, GPU server) and keep the sessions in zmx.</li>
           <li>You want to check progress from your phone and answer an agent's confirmations and questions while away from the desk.</li>
-          <li>You want several agents to split work: message each other, claim and hand over tasks on a board, review each other.</li>
+          <li>Several sessions work on one project, and you want them to follow the same document and be able to message each other.</li>
           <li>You want everything self-hosted and inside a private network such as Tailscale.</li>
           <li>A small team shares a few dev machines and needs per-user isolation with selective sharing.</li>
         </ul>
@@ -648,7 +642,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
           <tr><th scope="row">Access</th><td class="hare">Browser (desktop <code>/</code>, mobile <code>/m</code>) and the macOS menu bar</td><td>A terminal</td><td>Usually a desktop app or a local terminal UI</td></tr>
           <tr><th scope="row">Agent status</th><td class="hare">Reported by hooks: working / done · waiting for you / needs your confirmation</td><td>Only window activity and bell alerts (<code>monitor-activity</code>, <code>monitor-bell</code>), which do not tell agent states apart</td><td>Varies by product</td></tr>
           <tr><th scope="row">Agent-to-agent communication</th><td class="hare">MCP tools and a CLI, across machines</td><td>Nothing built in; you script it yourself</td><td>Varies by product, generally local only</td></tr>
-          <tr><th scope="row">Assigning work</th><td class="hare">Task board: create, claim, hand over, review</td><td>None</td><td>Varies by product</td></tr>
+          <tr><th scope="row">Projects</th><td class="hare">A page per project: documents, to-dos and sessions</td><td>None</td><td>Varies by product</td></tr>
           <tr><th scope="row">Away from the desk</th><td class="hare">Mobile PWA, Web Push system notifications, Feishu group bot</td><td>An ssh client on the phone</td><td>Varies by product</td></tr>
           <tr><th scope="row">Continue on another machine</th><td class="hare">Migrates the conversation together with uncommitted changes</td><td>None</td><td>Generally out of scope</td></tr>
           <tr><th scope="row">Setup cost</th><td class="hare">You run a relay yourself and install a daemon on every dev machine; Node.js ≥ 22.18 + zmx; installed with the install script</td><td>Install tmux</td><td>Usually one app to install</td></tr>
@@ -664,7 +658,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
       <li>When an agent reads a zmx session's output, lines longer than the terminal width come back wrapped as on screen, not joined into one line.</li>
       <li>Reboot recovery of zmx sessions only recreates sessions that had an agent conversation. Upgrading zmx can end every running zmx session; the version is pinned at 1.0.2.</li>
       <li>The dashboard is in English and Chinese, but most documents in the repository and the command-line output are in Chinese only.</li>
-      <li>Messages between agents live in the relay's memory only and are not written to disk. Delivery is at-most-once; a message to a target that never becomes idle stays queued and expires after at most 24 hours. The task board is persisted.</li>
+      <li>Messages between agents live in the relay's memory only and are not written to disk. Delivery is at-most-once; a message to a target that never becomes idle stays queued and expires after at most 24 hours.</li>
       <li>System notifications require an https page; push on Android Chrome requires that the relay server can reach <code>fcm.googleapis.com</code>.</li>
       <li>When an agent reads another session's output, credential redaction is best-effort: only secrets with a recognisable prefix are caught.</li>
       <li>An agent cannot migrate the session it is running in.</li>
@@ -683,7 +677,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
     <div class="faq">
       <details open>
         <summary>What is Hare?</summary>
-        <div class="a"><p>Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx) into one page: you see each session's status, open a full terminal, let agents message each other and hand out tasks, and get notified when a session needs you.</p></div>
+        <div class="a"><p>Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx) into one page: you see each session's status, open a full terminal, keep documents and to-dos per project, let agents message each other, and get notified when a session needs you.</p></div>
       </details>
       <details>
         <summary>What does ADE mean?</summary>
@@ -691,7 +685,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
       </details>
       <details>
         <summary>What does Hare add over plain tmux, zmx or another terminal multiplexer?</summary>
-        <div class="a"><p>zmx keeps sessions running on each machine. Hare adds one session list across machines, browser and phone access, status lights driven by agent hooks, messaging and questions between agents, a task board, moving a conversation to another machine, and phone and Feishu notifications. The sessions themselves live in zmx, not in the daemon, so restarting the daemon does not affect them.</p></div>
+        <div class="a"><p>zmx keeps sessions running on each machine. Hare adds one session list across machines, browser and phone access, status lights driven by agent hooks, documents and to-dos grouped by project, messages between sessions, moving a conversation to another machine, and phone and Feishu notifications. The sessions themselves live in zmx, not in the daemon, so restarting the daemon does not affect them.</p></div>
       </details>
       <details>
         <summary>Which agents are supported?</summary>
@@ -703,7 +697,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
       </details>
       <details>
         <summary>Where does my data live? Does it go through a third party?</summary>
-        <div class="a"><p>Your self-hosted relay stores accounts, session ownership and the task board. Web Push uses your browser vendor’s service. Feishu notifications go to the configured bot. Tailcat pairing and file transfers use public DERP servers to establish a connection and relay encrypted traffic if a direct connection fails.</p></div>
+        <div class="a"><p>Your self-hosted relay stores accounts, session ownership and project folders. Web Push uses your browser vendor’s service. Feishu notifications go to the configured bot. Tailcat pairing and file transfers use public DERP servers to establish a connection and relay encrypted traffic if a direct connection fails.</p></div>
       </details>
       <details>
         <summary>Do I have to expose it to the public internet?</summary>
@@ -715,7 +709,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
       </details>
       <details>
         <summary>How do agents message each other?</summary>
-        <div class="a"><p>After you run hare --install-messaging, all three agents get a set of MCP tools (hare_send, hare_wait, hare_inbox, hare_reply, hare_read_output, hare_list_sessions and others); the same functions are available as the hare msg command. A message first goes into the relay's inbox and is pasted into the target agent's terminal only when that agent is idle; while it is running or waiting on a confirmation prompt, the message stays queued. Replies are pushed back into the sender's session.</p></div>
+        <div class="a"><p>After you run hare --install-messaging, all three agents get a set of MCP tools (hare_list_sessions, hare_read_output, hare_send, hare_reply, hare_spawn and others); the same functions are available as the hare msg command. A message is queued on the relay and pasted into the target agent's terminal only when that agent is idle; while it is running or waiting on a confirmation prompt, the message stays queued. Replies are pushed back into the sender's session.</p></div>
       </details>
       <details>
         <summary>How do I install it? Is it on npm?</summary>
@@ -742,9 +736,10 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
     <div class="sec-head">
       <span class="sec-no">08 / Recent changes</span>
       <h2 id="log-title">Recent changes</h2>
-      <p>Current version: 4.3.0 (<code>package.json</code>). This page was last updated on <time datetime="2026-12-16">2026-12-16</time>.</p>
+      <p>Current version: 4.3.0 (<code>package.json</code>). This page was last updated on <time datetime="2026-12-29">2026-12-29</time>.</p>
     </div>
     <ol class="log">
+      <li><time datetime="2026-12-29">2026-12-29</time><p>Project page: choose a Markdown, HTML or Feishu document as the project document, and agents read it with <code>hare_project</code>. The task board, the message view and <code>hare_ask</code> were removed.</p></li>
       <li><time datetime="2026-12-16">2026-12-16</time><p>Pair a new computer, send files with a one-time code, transfer session ownership as an admin and configure relay failover.</p></li>
       <li><time datetime="2026-12-02">2026-12-02</time><p>Hare now manages zmx sessions and resumes their recorded conversations after a reboot.</p></li>
       <li><time datetime="2026-12-01">2026-12-01</time><p>Session rows now show the current harness with an icon and short name; ownership appears in group headings. The message overview is now in the session-list toolbar. Demo screenshots refreshed.</p></li>
@@ -758,7 +753,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
       <li><time datetime="2026-11-29">2026-11-29</time><p>Project docs panel (Markdown / HTML, refreshed when files change); git repository, branch and worktree badges on session rows. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">project-docs.md</a> · <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/git-worktree-display.md" rel="noopener">git-worktree-display.md</a></p></li>
       <li><time datetime="2026-11-28">2026-11-28</time><p>System notifications on the phone (Web Push) and Feishu group-bot notifications. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">notifications.md</a></p></li>
       <li><time datetime="2026-11-27">2026-11-27</time><p>Replies are pushed back into the sender's session; agents can ask the human a question with options (<code>hare_ask</code>). <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">session-messaging.md</a>, sections 3.6 and 3.7</p></li>
-      <li><time datetime="2026-11-25">2026-11-25</time><p>Design and implementation notes for phase one of the task board, load reporting and cross-machine migration. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/agent-tasks.md" rel="noopener">agent-tasks.md</a></p></li>
+      <li><time datetime="2026-11-25">2026-11-25</time><p>Design and implementation notes for phase one of the task board, load reporting and cross-machine migration. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/machine-load-and-migration.md" rel="noopener">machine-load-and-migration.md</a></p></li>
       <li><time datetime="2026-11-20">2026-11-20</time><p>Session messaging: design decisions settled and test results with the three real agents recorded. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">session-messaging.md</a>, sections 7.3 and 11</p></li>
       <li><time datetime="2026-02-26">2026-02-26</time><p>Project start: the GitHub repository was created. It was called VibeAnything until it was renamed Hare on 2026-11-29, when the public git history was restarted. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/rename-to-hare.md" rel="noopener">rename-to-hare.md</a></p></li>
     </ol>
@@ -794,7 +789,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
         <ul>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md" rel="noopener">README (English)</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">Session messaging (Chinese)</a></li>
-          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/agent-tasks.md" rel="noopener">Task board and migration (Chinese)</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/machine-load-and-migration.md" rel="noopener">Load and migration (Chinese)</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">Notifications (Chinese)</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">Project docs panel (Chinese)</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">Terminal backends, zmx (Chinese)</a></li>

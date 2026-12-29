@@ -1,4 +1,4 @@
-// Real demo relay and daemons; rebuilt UI, website captures and message-entry regressions.
+// Real demo relay and daemons; rebuilt UI, website captures and the reconnect notice.
 // node toppills-shots.mts <demoDir> <buildDir> <outputDir>
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,33 +46,12 @@ async function main() {
     await page.goto(`${base}/favicon-32.png`);
     await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(state.token)}); localStorage.setItem('hare:locale','zh-CN'); localStorage.setItem('theme','dark')`);
     await page.goto(base);
-    const entry = 'button[title^="会话间消息"]';
-    await wait(page, `!!document.querySelector('${entry}')`);
-    assert.equal(await page.evaluate(`document.querySelector('${entry}').parentElement.textContent.startsWith('Sessions')`), true);
-    assert.equal(await page.evaluate(`document.querySelector('${entry}').textContent.includes('消息')`), false);
     const warnings = `[...document.querySelectorAll('[role="status"]')].filter(e => e.textContent === '连接中断，正在重连…').length`;
+    await wait(page, `document.querySelectorAll('.sess-item').length > 0`);
     assert.equal(await page.evaluate(warnings), 0);
-    const bounds = await page.evaluate(`(() => { const row=document.querySelector('${entry}').parentElement; const r=row.getBoundingClientRect(); return {width:row.parentElement.getBoundingClientRect().width, overflow:[...row.children].some(e=>e.getBoundingClientRect().right>r.right), tops:[...row.querySelectorAll('button')].map(e=>e.getBoundingClientRect().top)}; })()`);
-    assert.equal(bounds.width, 240);
-    assert.equal(bounds.overflow, false);
-    assert.equal(new Set(bounds.tops).size, 1);
-    await page.shot(path.join(output, 'desktop-sidebar.png'));
-    await page.clickEl(entry);
-    await wait(page, `!!document.querySelector('[role="dialog"][aria-label="会话间消息"]')`);
-    await page.shot(path.join(output, 'desktop-messages.png'));
-    await page.goto(base);
-    await wait(page, `!!document.querySelector('button.sess-msg-badge')`);
-    await page.clickEl('button.sess-msg-badge');
-    await wait(page, `!!document.querySelector('button[aria-label="不再只看这个会话"]')`);
-    await page.shot(path.join(output, 'desktop-session-messages.png'));
     const mobile = await browser.newPage({ width: 390, height: 780, scale: 3, mobile: true });
     await mobile.goto(`${base}/m`);
-    await wait(mobile, `!!document.querySelector('button[title="会话间消息"]')`);
-    assert.equal(await mobile.evaluate(`document.querySelector('button[title="会话间消息"]').parentElement.textContent.startsWith('会话')`), true);
-    assert.equal(await mobile.evaluate(`document.querySelector('button[aria-label="会话列表"]').parentElement.querySelector('[data-icon="mail"]') === null`), true);
-    await mobile.clickEl('button[title="会话间消息"]');
-    await wait(mobile, `!!document.querySelector('[role="dialog"][aria-label="会话间消息"]')`);
-    await mobile.shot(path.join(output, 'mobile-messages.png'));
+    await wait(mobile, `!!document.querySelector('button[aria-label="会话操作"]')`);
     // Interrupt the preview proxy's browser connections while leaving the demo relay running.
     offline = true;
     for (const socket of browserSockets) socket.destroy();
@@ -84,7 +63,7 @@ async function main() {
     for (const p of [page, mobile]) await wait(p, `${warnings} === 0`);
     assert.deepEqual(page.logs.filter(e => e.type === 'exception'), []);
     assert.deepEqual(mobile.logs.filter(e => e.type === 'exception'), []);
-    console.log('Verified 240px toolbar, 390px mobile, overview/session entries and reconnect banners.');
+    console.log('Verified the website captures and the reconnect banners on desktop and mobile.');
   } finally {
     await browser.close();
     await server.close();

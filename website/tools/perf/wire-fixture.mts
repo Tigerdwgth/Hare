@@ -16,8 +16,8 @@ export function sessions(machine: number) {
 // Keep relay resource counters separate from the browser driver, demo peers and CDP.
 async function serve() {
   const fromRoot = createRequire(resolve(process.env.WIRE_ROOT!, 'package.json'));
-  const { startTaskRelay } = fromRoot('./packages/server/tests/helpers/task-relay.js');
-  const h = await startTaskRelay({ users: [['alice', randomUUID(), 'admin']], machines: machineIds });
+  const { startRelay } = fromRoot('./packages/server/tests/helpers/test-relay.js');
+  const h = await startRelay({ users: [['alice', randomUUID(), 'admin']], machines: machineIds });
   if (process.env.WIRE_NO_COMPRESSION === '1') {
     h.server.prependListener('upgrade', req => { delete req.headers['sec-websocket-extensions']; });
   }

@@ -5,10 +5,10 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import cdp from './cdp.js';
-import harness from '../../../packages/server/tests/helpers/task-relay.js';
+import harness from '../../../packages/server/tests/helpers/test-relay.js';
 import * as folders from '../../../packages/server/session-folders.mts';
 
-const { startTaskRelay, S } = harness;
+const { startRelay, S } = harness;
 const require = createRequire(new URL('../../../packages/server/frontend/package.json', import.meta.url));
 const sizes = [[1440, 900], [1280, 800], [390, 844], [360, 740]];
 const longName = 'review-documentation-localization-and-accessibility-release';
@@ -26,7 +26,7 @@ async function main() {
   const [output, dist] = process.argv.slice(2);
   assert(output && dist, 'Expected output and built frontend directories');
   await fs.mkdir(output, { recursive: true });
-  const h = await startTaskRelay({ users: [['alice', randomUUID(), 'admin'], ['bob', randomUUID()]], machines: ['workbox'] });
+  const h = await startRelay({ users: [['alice', randomUUID(), 'admin'], ['bob', randomUUID()]], machines: ['workbox'] });
   const chrome = await cdp.launch();
   const { preview } = require('vite');
   const relay = 'http://127.0.0.1:' + h.port;

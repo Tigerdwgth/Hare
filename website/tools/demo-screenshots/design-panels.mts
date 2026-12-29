@@ -1,6 +1,4 @@
 import type { DesignContext } from './design-driver.mts';
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 async function projects(ctx: DesignContext) {
@@ -74,42 +72,6 @@ async function openMachines({ click, wait }: DesignContext) {
   await click('[role=dialog] button', '管理开发机');
 }
 
-async function answer(ctx: DesignContext) {
-  const group = '[role="group"][aria-label$="的提问"]';
-  // Each pass answers a real daemon question. Restore the fixture for the next viewport.
-  await ctx.wait('document.querySelector(' + JSON.stringify(group) + ')');
-  await ctx.shot('agent-question');
-  if (!ctx.mobile) {
-    await openMachines(ctx);
-    await ctx.wait('document.querySelector("[data-machine=workbox]")');
-    await ctx.shot('pending-question-modal');
-    if (ctx.before) await ctx.click('.hare-pop button', '关闭');
-    else await ctx.key('Escape');
-    await ctx.wait('!document.querySelector("[data-machine=workbox]")');
-    await ctx.click('button[aria-label="设置"]');
-    await ctx.wait('document.querySelector(".hare-pop")?.textContent.includes("外观")');
-    await ctx.shot('pending-question-settings');
-    // On the original compact desktop the card covers Close; use the modal backdrop.
-    if (ctx.before) {
-      for (const type of ['mousePressed','mouseReleased']) await ctx.page.s('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,x:50,y:50});
-    } else {
-      await ctx.click('.hare-pop button','关闭');
-    }
-    await ctx.wait('!document.querySelector(".hare-pop")');
-  }
-  await ctx.click(group + ' button', '只用 v3');
-  await ctx.wait('!document.querySelector(' + JSON.stringify(group) + ')');
-}
-
-function seedNextQuestion(ctx: DesignContext) {
-  const base = path.join(ctx.demoDir, 'gpubox1');
-  const home = path.join(base, 'alice');
-  const env = { HOME: home, HARE_HOME: path.join(home, '.hare'), PATH: process.env.PATH,
-    ZMX_SESSION: 'eval-nightly', ZMX_DIR: path.join(base, 'z') };
-  const cli = fileURLToPath(new URL('../../../bin/cli.js', import.meta.url));
-  execFileSync(process.execPath, [cli, 'msg', 'ask', '-m', '评测结果里有 v2 和 v3 两个划分，对比表用哪一个？', '--options','只用 v3|v2 和 v3 都列|先只出 v2', '--json'], {env, stdio:['ignore','pipe','pipe']});
-}
-
 async function machines(ctx: DesignContext) {
   const {page, click, wait, shot} = ctx;
   const paused = new Promise<string>(resolve => {
@@ -139,51 +101,27 @@ async function machines(ctx: DesignContext) {
 
 export default async function panels(ctx: DesignContext) {
   const { page, wait, click, shot, key } = ctx;
-  await answer(ctx);
-  try {
-    await projects(ctx);
-    await usage(ctx);
-    if (ctx.mobile) return; // Mobile list, threads and task drill-down are exercised in design-mobile.mts.
-    await click('button.sidebar-btn[aria-label^="消息"]');
-    await wait('document.querySelector(".msg-thread-row")');
-    // Sender and recipient are separate terminal links. Tap the actual message preview.
-    await click('.msg-thread-row > div > div:last-child > span:first-child');
-    await wait('document.querySelector(".msg-thread-row[aria-expanded=true]")');
-    await shot('message-thread');
-    await click('[aria-label="会话间消息"] button', '失败的');
-    await wait('!document.querySelector(".msg-thread-row")');
-    await shot('message-empty');
-    await click('[aria-label="会话间消息"] button', ctx.before ? '全部' : '清除筛选');
-    await wait('document.querySelector(".msg-thread-row")');
-    await key('Escape');
-    await wait('!document.querySelector("[aria-label=会话间消息]")');
-    await click('button[aria-label="看板"]');
-    await wait('document.querySelector("[data-column=todo] .task-title")');
-    await shot('task-board');
-    await click('[data-column="todo"] .task-card:first-child .task-title');
-    await wait('document.querySelector("button[aria-label=关闭任务抽屉]")');
-    await shot('task-details');
-    await key('Escape');
-    await wait('!document.querySelector("button[aria-label=关闭任务抽屉]")');
-    await machines(ctx);
-    const point = await page.evaluate(`(() => {
-      const e = [...document.querySelectorAll('.sess-name')].find(el => el.textContent.trim().includes('shop-web'));
-      e.scrollIntoView({block:'nearest'}); const r=e.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2};
-    })()`);
-    for (const type of ['mousePressed','mouseReleased']) await page.s('Input.dispatchMouseEvent',{type,button:'right',clickCount:1,...point});
-    await click('[role="menuitem"]', '迁移到…');
-    await wait('document.querySelector(".migrate-candidate")');
-    await shot('migration-target');
-    await key('Escape');
-    await wait('!document.querySelector(".migrate-overlay")');
-    await ctx.go('/?open=workbox%3A%3Aarchived');
-    await wait('document.querySelector(".hare-slide-in-right")');
-    await shot('session-missing-notice');
-    if (ctx.before) await click('.hare-slide-in-right');
-    else {
-      await page.evaluate('document.querySelector(".hare-slide-in-right").focus()');
-      await key('Enter');
-    }
-    await wait('!document.querySelector(".hare-slide-in-right")');
-  } finally { seedNextQuestion(ctx); }
+  await projects(ctx);
+  await usage(ctx);
+  if (ctx.mobile) return; // The mobile list and panels are exercised in design-mobile.mts.
+  await machines(ctx);
+  const point = await page.evaluate(`(() => {
+    const e = [...document.querySelectorAll('.sess-name')].find(el => el.textContent.trim().includes('shop-web'));
+    e.scrollIntoView({block:'nearest'}); const r=e.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2};
+  })()`);
+  for (const type of ['mousePressed','mouseReleased']) await page.s('Input.dispatchMouseEvent',{type,button:'right',clickCount:1,...point});
+  await click('[role="menuitem"]', '迁移到…');
+  await wait('document.querySelector(".migrate-candidate")');
+  await shot('migration-target');
+  await key('Escape');
+  await wait('!document.querySelector(".migrate-overlay")');
+  await ctx.go('/?open=workbox%3A%3Aarchived');
+  await wait('document.querySelector(".hare-slide-in-right")');
+  await shot('session-missing-notice');
+  if (ctx.before) await click('.hare-slide-in-right');
+  else {
+    await page.evaluate('document.querySelector(".hare-slide-in-right").focus()');
+    await key('Enter');
+  }
+  await wait('!document.querySelector(".hare-slide-in-right")');
 }
