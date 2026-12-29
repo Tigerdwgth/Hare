@@ -10,11 +10,13 @@ import { FakeWebSocket } from './support/dashboard-harness.js';
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const models = ['Opus', 'Haiku'].map(name => ({ id: name.toLowerCase(), name, efforts: ['low', 'high', 'max'] }));
+let listed = false;
 let host: HTMLDivElement, root: Root, ws: InstanceType<typeof FakeWebSocket>, sent: string[];
 beforeEach(() => {
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
   sent = [];
+  listed = false;
   ws = new FakeWebSocket('ws://relay');
   ws.readyState = WebSocket.OPEN;
 });
@@ -23,7 +25,7 @@ afterEach(() => {
   host.remove();
 });
 
-const show = (harness = 'claude', asking = false) => act(() => root.render(<ModelPicker asking={asking} onSend={text => sent.push(text)}
+const show = (harness = 'claude', asking = false) => act(() => root.render(<ModelPicker asking={asking} disabled={false} listOpen={() => listed} onSend={text => sent.push(text)}
   context={{ ws: ws as unknown as WebSocket, machineId: 'workbox', sessionId: 'notes', harness, supportsModel: true }} />));
 const asked = (): any[] => ws.sent.filter((m: { type: string }) => m.type === 'read_agent_model');
 const reply = (body: object, requestId = asked().at(-1).requestId) =>
@@ -72,6 +74,14 @@ describe('「模型」面板', () => {
     show('claude', true);
     reply({ models, model: 'opus', effort: 'high' });
     expect($$(host, 'button')).toEqual([]);
+  });
+
+  test('面板开着时终端里冒出了选择框：点了不发', () => {
+    show();
+    reply({ models, model: 'opus', effort: 'high' });
+    listed = true;
+    press('max');
+    expect(sent).toEqual([]);
   });
 
   test('OpenCode 打开它自己的列表，不问开发机', () => {

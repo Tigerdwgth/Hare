@@ -22,6 +22,19 @@ export function readPermissionOptions(term: Terminal): string[] {
   return numberedOptions(lines);
 }
 
+/** The line under a list the agent has open: Claude Code, Codex and agy all name Enter and Esc there. */
+const listFooter = /^\s*(?:.{0,60}[·:]\s.*)?(?:press )?enter (?:to )?(?:confirm|select)\b.*\besc\b/iu;
+
+/**
+ * The agent has a list open and takes keys for it. No hook tells of these lists, Claude's question about a new model among them.
+ * In the middle of a turn Claude draws its box and status lines below the list, so the footer counts anywhere on the live screen.
+ */
+export function listOpen(term: Terminal): boolean {
+  const buffer = term.buffer.active;
+  for (let i = buffer.baseY; i < buffer.length; i++) if (listFooter.test(buffer.getLine(i)!.translateToString(true))) return true;
+  return false;
+}
+
 const marker = /(?:^\s*(?:[❯›>]\s*)?|\s{2,})(\d+[.)、]\s+\S)/gu;
 const permissionHeader = /permission needed|do you want to (?:allow|proceed|run)|would you like to (?:allow|run)|允许|是否继续|权限确认/iu;
 const commandPreview = /^\s*(?:run command|command|运行命令|命令)\s*[:：]/iu;

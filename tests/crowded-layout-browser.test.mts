@@ -167,8 +167,11 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
       await page.goto(`http://127.0.0.1:${relay.port}/?open=workbox%3A%3Ashop-api`, 0);
       await page.waitForEl('.terminal-toolbar:enabled');
       const inRow = () => page.evaluate(`[...document.querySelectorAll('.terminal-toolbar > [role=group] button')].map(b => b.textContent)`) as Promise<string[]>;
-      await t.waitFor(async () => { const keys = await inRow(); for (const key of ['/clear', '/compact', 'Model', 'Esc', '^C', '⏎', ...width >= 640 ? ['↑', '↓'] : []]) assert.ok(keys.includes(key), `${width}: ${keys}`); }, { timeout: 5000 });
+      await t.waitFor(async () => { const keys = await inRow(); for (const key of ['/clear', '/compact', 'Esc', '^C', '⏎', '↑', '↓', ...width >= 640 ? ['Model'] : []]) assert.ok(keys.includes(key), `${width}: ${keys}`); }, { timeout: 5000 });
       assert.ok(await page.evaluate(`(e => e.scrollWidth <= e.clientWidth)(document.querySelector('.terminal-toolbar'))`), String(width));
+      // Without a key of its own the choices are in More
+      await page.evaluate(`document.querySelector('.terminal-toolbar [title="${width >= 640 ? 'Switch the model and the thinking effort' : 'More'}"]').click()`);
+      await page.waitForEl('.model-picker');
       await page.close();
     }
   });

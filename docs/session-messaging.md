@@ -652,5 +652,5 @@ hare annotations resolve --machine workbox --path /home/alice/project/README.md 
 - 标出来的当前值由开发机从对话记录里读（`lib/agent-model.mts`，请求 `read_agent_model`，能力 `agent-model/1`），每次打开都重新读，不拿刚点过的当作已经生效。Claude 还没回答过的新对话读不到，就不标。
 - Codex 的列表来自官方 `codex app-server` 的 `model/list`，每个模型有哪些档位也以它为准。
 - Claude 的 `settings.json` 里设了 `CLAUDE_CODE_EFFORT_LEVEL` 时，`/effort` 不起作用。强度条照样显示，点不动，并写明是哪个变量。
-- 会话在等权限确认或等人回答时不能切换：这时打进去的字会被当成回答。
+- 会话在等权限确认、等人回答，或者终端里开着选择框时（包括 Claude 问要不要换模型的那个，它不触发 hook，从屏幕上认）不能切换：这时打进去的字和回车会被当成回答。
 - **Shell 会话**中的 Hare 操作显示为禁用，并隐藏 agent 命令组。旧 daemon 缺少 `agent-skills/1` 时，在 agent 命令组显示升级提示，Hare 的动作仍可使用。

@@ -21,6 +21,7 @@ import { selectionAsCommand, selectionText } from './terminal-command-copy';
 import { continueLine, sendAgentCommand } from './agent-line';
 import TerminalToolbar from './TerminalToolbar';
 import ModelPicker from './ModelPicker';
+import { listOpen } from './mobile/permission-options';
 import { hasModelKey } from './agent-model';
 import { isAgySendNow } from './agy-send-now';
 import { KEY_SEQUENCES } from './mobile/key-sequences';
@@ -672,7 +673,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         sendKey={sendText} sendLine={sendLine} sendNow={harness === 'agy' ? () => composerRef.current.sendNow() : undefined} insertNewline={() => composerRef.current.insertNewline()}
         scrollToBottom={scrollToBottom} resume={() => sendToProgram(continueLine(harness))}
         slash={cmd => sendAgentCommand(sendText, cmd, harness)}
-        picker={hasModelKey({ harness, supportsModel }) ? <ModelPicker context={{ ws, machineId, sessionId, harness, supportsModel }} asking={asking}
+        picker={hasModelKey({ harness, supportsModel }) ? <ModelPicker context={{ ws, machineId, sessionId, harness, supportsModel }} asking={asking} disabled={!connected} listOpen={() => listOpen(termRef.current)}
           onSend={text => { sendText(text); scrollToBottom(); }} /> : undefined}
         copy={copyTerminal} copyCommand={copyAsCommand} paste={pasteClipboard} />
     </div>

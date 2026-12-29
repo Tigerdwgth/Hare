@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { Terminal } from '@xterm/xterm';
-import { numberedOptions, readPermissionOptions } from '../src/mobile/permission-options';
+import { listOpen, numberedOptions, readPermissionOptions } from '../src/mobile/permission-options';
 
 test('reads a zmx screen redraw spanning the right margin, preserving spaces inside choices', async () => {
   const term = new Terminal({ cols: 24, rows: 8 });
@@ -30,4 +30,23 @@ test('keeps an unrelated plan, incomplete choices, and an expired menu out of th
 
 test('preserves each selected menu label verbatim', () => {
   expect(numberedOptions(['❯ 1) 仅此次允许', '  2) 取消', 'Esc to cancel'])).toEqual(['1) 仅此次允许', '2) 取消']);
+});
+
+test('a list the agent has open is seen by its footer, also with the box of the agent below it; text about one is not', async () => {
+  const opened = async (...rows: string[]) => {
+    const term = new Terminal({ cols: 118, rows: 12 });
+    try {
+      await new Promise<void>(resolve => term.write(rows.join('\r\n'), resolve));
+      return listOpen(term);
+    } finally { term.dispose(); }
+  };
+  // As drawn by Claude Code 2.1.358 (asked in the middle of a turn), Codex 0.179.0 and agy 1.6.5
+  expect(await opened('  Switch model?', '  ❯ 1. Yes, switch to Opus 5.6', '    2. No, go back', '  enter to confirm · esc to cancel', '─'.repeat(40), '❯ ', '  [Sonnet 5.6] │ shop')).toBe(true);
+  expect(await opened('› 1. gpt-a (current)', '  2. gpt-b', '  enter select · esc back')).toBe(true);
+  expect(await opened('> Gemini Helium     (current)', 'Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back')).toBe(true);
+  // Scrolled away: the question was answered long ago
+  expect(await opened('  enter to confirm · esc to cancel', ...Array.from({ length: 20 }, (_, i) => `line ${i}`))).toBe(false);
+  expect(await opened('❯ ', '  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt')).toBe(false);
+  expect(await opened('> /effort      Set the reasoning effort', '  ↑/↓ Navigate · enter Select · tab Complete', 'esc to cancel')).toBe(false);
+  expect(await opened('⏺ The dialog closes when you press Enter to confirm; Esc closes it too')).toBe(false);
 });

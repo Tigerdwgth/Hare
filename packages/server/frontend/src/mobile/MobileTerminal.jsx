@@ -27,7 +27,7 @@ import { hasModelKey } from '../agent-model';
 import MobileKeyBar, { MobileSendKeys } from './MobileKeyBar';
 import { CopySheet, PasteSheet } from './ClipboardSheets';
 import { createTouchSelection } from './terminal-touch-select';
-import { readPermissionOptions } from './permission-options';
+import { listOpen, readPermissionOptions } from './permission-options';
 import { useT } from '../i18n/react';
 import { t as tNow } from '../i18n';
 import { describeServerMessage } from '../i18n/server-errors';
@@ -592,7 +592,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
         scrolledUp={scrolledUp}
         onPaste={paste}
         onSlashCommand={(cmd) => sendAgentCommand(sendText, cmd, harness)}
-        picker={hasModelKey({ harness, supportsModel }) ? <ModelPicker context={{ ws, machineId, sessionId, harness, supportsModel }} asking={asking}
+        picker={hasModelKey({ harness, supportsModel }) ? <ModelPicker context={{ ws, machineId, sessionId, harness, supportsModel }} asking={asking} disabled={!connected} listOpen={() => listOpen(termRef.current)}
           onSend={text => { sendText(text); scrollToBottom(); }} /> : undefined}
         onCopyAll={() => {
           const term = termRef.current;

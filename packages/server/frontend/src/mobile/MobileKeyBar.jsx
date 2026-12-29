@@ -20,8 +20,8 @@ function ArrowKey({ icon, title, onSend, enabled }) {
   return <BarKey icon={icon} title={title} {...useKeyRepeat(onSend, enabled)} />;
 }
 
-/** Nine keys, /clear, /compact and Model */
-const WIDE_BAR = 556;
+/** Where the nine keys have room for /clear and /compact beside them, and where for Model too */
+const SLASH_BAR = 492, MODEL_BAR = 556;
 
 const SLASH_ICONS = { '/clear': 'eraser', '/compact': 'compress' };
 
@@ -70,14 +70,19 @@ export default function MobileKeyBar({
   const bar = useRef(null);
   const keys = useRef(null);
   // Room for keys with words on them: a tablet, half of its screen too. On a phone they are in More
-  const [wide, setWide] = useState(false);
+  const [slashInBar, setSlashInBar] = useState(false);
+  const [modelInBar, setModelInBar] = useState(false);
   const [canScroll, setCanScroll] = useState(false);
   const syncScroll = () => {
     const el = keys.current;
     setCanScroll(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
   };
   useLayoutEffect(() => {
-    const sync = () => { setWide(bar.current.clientWidth >= WIDE_BAR); syncScroll(); };
+    const sync = () => {
+      setSlashInBar(bar.current.clientWidth >= SLASH_BAR);
+      setModelInBar(bar.current.clientWidth >= MODEL_BAR);
+      syncScroll();
+    };
     const observer = new ResizeObserver(sync);
     observer.observe(bar.current);
     observer.observe(keys.current);
@@ -106,10 +111,10 @@ export default function MobileKeyBar({
             <ArrowKey {...arrow} icon="arrow-right" title={t('mobile.keyRight')} onSend={send(KEY_SEQUENCES.right)} />
           </div>
           <BarKey icon="arrow-down-to-line" title={t('terminal.scrollLatestTitle')} onClick={onScrollToBottom} className={scrolledUp ? 'on' : ''} />
-          {wide && harness !== 'shell' && SLASH_COMMANDS.map(cmd => <BarKey key={cmd} label={cmd} {...slash(cmd)} className="mobile-key-wide" />)}
+          {slashInBar && harness !== 'shell' && SLASH_COMMANDS.map(cmd => <BarKey key={cmd} label={cmd} {...slash(cmd)} className="mobile-key-wide" />)}
         </div>
       </fieldset>
-      {wide && picker && <TerminalMoreKeys mobile visible={visible} label={t('terminal.model')} title={t('terminal.modelTitle')}>{open => open && picker}</TerminalMoreKeys>}
+      {modelInBar && picker && <TerminalMoreKeys mobile visible={visible} label={t('terminal.model')} title={t('terminal.modelTitle')}>{open => open && picker}</TerminalMoreKeys>}
       <TerminalMoreKeys mobile visible={visible}>{open => <MorePanel open={open} picker={picker}>{pick => <>
         <PanelGroup label={t('terminal.keyControl')}>
           <PanelKey icon="shift" label="Shift ←" title={t('mobile.keyShiftLeft')} disabled={disabled} onClick={send(KEY_SEQUENCES.shiftLeft)} />
@@ -117,8 +122,8 @@ export default function MobileKeyBar({
         </PanelGroup>
         {harness !== 'shell' && <PanelGroup label={t('terminal.keyAgent')} disabled={disabled}>
           <PanelKey icon="play" label={t('terminal.continue')} title={t('mobile.resumeTitle')} onClick={() => onSendToProgram(continueLine(harness))} />
-          {!wide && SLASH_COMMANDS.map(cmd => <PanelKey key={cmd} icon={SLASH_ICONS[cmd]} label={cmd} {...slash(cmd)} />)}
-          {!wide && picker && <PanelKey icon="settings" label={t('terminal.model')} title={t('terminal.modelTitle')} data-keep-open onClick={pick} />}
+          {!slashInBar && SLASH_COMMANDS.map(cmd => <PanelKey key={cmd} icon={SLASH_ICONS[cmd]} label={cmd} {...slash(cmd)} />)}
+          {!modelInBar && picker && <PanelKey icon="settings" label={t('terminal.model')} title={t('terminal.modelTitle')} data-keep-open onClick={pick} />}
         </PanelGroup>}
         <PanelGroup label={t('mobile.keyClipboardFiles')} disabled={disabled}>
           <PanelKey icon="copy" label={t('common.copy')} title={t('mobile.copyTitle')} onClick={onCopyAll} />

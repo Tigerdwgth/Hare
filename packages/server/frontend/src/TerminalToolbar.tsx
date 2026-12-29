@@ -14,8 +14,8 @@ type Props = {
   copy: () => void; copyCommand: () => void; paste: () => void;
 };
 
-/** Before the arrows. In a pane too narrow for the key the choices are in More themselves. */
-const MODEL_RANK = 5.8;
+/** After the up and down arrows, which the lists it opens are used with. In a pane too narrow for the key the choices are in More themselves. */
+const MODEL_RANK = 7.5;
 
 export default function TerminalToolbar(props: Props) {
   const t = useT();

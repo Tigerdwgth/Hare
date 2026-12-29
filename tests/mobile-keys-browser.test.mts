@@ -17,6 +17,9 @@ const MODELS = {
   notes: { model: 'opus', name: 'Opus 5.6', effort: 'high', models: ['Fable', 'Opus', 'Sonnet', 'Haiku'].map(name => ({ id: name.toLowerCase(), name, efforts: CLAUDE_EFFORTS })) },
   codex: { model: 'gpt-a', effort: 'xhigh', models: [{ id: 'gpt-a', name: 'GPT-A', efforts: CODEX_EFFORTS }, { id: 'gpt-b', name: 'GPT-B', efforts: ['low', 'xhigh'] }, { id: 'gpt-c', name: 'GPT-C', efforts: ['low'] }] },
 };
+// Claude Code 2.1.358 in the middle of a turn: its box and status line stay below the question
+const SWITCH_BOX = ['\x1b[2J\x1b[H✢ Proofing… (8s · ↓ 57 tokens)', '─'.repeat(30), '  Switch model?', '  Your next response will be slower and use more tokens',
+  '  ❯ 1. Yes, switch to Haiku 5.5', '    2. No, go back', '  enter to confirm · esc to cancel', '─'.repeat(30), '❯ ', '─'.repeat(30), '  [Sonnet 5.6] │ shop'].join('\r\n');
 const FOUR_LINES = 'one\ntwo\nthree\nfour';
 const SEND = '.mobile-send', LATEST = '.mobile-key-scroll > [title="Jump to the latest output"]', MORE = '.mobile-terminal-keys > [title="More"]', PANEL = '.mobile-more-panel';
 const COMPOSER = '[data-terminal-composer]', UP = '.mobile-arrow-keys > :nth-child(3)';
@@ -122,7 +125,7 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
     const inPanel = () => p.page.evaluate(`[...document.querySelectorAll('${PANEL} button')].filter(b => b.checkVisibility()).map(b => b.innerText)`) as Promise<string[]>;
     let p: Awaited<ReturnType<typeof open>>;
     // With the keyboard open, half a tablet is wider than high
-    for (const [width, height] of [[560, 900], [600, 900], [640, 500], [570, 400], [800, 1280], [960, 600], [1280, 800]]) {
+    for (const [width, height] of [[492, 900], [500, 900], [540, 900], [560, 900], [600, 900], [640, 500], [570, 400], [800, 1280], [960, 600], [1280, 800]]) {
       p = await open(t, 'notes', { width, height, bottom: 0 });
       const at = `${width}x${height}`;
       const keys = await p.boxes(inRow), row = await p.box('.mobile-key-scroll');
@@ -131,10 +134,11 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
       assert.deepEqual(await p.page.evaluate(`[...document.querySelectorAll('${inRow} .mobile-key-cap')].map(e => [e.innerText, e.scrollWidth <= e.clientWidth])`), [['/clear', true], ['/compact', true]], at);
       await p.tap(MORE);
       await p.wait(async () => assert.equal(await p.open(), true));
-      assert.ok(!(await inPanel()).some(key => ['/clear', '/compact', 'Model'].includes(key)), at);
+      assert.deepEqual((await inPanel()).filter(key => ['/clear', '/compact', 'Model'].includes(key)), width < 556 ? ['Model'] : [], at);
+      assert.equal(await p.page.evaluate(`(e => e.scrollWidth - e.clientWidth)(document.querySelector('.mobile-key-scroll'))`), 0, at);
       await p.page.close();
     }
-    p = await open(t, 'notes', { width: 400 });
+    p = await open(t, 'notes', { width: 430 });
     assert.equal((await p.boxes('.mobile-key-wide')).length, 0);
     await p.tap(MORE);
     await p.wait(async () => assert.deepEqual((await inPanel()).filter(key => ['/clear', '/compact', 'Model'].includes(key)), ['/clear', '/compact', 'Model']));
@@ -186,6 +190,16 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
       await asks.wait(async () => assert.match(await asks.page.evaluate(`document.querySelector('.model-picker')?.innerText ?? ''`), /Answer it first/));
       assert.deepEqual(await state(asks), []);
       await asks.page.close();
+
+      // Claude asks about the new model in the terminal, and no hook tells: the next command's Enter would answer it
+      const box = await open(t, 'notes', { width });
+      assert.equal(await pick(box, key, 'Haiku'), '\x15/model haiku\r');
+      machine.send(JSON.stringify({ type: 'pty_data', ...viewer, data: Buffer.from(SWITCH_BOX).toString('base64') }));
+      await box.wait(async () => assert.match(await box.page.evaluate(`document.querySelector('.xterm-rows').textContent`), /Yes, switch/));
+      await show(box, key);
+      await box.wait(async () => assert.match(await box.page.evaluate(`document.querySelector('.model-picker')?.innerText ?? ''`), /Answer it first/));
+      assert.deepEqual(await state(box), []);
+      await box.page.close();
     }
   });
 

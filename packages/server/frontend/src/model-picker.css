@@ -1,5 +1,5 @@
 /* 模型和思考强度：电脑版弹层、手机版「更多」、平板按键条上的弹层里是同一份，颜色由 ModelPicker.tsx 给 */
-.model-picker { box-sizing: border-box; width: 100%; color: var(--pick-text); font-family: var(--pick-font); font-size: var(--hare-body); line-height: 1.4; }
+.model-picker { box-sizing: border-box; width: 100%; min-width: 0; margin: 0; border: 0; padding: 0; color: var(--pick-text); font-family: var(--pick-font); font-size: var(--hare-body); line-height: 1.4; }
 .model-picker button {
   min-height: 40px;
   padding: 0 10px;
