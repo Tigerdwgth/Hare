@@ -26,11 +26,11 @@ Run `hare show board/ --title "Usage report"` inside the session to display a ge
 
 ## Account quota / 账号额度
 
-The bar at the top of the page, on desktop and `/m`, shows one remaining percentage per subscription account. It takes the **lowest weekly allowance** across model groups. An account with no weekly window shows its longest window with its name. Open the bar to see every window, including five-hour limits, reset times, the plan and reporting machines. Values older than 15 minutes are marked stale. On desktop you can drag the bar left, center or right. Tab to the bar and press Enter to expand it, or Esc to close.
+The bar at the top of the page, on desktop and `/m`, shows one remaining percentage per subscription account, next to the provider's logo. Account names appear only in the opened bar. It takes the **lowest weekly allowance** across model groups. An account with no weekly window shows its longest window with its name. Open the bar to see every window, including five-hour limits, reset times, the plan and reporting machines. Values older than 15 minutes are marked stale. On desktop you can drag the bar left, center or right. Tab to the bar and press Enter to expand it, or Esc to close.
 
 To hide an account, open the bar and click the eye next to it. **Hide bar** takes the bar away. On the desktop, bring it back in Settings → Appearance → Quota bar; on the phone and in narrow windows it shrinks to a small icon that still opens the quotas. Each browser remembers its own choice, and hidden accounts are still collected.
 
-桌面和 `/m` 顶部浮条为每个订阅账号显示一个剩余百分比。多个模型各有周额度时取**最低的周额度**。没有周窗口时显示最长窗口，并标出窗口名。点开可查看五小时等全部窗口、重置时间、套餐和上报机器。超过 15 分钟的数据会标记为过期。桌面可拖到顶部左、中、右三个位置。也可用 Tab 选中浮条、Enter 展开、Esc 收起。
+桌面和 `/m` 顶部浮条为每个订阅账号显示服务商图标和一个剩余百分比，账号名只在点开后显示。多个模型各有周额度时取**最低的周额度**。没有周窗口时显示最长窗口，并标出窗口名。点开可查看五小时等全部窗口、重置时间、套餐和上报机器。超过 15 分钟的数据会标记为过期。桌面可拖到顶部左、中、右三个位置。也可用 Tab 选中浮条、Enter 展开、Esc 收起。
 
 要隐藏某个账号，点开浮条，点它旁边的眼睛。**隐藏浮条**把整条收起来：桌面在「设置 → 外观 → 额度条」里再打开；手机版和窄窗口留一个小图标，点它可以查看额度或恢复浮条。每个浏览器各记各的，隐藏的账号照常采集额度。
 

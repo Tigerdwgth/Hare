@@ -75,13 +75,14 @@ test.each([['desktop', false], ['mobile', true]] as const)(
     await push(data());
     const segments = $$(host, '.quota-segment');
     expect(segments).toHaveLength(5);
-    const summary = (label: string) => must(segments.find(el => el.textContent?.includes(label)), label);
-    expect(summary('alice').textContent).toContain('19%');
-    expect(summary('alice').dataset.level).toBe('danger');
-    expect(summary('kai').textContent).toContain('Monthly');
-    expect(summary('kai').dataset.level).toBe('normal');
+    expect(segments[0].textContent).toContain('19%');
+    expect(segments[0].dataset.level).toBe('danger');
+    expect(segments[2].textContent).toContain('Monthly');
+    expect(segments[2].dataset.level).toBe('normal');
     expect(segments.filter(el => el.dataset.level === 'warning')).toHaveLength(2);
     const strip = $(host, '.quota-strip', HTMLButtonElement);
+    // Whose accounts these are is for the opened panel only: not on the bar, in its hover text or read aloud
+    expect(strip.outerHTML).not.toMatch(/alice|bob|kai/);
     expect(strip.textContent).not.toContain('2%');
     expect(strip.textContent).not.toContain('90%');
     expect(strip.tabIndex).toBe(0);
@@ -274,19 +275,19 @@ test('the strip ring shows whole days to the reset in its centre and the leftove
     resetAccount('lee', null),
     resetAccount('mia', now + (24 * 60 + 30) * minute),
   ] as unknown as ReturnType<typeof data>);
-  const segment = (name: string) => must($$(host, '.quota-segment').find(el => el.textContent?.includes(name)), name);
+  const segment = (name: string) => must($$(host, '.quota-segment')[['alice', 'bob', 'kai', 'lee', 'mia'].indexOf(name)], name);
   const alice = must(ring(segment('alice')), 'alice ring');
   expect(alice.days).toBe('5');
   expect(alice.arc).toBeCloseTo(10 / 24, 6);
   expect(alice.gap).toBeCloseTo(RING, 6);
-  expect(segment('alice').querySelector('.quota-sr')!.textContent).toBe('Claude Code, alice, Weekly, 70% remaining, Resets in 5d 10h');
+  expect(segment('alice').querySelector('.quota-sr')!.textContent).toBe('Claude Code, Weekly, 70% remaining, Resets in 5d 10h');
   expect(ring(segment('bob'))).toMatchObject({ days: '0' });
   expect(ring(segment('bob'))!.arc).toBeCloseTo(10 / 24, 6);
   expect(segment('bob').querySelector('.quota-sr')!.textContent).toContain('Resets in 10h 0m');
   expect(ring(segment('kai'))).toEqual({ days: '0', arc: 0, gap: RING });
   expect(segment('kai').querySelector('.quota-sr')!.textContent).toContain('Reset due');
   expect(ring(segment('lee'))).toBeNull();
-  expect(segment('lee').querySelector('.quota-sr')!.textContent).toBe('Claude Code, lee, Weekly, 70% remaining');
+  expect(segment('lee').querySelector('.quota-sr')!.textContent).toBe('Claude Code, Weekly, 70% remaining');
   expect(ring(segment('mia'))).toMatchObject({ days: '1' });
   expect(ring(segment('mia'))!.arc).toBeCloseTo(30 / (24 * 60), 6);
 
@@ -307,7 +308,8 @@ test('the strip ring shows whole days to the reset in its centre and the leftove
 test.each([['desktop', false], ['mobile', true]] as const)('%s keeps hidden accounts and a hidden bar out of sight until they are shown again', async (_view, mobile) => {
   await start(mobile);
   await push(data());
-  const names = () => $$(host, '.quota-segment').map(el => $(el, '.quota-short').textContent);
+  // The allowance shown for each account tells them apart
+  const shown = () => $$(host, '.quota-segment').map(el => $(el, '.quota-amount').textContent);
   const button = (name: string) => must($$(host, '.quota-panel button').find(el => (el.getAttribute('aria-label') ?? el.textContent) === name), name);
   const remount = async () => {
     act(() => root.unmount());
@@ -315,22 +317,22 @@ test.each([['desktop', false], ['mobile', true]] as const)('%s keeps hidden acco
     await start(mobile);
     await push(data());
   };
-  expect(names()).toEqual(['alice', 'bob', 'kai', 'alice', 'bob']);
+  expect(shown()).toEqual(['19%', '50%', '65%', '55%', '20%']);
   click($(host, '.quota-strip'));
   click(button('Hide quota for alice@example.com'));
   click(button('Hide quota for kai'));
-  expect(names()).toEqual(['bob', 'alice', 'bob']);
+  expect(shown()).toEqual(['50%', '55%', '20%']);
   // A hidden account keeps its name in the panel, without its numbers
   expect($$(host, '.quota-account')).toHaveLength(5);
   expect($$(host, '.quota-window')).toHaveLength(5);
   await remount();
-  expect(names()).toEqual(['bob', 'alice', 'bob']);
+  expect(shown()).toEqual(['50%', '55%', '20%']);
 
   click($(host, '.quota-strip'));
   click(button('Hide bar'));
   if (mobile) {
     await remount();
-    expect(names()).toEqual([]);
+    expect(shown()).toEqual([]);
     const strip = $(host, '.quota-strip', HTMLButtonElement);
     expect(strip.textContent).toBe('Account quotas');
     click(strip);
@@ -348,7 +350,7 @@ test.each([['desktop', false], ['mobile', true]] as const)('%s keeps hidden acco
     click($(host, '.quota-strip'));
   }
   click(button('Show quota for kai'));
-  expect(names()).toEqual(['bob', 'kai', 'alice', 'bob']);
+  expect(shown()).toEqual(['50%', '65%', '55%', '20%']);
 });
 
 test('the top bar of the desktop is there only for accounts, and keeps its room from one visit to the next', async () => {

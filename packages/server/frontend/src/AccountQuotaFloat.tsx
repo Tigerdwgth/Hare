@@ -41,22 +41,20 @@ function ResetRing({ resetsAt, now }: { resetsAt: number; now: number }) {
   </svg>;
 }
 
+// Whose account it is stays off the bar, which is always in sight; the panel says it.
 function Summary({ account, now }: { account: AccountQuota; now: number }) {
   const t = useT();
   const w = summaryWindow(account.windows);
-  const name = account.accountLabel, provider = t(`quota.${account.provider}`);
+  const provider = t(`quota.${account.provider}`);
   const percent = w ? percentText(w.remainingPercent, t) : t('quota.unavailable');
-  let description = t('quota.accountUnavailable', { provider, account: name });
+  let description = t('quota.accountUnavailable', { provider });
   if (w) {
-    description = t('quota.remaining', { provider, account: name, percent, window: windowName(w, t) });
+    description = t('quota.remaining', { provider, percent, window: windowName(w, t) });
     if (w.resetsAt !== null) description = t('quota.withReset', { text: description, reset: resetTime(w.resetsAt, now, t) });
   }
   return <span className="quota-segment" data-level={w && level(w.remainingPercent)} title={description}>
     <span className="quota-sr">{description}</span>
-    <span className="quota-identity" aria-hidden="true">
-      <ProviderLogo provider={account.provider} size={14}/>
-      <span className="quota-short">{name.split('@')[0]}</span>
-    </span>
+    <ProviderLogo provider={account.provider} size={14}/>
     {w && w.minutes !== WEEK && <span className="quota-fallback" aria-hidden="true">{windowName(w, t)}</span>}
     {w ? <span className="quota-amount" aria-hidden="true">{percent}<Meter percent={w.remainingPercent}/></span>
       : <span className="quota-fallback" aria-hidden="true">{percent}</span>}
