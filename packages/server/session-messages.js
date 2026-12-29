@@ -86,13 +86,13 @@ function createMessageStore({ now = Date.now, maxAgeMs = MAX_AGE_MS, perSessionL
 
   return {
     /**
-     * 新建一条消息。fields: from（可为 null）, fromUser?, to, principal, text, replyTo, quote?, hop, threadId, expectReply,
+     * 新建一条消息。fields: id?, from（可为 null）, fromUser?, to, principal, text, replyTo, quote?, hop, threadId, expectReply,
      * auto, status, reason, via
      * @returns {{ message: object, evicted: object[] }}
      */
     add(fields) {
       const t = now();
-      const id = newId('m');
+      const id = fields.id || newId('m');
       const m = {
         id,
         threadId: fields.threadId || newId('t'),

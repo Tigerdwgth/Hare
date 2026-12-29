@@ -78,6 +78,8 @@ async function connectRelay() {
   return { send, waitFor, received, close, client };
 }
 
+const FIRST = { messageId: 'm_1', threadId: 't_1', from: { machineId: 'workbox', sessionId: 'plan' }, text: 'Check the site' };
+
 test('坏字段的消息回 pty_error（带 sessionId），daemon 不退出，后续消息照常处理', async () => {
   const relay = await connectRelay();
   try {
@@ -91,9 +93,10 @@ test('坏字段的消息回 pty_error（带 sessionId），daemon 不退出，�
       { type: 'pty_resize', sessionId: 'g4', cols: -1, rows: 10 },
       { type: 'create_folder', sessionId: 'g5', name: { toString: 1 } },         // String(name) 会抛
       { type: 'rename_session', sessionId: 'g6', newName: 42 },
-      { type: 'launch_worker', sessionId: 'repair', launchId: require('node:crypto').randomUUID(), agent: '/bin/sh', cwd: process.env.HOME },
-      { type: 'launch_worker', sessionId: 'missing-receipt', agent: 'codex', cwd: process.env.HOME },
-      { type: 'launch_worker', sessionId: 'needs cleaning', launchId: require('node:crypto').randomUUID(), agent: 'codex', cwd: process.env.HOME },
+      { type: 'launch_worker', sessionId: 'repair', launchId: require('node:crypto').randomUUID(), agent: '/bin/sh', cwd: process.env.HOME, first: FIRST },
+      { type: 'launch_worker', sessionId: 'missing-receipt', agent: 'codex', cwd: process.env.HOME, first: FIRST },
+      { type: 'launch_worker', sessionId: 'needs cleaning', launchId: require('node:crypto').randomUUID(), agent: 'codex', cwd: process.env.HOME, first: FIRST },
+      { type: 'launch_worker', sessionId: 'nothing-to-do', launchId: require('node:crypto').randomUUID(), agent: 'codex', cwd: process.env.HOME },
       { type: 'inspect_worker', sessionId: 'bad-receipt', launchId: 42 },
     ];
     for (const msg of bad) {
@@ -121,7 +124,7 @@ test('launch_worker refuses a real zmx namesake and only replays the labelled re
   t.after(() => relay.close());
   const hub = require('../lib/messaging').attachMessaging(relay.client, { socketPath: path.join(root, 'worker-msg.sock') });
   t.after(() => hub.close());
-  const launch = launchId => relay.send({ type: 'launch_worker', sessionId: name, launchId, agent: 'opencode', cwd: root });
+  const launch = launchId => relay.send({ type: 'launch_worker', sessionId: name, launchId, agent: 'opencode', cwd: root, first: FIRST });
   iso.start(sessionName, ['/bin/cat']);
   launch(reservation);
   const conflict = await relay.waitFor(m => m.type === 'pty_error' && m.launchId === reservation);
@@ -156,7 +159,7 @@ test('launch_worker refuses a real zmx namesake and only replays the labelled re
   for (const suffix of ['正文', '附录']) {
     const sessionId = prefix + suffix;
     const launchId = randomUUID();
-    relay.send({ type: 'launch_worker', sessionId, launchId, agent: 'opencode', cwd: root });
+    relay.send({ type: 'launch_worker', sessionId, launchId, agent: 'opencode', cwd: root, first: FIRST });
     await relay.waitFor(m => m.type === 'active_sessions' && m.sessions.some(s => s.sessionId === sessionId && s.workerLaunchId === launchId));
     assert.equal(terminal.zmx.findBySessionId(sessionId, await terminal.sessionEntries()).workerLaunchId, launchId);
   }

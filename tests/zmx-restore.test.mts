@@ -356,7 +356,8 @@ test('daemon registers during recovery, attaches live terminals immediately and 
   try {
     machine.ws.send(JSON.stringify({ type: 'pty_open', sessionId: 'vanished', attachOnly: true, command: ['/bin/cat'] }));
     machine.ws.send(JSON.stringify({ type: 'pty_open', sessionId: 'slow', create: true, browserId: 1, command: ['/bin/sh'], cwd: rig.data }));
-    machine.ws.send(JSON.stringify({ type: 'launch_worker', sessionId: 'review', launchId: randomUUID(), agent: 'opencode', cwd: rig.data }));
+    machine.ws.send(JSON.stringify({ type: 'launch_worker', sessionId: 'review', launchId: randomUUID(), agent: 'opencode', cwd: rig.data,
+      first: { messageId: 'm_1', threadId: 't_1', from: { machineId: 'workbox', sessionId: 'plan' }, text: 'Check the site' } }));
     machine.ws.send(JSON.stringify({ type: 'pty_open', sessionId: 'visible' }));
     await until(() => replies.some(m => m.type === 'pty_data' && m.sessionId === 'visible' &&
       Buffer.from(m.data, 'base64').toString().includes('already-attached')), 'existing terminal attaches while recovery is reading');

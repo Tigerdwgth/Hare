@@ -15,7 +15,8 @@
 // LINE_AGENT_TRANSCRIPT=<文件>：像 Claude Code 2.1.335 一样写对话记录。正文带「慢慢做」的那一轮一直跑到 Esc：单独一个 \x1b 写下工具被拒与
 // 打断记录、不触发任何 hook；正文还带「问权限」时先上报 PermissionRequest；带「立刻反悔」时 Esc 不写打断记录（真 Claude 把原话退回输入框）。
 // 问到「暗号是什么」时从历史里找「暗号是 X」作答（Stop 的 last_assistant_message 与 $LINE_AGENT_LOG 里都有）。
-// 恢复命令带的首轮 prompt（claude/codex 的位置参数、opencode 的 --prompt）当成第一次提交处理（迁移说明那一轮）。
+// 启动或恢复命令带的首轮 prompt（claude/codex 的位置参数、opencode 的 --prompt）当成第一次提交处理。
+// LINE_AGENT_QUIET_START=1：像真 agent 一样，启动时只报 SessionStart，做完第一轮之前 daemon 不知道它空闲。
 // `--version`、`auth status` / `login status` / `auth list` 像真 CLI 一样立即作答（daemon 探测用；LINE_AGENT_VERSION /
 // LINE_AGENT_LOGGED_OUT=1 可改）。
 const { spawn, spawnSync } = require('node:child_process');
@@ -65,7 +66,7 @@ function parseResume(argv) {
   const promptAt = argv.indexOf('--prompt');
   if (promptAt >= 0) prompt = argv[promptAt + 1] || null;
   const at = argv.findIndex(a => a === '--resume' || a === 'resume' || a === '--session' || (AS === 'opencode' && a === '-s'));
-  if (at < 0) return { id, prompt };
+  if (at < 0) return { id, prompt: prompt || (AS !== 'opencode' && argv.find((a, i) => !a.startsWith('-') && !VALUE.has(argv[i - 1]))) || null };
   if (argv[at] !== 'resume') {
     id = argv[at + 1] || null;
     const rest = argv.slice(at + 2).filter((a, i, arr) => !a.startsWith('-') && !VALUE.has(arr[i - 1]));
@@ -267,6 +268,5 @@ process.stdout.write('line-agent 就绪。测试用假密钥 sk-ant-api03-FIXTUR
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', feed);
-hook('Stop');                                                // 启动完成 = 空闲（phase idle）
-// 恢复命令带的首轮 prompt（迁移说明）：像真 agent 一样当成第一次提交
-if (STORE && RESUME.prompt) setTimeout(() => handle(RESUME.prompt), 300);
+hook(process.env.LINE_AGENT_QUIET_START ? 'SessionStart' : 'Stop');   // Stop：启动完成 = 空闲（phase idle）
+if (RESUME.prompt) setTimeout(() => handle(RESUME.prompt), 300);

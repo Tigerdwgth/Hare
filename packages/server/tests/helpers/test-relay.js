@@ -139,7 +139,7 @@ async function openRelay(dataDir, { users, machines }) {
   }
 
   /** 扮演一台开发机：握手 → register（能力）→ active_sessions。 */
-  h.machine = async (machineId, sessions, { capabilities = ['messaging/1', 'msg-push/1', 'spawn/2', 'stats/1'] } = {}) => {
+  h.machine = async (machineId, sessions, { capabilities = ['messaging/1', 'msg-push/1', 'spawn/3', 'stats/1'] } = {}) => {
     const ws = track(new WebSocket(`ws://127.0.0.1:${h.port}/ws`, {
       headers: { 'x-machine-token': tokens[machineId], 'x-machine-id': machineId },
     }));

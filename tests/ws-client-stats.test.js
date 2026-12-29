@@ -79,14 +79,14 @@ test('默认节奏：15 秒采、60 秒保底、agent 版本每小时', () => {
   assert.strictEqual(AGENT_VERSION_REFRESH, 3_600_000);
 });
 
-test('register 声明 stats/1（没挂消息模块时不声明 messaging/1、spawn/2）；machine_stats 字段齐全、数值合理', async () => {
+test('register 声明 stats/1（没挂消息模块时不声明 messaging/1、spawn/3）；machine_stats 字段齐全、数值合理', async () => {
   const relay = await startRelay({ intervalMs: 300, heartbeatMs: 1200 });
   try {
     const reg = await relay.waitFor((m) => m.type === 'register');
     assert.ok(reg.capabilities.includes('stats/1'));
-    // 新开会话由消息模块交代要做的事：没挂它（这里的 WsClient 就没挂）就不能声明 spawn/2
+    // 新开会话由消息模块交代要做的事：没挂它（这里的 WsClient 就没挂）就不能声明 spawn/3
     assert.equal(reg.capabilities.includes('messaging/1'), false);
-    assert.equal(reg.capabilities.includes('spawn/2'), false);
+    assert.equal(reg.capabilities.includes('spawn/3'), false);
     // 直接浏览（lib/site-files.mts）不依赖消息模块：Node 能跑 .mts 就声明
     assert.equal(reg.capabilities.includes('site/1'), !!process.features.typescript);
     const s = await relay.waitFor((m) => m.type === 'machine_stats');

@@ -325,11 +325,9 @@ class AgentMessaging {
     return hop;
   }
 
-  /** 新开的会话要做的事（worker-spawns.mts，它的 agent 空闲之后调用）。 */
-  sendFirst(caller, to, { text, hop }) {
-    this._dispatch(this._create({
-      from: { machineId: caller.machineId, sessionId: caller.sessionId }, to, principal: caller.principal, text, hop, expectReply: true, status: 'queued',
-    }));
+  /** 新开的会话要做的事（worker-spawns.mts）：开发机随启动命令交给了 agent，这里记下来，它的回答才回得来。 */
+  recordFirst({ id, threadId, from, text, hop }, to) {
+    this._create({ id, threadId, from, to, principal: from.principal, text, hop, expectReply: true, status: 'delivered', via: 'launch' });
   }
 
   sendFromDashboard(user, body) {

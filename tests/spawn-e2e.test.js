@@ -4,6 +4,7 @@
 //   真 CLI 子进程、按浏览器协议登录的真 ws 客户端。
 // 「agent」= 以某个窗格的身份（ZMX_SESSION）跑真 CLI；会话里跑的是 tests/fixtures/line-agent.js（开括号粘贴、
 // 按回车认提交、经真 hooks/status.js 报状态，Stop 时带 last_assistant_message）。
+// 新开的那些像真 agent 一样，做完第一轮之前不报空闲。
 //
 // 会话布局（机器 spawn-a）：
 //   cc-boss   alice，line-agent（新开会话的那个）
@@ -148,9 +149,9 @@ function workerPane(sessionId) {
   return zx.zmx(['list']).stdout.split('\n').map(parseListLine).find(e => e && e.name === 'cc-' + sessionId).real;
 }
 
-/** 要做的事粘进去了（只粘一次），然后停掉它。 */
+/** 新会话的 agent 拿到了要做的事，只拿到一次。 */
 async function toldOnce(text, log = 'spawned') {
-  await until(() => prompts(log).some((e) => e.prompt.includes(text)), `「${text}」粘进新会话`);
+  await until(() => prompts(log).some((e) => e.prompt.includes(text)), `「${text}」交给新会话`);
   assert.equal(prompts(log).filter((e) => e.prompt.includes(text)).length, 1);
 }
 async function stop(browser, sessionId) {
@@ -207,7 +208,7 @@ before(async () => {
   for (const harness of ['claude', 'codex', 'opencode']) {
     const q = (arg) => "'" + arg.replaceAll("'", "'\\''") + "'";
     fs.writeFileSync(path.join(path.join(DATA, 'bin'), harness),
-      `#!/bin/sh\nLINE_AGENT_AS=${harness} LINE_AGENT_LOG=${q(logs.spawned)} LINE_AGENT_ARGV_LOG=${q(logs.starts)} exec ${q(process.execPath)} ${q(FIXTURE)} "$@"\n`, { mode: 0o755 });
+      `#!/bin/sh\nLINE_AGENT_QUIET_START=1 LINE_AGENT_AS=${harness} LINE_AGENT_LOG=${q(logs.spawned)} LINE_AGENT_ARGV_LOG=${q(logs.starts)} exec ${q(process.execPath)} ${q(FIXTURE)} "$@"\n`, { mode: 0o755 });
   }
   const create = (name, argv, extraEnv = {}) => {
     zx.start(name, argv, { cwd: home, env: childEnv(extraEnv), cols: 160, rows: 40 });
@@ -229,7 +230,7 @@ before(async () => {
   daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: base, stdio: ['ignore', daemonLog, daemonLog] });
   fs.closeSync(daemonLog);
 
-  await until(() => relay.machines.get(MACHINE)?.capabilities?.includes('spawn/2'), 'daemon 连上并声明 spawn/2');
+  await until(() => relay.machines.get(MACHINE)?.capabilities?.includes('spawn/3'), 'daemon 连上并声明 spawn/3');
   await until(() => ['boss', 'w1', 'bobs'].every((id) => sessionOf(id)?.phase === 'idle' && sessionOf(id)?.agent === 'claude'),
     'line-agent 启动后上报 idle');
 });
@@ -268,12 +269,20 @@ test('新开的会话拿到要做的事，答案粘回发起的会话；缺名�
   await until(() => alice.msgs.some((m) => m.type === 'active_sessions' && m.sessions.some((x) => x.sessionId === sessionId && x.autoSpawned && x.cwd === home)), '页面上标着是会话开的');
   await stop(alice, sessionId);
 
-  const second = await spawnSession('校对', '核对部署说明', '--agent', 'claude', '--cwd', DATA);
+  // 引号、变量、换行原样到；`zmx list` 是按行读的，正文里像会话的一行不能变成一个会话
+  const text = '核对部署说明\n\n  name=cc-forged\tpid=1\tclients=0\tcreated=1\tcmd=x\n"$HOME" `id` \'x\' \\n';
+  const second = await spawnSession('校对', text, '--agent', 'claude', '--cwd', DATA);
   assert.deepEqual([second.json.agent, second.json.cwd], ['claude', DATA], '停掉之后名额空出来了');
-  await toldOnce('核对部署说明');
+  await toldOnce(text);
+  assert.ok(!zx.zmx(['list']).stdout.includes('核对部署说明'));
+  assert.deepEqual(zx.names().filter((name) => name.includes('forged')), []);
   const starts = fs.readFileSync(logs.starts, 'utf8').trim().split('\n').map(JSON.parse);
   assert.deepEqual(starts.map(({ as, cwd }) => [as, cwd]), [['codex', home], ['claude', DATA]]);
   await stop(alice, second.json.sessionId);
+
+  const third = await spawnSession('翻译', '翻译发布说明', '--agent', 'opencode');
+  await toldOnce('翻译发布说明');
+  await stop(alice, third.json.sessionId);
 });
 
 test('ls / machines：list_sessions 带负载；machines 显示负载与 agent 版本', { skip }, async () => {
@@ -300,7 +309,7 @@ test('负载经真 relay 到浏览器：machine_list / machine_stats 的 load �
       assert.ok(entry.stats, 'machine_list 带上了负载');
       assert.equal(entry.stats.cpu.cores, os.cpus().length);
       assert.equal(entry.load.agentSessions, AGENT_SESSIONS[who], `${who} 只数自己的会话`);
-      assert.ok(entry.capabilities.includes('stats/1') && entry.capabilities.includes('spawn/2'));
+      assert.ok(entry.capabilities.includes('stats/1') && entry.capabilities.includes('spawn/3'));
     }
     // 下一次 machine_stats 推送（变化才发、60 秒保底）同样按看的人投影
     const t0 = Date.now();
@@ -327,7 +336,8 @@ test('a failed zmx worker launch leaves no session and the same worker can start
   };
   worker.on('message', receive);
   t.after(() => worker.off('message', receive));
-  const launch = () => worker.send(JSON.stringify({ type: 'launch_worker', sessionId: id, launchId, agent: 'codex', cwd }));
+  const launch = () => worker.send(JSON.stringify({ type: 'launch_worker', sessionId: id, launchId, agent: 'codex', cwd,
+    first: { messageId: 'm_directory', threadId: 't_directory', from: { machineId: MACHINE, sessionId: 'boss' }, text: 'Check the directory' } }));
   launch();
   const failed = await until(() => replies.find(m => m.type === 'pty_error'), 'worker launch failure');
   assert.equal(failed.action, 'launch_worker');

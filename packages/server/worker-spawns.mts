@@ -8,12 +8,11 @@ import { orchestrationSettings } from './auth.js';
 import { claimOwner, getOwner, getShares } from './session-owners.js';
 import { sessionPins } from './session-pins.js';
 import { folderOf, folderSessions, sessionFilings, pendingLaunch, reserveLaunch, cancelLaunch } from './session-folders.mts';
-import { sessionKey } from './session-messages.js';
+import { newId, sessionKey } from './session-messages.js';
 import type { RelayServer } from './relay.js';
 
 // Sessions that a session starts (hare_spawn): a name, and what is to be done there. The relay reserves the name, the
-// machine creates the session, and once its agent is idle the relay hands over the text as a message from the caller.
-// The text is kept in memory only, like every message: after a restart of the relay the session stays, without it.
+// machine creates the session and starts its agent with the text as the first prompt, a message from the caller.
 
 type Ref = { machineId: string, sessionId: string };
 type Caller = Ref & { principal: string, shared: boolean };
@@ -30,8 +29,8 @@ export class WorkerSpawns {
   workers = new Map<string, Worker>();
   // The caller learns the final name, including a suffix chosen after a collision on the machine.
   waiting = new Map<Worker, PromiseWithResolvers<Ref>>();
-  /** What a new session is to be told, until its agent can take it. */
-  first = new Map<Worker, { from: Caller, text: string, hop: number }>();
+  /** What a new session is told, until it is there. */
+  first = new Map<Worker, { id: string, threadId: string, from: Caller, text: string, hop: number }>();
   sent = new Map<string, object>();
   inspecting = new Map<string, object>();
 
@@ -71,7 +70,7 @@ export class WorkerSpawns {
         || this.#sessions(machineId).some(s => effectiveOwner(machineId, s.sessionId || s.id || '')?.owner === principal);
       if (!target || !mine) throw error('no_target', `开发机 ${machineId} 不在线，或者不是你的`, '用 hare_list_sessions 看有哪些开发机');
     }
-    if (!target.sessionsKnown || !target.capabilities.includes('spawn/2')) throw error('no_target', `开发机 ${machineId} 现在不能新开会话`);
+    if (!target.sessionsKnown || !target.capabilities.includes('spawn/3')) throw error('no_target', `开发机 ${machineId} 现在不能新开会话`);
     if (typeof cwd === 'string' && cwd) {
       if (!path.posix.isAbsolute(cwd)) throw error('bad_request', '工作目录要写绝对路径');
       return { machineId, cwd };
@@ -99,7 +98,7 @@ export class WorkerSpawns {
     const place = this.#place(caller, asked);
     this.relay._agents._takeRate(caller, 1);
     const worker = this.#reserve(caller, { ...place, agent: agent as string }, baseName);
-    this.first.set(worker, { from: caller, text: text as string, hop: asked.hop });
+    this.first.set(worker, { id: newId('m'), threadId: newId('t'), from: caller, text: text as string, hop: asked.hop });
     const { machineId, sessionId } = await this.#address(worker);
     return { ref: `${machineId}/${sessionId}`, machineId, sessionId, agent, cwd: place.cwd };
   }
@@ -143,7 +142,9 @@ export class WorkerSpawns {
   #launch(w: Worker) {
     const key = sessionKey(w.machineId, w.sessionId), machine = this.relay.machines.get(w.machineId);
     if (this.sent.get(key) === machine.ws) return;
-    if (this.relay._toMachine(w.machineId, { type: 'launch_worker', sessionId: w.sessionId, launchId: w.launchId, cwd: w.cwd, agent: w.agent })) this.sent.set(key, machine.ws);
+    const { id, threadId, from, text } = this.first.get(w)!;
+    if (this.relay._toMachine(w.machineId, { type: 'launch_worker', sessionId: w.sessionId, launchId: w.launchId, cwd: w.cwd, agent: w.agent,
+      first: { messageId: id, threadId, from: { machineId: from.machineId, sessionId: from.sessionId }, text } })) this.sent.set(key, machine.ws);
   }
 
   #confirm(w: Worker) {
@@ -155,6 +156,9 @@ export class WorkerSpawns {
     if (!owner) claimOwner(w.machineId, w.sessionId, w.owner);
     w.seen = true;
     this.save();
+    const first = this.first.get(w);
+    this.first.delete(w);
+    if (first) this.relay._agents.recordFirst(first, { machineId: w.machineId, sessionId: w.sessionId });
     this.waiting.get(w)?.resolve({ machineId: w.machineId, sessionId: w.sessionId });
     this.waiting.delete(w);
   }
@@ -221,13 +225,7 @@ export class WorkerSpawns {
         const key = sessionKey(machineId, w.sessionId), { ws } = this.relay.machines.get(machineId);
         if (this.workers.get(key) === w && this.inspecting.get(key) !== ws
           && this.relay._toMachine(machineId, { type: 'inspect_worker', sessionId: w.sessionId, launchId: w.launchId })) this.inspecting.set(key, ws);
-        continue;
       }
-      const first = this.first.get(w);
-      // Not before its agent stands at an empty prompt: until then there may be a question on the screen
-      if (!first || entry.agent !== w.agent || entry.phase !== 'idle') continue;
-      this.first.delete(w);
-      this.relay._agents.sendFirst(first.from, { machineId, sessionId: w.sessionId }, first);
     }
   }
 

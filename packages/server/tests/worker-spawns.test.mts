@@ -1,5 +1,5 @@
 // Sessions that a session starts (hare_spawn, packages/server/worker-spawns.mts): where they start, their names, what they
-// are told once their agent is idle, and what happens when the relay or the machine goes away in between.
+// are told, and what happens when the relay or the machine goes away in between.
 import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import helpers from './helpers/test-relay.js';
@@ -43,7 +43,7 @@ async function accept(m: Machine, count: number) {
   return launch;
 }
 
-test('it starts beside the caller with the default agent, in the caller’s project, and is told what to do once its agent is idle', async () => {
+test('it starts beside the caller with the default agent, in the caller’s project, and its agent starts with what is to be done', async () => {
   const folder = folders.createFolder('alice', 'Shop')!;
   folders.assignSession('alice', 'workbox', 'plan', folder.id);
   const m = await h.machine('workbox', [plan]);
@@ -53,26 +53,20 @@ test('it starts beside the caller with the default agent, in the caller’s proj
   assert.deepEqual((await asked).result, { ref: 'workbox/登录页-修复', machineId: 'workbox', sessionId: '登录页-修复', agent: 'codex', cwd: '/repo/app' });
   assert.equal(h.owners.getOwner('workbox', '登录页-修复'), 'alice');
 
-  // Its agent starts, asks something, and only then stands at an empty prompt
+  const { first } = launch;
+  assert.deepEqual([first.text, first.from], ['Fix the login page', { machineId: 'workbox', sessionId: 'plan' }]);
+
   const worker = { cwd: '/repo/app', agent: 'codex', workerLaunchId: launch.launchId };
   await m.sessions([plan, S(launch.sessionId, { ...worker, agent: 'unknown', phase: 'unknown' })]);
   assert.equal(folders.folderOf('alice', 'workbox', launch.sessionId), folder.id);
-  await m.sessions([plan, S(launch.sessionId, { ...worker, phase: 'waiting' })]);
-  await sleep(30);
-  assert.ok(!m.msgs.some(msg => msg.type === 'msg_deliver'));
-  await m.sessions([plan, S(launch.sessionId, worker)]);
-  const first = await m.deliver(msg => msg.sessionId === launch.sessionId);
-  assert.deepEqual([first.text, first.from, first.expectReply, first.workerLaunchId],
-    ['Fix the login page', { machineId: 'workbox', sessionId: 'plan' }, true, launch.launchId]);
 
   // What it answers comes back to the caller
-  m.receipt('msg_delivered', first.messageId, { sessionId: launch.sessionId, via: 'zmx' });
   m.receipt('msg_auto_reply', first.messageId, { sessionId: launch.sessionId, text: 'Fixed' });
   const answer = await m.deliver(msg => msg.replyTo === first.messageId);
   assert.deepEqual([answer.sessionId, answer.text], ['plan', 'Fixed']);
   await m.sessions([plan, S(launch.sessionId, { ...worker, mtime: 2 })]);
   await sleep(30);
-  assert.equal(m.msgs.filter(msg => msg.type === 'msg_deliver' && msg.sessionId === launch.sessionId).length, 1, 'told once');
+  assert.ok(!m.msgs.some(msg => msg.type === 'msg_deliver' && msg.sessionId === launch.sessionId), 'told once');
 });
 
 test('it may start on another machine of the same user, where the project was last worked on, and nowhere else', async () => {
@@ -112,7 +106,8 @@ test('names that are taken get a number, also when somebody takes one while the 
   const launch = await waitFor(() => launches(m)[0], 'first launch');
   assert.equal(launch.sessionId, 'taken-2');
   m.send(JSON.stringify({ type: 'pty_error', action: 'launch_worker', sessionId: 'taken-2', launchId: launch.launchId, code: 'name_conflict', error: 'exists' }));
-  assert.equal((await accept(m, 2)).sessionId, 'taken-3');
+  const again = await accept(m, 2);
+  assert.deepEqual([again.sessionId, again.first], ['taken-3', launch.first]);
   assert.equal((await asked).result.ref, 'workbox/taken-3');
 });
 
@@ -164,13 +159,14 @@ test('after a restart of the relay the session is still counted, and nothing is 
   assert.ok(!m.msgs.some(msg => ['launch_worker', 'msg_deliver'].includes(msg.type)));
 });
 
-test('the text follows a caller that was renamed meanwhile', async () => {
+test('the answer reaches a caller that was renamed during the launch', async () => {
   const m = await h.machine('workbox', [plan]);
   const asked = spawn(m, { name: 'Later' });
-  const launch = await accept(m, 1);
-  await asked;
+  const launch = await waitFor(() => launches(m)[0], 'launch');
   h.owners.renameSession('workbox', 'plan', 'design');
   m.send(JSON.stringify({ type: 'session_renamed', oldSessionId: 'plan', newSessionId: 'design' }));
   await m.sessions([S('design'), S('Later', { agent: 'codex', workerLaunchId: launch.launchId })]);
-  assert.deepEqual((await m.deliver(msg => msg.sessionId === 'Later')).from, { machineId: 'workbox', sessionId: 'design' });
+  await asked;
+  m.receipt('msg_auto_reply', launch.first.messageId, { sessionId: 'Later', text: 'Fixed' });
+  assert.equal((await m.deliver(msg => msg.replyTo === launch.first.messageId)).sessionId, 'design');
 });

@@ -181,12 +181,13 @@
 | 参数 | 说明 |
 |---|---|
 | `name` | 会话名，写它做什么，例如「登录页修复」；重名时自动加后缀，返回里是最后用上的地址 |
-| `text` | 要做的事。会话的 agent 第一次空闲后，作为调用方发的消息粘进去；它的回答粘回调用方 |
+| `text` | 要做的事。作为调用方发的消息，随启动命令交给 agent（`claude <正文>`、`codex <正文>`、`opencode --prompt <正文>`），一启动就开始做；它的回答粘回调用方 |
 | `machine`、`cwd` | 默认和调用方同一台机器、同一个目录；别的机器只能是主人自己的 |
 | `agent` | `claude` / `codex` / `opencode`，默认用主人在设置里选的那家 |
 
 新会话归调用方的主人，放进调用方所在的项目文件夹，列表里标着「会话开的」。同时最多几个由主人在「设置」里定，0 表示不许开。
-relay 只在内存里记着还没交代出去的话：这时 relay 重启，会话照样开着，话要再发一次。
+正文因此是那个进程的启动参数，同一台机器的其他用户用 `ps` 看得到，不要把密码写进去。
+开发机的 daemon 要声明 `spawn/3`；更旧的不能新开会话，更新 hare 后就可以。
 
 其余工具另有文档：`hare_project`（[项目页](project-page.md)）、`hare_show` 和 `hare_docs`（[项目文档](project-docs.md)）、`hare_annotation`（见下）、`hare_migrate`（[跨机迁移](machine-load-and-migration.md)）。
 
@@ -454,7 +455,7 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 - `packages/server/session-messages.js`：内存里的消息，按 `machineId\0sessionId` 分桶。
 - 挂起的 `read_output`：发起机断线时清掉它的全部条目，目标机断线时以 `target_offline` 结束。
 - 限流、hop 上限、目标排队上限都在 relay 判（第 2.4 节），daemon 不重复判。
-- `packages/server/worker-spawns.mts`：会话开的会话。记在 relay 数据目录的文件里的只有是哪几个，要交代的话只在内存里。
+- `packages/server/worker-spawns.mts`：会话开的会话。记在 relay 数据目录的文件里的只有是哪几个。
 
 ---
 

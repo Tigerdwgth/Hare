@@ -266,7 +266,7 @@ test('会话改名：换成新名字，时间不变', async () => {
 test('自动开的 worker：标题用它的会话名，哪怕名字像自动起的', async () => {
   own('alice', 'workbox', 'site');
   const site = S('site', { cwd: '/w/site' });
-  const machine = await h.machine('workbox', [site], { capabilities: ['messaging/1', 'spawn/2'] });
+  const machine = await h.machine('workbox', [site], { capabilities: ['messaging/1', 'spawn/3'] });
   const spawned = machine.call('site', 'agent_spawn', { name: 'new-claude-check', text: 'Check the site' });
   const { sessionId, launchId } = await waitFor(() => machine.msgs.find(m => m.type === 'launch_worker'), 'launch_worker');
   await machine.sessions([site, S(sessionId, { cwd: '/w/site', phase: 'waiting', workerLaunchId: launchId })]);

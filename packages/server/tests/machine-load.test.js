@@ -49,7 +49,7 @@ test('machine_stats：存在机器表、按看的人投影忙闲数（只数自�
     const late = await h.browser('bob');
     const list = late.msgs.find((m) => m.type === 'machine_list').machines.find((m) => m.machineId === 'mMix');
     assert.equal(list.stats.mem.availMB, 402000, '新连上的浏览器第一份 machine_list 就有 stats');
-    assert.deepEqual(list.capabilities, ['messaging/1', 'msg-push/1', 'spawn/2', 'stats/1']);
+    assert.deepEqual(list.capabilities, ['messaging/1', 'msg-push/1', 'spawn/3', 'stats/1']);
     assert.deepEqual(list.load, { agentSessions: 1, running: 0, idle: 1, waiting: 0 });
 
     // agent 视角：list_sessions 的 machines[].load / agents
