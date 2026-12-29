@@ -1,6 +1,6 @@
 # 多入口 relay
 
-几台机器各跑一个 relay，组成一个集群。浏览器打开其中任意一台都能用，看到的是同一套账号、开发机、会话、文件夹和任务；
+几台机器各跑一个 relay，组成一个集群。浏览器打开其中任意一台都能用，看到的是同一套账号、开发机、会话和文件夹；
 其中一台挂了，换一台打开就行。开发机的 daemon 记得集群里的每一台，当前那台连不上会自己换下一台。
 
 不配集群（数据目录里没有 `cluster.json`）时就是原来的单机 relay，行为不变。
@@ -15,7 +15,7 @@
                  a ──数据文件──▶ b、c（每秒对一次）
 ```
 
-- **主**是完整的 relay：登录、会话列表、终端、消息、任务、通知都在它这里，数据也只在它这里写。
+- **主**是完整的 relay：登录、会话列表、终端、消息、通知都在它这里，数据也只在它这里写。
 - **入口**把浏览器和开发机的请求原样转给主：HTTP 逐个转，WebSocket 在握手时直接和主接通、之后只对拷字节。
   所以经入口用和直接用主没有区别（登录凭据、权限、终端直连都一样），只是多走一跳。
   例外是页面资源：带内容哈希的 `/assets/*` 入口自己的 `frontend/dist` 里有就本机出（响应带 `x-hare-asset-node: <本节点 id>`），没有才转给主。
@@ -76,7 +76,7 @@
 ## 4. 同步哪些数据
 
 主数据目录里的这些文件整份同步：`users.db`（账号、开发机令牌、会话归属与共享、置顶、通知设置）、
-`tasks.jsonl`、`migrations.jsonl`、`project-folders.json`、`session-shows.json`、`doc-annotations.json`、
+`migrations.jsonl`、`project-folders.json`、`session-shows.json`、`doc-annotations.json`、
 `spawned-workers.json`、`account-quota.json`、`session-status.json`、`cluster-members.json`（可接任的开发机名单，第 8 节），以及主当前用的 JWT 密钥（写成入口的 `jwt-secret`）。
 JWT 密钥一致，所以接任后已经登录的浏览器不用重新登录。
 
@@ -85,11 +85,11 @@ JWT 密钥一致，所以接任后已经登录的浏览器不用重新登录。
 主这边每个文件的哈希按（大小, 修改时间）缓存，文件没变不重算。旧版主的状态里没有这个字段，新跟随者每轮照旧取清单；旧版跟随者不看这个字段。
 
 取回的文件内容是 gzip，主按文件缓存最新一份压缩结果，几台跟随者取同一份内容只压一次。
-`tasks.jsonl`、`migrations.jsonl` 是只追加的日志（清单里标 `appendOnly`）：跟随者本地比主短时带上本地的大小和哈希去取，
+`migrations.jsonl` 是只追加的日志（清单里标 `appendOnly`）：跟随者本地比主短时带上本地的大小和哈希去取，
 主那边前面这一段对得上就只回新增的几行，对不上（日志压实过、截掉过残行）或本地比主还长时回整份。旧版主不认这两个参数，照旧回整份，跟随者整份替换。
 
 不同步的：`cluster.json`、`cluster-state.json`、`traffic.jsonl`（每台自己的流量统计）。
-只在内存里的东西（会话间消息的收件箱、进行中的迁移步骤）换主后从头开始，和重启一次 relay 一样。
+只在内存里的东西（排队的会话间消息、进行中的迁移步骤）换主后从头开始，和重启一次 relay 一样。
 
 relay 新增数据文件时要加进 `packages/server/cluster-sync.mts` 的 `SYNCED_FILES`；`packages/server/tests/cluster-e2e.test.mts`
 会核对主的数据目录里没有漏登记的文件。

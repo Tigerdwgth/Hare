@@ -1,24 +1,19 @@
-# 会话间消息（窗口互相交流）设计
+# 会话间消息
 
-> 状态：设计稿，未实现。日期 2026-11-19。
-> 范围：让一个 zmx 会话里的 agent（Claude Code / Codex / OpenCode，或普通 shell 里的脚本）
-> 能**找到**别的会话、**发消息**给它、**看**它在干什么、**拿到**它的回复。
-> 这是「个人 superagent + 多工作机 + 多 agent 管理」的第一块地基：后续的任务分派、负载均衡
-> 都建立在「会话可寻址、可投递、可观测、有回执」之上。
->
-> 每个 zmx 会话对应一个终端。投递和抓屏直接走会话的 unix socket（`lib/terminal/zmx-line.mts`）。名称、socket 目录和会话恢复见[终端与恢复](terminal-backends.md)。
+> 一个 zmx 会话里的 agent（Claude Code / Codex / OpenCode，或普通 shell 里的脚本）能找到别的会话、看它在干什么、
+> 给它发一句话、收到它的回复，也能新开一个会话把一件事交给它。
+> 每个 zmx 会话对应一个终端，投递和抓屏直接走会话的 unix socket（`lib/terminal/zmx-line.mts`）。名称、socket 目录和会话恢复见[终端与恢复](terminal-backends.md)。
 
 ## 0. 一页结论
 
 | 问题 | 结论 |
 |---|---|
 | 形态 | **一个核心 + 两个入口**：`lib/messaging/` 核心模块；入口一是命令行 `hare msg …`（任何 shell 都能用），入口二是 stdio MCP 服务（Claude Code / Codex / OpenCode 三家都按官方方式注册）。两者都只是同一个本机客户端的薄壳。 |
-| 链路 | agent → 本机 unix socket → **本机 daemon**（已有的 ws-client 长连接）→ relay（鉴权 + 收件箱 + 路由）→ 目标机 daemon → 目标 zmx 会话。不新开端口、不让 agent 直连 relay。 |
-| 投递 | **relay 收件箱是真源**，「何时、怎么送进对方 agent」由目标机 daemon 按对方状态决定。第一期只用一条通道：对方 agent **空闲**时往它所在的窗格做**带门控的括号粘贴**；忙 / 等权限 / 是普通 shell / 有人正在打字 → 不送，排队。第二期再加 hook 注入（Claude `Stop`/`PostToolUse`/`asyncRewake`，Codex `Stop`）以减少粘贴。 |
-| 回复 | 显式回复（`msg reply` / `hare_reply`）+ **自动回复**：Claude / Codex 的 `Stop` hook 自带 `last_assistant_message`，消费了这条消息的那一轮结束时，最后一段回答自动作为回复回给发送方。 |
+| 链路 | agent → 本机 unix socket → **本机 daemon**（已有的 ws-client 长连接）→ relay（鉴权 + 排队 + 路由）→ 目标机 daemon → 目标 zmx 会话。不新开端口、不让 agent 直连 relay。 |
+| 投递 | 消息先在 relay 里排队，「何时送进对方 agent」由目标机 daemon 按对方状态决定：对方 agent **空闲**时往它所在的窗格做**带门控的括号粘贴**；忙、等权限、是普通 shell、有人正在打字时不送，继续排队。 |
+| 回复 | 显式回复（`msg reply` / `hare_reply`）+ **自动回复**：Claude / Codex 的 `Stop` hook 自带 `last_assistant_message`，消费了这条消息的那一轮结束时，最后一段回答自动作为回复粘回发送方。发送方不用等，也没有收件箱要查。 |
 | 身份 | 开发机由机器 token 认证（relay 台账决定 machineId）；调用方会话由本机解析出的 zmx 会话认定；**代理身份 = 该会话在 relay 归属台账里的主人**，且一律按「隐藏他人会话」（`ownOnly`）语义判权 —— 管理员的 agent 也碰不到别人的会话。 |
-| 隐私 | 发 / 读都过 `session-owners.canAccess` 这一个真源；读输出在**源机器上**脱敏后才离开机器；输出不落盘，只记审计（谁读了谁、多少行）。 |
-| 第一期 | 7 个工具（whoami / ls / send / read / wait / inbox / reply）、≤10 个目标的小广播、空闲粘贴投递、Stop 自动回复、relay 收件箱 7 天保留、桌面消息面板 + 会话行徽标、手机只读消息页、真 relay + 真 zmx + 真 CLI 的端到端测试。 |
+| 隐私 | 发 / 读都过 `session-owners.canAccess` 这一个真源；读输出在**源机器上**脱敏后才离开机器。消息和输出都不落盘。 |
 
 ---
 
@@ -94,7 +89,6 @@
 | 谁能用 | 注册了 MCP 的 agent | 任何能跑 shell 的东西（agent 的 Bash 工具、脚本、人） | 两者 |
 | 发现性 | 好：工具名 + JSON Schema 自带说明，agent 不必读文档 | 差：agent 得知道有这个命令（靠 `--help` 或注入一段说明） | 好 |
 | 结构化 | 参数 / 返回都是 JSON | 要约定 `--json` 输出 | 同一份 JSON |
-| 长等待 | 受工具超时约束：Codex 默认 `tool_timeout_sec = 60`；Claude Code 默认约 28 小时（`MCP_TOOL_TIMEOUT`）；OpenCode `execution` 默认 12 小时 | 受 agent Bash 工具超时约束 | `wait` 每次最多等 50s，返回 `pending` 让 agent 再调（第 2.3 节） |
 | 普通 shell 会话 | 用不了 | 能用 | 能用 |
 | 维护 | 一份 | 一份 | 一份核心，两个入口各 < 150 行 |
 
@@ -145,21 +139,19 @@
     "ref": "gpubox1/train-rover", "machineId": "gpubox1", "sessionId": "train-rover",
     "agent": "codex", "phase": "running", "isRunning": true,
     "cwd": "/home/sam/data/rover", "lastActivityAt": 1763520000000,
-    "self": false, "pendingFromMe": 1, "machineOnline": true }],
+    "self": false, "machineOnline": true }],
   "machines": [{ "machineId": "gpubox1", "online": true, "messaging": true }] }
 ```
 会话在页面上显示着标题时，这一项多带 `title`，规则同 `whoami`。
 `phase` 是新字段（第 3.2 节），`agent` 复用 `inferActiveSessionTool`（`lib/ws-client.js:138-153`）+ hook 证据。
-「当前在调用哪个工具」（`PreToolUse` 的 `tool_name`）放第二期：把它塞进 `active_sessions` 会让整机列表每次工具调用都重推一次。
+「当前在调用哪个工具」（`PreToolUse` 的 `tool_name`）不给：把它塞进 `active_sessions` 会让整机列表每次工具调用都重推一次。
 
 #### ③ `hare_send` / `msg send <ref…> -m <text>`（或从 stdin 读正文）
 | 参数 | 类型 | 说明 |
 |---|---|---|
-| `to` | string[] | 1–10 个地址，支持会话、`@pinned`（调用方主人的置顶会话）及 `@folder:<machineId>/<folderId>`（该机器上直接属于此文件夹的会话）。按主人展开群组，逐会话判权、去重后使用相同队列与限流。浏览器可通过消息面板发送，发送者记为登录用户。 |
+| `to` | string[] | 1–10 个会话地址。逐个判权、去重。 |
 | `text` | string | ≤ 8000 字（Claude hook 注入单段上限 10000 字，留余量，见 [hooks 文档](https://code.claude.com/docs/en/hooks)） |
-| `replyTo` | string? | 回复某条消息时填它的 id（`hare_reply` 的底层） |
 | `expectReply` | bool? | 默认 true；false 时不做自动回复关联 |
-| `wait` | int? | 秒，>0 时发完直接进入 `wait`（单目标时有用），上限同 `wait` |
 
 返回：
 ```json
@@ -180,28 +172,23 @@
 返回：`{ "ref", "pane", "text", "lines", "truncated", "redactions": 3, "phase", "capturedAt" }`。
 `text` 取自会话的回滚历史，按终端记录的行返回，保留屏幕折行。目标机在发送前脱敏（第 4.4 节）。
 
-#### ⑤ `hare_wait` / `msg wait`
-等待回复或状态变化，二者可同时给：
-| 参数 | 类型 | 说明 |
-|---|---|---|
-| `messages` | string[]? | 等这些消息中任一条有回复 / 失败 |
-| `session` | string? | 等某会话状态变化 |
-| `until` | `reply\|idle\|running\|any`? | 默认：给了 `messages` 就是 `reply`，只给 `session` 就是 `idle` |
-| `timeout` | int? | 秒。MCP 入口默认 45、上限 50（压在 Codex 默认 60s 工具超时之下）；命令行默认 300、上限 3600 |
+#### ⑤ `hare_reply` / `msg reply <id> -m <text>`
+回复一条**发给自己的**消息，粘回原发送方，并把原消息置为 `replied`。原发送方已经不在、或者收不了消息时立即报错。
 
-返回：
-```json
-{ "status": "replied", "message": { "id": "m_k3x9q2", "status": "replied" },
-  "reply": { "id": "m_k3xa01", "from": "gpubox1/train-rover", "text": "…", "auto": true } }
-```
-`status` ∈ `replied | state_changed | timeout | failed`；超时不是错误，agent 可以继续调。
+#### ⑥ `hare_spawn` / `msg spawn <会话名> -m <要做的事>`
+新开一个会话，把一件事交给它。参数：
 
-#### ⑥ `hare_inbox` / `msg inbox`
-列出发给调用方会话的消息、以及它发出去的消息收到的回复。参数 `unread`（默认 true）、`limit`（默认 20）。
-读取即标记已读。
+| 参数 | 说明 |
+|---|---|
+| `name` | 会话名，写它做什么，例如「登录页修复」；重名时自动加后缀，返回里是最后用上的地址 |
+| `text` | 要做的事。会话的 agent 第一次空闲后，作为调用方发的消息粘进去；它的回答粘回调用方 |
+| `machine`、`cwd` | 默认和调用方同一台机器、同一个目录；别的机器只能是主人自己的 |
+| `agent` | `claude` / `codex` / `opencode`，默认用主人在设置里选的那家 |
 
-#### ⑦ `hare_reply` / `msg reply <id> -m <text>`
-等价于 `send(to = 原发送方, replyTo = id)`，并把原消息置为 `replied`。只能回复**发给自己的**消息。
+新会话归调用方的主人，放进调用方所在的项目文件夹，列表里标着「会话开的」。同时最多几个由主人在「设置」里定，0 表示不许开。
+relay 只在内存里记着还没交代出去的话：这时 relay 重启，会话照样开着，话要再发一次。
+
+其余工具另有文档：`hare_project`（[项目页](project-page.md)）、`hare_show` 和 `hare_docs`（[项目文档](project-docs.md)）、`hare_annotation`（见下）、`hare_migrate`（[跨机迁移](machine-load-and-migration.md)）。
 
 ### 2.4 消息对象与状态机
 
@@ -218,8 +205,9 @@ queued ──(目标空闲，daemon 开始投递)──▶ delivering ──(dae
 ```
 
 - **投递是「至多一次」**：粘贴进去的是一条 prompt，重复投递等于让对方把同一件事做两遍。`delivering` 超时一律记 `unknown`，不重试，发送方据此自己决定。
-- `hop`：回复的 hop = 原消息 hop + 1，上限 6，超过拒发（防两个 agent 互相客气地无限来回）。
+- `hop`：回复的 hop = 原消息 hop + 1，上限 6，超过拒发（防两个 agent 互相客气地无限来回）；由 `hare_spawn` 交代的话也接着数。
 - 限流：每个发送会话 20 条/分钟；每个目标会话排队上限 20 条。
+- 从页面发的消息（项目页的「交给会话」「按这份做」「让会话更新现状」、文档批注）没有发送会话，`from` 为 null，`fromUser` 是用户名，不等回复。页面给每次发送带一个 `id`：答复没送到时浏览器会自己把请求再发一遍，relay 认得最近 200 个 `id`，只发一次。
 
 ---
 
@@ -227,7 +215,7 @@ queued ──(目标空闲，daemon 开始投递)──▶ delivering ──(dae
 
 ### 3.1 两条路的比较
 
-| | A. 直接往 zmx 会话输入 | B. 收件箱 + hook 在合适时机注入 |
+| | A. 直接往 zmx 会话输入（现在用的） | B. 用 hook 在合适时机注入 |
 |---|---|---|
 | 覆盖面 | 三家 agent 都能用，idle 时立刻生效 | 依赖各家 hook 能力，参差不齐（下表） |
 | 对方忙 | 文字会进输入框或被当成排队消息，行为因 agent 而异，**不可靠** | 正合适：Claude `PostToolUse` 的 `additionalContext` 放在工具结果旁；Claude / Codex 的 `Stop` 用 `decision:"block"` 让它接着干 |
@@ -245,17 +233,16 @@ queued ──(目标空闲，daemon 开始投递)──▶ delivering ──(dae
 | 忙的时候插进去 | `PostToolUse` 的 `additionalContext` 放在工具结果旁；同步 hook 有 10 秒上限 | 本次查阅的 hooks 文档里没看到 `PostToolUse` 注入上下文的说明，**不依赖** | `session.prompt` 的 `delivery` 默认 `"steer"`，另有 `"queue"` |
 | 本轮结束时接着干 | `Stop` 返回 `decision:"block"` + `reason`（告诉 Claude 为何继续），或 `additionalContext`；输入带 `stop_hook_active`，连续续跑上限 8 次 | `Stop` 返回 `decision:"block"` + `reason`，「自动创建一条以 reason 为内容的续跑 prompt」；输入带 `stop_hook_active` | — |
 | 空闲时唤醒 | `asyncRewake: true` 的 hook 以 exit 2 退出时「立即唤醒 Claude，即使会话空闲」；stderr（或 stdout）作为 system reminder；**仍受 `timeout` 约束** | 无：「Finishing a background hook doesn't start a new turn」 | `ctx.session.prompt({ sessionID, text })` 往已有会话送一条，文档未说明空闲时的行为，需实测 |
-| 拿到本轮回答 | `Stop` 输入 `last_assistant_message` | `Stop` 输入 `last_assistant_message`（`string | null`；codex-cli 0.167.0 内嵌的 hook 输入 schema `stop.command.input` 里有，2026-11-20 真机实测自动回复可用，见 7.3 实测记录） | 未查到等价字段，第一期不做自动回复 |
+| 拿到本轮回答 | `Stop` 输入 `last_assistant_message` | `Stop` 输入 `last_assistant_message`（`string | null`；codex-cli 0.167.0 内嵌的 hook 输入 schema `stop.command.input` 里有，2026-11-20 真机实测自动回复可用，见 7.3 实测记录） | 未查到等价字段，不做自动回复 |
 
 另有 Claude Code 的 [channels](https://code.claude.com/docs/en/channels-reference)：MCP 服务声明
 `experimental['claude/channel']` 后用 `notifications/claude/channel` 往**正在跑的会话**推消息，是最贴切的官方机制。
 但它目前是研究预览：自定义 channel 不在白名单里，必须用 `--dangerously-load-development-channels server:<name>` 启动，
-并且启动时会弹**全屏确认框**（无人值守的会话没法点），`.mcp.json` 里有也不够、必须在命令行点名。所以**不进第一、二期**，
-等它出预览、支持配置文件开启后再接（第三期）。
+并且启动时会弹**全屏确认框**（无人值守的会话没法点），`.mcp.json` 里有也不够、必须在命令行点名。所以没有用它。
 
-### 3.2 推荐：收件箱为真源，投递器按对方状态选通道
+### 3.2 投递器按对方状态决定
 
-**消息先落 relay 收件箱，再由目标机 daemon 的投递器决定何时、用哪条通道送达。** 发送方永远立即拿到 `id` 和当前状态，不被对方的忙闲阻塞。
+**消息先在 relay 里排队，再由目标机 daemon 的投递器决定何时送达。** 发送方永远立即拿到 `id` 和当前状态，不被对方的忙闲阻塞。
 
 投递器需要比「红/绿灯」更细的状态，新增 `phase`（daemon 内存，随 `active_sessions` 下发）：
 
@@ -271,7 +258,7 @@ queued ──(目标空闲，daemon 开始投递)──▶ delivering ──(dae
 - `UserPromptSubmit` 时若 `prompt` 里有投递标记 `<hare-message id="m_…">`，带上 `inboundMessageId`：精确知道「哪一轮在处理哪条消息」。
 - `Stop` 时带上 `last_assistant_message` 的前 8000 字（只写进 0700 的 IPC 目录，daemon 决定要不要用）。
 
-### 3.3 第一期：带门控的空闲粘贴（三家通用）
+### 3.3 带门控的空闲粘贴（三家通用）
 
 目标机 daemon 收到 `msg_deliver` 后，**同时满足**以下条件才投递，否则保持 `queued`，在下一次状态变化时重试：
 
@@ -296,58 +283,23 @@ queued ──(目标空闲，daemon 开始投递)──▶ delivering ──(dae
 ### 3.4 自动回复
 
 - daemon 记下每条 `delivered` 消息与会话的对应；收到该会话带 `inboundMessageId` 的 `UserPromptSubmit` → 这一轮在处理它；
-  同一会话随后的 `Stop` 带着 `last_assistant_message` → 脱敏后以 `msg_auto_reply{messageId, text}` 发给 relay，relay 生成一条 `auto: true` 的回复消息并唤醒发送方的 `wait`。
+  同一会话随后的 `Stop` 带着 `last_assistant_message` → 脱敏后以 `msg_auto_reply{messageId, text}` 发给 relay，relay 生成一条 `auto: true` 的回复消息。
 - 只有「一轮里处理了投递消息」时才采集 `last_assistant_message`，平时的回答不离开机器。
 - 显式回复优先：同一条消息若已显式回复，自动回复丢弃。
-- OpenCode 没有 `Stop`/`last_assistant_message`，第一期只能显式回复或由发送方 `read_output` 查看。
+- OpenCode 没有 `Stop`/`last_assistant_message`，只能显式回复或由发送方 `read_output` 查看。
 
-### 3.5 第二期：hook 注入，减少粘贴
+### 3.6 回信推送
 
-| agent | 忙的时候 | 本轮结束时 | 空闲时 |
-|---|---|---|---|
-| Claude Code | 新增同步 `PostToolUse` hook `hooks/inbox.js`：问本机 daemon 有无待投消息（unix socket 往返，毫秒级；无消息立即退出），有则以 `additionalContext` 注入 | 同一脚本挂 `Stop`：有待投消息且 `stop_hook_active` 为 false 时返回 `decision:"block"`，`reason` 为消息正文 | `Stop` 时再起一个 `asyncRewake` 的等待进程：阻塞在 daemon socket 上，消息到达即把正文写 stderr 并 exit 2 唤醒 Claude；`timeout` 设为配置值（如 3600s），超时正常退出，下一次 `Stop` 再起 |
-| Codex | 不注入（文档没有承诺） | `Stop` 返回 `decision:"block"` + `reason` | 仍走第一期的门控粘贴 |
-| OpenCode | 在现有插件（`hooks/opencode-status.mjs`）里用 `ctx.session.prompt({ sessionID, text, delivery: "queue" })` | 同左 | 同左；实现前先确认本机 OpenCode 版本的插件 API（现有插件还是旧的函数式写法 `async ({ directory }) => ({ event })`） |
+回信也走 3.3 的门控粘贴，送回**发送会话**：
 
-三家的 hook 都改成同一个脚本、同一个 socket 协议，daemon 对每条消息只认第一次领取（至多一次）。
-第二期上线后，粘贴只剩「Codex / 旧版 OpenCode 的空闲投递」这一种用途。
-
----
-
-### 3.6 回信推送：发送方不用挂着 wait（2026-11-27，借鉴 T3 Code「完成就唤醒」、Orca 收件箱唤醒协调者）
-
-第一期的回信只进收件箱，发送方得自己调 `hare_wait` 取；而 MCP 入口每次最多等 50 秒，agent 要么反复轮询，要么结束本轮后再也看不到回信。
-现在回信也走 3.3 的门控粘贴，送回**发送会话**：
-
-- 新能力 `msg-push/1`：daemon 在 `register` 里声明（认得投递里的 `replyTo` / `auto` / `replyToText` / `questionId` 与任务的 `status` 消息），
-  relay 在 `relay_hello` 里声明（会推送、认 `agent_ask`）。发送机没声明时维持老行为：回信只进收件箱。
-- 回信生成时（显式回复或 Stop 自动回复）：发送会话接得住推送（机器声明了 `msg-push/1`、会话在、不是 shell）就记 `queued` 并下发；
-  **发送方此刻正挂着 wait 的，wait 先拿走**（记 `via: wait`，不下发）；排队中被它 `inbox` 读走的撤回目标机队列（`msg_cancel`）。
+- 能力 `msg-push/1`：daemon 在 `register` 里声明（认得投递里的 `replyTo` / `auto` / `replyToText`），relay 在 `relay_hello` 里声明。
 - 粘进去的外壳多 `reply-to="<原消息 id>"`（自动回复再加 `auto="true"`），正文前引原消息开头 300 字，说明「不用再回复」。
   回信 `expectReply=false`：发送方处理它那一轮的 Stop 自动回复被 relay 丢弃，不会来回弹。
-- 粘不进去（`undeliverable`，如会话变成了 shell）或机器换回旧 daemon：回信退回收件箱（未读），之后 wait / inbox 照样拿得到。
 - 发送会话的机器只是暂时不在（断线，或刚重连还没报会话列表）、归属台账里又有这个会话的主人：回信先排队（`queued`，`reason: target_offline`），
-  机器回来再下发；回来的 daemon 不认 `msg-push/1`、或会话已经没了，就按上一条退回收件箱。对提问的回答（3.7 节）、
-  任务进展（docs/agent-tasks.md 2.9 节）和普通发送同样处理，刚重连的那一小段时间不会回 `denied`。
-- 回信粘进发送会话即算原消息的结果已取走，两条一起回收。
+  机器回来再下发。文档批注和普通发送同样处理，刚重连的那一小段时间不会回 `denied`。
+- 发送会话收不了回信（普通 shell、机器上是旧 daemon）：发的时候就在返回里用 `note` 说明，对方的回复不会送来。
 
-### 3.7 向人提带选项的问题：`hare_ask` / `msg ask`（2026-11-27，借鉴 Orca 的 `orchestration ask --options`）
-
-agent 调 `hare_ask { question, options?, timeout? }` 或 `hare msg ask -m "<问题>" --options "A|B" [--timeout 秒]`：
-
-- relay（`packages/server/agent-questions.js`，只存内存）记下问题，推 `session_question` 给看得见提问会话的浏览器，并给该会话带 `askOpen: true`
-  （`_filterSessions`，重推这台机器的会话列表）—— Dashboard / 手机的状态灯变红「等你回答」，菜单栏灯变「等你确认」。
-- 桌面版终端上方、手机版内容区顶上显示卡片：选项是按钮，也可以不选、自己写一句（`answer_session_question { questionId, choice | text }`，
-  按提问会话的归属判权）。桌面版一个问题占两行：上面是谁问的什么，超过两行的点一下看全文；下面是选项和「写一句…」。
-  右边的箭头把它们收成「1 个问题等你回答」，收起的不会因为来了新问题再摊开；后来的问题排在最后，不挪动前面的。卡片刚换位置的半秒内点击不算，双击不会顺手答掉下一个。
-  手机上正看着一个终端时，别的会话来的问题收着，只有顶栏的数字变红；正看着的会话自己的问题直接摊开，列表页上新来的也直接摊开。
-  问题在眼前出现过，数字才不红：被抽屉或别的页面盖着的、还在下面没滚到的都不算。点数字会收起盖着它的页面，没看过的排在最前。写了一半的回答留着，去别的会话看看再回来还在。
-- 人答了之后，回答作为一条人发来的消息（`from = null`、`fromUser = 回答的人`、带 `questionId`）走 3.3 的门控粘贴送回提问会话：
-  `<hare-message id="m_…" from="alice" question="q_…">问题：…\n回答：…</hare-message>`，说明「不用回复，按回答继续」。
-  提问时给了 `timeout` 且期间答了：ask 直接返回 `{ status: 'answered', question: { answer, answeredBy, choice } }`，不再粘。
-- 默认不等（`timeout` 默认 0）：等人往往要几分钟，而 agent 的 Bash 工具默认 2 分钟超时；问完就可以结束这一轮。
-- 限制：问题 ≤ 2000 字，选项 0 或 2–6 个、每个 ≤ 100 字、不重复；每会话最多 3 个没人答的问题；24 小时没人答过期；
-  会话停止 / 删除撤掉它的问题，改名 / 迁移跟着走。提问机器是旧 daemon（没声明 `msg-push/1`）时回答进收件箱，agent 用 `inbox` 读。
+---
 
 ## 4. 身份与隐私
 
@@ -380,7 +332,7 @@ agent 进程 ──① 本机解析所在窗格──▶ 本机 daemon ──②
 这需要 relay 能同步查到 principal 的角色 —— auth 目前只在 JWT 里带 role（`relay.js:979-982`），
 要在 `auth.js` 加一份与 `session-owners` 同形态的「用户名 → 角色」同步缓存（init 载入、建号/改角色时更新）。
 
-**无主的发送会话**（手动建的 zmx 会话从没经 dashboard 打开过）：没有主人就没有代理身份，第一期直接拒绝并提示
+**无主的发送会话**（手动建的 zmx 会话从没经 dashboard 打开过）：没有主人就没有代理身份，直接拒绝并提示
 「请在 Dashboard 认领该会话，或给这台机器配置默认主人」。用户现在大量会话是手动终端，所以给机器台账加一个可选字段
 `defaultOwner`（`packages/server/machine-tokens.js`，管理员设置）：无主会话发起请求时按它认定身份。是否这样做见第 11 节待拍板。
 
@@ -390,8 +342,8 @@ agent 进程 ──① 本机解析所在窗格──▶ 本机 daemon ──②
 B 的 agent 可以冒充 A 的会话身份，进而读 A 在**其他机器**上的会话。缓解：
 - relay 统计每台机器上会话主人的集合（有效主人：归属台账，无主按 `defaultOwner`），多于一人时把这台机器判为「共用账号」（`agent-identity.js` 的 `isSharedAccount`，每次请求现算）。
   默认这台机器上发起的请求只允许触达**同一台机器**上的会话（本机内本来就无隔离，不扩大攻击面），跨机请求拒绝并给出出路：
-  `send` 的逐目标结果标 `"status": "denied", "reason": "shared_account", "hint": "…"`；`read` / `wait` 等整条拒绝的 `denied` 错误带 `hint`；
-  任务指派对象够不着时的 `not_found` 带 `hint`；`whoami` / `ls` 带 `sharedAccount: true` 与 `sharedAccountHint`。
+  `send` 的逐目标结果标 `"status": "denied", "reason": "shared_account", "hint": "…"`；`read` 等整条拒绝的 `denied` 错误带 `hint`；
+  `whoami` / `ls` 带 `sharedAccount: true` 与 `sharedAccountHint`。
   hint 说两条出路：管理员在开发机面板为这台机器打开「信任共用账号」，或给每个用户用独立的 Unix 账号与 daemon。
   hint 只看调用方所在的机器，不看目标会话，因此不透露目标是否存在；本机的、按主人判权被拒的目标照旧只回 `denied`。
   同样的提示在 relay（`SHARED_ACCOUNT_HINT`）和命令行（`lib/messaging/cli.js`）各有一份：只升级 relay 时 `--json` / MCP 已能看到，命令行的人读输出要随 daemon 部署。
@@ -400,21 +352,21 @@ B 的 agent 可以冒充 A 的会话身份，进而读 A 在**其他机器**上�
   旧全局 token 的机器没有台账行，不能信任）。
   - 判权：`resolveCaller` 里的 `caller.shared` = 判为共用账号 **且** 没被信任（`isRestrictedToLocal`）。信任只去掉「只能触达本机」这一条，
     其余判权一条不放松：仍按调用方会话主人的身份走 `canAccess(..., { ownOnly: true })`，每个主人的 agent 只能触达主人自己的、或共享给主人的会话。
-    消息与任务看板共用这一份；迁移目标的硬条件「共用账号机器不能当迁移目标」用的是纯检测 `isSharedAccount`，不受这个开关影响。
+    迁移目标的硬条件「共用账号机器不能当迁移目标」用的是纯检测 `isSharedAccount`，不受这个开关影响。
   - 接口：`PUT /api/machines/<机器>/trust-shared-account`，请求体 `{ "trusted": true | false }`，返回 `{ "ok": true, "machineId", "trustSharedAccount", "sharedAccount" }`
     （`sharedAccount` = 此刻是否判为共用账号）；非管理员 403、`trusted` 不是布尔 400、机器未登记 404。`GET /api/machines` 每台机器带 `trustSharedAccount` 与 `sharedAccount`。
   - 界面：开发机面板（侧栏的显示器图标，只有管理员能打开）每台机器一个「信任共用账号」开关，旁边写明含义与风险；打开前要确认，关闭直接生效；
     机器此刻被判为共用账号时给一行状态提示（没信任：只能触达本机；已信任：可以触达其他机器）。
   - 生效：判权每次请求现算、直接读台账的内存缓存，没有别的缓存要失效；改完对已连接机器的下一条请求立即生效，不用重连或重启 daemon。
   - 风险：打开后，这台机器上任何一个用户的 agent（包括被提示注入的 agent）都能冒充同机其他用户的会话身份，
-    触达那些用户在**其他机器**上的会话（读输出、发指令、派任务）。只在这些用户互相信任时打开；不互相信任就仍然一人一个 Unix 账号、一个 daemon。
+    触达那些用户在**其他机器**上的会话（读输出、发指令）。只在这些用户互相信任时打开；不互相信任就仍然一人一个 Unix 账号、一个 daemon。
 - 本机 socket 建在 0700 目录里、文件 0600，同机其他 Unix 账号连不上。
 
 ### 4.3 本机 socket
 
 - 路径：`<HARE_HOME>/msg.sock`；超过 unix socket 路径长度上限（macOS 104 字节、Linux 108 字节）时退到
   `$TMPDIR/hare-<uid>/<home 路径哈希前 12 位>.sock`（目录 0700）。与 IPC 目录同一个规则函数算路径（`lib/ipc.js` 的做法），入口和 daemon 不各算各的。
-- 协议：一行一个 JSON（`{id, method, params}` → `{id, result|error}`），`wait` 是长请求，socket 断开即取消。
+- 协议：一行一个 JSON（`{id, method, params}` → `{id, result|error}`）。
 - daemon 没在跑：入口立即报错 `daemon_unavailable` 并提示 `hare --daemon status`，不自己去连 relay。
 
 ### 4.4 读输出时不把密钥带出去
@@ -433,14 +385,10 @@ B 的 agent 可以冒充 A 的会话身份，进而读 A 在**其他机器**上�
 
 ### 4.5 留不留记录、留多久
 
-| 内容 | 存哪 | 保留 |
-|---|---|---|
-| 消息正文、回复、状态 | relay `users.db` 新表 `session_messages` | 7 天，或每会话最近 200 条，先到为准；会话停止 / 删除时排队中的消息置 `undeliverable(session_gone)`，已送达的记录保留到期 |
-| 读输出的内容 | **不存**，只透传 | — |
-| 审计（谁在何时读了谁多少行、发了几条） | `session_message_audit` 表 | 30 天 |
-
-清理放在 relay 已有的定时器之外单开一个每小时一次的任务，批量删除只落一次盘（`session-owners` 的教训：sql.js 每次写入是全库导出）。
-会话改名时消息表跟着迁移（接在 `session_renamed` 分支，`relay.js:702-708`），与归属、置顶同一处。
+- 消息只在 relay **内存**里，不写任何文件，不留审计。到终态就删：已回复、送不到、过期、不知道有没有送到，以及送到了的回信和人发的消息。
+- 送到了、对方还可能回复的留着；每条最多 24 小时，每个会话最多 200 条，超出丢最旧的。
+- relay 重启后，未送达的消息丢失。
+- 读到的输出只透传，不存。
 
 ---
 
@@ -459,10 +407,11 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 | `agent_whoami` | requestId, fromSessionId | `agent_result{requestId, result}` |
 | `agent_list_sessions` | requestId, fromSessionId, filter | `agent_result` |
 | `agent_send` | requestId, fromSessionId, to[], text, replyTo?, expectReply | `agent_result{messages[]}` |
+| `agent_spawn` | requestId, fromSessionId, name, text, machine?, agent?, cwd? | 会话出现在列表里之后 `agent_result{ref, …}` |
 | `agent_read_output` | requestId, fromSessionId, target, lines, pane | 转发给目标机 `pty_capture`，回来后 `agent_result` |
-| `agent_wait` | requestId, fromSessionId, messages?, session?, until, timeoutMs | 条件满足或超时时 `agent_result` |
-| `agent_inbox` | requestId, fromSessionId, unread, limit | `agent_result` |
-| `agent_cancel` | requestId | 无（取消挂起的 wait / read） |
+| `agent_cancel` | requestId | 无（取消挂起的 read） |
+
+旧 daemon 还会发 `agent_ask`、`agent_wait`、`agent_inbox`、`agent_suggest_target`、`agent_task_*`：relay 立即回 `unsupported`，说明在那台机器上更新 hare。
 
 错误统一 `agent_result{requestId, error:{code, message}}`，code ∈ `denied | no_principal | not_in_session | rate_limited | hop_limit | target_offline | unsupported | timeout | bad_request`。
 
@@ -471,7 +420,7 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 | 方向 | type | 字段 | 说明 |
 |---|---|---|---|
 | relay → 目标机 | `msg_deliver` | messageId, sessionId, text, from | 进投递器队列（第 3.3 节） |
-| 目标机 → relay | `msg_delivered` | messageId, sessionId, via, at | `via` ∈ `zmx`（第一期）/ `hook_stop` / `hook_tool` / `hook_rewake` / `plugin`（第二期） |
+| 目标机 → relay | `msg_delivered` | messageId, sessionId, via, at | `via` 是 `zmx` |
 | 目标机 → relay | `msg_deferred` | messageId, sessionId, reason | 仍在排队，reason 给 UI 显示（如 `target_running`、`human_typing`） |
 | 目标机 → relay | `msg_undeliverable` | messageId, sessionId, reason | `not_agent` / `session_gone` |
 | 目标机 → relay | `msg_auto_reply` | messageId, sessionId, text | 第 3.4 节 |
@@ -485,16 +434,9 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 
 ### 5.3 浏览器层
 
-| 方向 | type | 字段 | 鉴权 / 可见性 |
-|---|---|---|---|
-| 浏览器 → relay | `list_session_messages` | machineId, sessionId?, before?, limit | `BROWSER_POLICY`：给了 sessionId 就校验 `session`；不给则列出该用户可见的全部 |
-| 浏览器 → relay | `mark_messages_seen` | machineId, sessionId, messageIds（该会话实际展示的未读消息 ID 列表） | `session` |
-| 浏览器 → relay | HTTP `POST /api/messages/send` | to, text | principal 为登录用户，支持会话地址、置顶组和文件夹组 |
-| relay → 浏览器 | `session_messages` | messages[], unread{} | `PROJECTIONS`：逐条过滤，只留 `canAccess(from) \|\| canAccess(to)` 的 |
-| relay → 浏览器 | `session_message` | message | `VISIBILITY`：同上；新消息、状态变化都推这一种 |
+页面不显示会话之间的消息。从页面发一句话用 HTTP `POST /api/messages/send`：`id?`、`to[]`、`text`，principal 为登录用户，返回同 `hare_send`。
 
-`session_messages` / `session_message` 的投影与可见性都写进 `relay.js` 的 `PROJECTIONS` / `VISIBILITY` 表，走 `_sendTo`，不另开出口。
-`STRING_FIELDS`（`relay.js:60`）补上 `text`。
+页面用 `ping` 问连接还通不通，relay 回 `pong`（`whoami.features` 里有 `ping/1` 时才用）。
 
 ### 5.4 版本不一致时的表现
 
@@ -502,51 +444,17 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 |---|---|---|
 | 新 relay + 旧 daemon（目标机） | `msg_deliver` 被 `_dispatch` 静默忽略，消息永远 `queued` | relay 看 `register.capabilities`，目标机没有 `messaging/1` 时 `agent_send` 直接回 `undeliverable(unsupported_daemon)`；`ls` 里该机器 `messaging: false`；`read_output` 回 `unsupported` |
 | 旧 relay + 新 daemon | `agent_*` 被 `handleMachineMessage` 只打日志，请求方永远等 | daemon 没收到 `relay_hello` 就认为 relay 不支持，本机 socket 立即回 `unsupported`（不等超时）；兜底再加 10 秒请求超时 |
-| 新 relay + 旧前端 | 不认识 `session_message`，忽略 | 无副作用（`Dashboard.jsx` 只处理认识的类型） |
-| 新前端 + 旧 relay | `list_session_messages` 不在旧 `BROWSER_POLICY` 里，被丢弃 | 前端在没收到 `session_messages` 时不显示消息入口（LESSONS_LEARNED「2026-11-16」：新前端配旧后端点了没反应） |
+| 新 relay + 旧前端 | 已经打开的旧页面用 `list_session_questions` 探连接 | relay 照样回一份空的 `session_questions`，旧页面不会每次回到前台都重连；其余旧请求没有登记，直接丢弃 |
 | gpubox1 的旧检出 | 落后很多、缺文件（`CLAUDE.md`「各开发机的仓库位置」） | 它的 daemon 不报 capability，按「旧 daemon」处理，不影响其他机器 |
 
 部署顺序：relay → 各开发机 daemon → 前端。daemon 重连后 relay 把发往它的 `queued` 消息重新下发一次（`delivering` 的不重发，至多一次）。
 
 ### 5.5 relay 内部状态
 
-- `session_messages` 表 + 同步内存索引（按 `machineId\0sessionId` 分桶，键用 `\0` 分隔，见 LESSONS_LEARNED「2026-11-16」），形态照 `session-owners.createLedger`：
-  同步读、写时同步更新缓存并落盘，`init()` 在 listen 之前 await。新文件 `packages/server/session-messages.js`，记得进 `CLAUDE.md` 的部署同步清单和 `package.json` 的 `files`。
-- 挂起的 `wait` / `read_output`：`Map<requestId, {machineId, …, timer}>`；发起机断线时清掉它的全部条目（接在 `_handleMachineClose`，`relay.js:482-492`），目标机断线时把等它的 `read_output` 以 `target_offline` 结束。
+- `packages/server/session-messages.js`：内存里的消息，按 `machineId\0sessionId` 分桶。
+- 挂起的 `read_output`：发起机断线时清掉它的全部条目，目标机断线时以 `target_offline` 结束。
 - 限流、hop 上限、目标排队上限都在 relay 判（第 2.4 节），daemon 不重复判。
-
----
-
-## 6. 界面
-
-前端**不保存消息状态的真值**：列表、未读数都由 relay 按用户投影下发（与置顶同一思路，LESSONS_LEARNED「2026-11-16」），
-桌面、手机、多个标签页天然一致。纯逻辑放 `frontend/src/session-messages.js`（归并 `session_messages` / `session_message`、按会话分线程、算未读），可单测。
-
-### 6.1 桌面
-
-- **会话行徽标**（`SessionTabs.jsx` 的 `SessionItem`，`:83`，状态灯在 `:117`）：灯的右侧加一个小徽标
-  - 数字：发给该会话、主人还没在页面上看过的消息数（`mark_messages_seen` 清零）；
-  - `⇄`：该会话有「已送达、等回复」的对话；
-  - 灰色 `⏸`：有排队中的消息（悬停显示原因：对方在忙 / 等权限 / 有人在打字）。
-- **消息面板**：侧栏 SESSIONS 工具栏的信封图标（带总未读数，折叠侧栏时也保留消息入口），点开是右侧抽屉，不挤压终端区域（终端区变窄会触发 resize、连累其他观众，LESSONS_LEARNED「2026-11-05」）：
-  - 默认按线程（`threadId`）列出：`workbox/api-server → gpubox1/train-rover`、首句、时间、状态标签（排队 / 已送达 / 已回复 / 投递失败 / 已过期）；
-  - 展开线程是对话气泡，自动回复标「自动」；
-  - 点会话名直接打开那个会话的终端；
-  - 顶部筛选：只看某会话 / 只看等回复的 / 只看失败的。
-- 点会话行的消息徽标或右键菜单「查看消息」，打开抽屉并筛到该会话。没有未读消息时仍可从菜单进入。
-- 正常连接时侧栏不显示机器胶囊或连接提示；relay 断线时显示重连警示，恢复连接后消失。
-- 投递失败、hop 超限不弹 `NoticeStack` 打扰人，只在面板里标红（agent 自己会从工具返回值里知道）。
-
-### 6.2 手机
-
-- `MobileSessionList.jsx` 的 `SessionRow`（`:233`）同样加未读数徽标。
-- 会话 `⋯` 菜单加「消息」，用现有 `MobileSheet` 弹出底部抽屉，内容同桌面线程视图，第一期只读。
-- 会话列表标题行的信封图标 + 总未读数进入全部线程列表；终端页先打开会话列表。顶部不显示消息按钮或连接状态点，断线时沿用底部重连提示。
-- 点会话消息徽标也会打开该会话的消息记录，不打开终端。
-
-### 6.3 群组发送
-
-桌面消息抽屉与手机消息页共用收件人选择器，可选择一个会话、自己的置顶组或某台机器上的项目文件夹。relay 展开组成员后按主人身份判权。队列接收情况返回给发送人，线程中以用户名显示发送方。
+- `packages/server/worker-spawns.mts`：会话开的会话。记在 relay 数据目录的文件里的只有是哪几个，要交代的话只在内存里。
 
 ---
 
@@ -571,13 +479,12 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 | `send` 到 zsh 会话 | `undeliverable(not_agent)`，zsh 窗格里**没有**出现任何字符（`capture-pane` 前后对比） |
 | `read` 一个打印了 `vamt_…`、`sk-ant-…`、私钥块、`AWS_SECRET_ACCESS_KEY=…` 的 shell 会话 | 返回体与 relay 日志里都只有 `[REDACTED:…]` |
 | 两个会话在同一机器、主人不同 | 机器被标为共用账号，跨机 `ls` / `send` 被拒（带 `shared_account` 出路提示），本机允许；管理员打开「信任共用账号」后不重连即可跨机触达主人自己的 / 共享给主人的会话，别人的仍被拒；关回去立即恢复限制 |
-| 目标会话改名后 `inbox` / 面板 | 消息跟到新 sessionId |
+| 目标会话改名 | 排队的消息跟到新 sessionId |
 | 停止目标会话 | 排队消息变 `undeliverable(session_gone)` |
-| relay 重启 | 收件箱从库里恢复；daemon 重连后排队消息重新下发 |
+| 目标机的 daemon 重连 | 排队的消息重新下发，已经在投递的不重发 |
 | 旧 daemon（检出上一版本到临时目录跑）作为目标 | `send` 立即 `unsupported_daemon` |
 | 旧 relay | 新 daemon 的本机 socket 立即回 `unsupported` |
 | 限流 / hop 上限 / 排队上限 | 第 21 条、第 7 跳、第 21 条排队分别被拒 |
-| `wait` 超时、`wait` 中途发起机断线 | 返回 `timeout`；relay 挂起表被清空 |
 | 源码断言 | `relay.js` 里 `browser.ws.send(` 仍只在 `_sendTo` 里出现；每个 `agent_*` 类型都在 `AGENT_POLICY` 里登记 |
 
 ### 7.3 第二层：三家真实 agent
@@ -588,14 +495,13 @@ MCP 用 `--install-messaging` 注册。驱动规则：关掉更新检查（Codex
 
 | 用例 | 断言 |
 |---|---|
-| A（claude）`hare_send` 给 B（codex）「回复 pong」，A `hare_wait` | B 的窗格出现 `<hare-message`；状态 `queued → delivered → replied`；A 拿到含 `pong` 的回复 |
+| A（claude）`hare_send` 给 B（codex）「回复 pong」 | B 的窗格出现 `<hare-message`；含 `pong` 的回复粘回 A 的窗格 |
 | 同上，B 不显式回复 | 收到 `auto: true` 的回复，内容即 B 本轮最后一段回答 |
 | B 正在跑长任务时发消息 | 状态停在 `queued(target_running)`；B 的 `Stop` 之后才送达，且只送一次 |
 | B 停在权限确认框（不带 `--dangerously-skip-permissions` 起一个 claude，让它跑需要确认的命令） | 不投递；确认框没有被答复 |
 | dashboard 有人刚在 B 里打字 | 延后 10 秒投递 |
 | 多行正文、含中文与引号 | 只提交一次，内容逐字一致 |
 | 三家各当一次发送方、一次接收方 | 全部通过；OpenCode 作接收方时只验显式回复 |
-| 前端 | 桌面与手机尺寸的两个真 Chrome（同一账号）：消息出现、未读数同步、点线程跳到终端 |
 
 #### 7.3 实测记录（2026-11-20，workbox）
 
@@ -611,10 +517,10 @@ MCP 用 `--install-messaging` 注册。驱动规则：关掉更新检查（Codex
 | ① 括号粘贴 + 单独一次 Enter：只提交一次，多行中文 / 引号 / 反引号 / `$HOME` 逐字到达，输入框无残留 | ✅ 会话记录里该 id 只有 1 条用户消息，正文逐字包含（Claude 把粘贴包成 `<pasted_content>` 交给模型，原文不变）；80 行 / 1.1 万字节长文同样 1 次 | ✅ rollout 里 1 条 `response_item(role=user)`，逐字 | ✅ opencode.db 里 1 条用户消息，逐字；80 行长文 1 次 |
 | ② 门控 running：对方在跑时排队，Stop 后才投 | ✅ B 停在 `queued(target_running)` 16 秒，A 的 Stop 后 0.0 秒投出；后台任务完成的通知轮也有 `UserPromptSubmit`（prompt 是 `<task-notification>`），同样算 running | ✅ 停 20 秒，Stop 后投出，只投一次 | ✅ 停 18 秒，Stop 后投出 |
 | ② 门控 waiting：停在权限确认框时不投 | ✅ `--permission-mode default` 起的 claude 弹「Do you want to proceed?」时 phase=waiting，B 停在 `queued(target_waiting)`，5 秒后抓屏与之前逐字一致、文件没被建；人放行后 A 结束、B 才投 | 不适用（按约定 Codex 全权限运行，不弹审批） | 未测（同上，全放行配置） |
-| ③ hook 字段 | ✅ `Stop` 带 `last_assistant_message`（另挂一个记录 hook 抓到原始输入）；`UserPromptSubmit` 的 `prompt` 里带投递标记 | ✅ `Stop` 有 `last_assistant_message`：0.167.0 二进制内嵌的 `stop.command.input` schema 里是 `NullableString`，实测自动回复拿到 `pong-x1` | ❌ 插件只报 `session.status`，没有 prompt 与本轮回答 → 第一期只能显式回复（设计如此，见下方修复 1） |
+| ③ hook 字段 | ✅ `Stop` 带 `last_assistant_message`（另挂一个记录 hook 抓到原始输入）；`UserPromptSubmit` 的 `prompt` 里带投递标记 | ✅ `Stop` 有 `last_assistant_message`：0.167.0 二进制内嵌的 `stop.command.input` schema 里是 `NullableString`，实测自动回复拿到 `pong-x1` | ❌ 插件只报 `session.status`，没有 prompt 与本轮回答 → 只能显式回复（见下方修复 1） |
 | ③ 回复回到发送方 | ✅ 自动回复（`auto: true`）；显式 `hare_reply` 与 Bash 里 `hare msg reply` 都通，显式优先、随后的 Stop 不再多出自动回复 | ✅ 自动回复；显式 `hare_reply` | ✅ 显式 `hare_reply` |
-| ④ MCP 注册与调用 | ✅ `claude mcp list`：`✔ Connected`；`/mcp` 面板 `hare  7 tools` | ✅ `codex mcp list`：enabled；`/mcp`：`hare: connected (7 tools)` | ✅ `opencode mcp list`：connected；侧栏 `hare Connected` |
-| ④ 作发送方（`hare_send` + `hare_wait`） | ✅ claude → codex、claude → opencode | ✅ codex → claude（探索阶段通过；自动化那次撞上 Codex 后端 429，见下） | ✅ opencode → claude |
+| ④ MCP 注册与调用 | ✅ `claude mcp list`：`✔ Connected`；`/mcp` 面板列出全部工具 | ✅ `codex mcp list`：enabled；`/mcp`：`hare: connected` | ✅ `opencode mcp list`：connected；侧栏 `hare Connected` |
+| ④ 作发送方 | ✅ claude → codex、claude → opencode | ✅ codex → claude（探索阶段通过；自动化那次撞上 Codex 后端 429，见下） | ✅ opencode → claude |
 
 自动化跑的结果：三家全开 13 个用例 11 过、2 败 —— 一个是用例自己的提示词有歧义（「只回复 pong-copy（中文“引号”）」，模型连括号一起回了，已改断言重跑通过），
 一个是 codex → claude 时 **Codex 后端返回 429 Too Many Requests**（Codex 日志 `stream disconnected - retrying sampling request (1/5 in 481s)`，
@@ -624,7 +530,7 @@ TUI 只显示 `Working (2m…)`；账号当时周额度只剩 12%），不是投
 **发现并修复**：
 
 1. **对 OpenCode 承诺了不存在的自动回复**：投递正文固定写「不显式回复的话，本轮最后一段回答会自动回给对方」，但 OpenCode 的插件没有本轮回答，
-   对方 agent 信了这句话就不回，发送方的 `wait` 只能等到超时。修法：`protocol.supportsAutoReply(agent)`（OpenCode 为否），
+   对方 agent 信了这句话就不回，发送方一直等不到。修法：`protocol.supportsAutoReply(agent)`（OpenCode 为否），
    `delivery.js` 按 hook 报的 agent 选措辞，OpenCode 收到的是「这个会话的回答不会自动回给对方，对方在等回复，请显式回复」。
    测试：`tests/messaging-units.test.js`（措辞）、`tests/messaging-delivery.test.js`（真 zmx + line-agent，hook 报 opencode / claude 各投一次），
    真 OpenCode 用例里也断言了收到的正文。
@@ -638,7 +544,7 @@ TUI 只显示 `Working (2m…)`；账号当时周额度只剩 12%），不是投
   消息一直排队到有人去那个会话里说话为止（空闲的 agent 不会自己再发 hook 事件）。
 - 判断前台程序时需要查看 shell 包装器所在进程组的实际子进程。
   Claude 启动时有 `SessionStart`（实测 `source: "startup"`），但它和「信任此文件夹」框、输入框就绪的先后没测清，
-  拿它当 idle 有往对话框里粘贴的风险，第一期不改（如要改，先实测这个时序）；
+  拿它当 idle 有往对话框里粘贴的风险，所以没有用它；
   自动化用例用命令行参数给首轮 prompt（不往 TUI 里打字）让 agent 先报一次 idle。
 - Claude Code 2.1.329 不带参数启动时是 **auto mode**（分类器自动放行），不会弹权限框；要测 waiting 得 `--permission-mode default`。
   它还会拦下单独的 `sleep N`（提示改用后台或循环），长任务用例用 `for i in $(seq 1 15); do …; sleep 1; done`。
@@ -648,54 +554,11 @@ TUI 只显示 `Working (2m…)`；账号当时周额度只剩 12%），不是投
   启动弹「Hooks need review」。真实 HOME 是规范路径不受影响；测试的临时根目录取 realpath。
 
 **当时未验证的项目**包括三家真实 TUI 上的人工输入 10 秒窗口与多条合并投递（由 `messaging-delivery.test.js` 覆盖 daemon 逻辑）；
-Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审批）；Codex 长文粘贴与自动化里的 codex → claude（后端 429，探索阶段 codex → claude 已手工跑通）；
-前端两个真 Chrome（不在本次范围，另一个代理在改前端）。
+Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审批）；Codex 长文粘贴与自动化里的 codex → claude（后端 429，探索阶段 codex → claude 已手工跑通）。
 
 ### 7.4 单元测试（真模块）
 
-`redact.js` 规则表、ref 解析、`phase` 计算、Hare 会话名 ↔ sessionId 换算、`session-messages.js`（真 sql.js 临时库：保留期清理、改名迁移、批量删除只落一次盘）、
-`session-messages.js` 前端归并与未读计算（vitest）。
-
----
-
-## 8. 分期
-
-### 第一期：最小但完整可用
-
-目标：在用户自己的机器群上，任意两个 agent 会话之间能「找到 → 发 → 看 → 拿回复」，且不会打错字、不会越权。
-
-| 模块 | 内容 |
-|---|---|
-| `lib/messaging/protocol.js` | 消息类型名、限长、ref 解析与格式化、错误码 |
-| `lib/messaging/identity.js` | 解析调用方所在的 zmx，会话名按共用规则换算成面板 ID |
-| `lib/messaging/socket-path.js` | 本机 socket 路径（含超长退路） |
-| `lib/messaging/client.js` | 本机 socket 客户端 |
-| `lib/messaging/cli.js` + `bin/cli.js` 的 `msg` 分支 | 7 个子命令（照 `args[0] === 'join'` 的写法，`bin/cli.js:280`） |
-| `lib/messaging/mcp-server.js` + `bin/hare-mcp.js` | 7 个工具，官方 MCP SDK |
-| `lib/messaging/daemon-endpoint.js` | daemon 里的 socket 服务、requestId 配对、`relay_hello` 能力判定 |
-| `lib/messaging/delivery.js` | 门控 + 括号粘贴；排队；`msg_*` 回执 |
-| `lib/messaging/capture.js`、`redact.js` | 读输出与脱敏 |
-| `lib/ws-client.js` | `phase`、`tmuxPane`、人工输入时间戳、新消息类型的字段校验与分发 |
-| `hooks/status.js`、`lib/daemon.js` | 补传 `tmuxPane` / `inboundMessageId` / `last_assistant_message`；自动回复 |
-| `lib/agent-hooks.js` 旁新增 `lib/messaging/install.js` | `--install-messaging`：三家 MCP 注册与卸载 |
-| `packages/server/session-messages.js` | 收件箱台账、审计、保留期清理 |
-| `packages/server/relay.js` | `AGENT_POLICY`、代理身份、挂起请求表、`PROJECTIONS` / `VISIBILITY` 新条目、改名 / 停止 / 删除三处接线、共用账号机器判定 |
-| `packages/server/auth.js` | 用户名 → 角色的同步缓存 |
-| `packages/server/machine-tokens.js` | 可选 `defaultOwner`（若第 11 节拍板采用） |
-| 前端 | `session-messages.js`、消息抽屉、会话行徽标（桌面 + 手机）、手机只读线程页 |
-| 文档 | 待实现清单新增「会话间消息」一节（只写第二、三期，现在在 [roadmap.md](roadmap.md)）；`CLAUDE.md` 部署清单补 `session-messages.js` |
-
-第一期**不做**：hook 注入、`asyncRewake`、OpenCode 插件注入、群组别名、人从页面发消息、当前工具显示。
-
-### 第二期：减少粘贴 + 群组
-
-- Claude：`PostToolUse` 注入、`Stop` 续跑、`asyncRewake` 空闲唤醒；Codex：`Stop` 续跑；OpenCode：插件 `session.prompt`（第 3.5 节）。
-- 用户自定义命名组与当前工具显示。
-
-### 第三期：迈向 superagent
-
-- Claude Code channels 出预览后作为 Claude 的首选投递通道（MCP 服务加 `claude/channel` 能力即可，核心不变）。
-- 负载感知：`ls` 增加机器负载与各会话忙闲统计，供上层编排挑「最闲的会话 / 机器」。
+`redact.js` 规则表、ref 解析、`phase` 计算、Hare 会话名 ↔ sessionId 换算、`session-messages.js`（到终态即删、24 小时与 200 条上限、改名）。
 
 ---
 
@@ -703,15 +566,14 @@ Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审�
 
 | 风险 | 说明 | 应对 |
 |---|---|---|
-| 提示注入顺着消息扩散 | 一个读了恶意网页的 agent 可以给同主人的其他会话发指令，对方当成用户 prompt 执行 | 正文包在 `<hare-message>` 里、注明来源是另一个 agent；agent 按 `ownOnly` 判权，触达面不超过主人自己的会话；hop 上限 6、限流；面板里所有往来对主人可见可查 |
-| 粘贴撞上人的草稿 / 非预期界面 | 门控靠 hook 状态，Claude 按 Esc 不发任何事件，靠对话记录里的打断记录补上（3.2 节），`phase` 最多滞后一轮状态轮询 | 只在明确的 `idle` 事件后投递；静默熄灭的算 `unknown` 不投；人工输入 10 秒窗口；第二期用 hook 注入取代大部分粘贴 |
+| 提示注入顺着消息扩散 | 一个读了恶意网页的 agent 可以给同主人的其他会话发指令，对方当成用户 prompt 执行 | 正文包在 `<hare-message>` 里、注明来源是另一个 agent；agent 按 `ownOnly` 判权，触达面不超过主人自己的会话；hop 上限 6、限流；送进去的话在对方终端里看得见 |
+| 粘贴撞上人的草稿 / 非预期界面 | 门控靠 hook 状态，Claude 按 Esc 不发任何事件，靠对话记录里的打断记录补上（3.2 节），`phase` 最多滞后一轮状态轮询 | 只在明确的 `idle` 事件后投递；静默熄灭的算 `unknown` 不投；人工输入 10 秒窗口 |
 | TUI 对多行输入的提交次数有差异 | 客户端可能有不同的粘贴处理 | 用第 7 节的消息标记核对 agent 会话记录中的提交次数与正文 |
 | 共用 Unix 账号可冒充 | 第 4.2 节 | 默认共用账号机器限制为只能触达本机，被拒时提示出路；文档建议一人一账号一 daemon。管理员可对互相信任的机器打开「信任共用账号」去掉这条限制（仍按主人 `ownOnly` 判权），代价是同机用户的 agent 能冒充彼此、触达对方在其他机器上的会话 —— 面板上写明风险、打开前确认，默认关 |
-| 两个 agent 互等 / 互相回复死循环 | A wait B、B wait A；或礼貌性来回 | hop 上限；`wait` 有超时；自动回复不会再触发自动回复（`auto` 回复的 `expectReply` 恒为 false） |
-| Codex 60 秒工具超时 | 长 `wait` 被 Codex 杀掉 | MCP 入口 `wait` 上限 50s，返回 `timeout` 让 agent 再调；安装时可在 `tool_timeout_sec` 调大 |
-| OpenCode 配置 / 插件 API 变动快 | 文档结构与本机已装版本可能不同 | 注册一律走 `opencode mcp add`；插件注入放第二期，先核对本机版本 |
-| sessionId 变化 | 改名、恢复会话后 id 变 | 消息表接改名迁移；线程按 `threadId` 而不是 sessionId 串 |
-| relay 单点 | relay 挂了消息不可用 | 收件箱落库，重启后恢复；本机 socket 立即报 `relay_unavailable`，不静默挂起 |
+| 两个 agent 互相回复死循环 | 礼貌性来回 | hop 上限；自动回复不会再触发自动回复（`auto` 回复的 `expectReply` 恒为 false） |
+| OpenCode 配置 / 插件 API 变动快 | 文档结构与本机已装版本可能不同 | 注册一律走 `opencode mcp add` |
+| sessionId 变化 | 改名、恢复会话后 id 变 | 排队的消息跟着改名 |
+| relay 单点 | relay 挂了消息不可用 | 未送达的消息丢失；本机 socket 立即报 `relay_unavailable`，不静默挂起 |
 | daemon 事件循环被拖住 | 机器忙时平时 20 毫秒的 `ps`、`zmx list` 要好几秒 | daemon 只异步等它们，投递一轮共用一次 `zmx list` 和一次 `ps`；抓屏不起子进程；`read_output` 行数上限 400 |
 
 ---
@@ -733,12 +595,9 @@ Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审�
 ## 11. 已拍板（2026-11-20 用户确认）
 
 1. **无主会话发起请求算谁**：采用方案 a —— 每台机器配 `defaultOwner`（`machine-tokens.js` 台账字段），无主会话按它认定身份；未配置 `defaultOwner` 的机器上，无主会话的请求拒绝（`no_owner`），提示去配置或认领。
-2. **第一期空闲投递接受往 zmx 粘贴**：按第 3.3 节带门控的括号粘贴实现。
-3. **保留期：不落盘、不留审计**（用户原话「不用保留，让 agent 自己看就行」）。覆盖第 4.5 节：
-   - 消息只存在 relay **内存**里，不建 `session_messages` / `session_message_audit` 表，不写 `users.db`。
-   - 消息到终态（已回复 / 已被收件方读过且无需回复 / 投递失败）并被发送方取走结果后即删除；兜底上限：每条在内存里最多留 24 小时、每会话最多 200 条（超出丢最旧的），防止内存涨。
-   - relay 重启后未送达的消息丢失，发送方 `wait` 拿到 `unknown` —— 可接受。
-   - 读到的输出照旧只透传不存。
+2. **空闲投递接受往 zmx 粘贴**：按第 3.3 节带门控的括号粘贴实现。
+3. **保留期：不落盘、不留审计**（用户原话「不用保留，让 agent 自己看就行」），见第 4.5 节。
+4. **2026-12-29：去掉任务看板、消息页、按置顶和文件夹群发和 `hare_ask` / `hare_wait` / `hare_inbox`**，很少有人用。会话问主人问题用 agent 自己的提问框，状态灯照样变红。
 
 ## 在会话里处理本地文档批注
 
@@ -773,7 +632,7 @@ hare annotations resolve --machine workbox --path /home/alice/project/README.md 
 
 桌面和手机的终端输入框中，在行首或空白后输入 `/` 可打开菜单。继续输入可按名称、说明或 Hare 工具名过滤，中英文均可查找 Hare 操作。用上下方向键移动，Tab 或点按选择；回车不选菜单项，按输入框里的原样发送（例如 `/model`）。Esc 关闭菜单并保留草稿。
 
-- **Hare 互通与编排**包括会话间消息、提问、任务、调度、迁移和文档批注。选择后会在光标处插入含 MCP 工具和等价 CLI 的指令。选好目标并填写方括号里的参数，按回车交给当前 agent 执行。
+- **Hare 的动作**包括看所在的项目、会话间消息、新开会话、迁移和文档批注。选择后会在光标处插入含 MCP 工具和等价 CLI 的指令。选好目标并填写方括号里的参数，按回车交给当前 agent 执行。
 - **选择目标**时，`@` 列出当前账号可见且发起方 agent 能触达的在线会话，按开发机和会话共同寻址。机器占位 `#` 列出可选开发机。共用账号机器的跨机范围沿用 agent 协议规则。
 - **当前 agent** 的命令来自该会话的 harness，开发机在菜单打开时读取用户目录和会话项目目录，再合并对应的内置命令。原生斜杠命令按 `/名字 ` 插入，Codex 文件技能按 `$名字 ` 插入，agy（Antigravity CLI）的技能也按 `/名字 ` 插入。可继续补参数，回车原样发送。工具条的 `/clear` 和 `/compact` 保留先打断再发送的行为。
-- **Shell 会话**中的 Hare 操作显示为禁用，并隐藏 agent 命令组。旧 daemon 缺少 `agent-skills/1` 时，在 agent 命令组显示升级提示，Hare 互通和编排仍可使用。
+- **Shell 会话**中的 Hare 操作显示为禁用，并隐藏 agent 命令组。旧 daemon 缺少 `agent-skills/1` 时，在 agent 命令组显示升级提示，Hare 的动作仍可使用。

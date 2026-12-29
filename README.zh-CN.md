@@ -44,7 +44,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | 部分 | 位置 | 职责 |
 |---|---|---|
 | daemon | `lib/`、`hooks/`、`bin/` | 跑在每台开发机上，负责：<br>• 扫描本机的 zmx 会话，包括手动建的会话<br>• 给浏览器开 PTY 终端<br>• 读 agent 的 hook 事件，算出会话状态<br>• 上报 CPU、内存、GPU 负载<br>• 通过本机 socket 给 agent 提供 MCP 工具和命令行<br>会话本身托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话 |
-| relay | `packages/server/` | 负责账号登录、会话归属与共享、置顶、项目文件夹（`project-folders.json`）、消息收件箱（只存内存）、任务看板（`tasks.jsonl`）、迁移编排和通知下发。转发给浏览器的数据都先按用户过滤 |
+| relay | `packages/server/` | 负责账号登录、会话归属与共享、置顶、项目文件夹（`project-folders.json`）、会话间消息（只存内存）、迁移编排和通知下发。转发给浏览器的数据都先按用户过滤 |
 | 前端 | `packages/server/frontend/` | React 写的前端，有两个入口：桌面版 `/` 和手机版 `/m` |
 | 菜单栏 | `packages/menubar-macos/` | Swift 写的小应用，在菜单栏和刘海两侧显示会话的状态和名称，不显示消息。下拉菜单里的名称和会话列表一样，可能是 agent 按你的提问生成的标题；刘海两侧自己展开的部分从不显示标题 |
 
@@ -74,7 +74,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 | 功能 | 说明 |
 |---|---|
-| 状态灯 | 桌面、手机和菜单栏共用五种状态：工作中、等你确认、等你回答、已完成、空闲。「需要你」集中显示自己的会话和共享给你的会话里的权限、提问和未读的完成事件；管理员能在列表里看到别人的会话，但它们不进「需要你」。在任一端打开会话，即可同步已读。浏览器标签页标题前显示有几个会话在等你，例如「(2) 」，切到像素、用量、看板页也保留；这时标签页图标多一个圆点。 |
+| 状态灯 | 桌面、手机和菜单栏共用五种状态：工作中、等你确认、等你回答、已完成、空闲。「需要你」集中显示自己的会话和共享给你的会话里的权限、提问和未读的完成事件；管理员能在列表里看到别人的会话，但它们不进「需要你」。在任一端打开会话，即可同步已读。浏览器标签页标题前显示有几个会话在等你，例如「(2) 」，切到像素、用量页也保留；这时标签页图标多一个圆点。 |
 | 手机 / 飞书通知 | 会话等你确认、做完了、或者 agent 在问你时，给会话的主人发系统通知（Web Push）和飞书群机器人卡片。通知里只有会话名、状态和机器名（[docs/notifications.md](docs/notifications.md)） |
 | 像素小镇 | 每个会话对应一个像素小人，按会话状态走动 |
 | macOS 菜单栏状态灯和岛 | 只看属于你的会话。刘海两侧的岛（样式参考 Claude Island）显示哪些会话在工作、做完了、在等你，有会话等你时自己展开。菜单里置顶的会话排在最上面，其余按创建先后排。点一个会话，会切到已经开着的 Dashboard 标签页（从哪个入口打开的都算）并打开它（[packages/menubar-macos/README.md](packages/menubar-macos/README.md)） |
@@ -83,11 +83,9 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 | 功能 | 说明 |
 |---|---|
-| 会话间消息 | agent 可以给别的机器上的会话发消息、等回复，有两种方式：<br>• MCP 工具 `hare_send` / `hare_wait` / `hare_inbox` / `hare_reply` / `hare_read_output` / `hare_list_sessions`<br>• 命令行 `hare msg`<br>对方空闲时才投递；对方正在跑或停在确认框时，消息先排队。回信会主动粘回发送方，不用挂着 `hare_wait` 轮询。消息只存在 relay 的内存里，不落盘（[docs/session-messaging.md](docs/session-messaging.md)） 在桌面 SESSIONS / 手机会话列表标题行点信封图标（带未读数）查看全部消息；点会话消息角标或会话菜单里的消息项查看该会话记录。 |
-| 向人提问 | agent 用 `hare_ask` 或 `hare msg ask` 提一个带选项的问题。Dashboard 和手机上显示成按钮，状态灯变红；点选项或写一句话后，回答粘回提问的会话（[docs/session-messaging.md](docs/session-messaging.md) 3.7 节） |
-| 任务看板 | 跨机器、跨 agent 的工作项，能建任务、认领、交接、review。会话可以标成「接活」，自动指派只派给标了接活的空闲会话，agent 派的活只留在发起会话所在的项目文件夹里，还会按负载推荐派给哪个会话、哪台机器（MCP 工具 `hare_task_*`，命令行 `hare task`，[docs/agent-tasks.md](docs/agent-tasks.md)） |
+| 会话间消息 | agent 可以看有哪些会话、读别的会话的输出，给它发一句话，也能新开一个会话把一件事交给它：<br>• MCP 工具 `hare_list_sessions` / `hare_read_output` / `hare_send` / `hare_reply` / `hare_spawn`<br>• 命令行 `hare msg`<br>对方空闲时才送到；对方正在跑或停在确认框时先排队。回信会粘回发送方的会话，不用等。消息只存在 relay 的内存里，不落盘（[docs/session-messaging.md](docs/session-messaging.md)） |
 | 跨机迁移 | 把一个 agent 对话迁到另一台机器继续跑。还没提交、没推送的改动一起带走，在目标机新开一个 worktree（分支 `hare/migrate/<id>`）还原。源机的会话关掉，对话归档 30 天（MCP 工具 `hare_migrate`，命令行 `hare agents migrate`，Dashboard 右键菜单「迁移到…」） |
-| 负载感知 | 每台开发机上报 CPU、内存和 GPU 显存。`hare machines --suggest new\|task\|migrate` 按负载推荐机器 |
+| 负载感知 | 每台开发机上报 CPU、内存和 GPU 显存，在「设置 → 开发机负载」和 `hare machines` 里看。新建会话和迁移时按负载推荐机器；机器持续吃紧时，提示哪些空闲会话可以迁走 |
 
 ### 运维与账号
 
@@ -199,11 +197,10 @@ hare --install-status-hooks  # Claude Code / Codex / OpenCode / agy 的状态；
 hare --install-messaging      # --remove-messaging 卸载
 
 # 协作（在 agent 会话里或终端里用；加 --json 输出机器可读结果）
-hare msg whoami|ls|send|read|wait|inbox|reply|ask   # 会话间消息；ask 向人提问
-hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait
-hare project                              # 本会话所在的项目：项目文档、没做完的事、谁在做什么
+hare msg whoami|ls|send|read|reply|spawn           # 会话间消息；spawn 新开一个会话并交代要做的事
+hare project                              # 本会话所在的项目：项目文档、待办、谁在做什么
 hare docs [ls] | attach <target> [--title <title>] | detach <target>   # 本会话的会话文档：列出、挂上（不弹出）、取下
-hare machines [--suggest new|task|migrate]      # 机器负载与推荐
+hare machines                                  # 机器负载
 hare agents restore [--dry-run] [--session <会话名>]   # 手动在已有的空闲窗格里接回对话
 hare agents migrate …                           # 跨机迁移（--help 看参数）
 
@@ -277,7 +274,7 @@ codex 会话在终端输出里出现模型容量（`model at capacity`）或 429
 
 用[起 relay](#起-relay) 的两条命令。`hare server init` 做三件事，重跑不会重复建用户：
 
-- **数据目录** `~/.hare/relay/`（`--data-dir` 可改）：`users.db`、`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json`、`traffic.jsonl`（每小时的流量汇总，[docs/traffic-stats.md](docs/traffic-stats.md)）都在这里，不在代码目录里，升级换代码不会丢账号；
+- **数据目录** `~/.hare/relay/`（`--data-dir` 可改）：`users.db`、`jwt-secret`、`migrations.jsonl`、`project-folders.json`、`traffic.jsonl`（每小时的流量汇总，[docs/traffic-stats.md](docs/traffic-stats.md)）都在这里，不在代码目录里，升级换代码不会丢账号；
 - **第一个管理员**：库里还没有用户时才建，密码在终端里输两次，或用环境变量 `HARE_ADMIN_PASSWORD`；
 - **托管**（用户级，不要 root），环境里写好 `HARE_HOME` / `DB_PATH` / `PORT` / `HOST`。自定义了 `HARE_HOME`、托管又是写入这个变量之前装的，要重跑一次 `hare server init`，`hare upgrade` 不会补上它。用不了用户级 systemd 时打印前台运行的命令，交给你自己的进程监管（`--no-service` 同此）。端口被别的程序占着时什么都不装；relay 应答了才报成功。
 
@@ -294,7 +291,7 @@ relay 认这几个环境变量：
 |---|---|---|
 | `PORT` | `3000` | 监听端口 |
 | `HOST` | `0.0.0.0` | 绑定地址。只想在 Tailscale 内网里访问，就填这台机器的 Tailscale IP（`tailscale ip -4`） |
-| `DB_PATH` | `packages/server/users.db` | 账号库的位置（`server init` 写成 `~/.hare/relay/users.db`）。`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json`、`traffic.jsonl` 和它放在同一个目录 |
+| `DB_PATH` | `packages/server/users.db` | 账号库的位置（`server init` 写成 `~/.hare/relay/users.db`）。`jwt-secret`、`migrations.jsonl`、`project-folders.json`、`traffic.jsonl` 和它放在同一个目录 |
 | `JWT_SECRET` | 首次启动自动生成 | 不设时生成一把随机密钥，存在账号库旁边的 `jwt-secret` 里 |
 | `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | 两个文件都存在时用 HTTPS 监听 |
 | `MACHINE_TOKENS` | 空 | 旧的开发机凭据名单（逗号分隔，不绑机器）。用邀请码装的机器不需要它 |
@@ -397,8 +394,8 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 | [docs/git-worktree-display.md](docs/git-worktree-display.md) | 会话行上的 git 仓库 / 分支 / 工作树标记 |
 | [docs/project-docs.md](docs/project-docs.md) | 项目文档面板 |
 | [docs/notifications.md](docs/notifications.md) | 手机系统通知（Web Push）与飞书群机器人 |
-| [docs/session-messaging.md](docs/session-messaging.md) | 会话间消息、投递规则、向人提问 |
-| [docs/agent-tasks.md](docs/agent-tasks.md) | 任务看板、负载感知、跨机迁移 |
+| [docs/session-messaging.md](docs/session-messaging.md) | 会话间消息、投递规则、新开会话 |
+| [docs/machine-load-and-migration.md](docs/machine-load-and-migration.md) | 负载感知、跨机迁移 |
 | [docs/traffic-stats.md](docs/traffic-stats.md) | relay 流量统计：记什么（只有元数据）、每小时一行的 `traffic.jsonl`、管理员接口 `GET /api/admin/traffic` |
 | [docs/rename-to-hare.md](docs/rename-to-hare.md) | 从旧名字 VibeAnything 升级时的对照表与迁移步骤 |
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | macOS 菜单栏状态灯的安装与用法 |

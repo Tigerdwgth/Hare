@@ -45,7 +45,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Part | Location | Responsibility |
 |---|---|---|
 | daemon | `lib/`, `hooks/`, `bin/` | Runs on every dev machine:<br>• scans local sessions with zmx as the source of truth, including sessions created by hand<br>• opens PTY terminals for the browser<br>• reads agent hook events and derives the session status<br>• reports CPU, memory and GPU load<br>• offers MCP tools and a CLI to agents through a local socket<br>Sessions live in zmx, not in the daemon, so restarting the daemon does not affect them |
-| relay | `packages/server/` | Login, session ownership and sharing, pins, project folders (`project-folders.json`), the message inbox (memory only), the task board (`tasks.jsonl`), migration orchestration and notification delivery. Everything forwarded to a browser is filtered per user first |
+| relay | `packages/server/` | Login, session ownership and sharing, pins, project folders (`project-folders.json`), messages between sessions (memory only), migration orchestration and notification delivery. Everything forwarded to a browser is filtered per user first |
 | front end | `packages/server/frontend/` | A React front end with two entry points: desktop `/` and mobile `/m` |
 | menu bar | `packages/menubar-macos/` | A small Swift app that shows the status and names of your sessions in the menu bar and around the notch, but no messages. The menu uses the same names as the session list, so a title generated from your prompt can appear there; what opens by itself around the notch never shows one |
 
@@ -75,7 +75,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 | Feature | Description |
 |---|---|
-| Status lights | The desktop, phone and menu bar share five states: Working, Needs approval, Waiting for your answer, Done and Idle. Needs you groups approvals, questions and unread completions of your own sessions and those shared with you; an admin sees other people's sessions in the list but not in Needs you. Opening a session marks that completion as read across your devices. The browser tab title starts with how many sessions are waiting for you, for example "(2) ", also on the pixel, usage and board views, and the tab icon gets a dot. |
+| Status lights | The desktop, phone and menu bar share five states: Working, Needs approval, Waiting for your answer, Done and Idle. Needs you groups approvals, questions and unread completions of your own sessions and those shared with you; an admin sees other people's sessions in the list but not in Needs you. Opening a session marks that completion as read across your devices. The browser tab title starts with how many sessions are waiting for you, for example "(2) ", also on the pixel and usage views, and the tab icon gets a dot. |
 | Phone / Feishu notifications | When a session needs confirmation, finishes, or an agent asks you something, the session's owner gets a system notification (Web Push) and a Feishu group-bot card. A notification contains only the session name, the state and the machine name ([docs/notifications.md](docs/notifications.md)) |
 | Pixel town | Every session is a pixel character that moves around according to the session's state |
 | macOS menu bar light and island | Watches only your own sessions. An island around the notch, modelled on Claude Island, shows who is working, finished or waiting, and opens by itself when a session waits for you. Pinned sessions come first in the menu, the rest are ordered by creation time. Clicking a session switches to the Dashboard tab that is already open, whichever entry address it uses, and opens the session there ([packages/menubar-macos/README.md](packages/menubar-macos/README.md)) |
@@ -84,11 +84,9 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 | Feature | Description |
 |---|---|
-| Session messaging | An agent can message a session on another machine and wait for the reply, in two ways:<br>• MCP tools `hare_send` / `hare_wait` / `hare_inbox` / `hare_reply` / `hare_read_output` / `hare_list_sessions`<br>• the `hare msg` command<br>A message is delivered only when the target is idle; while the target is running or stopped at a confirmation prompt, the message is queued. Replies are pushed back to the sender, so there is no need to poll with `hare_wait`. Messages live in the relay's memory only and are never written to disk ([docs/session-messaging.md](docs/session-messaging.md)) Open the envelope icon (with an unread count) in the desktop SESSIONS or mobile session-list toolbar for all messages; use a session badge or its message menu item for that session’s history. |
-| Questions to the human | With `hare_ask` or `hare msg ask` an agent asks a question with options. The Dashboard and the phone show the options as buttons and the status light turns red; once you pick an option or type a sentence, the answer is pasted back into the asking session ([docs/session-messaging.md](docs/session-messaging.md), section 3.7) |
-| Task board | Work items across machines and agents: create, claim, hand over, review. A session can be marked as a worker ("Act as worker" in its context menu); automatic assignment only goes to idle worker sessions, work an agent dispatches stays inside the dispatching session's project folder, and Hare recommends a session and a machine by load (MCP tools `hare_task_*`, command `hare task`, [docs/agent-tasks.md](docs/agent-tasks.md)) |
+| Session messaging | An agent can see which sessions there are, read the output of another one, send it a message, and start a new session with something to do:<br>• MCP tools `hare_list_sessions` / `hare_read_output` / `hare_send` / `hare_reply` / `hare_spawn`<br>• the `hare msg` command<br>A message is delivered only when the target is idle; while the target is running or stopped at a confirmation prompt, it is queued. Replies are pasted back into the sender's session, so there is nothing to wait for. Messages live in the relay's memory only and are never written to disk ([docs/session-messaging.md](docs/session-messaging.md)) |
 | Cross-machine migration | Move an agent conversation to another machine and continue there. Uncommitted and unpushed changes travel along and are restored in a new worktree on the target (branch `hare/migrate/<id>`). The source session is closed and the conversation archived for 30 days (MCP tool `hare_migrate`, command `hare agents migrate`, or "Migrate to…" in the Dashboard context menu) |
-| Load awareness | Every dev machine reports CPU, memory and GPU memory. `hare machines --suggest new\|task\|migrate` recommends a machine by load |
+| Load awareness | Every dev machine reports CPU, memory and GPU memory, shown in Settings → Machine load and by `hare machines`. New sessions and migrations get a machine recommended by load; when a machine stays busy, Hare names the idle sessions that could move |
 
 ### Operations and accounts
 
@@ -200,11 +198,10 @@ hare --install-status-hooks  # status for Claude Code / Codex / OpenCode / agy; 
 hare --install-messaging      # --remove-messaging to uninstall
 
 # collaboration (inside an agent session or a terminal; add --json for machine-readable output)
-hare msg whoami|ls|send|read|wait|inbox|reply|ask   # session messaging; ask puts a question to the human
-hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait
-hare project                              # the project this session is in: project document, open work, who does what
+hare msg whoami|ls|send|read|reply|spawn           # session messaging; spawn starts a session with something to do
+hare project                              # the project this session is in: project document, to-dos, who does what
 hare docs [ls] | attach <target> [--title <title>] | detach <target>   # documents attached to this session: list, attach (no popup), detach
-hare machines [--suggest new|task|migrate]      # machine load and recommendations
+hare machines                                  # machine load
 hare agents restore [--dry-run] [--session <session name>]   # manually resume in an existing idle pane
 hare agents migrate …                           # cross-machine migration (see --help)
 
@@ -273,7 +270,7 @@ When a Codex session prints a model capacity error (`model at capacity`) or a 42
 
 Use the two commands in [Start the relay](#start-the-relay). `hare server init` does three things, and re-running it never creates a second user:
 
-- **Data directory** `~/.hare/relay/` (`--data-dir` changes it): `users.db`, `jwt-secret`, `tasks.jsonl`, `migrations.jsonl`, `project-folders.json` and `traffic.jsonl` (hourly traffic totals, [docs/traffic-stats.md](docs/traffic-stats.md)) live here, outside the code directory, so replacing the code during an upgrade cannot lose the accounts;
+- **Data directory** `~/.hare/relay/` (`--data-dir` changes it): `users.db`, `jwt-secret`, `migrations.jsonl`, `project-folders.json` and `traffic.jsonl` (hourly traffic totals, [docs/traffic-stats.md](docs/traffic-stats.md)) live here, outside the code directory, so replacing the code during an upgrade cannot lose the accounts;
 - **First administrator**: created only while the database has no users; the password is typed twice in the terminal, or comes from `HARE_ADMIN_PASSWORD`;
 - **Service** (user level, no root) with `HARE_HOME` / `DB_PATH` / `PORT` / `HOST` in its environment. If you use a custom `HARE_HOME` and the relay was installed before this variable was written, run `hare server init` again; `hare upgrade` does not add it. Without a usable systemd user instance it prints the command to run the relay in the foreground under your own supervisor (`--no-service` does the same). It stops before installing anything when another program holds the port, and reports success only after the relay has answered.
 
@@ -290,7 +287,7 @@ The relay reads these environment variables:
 |---|---|---|
 | `PORT` | `3000` | Listening port |
 | `HOST` | `0.0.0.0` | Bind address. To serve only inside a Tailscale network, set it to this machine's Tailscale IP (`tailscale ip -4`) |
-| `DB_PATH` | `packages/server/users.db` | Location of the account database (`server init` sets `~/.hare/relay/users.db`). `jwt-secret`, `tasks.jsonl`, `migrations.jsonl`, `project-folders.json` and `traffic.jsonl` live in the same directory |
+| `DB_PATH` | `packages/server/users.db` | Location of the account database (`server init` sets `~/.hare/relay/users.db`). `jwt-secret`, `migrations.jsonl`, `project-folders.json` and `traffic.jsonl` live in the same directory |
 | `JWT_SECRET` | generated on first start | When unset, a random secret is generated and stored in `jwt-secret` next to the account database |
 | `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | When both files exist the relay listens on HTTPS |
 | `HARE_PUBLIC_HTTPS_ORIGIN` | unset | Public HTTPS origin for this dashboard, e.g. `https://relay.example.com`. On an insecure HTTP page, the Feishu document panel uses this address to link to the same document over HTTPS. The QR code in Settings → Phone uses it too. Overrides `server.publicHttpsOrigin` in the relay's `~/.hare/config.json`. Restart the relay after changing it. |
@@ -393,8 +390,8 @@ The documents below are written in Chinese.
 | [docs/git-worktree-display.md](docs/git-worktree-display.md) | Git repository / branch / worktree badges on session rows |
 | [docs/project-docs.md](docs/project-docs.md) | The project docs panel |
 | [docs/notifications.md](docs/notifications.md) | Phone system notifications (Web Push) and the Feishu group bot |
-| [docs/session-messaging.md](docs/session-messaging.md) | Messaging between sessions, delivery rules, questions to the human |
-| [docs/agent-tasks.md](docs/agent-tasks.md) | Task board, load awareness, cross-machine migration |
+| [docs/session-messaging.md](docs/session-messaging.md) | Messaging between sessions, delivery rules, starting sessions |
+| [docs/machine-load-and-migration.md](docs/machine-load-and-migration.md) | Load awareness, cross-machine migration |
 | [docs/traffic-stats.md](docs/traffic-stats.md) | Relay traffic statistics: what is counted (metadata only), the hourly `traffic.jsonl`, the admin endpoint `GET /api/admin/traffic` |
 | [docs/rename-to-hare.md](docs/rename-to-hare.md) | Name mapping and migration steps when upgrading from the old name, VibeAnything |
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | Installing and using the macOS menu bar light |
