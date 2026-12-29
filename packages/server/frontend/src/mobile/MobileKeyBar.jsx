@@ -23,8 +23,8 @@ function ArrowKey({ icon, title, onSend, enabled }) {
 const SLASH_ICONS = { '/clear': 'eraser', '/compact': 'compress' };
 
 /** 「更多」里的一格：图标在上，字在下 */
-function PanelKey({ icon, label, title = label, disabled, onClick }) {
-  return <button type="button" {...KEY_PRESS} title={title} aria-label={title} disabled={disabled} className="mobile-key" onClick={onClick}>
+function PanelKey({ icon, label, title = label, disabled, onClick, className = '' }) {
+  return <button type="button" {...KEY_PRESS} title={title} aria-label={title} disabled={disabled} className={`mobile-key ${className}`} onClick={onClick}>
     <Icon name={icon} size={20} /><span>{label}</span>
   </button>;
 }
@@ -71,6 +71,7 @@ export default function MobileKeyBar({
   }, []);
   const send = seq => () => onSendText(seq);
   const arrow = { enabled: visible && !disabled };
+  const slash = cmd => ({ title: t('terminal.slashTitle', { cmd }), onClick: () => onSlashCommand(cmd) });
   return <>
     {permissionPending && <fieldset role="group" disabled={disabled} aria-label={t('terminal.permissionAnswers')}
       className={'terminal-permission-answers' + (options.length ? ' numbered' : '')}>
@@ -90,6 +91,7 @@ export default function MobileKeyBar({
             <ArrowKey {...arrow} icon="arrow-right" title={t('mobile.keyRight')} onSend={send(KEY_SEQUENCES.right)} />
           </div>
           <BarKey icon="arrow-down-to-line" title={t('terminal.scrollLatestTitle')} onClick={onScrollToBottom} className={scrolledUp ? 'on' : ''} />
+          {harness !== 'shell' && SLASH_COMMANDS.map(cmd => <BarKey key={cmd} label={cmd} {...slash(cmd)} className="mobile-key-wide" />)}
         </div>
       </fieldset>
       <TerminalMoreKeys mobile visible={visible}>
@@ -99,7 +101,7 @@ export default function MobileKeyBar({
         </PanelGroup>
         {harness !== 'shell' && <PanelGroup label={t('terminal.keyAgent')} disabled={disabled}>
           <PanelKey icon="play" label={t('terminal.continue')} title={t('mobile.resumeTitle')} onClick={() => onSendToProgram(continueLine(harness))} />
-          {SLASH_COMMANDS.map(cmd => <PanelKey key={cmd} icon={SLASH_ICONS[cmd]} label={cmd} title={t('terminal.slashTitle', { cmd })} onClick={() => onSlashCommand(cmd)} />)}
+          {SLASH_COMMANDS.map(cmd => <PanelKey key={cmd} icon={SLASH_ICONS[cmd]} label={cmd} {...slash(cmd)} className="mobile-key-in-bar" />)}
         </PanelGroup>}
         <PanelGroup label={t('mobile.keyClipboardFiles')} disabled={disabled}>
           <PanelKey icon="copy" label={t('common.copy')} title={t('mobile.copyTitle')} onClick={onCopyAll} />

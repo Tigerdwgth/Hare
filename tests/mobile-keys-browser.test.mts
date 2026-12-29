@@ -13,7 +13,7 @@ import { serveFrontend } from './helpers/serve-frontend.mts';
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 type Box = { left: number; top: number; right: number; bottom: number };
 const FOUR_LINES = 'one\ntwo\nthree\nfour';
-const SEND = '.mobile-send', LATEST = '.mobile-key-scroll > :last-child', MORE = '.mobile-terminal-keys [popovertarget]', PANEL = '.mobile-more-panel';
+const SEND = '.mobile-send', LATEST = '.mobile-key-scroll > [title="Jump to the latest output"]', MORE = '.mobile-terminal-keys [popovertarget]', PANEL = '.mobile-more-panel';
 const COMPOSER = '[data-terminal-composer]', UP = '.mobile-arrow-keys > :nth-child(3)';
 
 describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
@@ -108,6 +108,26 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
         .filter((v, i, all) => all.indexOf(v) === i)`), ['20,1.75'], at);
       await p.page.close();
     }
+  });
+
+  test('on a tablet, half of its screen too, /clear and /compact are in the row and not in More', async t => {
+    const inRow = '.mobile-key-wide', inPanel = '.mobile-key-in-bar';
+    for (const [width, height] of [[600, 900], [640, 900], [640, 500], [800, 1280], [1280, 800]]) {
+      const p = await open(t, 'notes', { width, height }), at = `${width}x${height}`;
+      const keys = await p.boxes(inRow), row = await p.box('.mobile-key-scroll');
+      assert.equal(keys.length, 2, at);
+      for (const key of keys) assert.ok(inside(key, row) && key.bottom - key.top >= 44, `${at}: ${JSON.stringify({ key, row })}`);
+      assert.deepEqual(await p.page.evaluate(`[...document.querySelectorAll('${inRow} .mobile-key-cap')].map(e => [e.innerText, e.scrollWidth <= e.clientWidth])`), [['/clear', true], ['/compact', true]], at);
+      await p.tap(MORE);
+      await p.wait(async () => assert.equal(await p.open(), true));
+      assert.equal((await p.boxes(inPanel)).length, 0, at);
+      await p.page.close();
+    }
+    const phone = await open(t, 'notes', { width: 400 });
+    assert.equal((await phone.boxes(inRow)).length, 0);
+    await phone.tap(MORE);
+    await phone.wait(async () => assert.equal((await phone.boxes(inPanel)).length, 2));
+    await phone.page.close();
   });
 
   test('at 320 px the row scrolls and More stays; sideways the keys are beside the input', async t => {

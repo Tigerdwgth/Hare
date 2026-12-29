@@ -35,7 +35,8 @@ export default function TerminalToolbar(props: Props) {
     action(1, 13, t('terminal.newline'), t('terminal.newlineTitle'), props.insertNewline),
     ...(props.shell ? [] : [
       action(2, 14, t('terminal.continue'), t('mobile.resumeTitle'), props.resume),
-      ...SLASH_COMMANDS.map((cmd, i) => action(2, 15 + i, cmd, t('terminal.slashTitle', { cmd }), () => props.slash(cmd))),
+      // In sight in half a tablet screen too: only the keys an answer needs come before them
+      ...SLASH_COMMANDS.map((cmd, i) => action(2, 5.6 + i / 10, cmd, t('terminal.slashTitle', { cmd }), () => props.slash(cmd))),
     ]),
     action(3, 1, t('common.copy'), t('mobile.copyTitle'), props.copy),
     action(3, 2, t('terminal.paste'), t('mobile.pasteTitle'), props.paste),

@@ -161,6 +161,18 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     }
   });
 
+  test('desktop page in half a tablet screen: /clear and /compact are in sight, not in More', async t => {
+    for (const width of [560, 600, 640, 700]) {
+      const page = await open('/', width, 900, t.signal, {}, true);
+      await page.goto(`http://127.0.0.1:${relay.port}/?open=workbox%3A%3Ashop-api`, 0);
+      await page.waitForEl('.terminal-toolbar:enabled');
+      const inRow = () => page.evaluate(`[...document.querySelectorAll('.terminal-toolbar > [role=group] button')].map(b => b.textContent)`) as Promise<string[]>;
+      await t.waitFor(async () => { const keys = await inRow(); for (const key of ['/clear', '/compact', 'Esc', '^C']) assert.ok(keys.includes(key), `${width}: ${keys}`); }, { timeout: 5000 });
+      assert.ok(await page.evaluate(`(e => e.scrollWidth <= e.clientWidth)(document.querySelector('.terminal-toolbar'))`), String(width));
+      await page.close();
+    }
+  });
+
   test('desktop: hiding the quota bar gives its row to the terminal, and Settings brings it back', async t => {
     const page = await open('/?open=workbox%3A%3Ashop-api', 1280, 800, t.signal);
     await page.waitForEl('.xterm-rows');
