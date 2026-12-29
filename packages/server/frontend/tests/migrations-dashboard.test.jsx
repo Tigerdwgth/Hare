@@ -1,4 +1,4 @@
-// 桌面版 agent 跨机迁移（docs/agent-tasks.md 5 / 6.1）的端到端接线：relay 推来的 migrations / migration /
+// 桌面版 agent 跨机迁移（docs/machine-load-and-migration.md 5 / 6.1）的端到端接线：relay 推来的 migrations / migration /
 // migration_candidates / migration_error → 会话右键「迁移到… / 迁移中…」、懒加载的迁移对话框（候选 → 计划 → 确认 →
 // 逐步进度 → 结果）、会话行上的迁移标记、重连后补拉 list_migrations、旧 relay 不出任何入口。
 // App → Dashboard → SessionTabs / MigrateDialog 全是真组件，事件真派发；替身只有宿主 API（tests/support/dashboard-harness.js）。

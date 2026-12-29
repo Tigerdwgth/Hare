@@ -101,7 +101,7 @@ const blur = (el: HTMLElement) => act(async () => { el.dispatchEvent(new window.
 
 const ws = () => must(FakeWebSocket.instances.at(-1), 'App 建的 WebSocket');
 
-/** 桌面版登录后的主界面：一台开发机、两个会话，train 上有 1 条未读消息（会话行上的徽标） */
+/** 桌面版登录后的主界面：一台开发机、两个会话 */
 async function bootDashboard(username: string) {
   localStorage.setItem('token', await tokenOf(username));
   await act(async () => { root.render(<App />); });
@@ -114,14 +114,6 @@ async function bootDashboard(username: string) {
       { sessionId: 'train', cwd: '/w/train', tool: 'claude', isRunning: false },
     ] });
   });
-  await act(async () => {
-    const ref = (sessionId: string) => ({ machineId: 'workbox', sessionId });
-    ws().emit({ type: 'session_messages', machineId: null, sessionId: null, hasMore: false, unread: [], messages: [{
-      id: 'm1', threadId: 't1', from: ref('api'), to: ref('train'), principal: username, text: 'loss?', replyTo: null, hop: 0,
-      createdAt: 1_700_000_000_000, status: 'delivered', statusAt: 1_700_000_000_000, via: null, reason: null,
-      auto: false, expectReply: false, replyId: null, seen: false,
-    }] });
-  });
   // /api/me 回来、账号同步跑过（再让出一轮，资料的 setState 与同步效应落地）
   await waitFor(() => meReplies > 0, '账号资料已到');
   await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -133,7 +125,6 @@ const tab = (name: string) => must($$(dialog(), '[role="tab"]').find((b) => b.te
 const preset = (id: string) => $(dialog(), `[role="radio"][data-accent="${id}"]`);
 const accentSection = () => $(dialog(), '[data-testid="accent-setting"]');
 const hexInput = () => $(accentSection(), 'input[aria-label="强调色的十六进制色值"]', HTMLInputElement);
-const unreadBadge = () => must($$(host, '.sess-item').find((d) => d.textContent?.includes('train'))?.querySelector<HTMLElement>('[title*="未读"]'), 'train 上的未读徽标');
 const statusLight = () => must($$(host, '.sess-item').find((d) => d.textContent?.includes('api'))?.querySelector<HTMLElement>('[title="空闲"]'), 'api 的状态灯');
 /** Dashboard 自己那段全局样式里的焦点环规则 */
 const focusRingCss = () => must($$(document.body, 'style').map((s) => s.textContent ?? '').find((css) => css.includes('.sidebar-btn:focus-visible')), '侧栏按钮的焦点环样式');
@@ -154,10 +145,9 @@ describe('桌面版：设置 → 外观 → 强调色', () => {
     await waitFor(async () => await accountAccent('bob') === '#123456', '最后输入的颜色已写入账号');
   });
 
-  test('点预设：选中的页签、主按钮、徽标、单选、焦点环当场换色，不用点保存，并写进账号；状态灯不变', async () => {
+  test('点预设：选中的页签、主按钮、单选、焦点环当场换色，不用点保存，并写进账号；状态灯不变', async () => {
     await bootDashboard('alice');
     const DEF = getTheme(true);
-    expect(getComputedStyle(unreadBadge()).backgroundColor).toBe(rgb(DEF.accentFill));
     const lightBefore = getComputedStyle(statusLight()).backgroundColor;
     expect(focusRingCss()).toContain(`outline: 2px solid ${DEF.accent}`);
 
@@ -172,12 +162,11 @@ describe('桌面版：设置 → 外观 → 强调色', () => {
     expect(getAccentState().value).toBe('brand');
     expect(preset('brand').getAttribute('aria-checked')).toBe('true');
     expect(preset('indigo').getAttribute('aria-checked')).toBe('false');
-    // 选中的页签下划线、主题切换里选中那格（实底 + 字色）、会话行的未读徽标、焦点环
+    // 选中的页签下划线、主题切换里选中那格（实底 + 字色）、焦点环
     expect(tab('外观').style.borderBottomColor).toBe(rgb(B.accent));
     const darkMode = $(dialog(), '[data-setting=theme] [data-value=true]');
     expect(getComputedStyle(darkMode).backgroundColor).toBe(rgb(B.accentFill));
     expect(getComputedStyle(darkMode).color).toBe(rgb(B.onAccent));
-    expect(getComputedStyle(unreadBadge()).backgroundColor).toBe(rgb(B.accentFill));
     expect(focusRingCss()).toContain(`outline: 2px solid ${B.accent}`);
     // 全页的选区与原生控件
     const pageCss = $(document.body, 'style[data-hare-accent]');
@@ -274,7 +263,7 @@ describe('刷新与跟账号走', () => {
     await waitFor(() => getAccentState().value === 'teal', '用账号里的颜色');
     expect(getAccentState().source).toBe('account');
     expect(localStorage.getItem(ACCENT_STORAGE_KEY)).toBe('teal');
-    expect(getComputedStyle(unreadBadge()).backgroundColor).toBe(rgb(getTheme(true, 'teal').accentFill));
+    expect(focusRingCss()).toContain(`outline: 2px solid ${getTheme(true, 'teal').accent}`);
     // 用账号的值，不往回写强调色（界面语言的回填与这里无关）
     expect(profileWrites.filter((w) => 'accent' in w)).toEqual([]);
   });

@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import initSqlJs from 'sql.js';
-import { startTaskRelay, waitFor } from './helpers/task-relay.js';
+import { startRelay, waitFor } from './helpers/test-relay.js';
 import { DocSyncFiles, DOC_SYNC_FEATURE, DOC_SYNC_FIELDS, readMarkdown, sha256, writeMarkdown, type ImageFile } from '../../../lib/doc-sync-files.mts';
 import type { Binding } from '../feishu-sync-state.mts';
 
 test('Feishu synchronization boundaries', async t => {
-  const h = await startTaskRelay({ users: [['alice', 'test-password'], ['bob', 'test-password']], machines: ['workbox', 'gpubox1'] });
+  const h = await startRelay({ users: [['alice', 'test-password'], ['bob', 'test-password']], machines: ['workbox', 'gpubox1'] });
   const { FeishuSync } = await import('../feishu-sync.mts');
   const { FeishuStore } = await import('../feishu-store.mts');
   const auth = await import('../auth.js');

@@ -3,11 +3,11 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import WebSocket from 'ws';
-import { startTaskRelay, sleep, waitFor } from './helpers/task-relay.js';
+import { startRelay, sleep, waitFor } from './helpers/test-relay.js';
 import { MAX_ORIGINS, OWN_PAGES_CAPABILITY, pageOrigin } from '../open-pages.mts';
 
-let h: Awaited<ReturnType<typeof startTaskRelay>>;
-before(async () => { h = await startTaskRelay({ users: [['alice', 'demo', 'admin'], ['bob', 'demo']], machines: [] }); });
+let h: Awaited<ReturnType<typeof startRelay>>;
+before(async () => { h = await startRelay({ users: [['alice', 'demo', 'admin'], ['bob', 'demo']], machines: [] }); });
 after(() => h.stop());
 
 type Socket = WebSocket & { msgs: { type: string; origins?: string[] }[] };
@@ -18,7 +18,7 @@ async function connect(username: string, { origin, capability }: { origin?: stri
   const ws: Socket = Object.assign(new WebSocket(`ws://127.0.0.1:${h.port}/ws?${params}`, { origin }), { msgs: [] });
   ws.on('message', d => ws.msgs.push(JSON.parse(String(d))));
   h.sockets.push(ws as (typeof h.sockets)[number]);
-  await waitFor(() => ws.msgs.find(m => m.type === 'tasks'), `${username} 连上`);
+  await waitFor(() => ws.msgs.find(m => m.type === 'machine_list'), `${username} 连上`);
   return ws;
 }
 const menuBar = (username: string) => connect(username, { capability: OWN_PAGES_CAPABILITY });

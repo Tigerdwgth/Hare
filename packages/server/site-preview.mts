@@ -271,7 +271,7 @@ export class SitePreview {
     const reply = (extra: object) => this.relay._sendTo(browser, { type: 'site_granted', requestId: msg.requestId, machineId: msg.machineId, ...extra });
     const { machineId, sessionId } = msg;
     if (typeof msg.path !== 'string' || !msg.path.startsWith('/')) { reply({ code: 'bad_path', error: '路径必须是绝对路径' }); return; }
-    // 从会话打开（文档面板）：按会话归属与共享规则校验。不走 BROWSER_POLICY 的 optionalSession —— 那条拒绝回的是 pty_error，
+    // 从会话打开（文档面板）：按会话归属与共享规则校验。不走 BROWSER_POLICY 的 session —— 那条拒绝回的是 pty_error，
     // 前端会把它当成「会话被拒」关掉终端标签，而这里只该让预览失败
     const allowed = () => sessionId == null || (typeof sessionId === 'string' && this.relay._canReadSessionDocument(browser, machineId, sessionId));
     if (!allowed()) {

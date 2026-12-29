@@ -58,16 +58,6 @@ async function back() {
 }
 
 const session = (sessionId, cwd, folderId) => ({ sessionId, cwd, folderId, tool: 'claude', agent: 'claude', mtime: new Date(now).toISOString() });
-const task = {
-  id: 'T-1', owner: 'alice', title: '修登录页', body: '', status: 'todo', priority: 'P2', createdBy: { user: 'alice' }, assignee: null,
-  reviewer: 'human', requirements: {}, auto: false, dispatch: null, result: null, version: 1, createdAt: now, updatedAt: now,
-  claimedAt: null, doneAt: null, statusSince: now, lastEvent: null,
-};
-const message = {
-  id: 'm1', threadId: 't1', from: { machineId: 'workbox', sessionId: 'cc-one' }, to: { machineId: 'workbox', sessionId: 'cc-two' },
-  principal: 'alice', text: 'hello', replyTo: null, hop: 0, createdAt: now, status: 'delivered', statusAt: now, via: 'zmx', reason: null,
-  auto: false, expectReply: true, replyId: null, seen: false,
-};
 const folder = { id: 'f1', name: 'Alpha', parentId: null, panel: { todos: [], documents: [
   { id: 'd1', kind: 'web', url: 'https://example.com/a', name: 'Page A' },
 ] } };
@@ -82,13 +72,11 @@ async function boot({ tabs = [{ machineId: 'workbox', sessionId: 'cc-one' }], st
   await act(async () => { ws().open(); });
   await act(async () => {
     ws().emit({ type: 'whoami', role: 'user', username: 'alice', features: ['show/1'] });
-    ws().emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/work', capabilities: ['tasks/1'] }] });
+    ws().emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/work' }] });
     ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [session('cc-one', '/work/one'), session('cc-two', '/work/two')] });
     ws().emit({ type: 'project_folders', folders: [folder] });
-    ws().emit({ type: 'tasks', tasks: [task], workers: [] });
     ws().emit({ type: 'account_quota', accounts: [{ provider: 'claude', accountKey: 'alice', accountLabel: 'alice', machines: ['workbox'], fetchedAt: now,
       windows: [{ id: 'five_hour', label: '', minutes: 300, remainingPercent: 40, resetsAt: now + 60_000 }], errors: [] }] });
-    ws().emit({ type: 'session_messages', machineId: null, sessionId: null, messages: [message], hasMore: false, unread: [] });
   });
   await settle();
 }
@@ -109,9 +97,6 @@ describe('按返回关掉最上面的一层', () => {
     '顶栏的 ⋯': [() => press(button('更多')), () => q('[role="dialog"][aria-label="更多"]')],
     用量: [() => openMenu('用量'), () => q('.usage-panel')],
     设置: [() => openMenu('设置'), () => q('[role="dialog"][aria-label="设置"]')],
-    消息整页: [async () => { await openDrawer(); await press(button('消息')); }, () => q('[role="dialog"][aria-label="会话间消息"]')],
-    会话消息: [() => openSessionAction('查看消息'), () => q('[data-thread-id="t1"]')],
-    任务: [() => openMenu('任务看板'), () => q('[data-task-id="T-1"]')],
     额度: [async () => press(await until(() => q('.quota-strip'))), () => q('.quota-panel')],
     项目文档: [() => openSessionAction('项目文档'), () => q('[data-session-show]')],
   };
@@ -133,8 +118,7 @@ describe('按返回关掉最上面的一层', () => {
 
   test('整页的代码还在下载时也能退掉', async () => {
     await boot();
-    await openDrawer();
-    await press(button('消息'));   // 不等懒加载
+    await openMenu('用量');   // 不等懒加载
     expect(depth()).toBe(1);
     await back();
     expect(depth()).toBe(0);
@@ -151,47 +135,6 @@ describe('一层里面还有一层', () => {
     expect(drawer()).not.toBeNull();
     await back();
     expect(drawer()).toBeNull();
-  });
-
-  test('消息线程页退回列表，再退才关整页', async () => {
-    await boot();
-    await openDrawer();
-    await press(button('消息'));
-    await press(await until(() => q('[role="dialog"][aria-label="会话间消息"] [data-thread-id]')));
-    expect(q('[role="dialog"][aria-label="消息线程"]')).not.toBeNull();
-    await back();
-    expect(q('[role="dialog"][aria-label="会话间消息"]')).not.toBeNull();
-    await back();
-    expect(q('[role="dialog"]')).toBeNull();
-  });
-
-  test('任务：编辑 → 详情 → 列表 → 关掉看板', async () => {
-    await boot();
-    await openMenu('任务看板');
-    await press(await until(() => q('[data-task-id="T-1"]')));
-    await press(button('编辑'));
-    expect(q('[role="dialog"][aria-label="编辑任务 T-1"]')).not.toBeNull();
-    await back();
-    expect(q('[role="dialog"][aria-label="任务 T-1"]')).not.toBeNull();
-    await back();
-    expect(q('[role="region"][aria-label="任务列表"]')).not.toBeNull();
-    await back();
-    expect(q('[role="dialog"]')).toBeNull();
-  });
-
-  // 看板的代码已经下载过时，外壳与「派给它」这一页在同一次提交里挂载：外壳必须登记在下面。
-  // StrictMode 会把所有效应清理再重跑一遍，次序不能因此变了
-  test.each([false, true])('直接打开在二级页上（派任务给会话）：先退到列表（StrictMode %s）', async (strict) => {
-    await boot({ strict });
-    await openMenu('任务看板');
-    await until(() => q('[data-task-id="T-1"]'));
-    await back();
-    await openSessionAction('派任务给它');
-    expect(q('[role="dialog"][aria-label="派任务给会话"]') ?? button('新建任务并派给它')).toBeTruthy();
-    await back();
-    expect(q('[role="region"][aria-label="任务列表"]')).not.toBeNull();
-    await back();
-    expect(q('[data-task-id="T-1"]')).toBeNull();
   });
 
   const page = { target: 'https://example.com/outline', title: '改版大纲', kind: 'web', at: now, pinned: false };

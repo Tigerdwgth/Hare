@@ -1,8 +1,6 @@
 import { t } from './i18n';
 import { describeServerMessage, type ServerMessage } from './i18n/server-errors';
 import { stopErrorText } from './session-list-utils';
-import { MESSAGING_REQUEST_TYPES } from './session-messages';
-import { TASK_REQUEST_TYPES } from './tasks';
 import { MIGRATION_REQUEST_TYPES } from './migrations';
 import { newRequestId } from './docs/doc-client';
 
@@ -43,9 +41,7 @@ export function reportSessionAction(msg: Reply, notify: Notify) {
   else {
     const { action } = msg;
     if (action === 'stop_terminal') notify(stopErrorText(msg), 'error');
-    else if (action && TASK_REQUEST_TYPES.has(action)) notify(t('tasks.boardActionFailed', { reason }), 'error');
     else if (action && MIGRATION_REQUEST_TYPES.has(action)) notify(t('dashboard.migrationFailed', { reason }), 'error');
-    else if (action && MESSAGING_REQUEST_TYPES.has(action)) notify(t('dashboard.messagingFailed', { reason }), 'error');
     else notify(t('dashboard.terminalFailed', { reason }), 'error');
   }
 }

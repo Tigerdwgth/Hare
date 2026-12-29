@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { componentPageUrl, componentSignature, wikiComponentUrl } from '../feishu-embed.mts';
-import { startTaskRelay } from './helpers/task-relay.js';
+import { startRelay } from './helpers/test-relay.js';
 
 test('wiki component opens the underlying object on the tenant domain with its anchor', () => {
   const link = 'https://workbox.feishu.cn/drive/wiki/NodeToken?from=project#heading';
@@ -21,7 +21,7 @@ test('component page URL excludes both query and fragment and binds to the reque
   assert.throws(() => componentPageUrl('https://relay.example.com/', undefined, 'relay.example.com'));
 });
 test('real relay requires Hare authentication, reports missing app/account, and never returns secrets', async t => {
-  const h = await startTaskRelay({ users: [['alice', 'password']], machines: [] });
+  const h = await startRelay({ users: [['alice', 'password']], machines: [] });
   t.after(() => h.stop());
   const origin = `http://127.0.0.1:${h.port}`;
   const request = (token: string, url = origin) => fetch(`${origin}/api/feishu/embed`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });

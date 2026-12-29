@@ -47,12 +47,7 @@ export function createChecks() {
       return waiting;
     },
     pending: () => asked,
-    /** @returns false = 没有在等的，这句是别处问来的 */
-    answer() {
-      const waiting = asked.shift();
-      waiting?.forEach(settle => settle('answered'));
-      return !!waiting;
-    },
+    answer() { asked.shift()?.forEach(settle => settle('answered')); },
     end(outcome: CheckOutcome) {
       const lost = asked;
       asked = [];

@@ -103,21 +103,24 @@ interface MigrateResult {
   out: string;
 }
 
-/** 以 A 上 zmx 会话 cc-ctl 的身份跑真 `hare agents migrate`。 */
-function migrate(args: string[]): Promise<MigrateResult> {
+/** 以 A 上 zmx 会话 cc-ctl 的身份跑真 `hare …`。 */
+function runCli(args: string[]): Promise<{ code: number | null; out: string; err: string }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, 'agents', 'migrate', ...args, '--json'],
+    const child = spawn(process.execPath, [CLI, ...args],
       { env: A.env({ ZMX_SESSION: 'cc-ctl', ZMX_DIR: zA.dir }), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     child.stdout.on('data', (d: Buffer) => { out += d; });
     child.stderr.on('data', (d: Buffer) => { err += d; });
-    child.on('close', (code) => {
-      let migration: MigrationView | null = null;
-      try { migration = (JSON.parse(out) as { migration?: MigrationView }).migration || null; } catch { /* 非 JSON 输出 */ }
-      resolve({ code, migration, out: `${out}\n${err}` });
-    });
+    child.on('close', (code) => resolve({ code, out, err }));
   });
+}
+
+async function migrate(args: string[]): Promise<MigrateResult> {
+  const { code, out, err } = await runCli(['agents', 'migrate', ...args, '--json']);
+  let migration: MigrationView | null = null;
+  try { migration = (JSON.parse(out) as { migration?: MigrationView }).migration || null; } catch { /* 非 JSON 输出 */ }
+  return { code, migration, out: `${out}\n${err}` };
 }
 
 before(async () => {
@@ -166,15 +169,16 @@ before(async () => {
     ?.filter((m) => m.capabilities.includes('migrate/2')).length === 2, '两台都声明 migrate/2');
 });
 
-test('automatic placement starts a zmx worker on the requested machine and dispatches into the new terminal', { skip }, async () => {
-  const title = 'check automatic placement';
-  alice.send(JSON.stringify({ type: 'create_task', requestId: 'zmx-worker', title, assign: 'auto', reviewer: null,
-    requirements: { machine: 'zmig-b', cwd: B.work, agent: 'claude' } }));
-  await until(() => B.agentLog().some(e => e.prompt?.includes(title) && e.prompt.includes('kind="assign"')), 'zmx worker receives assignment');
-  const worker = () => alice.msgs.findLast(m => m.type === 'active_sessions' && m.machineId === 'zmig-b')?.sessions?.find(s => s.sessionId === 'check-automatic-placement');
+test('hare_spawn starts a zmx session on the machine that was asked for and hands over what is to be done', { skip }, async () => {
+  const name = 'check-remote-spawn', text = 'count the files in this directory';
+  const { code, out, err } = await runCli(['msg', 'spawn', name, '--machine', 'zmig-b', '--cwd', B.work, '--agent', 'claude', '-m', text, '--json']);
+  assert.equal(code, 0, out + err);
+  assert.equal(JSON.parse(out).ref, 'zmig-b/' + name);
+  await until(() => B.agentLog().some(e => e.prompt?.includes(text) && e.prompt.includes('from="zmig-a/ctl"')), 'the new session receives the text');
+  const worker = () => alice.msgs.findLast(m => m.type === 'active_sessions' && m.machineId === 'zmig-b')?.sessions?.find(s => s.sessionId === name);
   assert.equal(worker()?.backend, 'zmx');
-  // Which agent it is, is found out by looking at its processes, now and then after the assignment has arrived
-  await until(() => worker()?.agent === 'claude', 'the worker is known to be claude');
+  // Which agent it is, is found out by looking at its processes, now and then after the text has arrived
+  await until(() => worker()?.agent === 'claude', 'the session is known to be claude');
 });
 
 after(async () => {

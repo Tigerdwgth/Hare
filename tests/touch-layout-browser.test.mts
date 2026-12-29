@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { after, before, describe, test, type TestContext } from 'node:test';
-import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import taskRelay from '../packages/server/tests/helpers/test-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { eventually, terminalInItsFont } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
@@ -15,11 +15,11 @@ type Page = Awaited<ReturnType<Browser['newPage']>>;
 
 describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
   const cleanup = new FixtureCleanup();
-  let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>, browser: Browser;
+  let relay: Awaited<ReturnType<typeof taskRelay.startRelay>>, browser: Browser;
   let machine: Awaited<ReturnType<typeof relay.machine>>;
 
   before(async () => {
-    relay = await taskRelay.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox'] });
+    relay = await taskRelay.startRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox'] });
     cleanup.defer(() => relay.stop());
     await serveFrontend(relay.server, relay.dataDir);
     machine = await relay.machine('workbox', [taskRelay.S('notes')]);
@@ -68,11 +68,11 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     assert.ok(rows.some(row => row.name > 190), JSON.stringify(rows));
   });
 
-  for (const [locale, mark] of [['en', 'Auto worker'], ['zh-CN', '自动工作会话']]) test(`phone: an automatic session under Needs you keeps to one line (${locale})`, async t => {
+  for (const [locale, mark] of [['en', 'Started by a session'], ['zh-CN', '会话开的']]) test(`phone: a session another one started, under Needs you keeps to one line (${locale})`, async t => {
     const title = '检查定价页文案里的错别字并逐条改正';
     const workers = ['new-claude-1111', 'new-claude-2222'].map(sessionId => {
-      // What the relay knows of a session it has started for a task
-      relay.relay._workerSpawns.workers.set(`workbox\0${sessionId}`, { machineId: 'workbox', sessionId, owner: 'alice', taskId: null, agent: 'claude', cwd: '/w', seen: true });
+      // What the relay knows of a session it has started for another
+      relay.relay._workerSpawns.workers.set(`workbox\0${sessionId}`, { machineId: 'workbox', sessionId, owner: 'alice', agent: 'claude', cwd: '/w', seen: true });
       return taskRelay.S(sessionId, { phase: 'waiting', title });
     });
     await machine.sessions([taskRelay.S('notes'), ...workers, taskRelay.S('claude-3333', { phase: 'waiting', title: title + '然后提交' })]);
@@ -95,7 +95,7 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
         assert.equal(rows.length, 3, where);
         for (const row of rows) {
           assert.deepEqual([row.height, row.overlap], [48, false], `${where} ${width}: ${JSON.stringify(rows)}`);
-          assert.ok(row.lines === undefined || row.lines === 1 && row.gap! >= 5 && row.auto! >= 30, `${where} ${width}: ${JSON.stringify(rows)}`);
+          assert.ok(row.lines === undefined || row.lines === 1 && row.gap! >= 5 && row.auto! >= 24, `${where} ${width}: ${JSON.stringify(rows)}`);
           assert.ok(row.name >= 70, `${where} ${width}: ${JSON.stringify(rows)}`);
         }
         assert.equal(rows.filter(row => row.lines).length, 2, where);

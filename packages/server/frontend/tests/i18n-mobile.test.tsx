@@ -103,10 +103,10 @@ describe('会话列表（英文）', () => {
   });
 
   test('会话 ⋯ 面板与新建会话面板', () => {
-    renderList({ onViewDocs: () => {}, onViewMessages: () => {}, messageBadges: new Map([[sessionKey('workbox', 'cc-alpha'), { unread: 3 }]]) });
+    renderList({ onViewDocs: () => {} });
     click($(row('/home/kai/alpha'), 'button[aria-label="Session actions"]'));
     const sheet = host.textContent || '';
-    for (const label of ['View messages', '3 unread', 'Pin', 'Stays on top on every dev machine', 'Rename', 'Move to folder…', 'Unfiled', 'Project docs', 'Stop session', 'Cancel']) {
+    for (const label of ['Pin', 'Stays on top on every dev machine', 'Rename', 'Move to folder…', 'Unfiled', 'Project docs', 'Stop session', 'Cancel']) {
       expect(sheet).toContain(label);
     }
     expect(sheet).not.toMatch(HAN);
@@ -187,25 +187,10 @@ describe('键盘条', () => {
   });
 });
 
-// ── 顶栏、任务看板入口、relay 回执的错误条（真 MobileShell + 宿主替身）──
+// ── 顶栏、relay 回执的错误条（真 MobileShell + 宿主替身）──
 
 const ws = () => must(FakeWebSocket.instances.at(-1), 'MobileShell 建的 WebSocket');
 const emit = (msg: { type: string; [field: string]: unknown }) => act(async () => { ws().emit(msg); });
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-async function waitFor(pred: () => unknown, what: string) {
-  for (let i = 0; i < 100 && !pred(); i++) await act(async () => { await sleep(10); });
-  if (!pred()) throw new Error(`等不到：${what}`);
-}
-
-function task(id: string, status: string) {
-  return {
-    id, owner: 'alice', title: `task ${id}`, body: '', status, priority: 'P2',
-    createdBy: { user: 'alice' }, assignee: null, reviewer: 'none', requirements: {}, auto: false,
-    dispatch: null, result: null, version: 1, createdAt: NOW - 3_600_000, updatedAt: NOW - 3_600_000,
-    claimedAt: null, doneAt: null, statusSince: NOW - 3_600_000, lastEvent: null,
-  };
-}
-
 async function bootShell() {
   await act(async () => {
     root.render(
@@ -217,7 +202,7 @@ async function bootShell() {
 }
 
 describe('MobileShell（英文）', () => {
-  test('断线横幅、顶栏按钮、任务看板标题与任务数', async () => {
+  test('断线横幅、顶栏按钮', async () => {
     await bootShell();
     expect(host.textContent).not.toContain('Connection lost, reconnecting…');
     FakeWebSocket.startConnecting = true;
@@ -226,9 +211,8 @@ describe('MobileShell（英文）', () => {
     expect(host.textContent).toContain('Connection lost, reconnecting…');
     await act(async () => { ws().open(); });
     await emit({ type: 'whoami', role: 'user', username: 'alice' });
-    await emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/home/kai', capabilities: ['tasks/1'] }] });
+    await emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/home/kai' }] });
     await emit({ type: 'active_sessions', machineId: 'workbox', sessions: [] });
-    await emit({ type: 'tasks', tasks: [task('T-1', 'todo'), task('T-2', 'todo')], workers: [] });
 
     expect(host.textContent).not.toContain('Connection lost');
     expect($(host, 'button[aria-label="Sessions"]')).toBeTruthy();
@@ -236,11 +220,6 @@ describe('MobileShell（英文）', () => {
     expect($(host, 'button[aria-label="More"]')).toBeTruthy();
     expect(host.textContent).toContain('New starts the first one.');
 
-    await act(async () => { $(host, 'button[aria-label="Board"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
-    await waitFor(() => host.querySelector('[role="region"][aria-label="Task list"]'), '任务列表');
-    expect(host.textContent).toContain('Task board');
-    expect(host.textContent).toContain('2 tasks');
-    expect(buttonStarting('New task')).toBeTruthy();
   });
 
   test('relay 回执里的错误：服务端原文照样显示，没给原文时用英文兜底', async () => {

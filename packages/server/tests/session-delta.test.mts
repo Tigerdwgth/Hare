@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import WebSocket from 'ws';
-import { startTaskRelay, S, waitFor } from './helpers/task-relay.js';
+import { startRelay, S, waitFor } from './helpers/test-relay.js';
 
 test('session-delta/1 sends scoped snapshots on connect and patches only the visible rows in wire order', async () => {
   const cap = 'session-delta/1';
-  const h = await startTaskRelay({ users: [['alice', 'demo', 'admin'], ['bob', 'demo']], machines: ['workbox', 'laptop-a'] });
+  const h = await startRelay({ users: [['alice', 'demo', 'admin'], ['bob', 'demo']], machines: ['workbox', 'laptop-a'] });
   try {
     const rows = ['one', 'two', 'three'].map(id => S(id));
     for (const id of ['one', 'three']) h.owners.setOwner('workbox', id, 'bob');

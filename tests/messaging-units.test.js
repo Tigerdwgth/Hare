@@ -139,25 +139,35 @@ test('socket 退路目录：新建 0700，已存在但被放宽的收紧回 0700
 });
 
 test('命令行参数：带值选项、开关、--k=v、-- 之后全是位置参数；缺值报错', () => {
-  assert.deepEqual(parseArgs(['m/s', '-m', 'hi there', '--no-reply', '--wait=30']),
-    { opts: { m: 'hi there', 'no-reply': true, wait: '30' }, positional: ['m/s'] });
+  assert.deepEqual(parseArgs(['m/s', '-m', 'hi there', '--no-reply', '--lines=30']),
+    { opts: { m: 'hi there', 'no-reply': true, lines: '30' }, positional: ['m/s'] });
   assert.deepEqual(parseArgs(['id', '--', '-m', 'x']), { opts: {}, positional: ['id', '-m', 'x'] });
-  assert.throws(() => parseArgs(['--lines']), (e) => e.code === 'bad_request');
+  assert.throws(() => parseArgs(['--pane']), (e) => e.code === 'bad_request');
 });
 
-test('--选项=值 里的值可以有换行：任务结论、回复正文、多行的子任务 JSON', async () => {
+test('--选项=值 里的值可以有换行：回复正文、新会话要做的事', async () => {
   const { run } = require('../lib/messaging/cli');
-  const { runTask } = require('../lib/messaging/task-cli');
   const sent = [];
-  const io = { stdout: { write() {} }, stderr: { write() {} }, request: async (method, params) => { sent.push(params); throw new P.MessagingError('timeout', 'stop here'); } };
-  await runTask(['done', 'T-1', '--text=第一行\n第二行'], io);
-  assert.equal(sent.at(-1).result, '第一行\n第二行');
+  const io = { stdout: { write() {} }, stderr: { write() {} }, request: async (method, params) => { sent.push([method, params]); throw new P.MessagingError('timeout', 'stop here'); } };
   await run(['reply', 'm-1', '--text=第一行\n第二行'], io);
-  assert.equal(sent.at(-1).text, '第一行\n第二行');
-  const children = [{ key: 'a', title: '甲' }];
-  await runTask(['fanout', '-t', '总任务', `--children=${JSON.stringify(children, null, 2)}`], io);
-  assert.deepEqual(sent.at(-1).children, children);
-  assert.equal(sent.length, 3);
+  assert.deepEqual(sent.at(-1), ['reply', { id: 'm-1', text: '第一行\n第二行' }]);
+  await run(['spawn', '登录页 修复', '--text=第一行\n第二行', '--agent', 'codex', '--machine=workbox', '--cwd', '/srv/app'], io);
+  assert.deepEqual(sent.at(-1), ['spawn', { name: '登录页 修复', text: '第一行\n第二行', machine: 'workbox', agent: 'codex', cwd: '/srv/app' }]);
+  assert.equal(await run(['spawn', '-m', '没有名字'], io), 1);
+  assert.equal(await run(['wait', 'm-1'], io), 1, '去掉的子命令只打印用法');
+  assert.equal(sent.length, 2);
+});
+
+test('会话名保留中文，空白和点转连字符；缺名、缺正文或不认识的 agent 时报 bad_request，不发给 relay', () => {
+  assert.equal(P.workerSessionName('  登录页：修复 . 验证  '), '登录页：修复-验证');
+  assert.equal(P.workerSessionName('登录/API'), '登录/API');
+  for (const name of [undefined, true, '', ' -.: ', '！？', 'login\0fix']) {
+    assert.throws(() => BUILDERS.spawn({ name, text: 'x' }), e => e.code === 'bad_request' && e.message.includes('name'));
+  }
+  assert.throws(() => BUILDERS.spawn({ name: 'a', text: ' ' }), { code: 'bad_request' });
+  assert.throws(() => BUILDERS.spawn({ name: 'a', text: 'x', agent: 'vim' }), { code: 'bad_request' });
+  assert.deepEqual(BUILDERS.spawn({ name: '登录页 修复', text: 'x' }),
+    { type: 'agent_spawn', name: '登录页 修复', text: 'x', agent: undefined, machine: undefined, cwd: undefined });
 });
 
 test('daemon 端参数收口：ref 解析成结构化、限值截断、默认值按设计', () => {
@@ -166,9 +176,6 @@ test('daemon 端参数收口：ref 解析成结构化、限值截断、默认值
   assert.throws(() => BUILDERS.send({ to: new Array(11).fill('m/a'), text: 'x' }), (e) => e.code === 'bad_request');
   assert.deepEqual(BUILDERS.read_output({ target: 'm/a', lines: 1000, pane: 'nope' }),
     { type: 'agent_read_output', target: { machineId: 'm', sessionId: 'a' }, lines: 400, pane: 'agent' });
-  assert.deepEqual(BUILDERS.wait({ messages: ['m_1'] }), { type: 'agent_wait', messages: ['m_1'], session: null, until: 'reply', timeoutMs: 300_000 });
-  assert.equal(BUILDERS.wait({ session: 'm/a' }).until, 'idle', '只给 session 时默认等 idle');
-  assert.equal(BUILDERS.wait({ messages: ['m_1'], timeout: 99999 }).timeoutMs, 3600_000);
   assert.deepEqual(BUILDERS.reply({ id: 'm_1', text: 'ok' }), { type: 'agent_send', replyTo: 'm_1', text: 'ok', expectReply: false });
 });
 
@@ -227,15 +234,11 @@ test('ws-client：hook 事件带来 phase / 窗格 / agent，active_sessions 里
   assert.equal(client.hookInfo('never-seen'), null);
 });
 
-test('formatDelivery：回信与任务进展（msg-push/1）各自的外壳与说明；和普通消息混在一批时普通消息照旧有回复说明', () => {
+test('formatDelivery：回信有自己的外壳与说明；和普通消息混在一批时普通消息照旧有回复说明', () => {
   const reply = P.formatDelivery([{ id: 'm_r', from: { machineId: 'a', sessionId: 'b' }, threadId: 't', text: '答', replyTo: 'm_q', auto: false, replyToText: '问\n两行', expectReply: false }]);
   assert.ok(reply.startsWith('<hare-message id="m_r" from="a/b" thread="t" reply-to="m_q">\n（回复你发的 m_q：「问 两行」）\n答\n</hare-message>\n'), reply);
-  assert.match(reply, /hare msg reply m_r/);
+  assert.match(reply, /hare msg send a\/b -m/, '送到的回信不能再回复，追问是新发一条');
   assert.deepEqual(P.extractMessageIds(reply), ['m_r']);
-  const status = P.formatDelivery([{ id: 'm_s', from: null, fromUser: null, taskId: 'T-9', taskKind: 'status', threadId: 'm_s', text: '# T-9 x', expectReply: false }]);
-  assert.ok(status.startsWith('<hare-message id="m_s" task="T-9" kind="status" from="task-board">'), status);
-  assert.match(status, /你建的任务 T-9 的进展.*不用回复/);
-  assert.doesNotMatch(status, /汇报事件|task done/);
   const mixed = P.formatDelivery([
     { id: 'm_r2', from: { machineId: 'a', sessionId: 'b' }, threadId: 't', text: '答', replyTo: 'm_q', expectReply: false },
     { id: 'm_p', from: { machineId: 'a', sessionId: 'c' }, threadId: 't2', text: '新问题', expectReply: true },
@@ -243,6 +246,13 @@ test('formatDelivery：回信与任务进展（msg-push/1）各自的外壳与�
   assert.match(mixed, /收到的回复/);
   assert.match(mixed, /要回复时运行 `hare msg reply m_p/);
 });
+
+test('formatDelivery：人从网页发的只有外壳，来自写用户名，不给回复说明', () => {
+  const text = '按这份做：/srv/app/plan.md';
+  assert.equal(P.formatDelivery([{ id: 'm_u', from: null, fromUser: 'alice', threadId: 't', text, expectReply: false }]).trimEnd(),
+    `<hare-message id="m_u" from="alice" thread="t">\n${text}\n</hare-message>`);
+});
+
 test('local request envelopes reject non-records and keep the request id for valid records', () => {
   for (const envelope of [null, [], 1, { method: 'whoami', params: {} }]) {
     assert.throws(() => P.parseRequestEnvelope(envelope), { code: 'bad_request' });

@@ -3,11 +3,10 @@ import { useTheme } from './theme';
 import { shortMachineId } from './machine-name';
 import { sessionAddress } from './session-list-utils';
 import { shortConversationId } from './session-conversation';
-import { formatEventTime } from './tasks';
 import {
   MIGRATION_STEPS, MIGRATION_STATE_LABEL, FILE_KIND_LABEL, stepLabel, stepStatus, progressPercent, formatBytes,
   canConfirmMigration, canCancelMigration, retryAction, isRunningMigration, errorStepLabel, gitModeText,
-  migrationRefLabel, migrationErrorText, orderMigrationCandidates, recommendedCandidate,
+  migrationRefLabel, migrationErrorText, orderMigrationCandidates, recommendedCandidate, formatEventTime,
 } from './migrations';
 import { useT } from './i18n/react';
 import { describeServerMessage, knowsServerCode } from './i18n/server-errors';
@@ -15,7 +14,7 @@ import { describeNotes } from './i18n/server-notes';
 import { Icon } from './icons';
 import { useDialogFocus } from './useDialogFocus';
 
-// agent 跨机迁移对话框（docs/agent-tasks.md 5.2 / 5.7 / 6.1）：选目标机 → 看计划 → 确认 → 逐步进度 → 结果。
+// agent 跨机迁移对话框（docs/machine-load-and-migration.md 5.2 / 5.7 / 6.1）：选目标机 → 看计划 → 确认 → 逐步进度 → 结果。
 // 懒加载；外壳（固定定位的遮罩与卡片）由 Dashboard 给，这里只填满外壳。
 // 关掉对话框不会取消迁移：迁移在 relay 上继续，会话行上有标记，点「迁移中…」回到这里看进度。
 
@@ -77,7 +76,7 @@ function CandidateList({ candidates, onPick, preselected }) {
             key={c.machineId} type="button" className="migrate-candidate" data-machine={c.machineId}
             disabled={blocked} onClick={() => onPick(c.machineId)}
             aria-pressed={preselected ? c.machineId === preselected : undefined}
-            title={blocked ? t('migrate.cannotMigrateTo', { reasons: blockers.join(t('tasks.reasonSeparator')) }) : c.machineId}
+            title={blocked ? t('migrate.cannotMigrateTo', { reasons: blockers.join(t('migrate.reasonSeparator')) }) : c.machineId}
             style={{
               display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '2px', width: '100%', textAlign: 'left',
               padding: '7px 10px', background: c.machineId === preselected ? T.accentDim : 'none', border: 'none', borderTop: i ? `1px solid ${T.border}` : 'none',
@@ -398,7 +397,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
             <CandidateList candidates={candidates} preselected={target} onPick={target ? setTarget : pick} />
             {target && <button type="button" disabled={!candidates?.machines.some(c => c.machineId === target && !c.blockers.length)}
               style={{ color: T.accent, background: T.bgCard, border: `1px solid ${T.borderAccent}`, borderRadius: T.radiusSm, padding: '6px 10px' }}
-              onClick={() => pick(target)}>{t('tasks.previewMigration', { to: shortMachineId(target) })}</button>}
+              onClick={() => pick(target)}>{t('migrate.preview', { to: shortMachineId(target) })}</button>}
           </Section>
         )}
         {planReq && !migrationId && !planError && <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{t('migrate.startingPlan')}</div>}

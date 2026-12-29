@@ -7,8 +7,6 @@ import { isSameSession } from './session-key';
 import { applyPin, applyNeedsYouHidden } from './session-pins';
 import { playSound } from './sound';
 import { loadHideOthers, saveHideOthers } from './machine-prefs';
-import useSessionMessages from './useSessionMessages';
-import useTasks from './useTasks';
 import { createMachineLoadStore } from './machine-load-store';
 import useNotices from './useNotices';
 import { isSessionActionReply, reportSessionAction, sendOrNotify, sendTitleSource } from './session-action-feedback';
@@ -79,13 +77,7 @@ export default function useRelay(token, handlers) {
   // 下面几块各管一类消息。它们的 handleMessage 引用稳定，放进连接 effect 的依赖不会让连接重建；
   // relay 是旧版本、不发那类消息时 available 为假，两个页面都不显示入口 —— 不能有「点了没反应」的按钮。
   const { accounts, hasAccounts, handleQuotaMessage, refreshQuota, quotaRefreshing } = useAccountQuota(send, notify);
-  // 会话间消息（docs/session-messaging.md）
-  const messaging = useSessionMessages(send, wsReady, activeSessions);
-  const handleSessionMessage = messaging.handleMessage;
-  // 任务看板（docs/agent-tasks.md）。看板请求的错误走 task_error → 行内提示
-  const tasks = useTasks(send, wsReady, activeSessions, { onNotice: notify });
-  const handleTaskMessage = tasks.handleMessage;
-  // agent 跨机迁移（docs/agent-tasks.md）
+  // agent 跨机迁移（docs/machine-load-and-migration.md）
   const migrations = useMigrations(send, wsReady, { onNotice: notify });
   const handleMigrationMessage = migrations.handleMessage;
   // 项目文件夹（docs/session-folders.md）：树与归属都记在 relay 上、按用户存，跨开发机
@@ -99,8 +91,6 @@ export default function useRelay(token, handlers) {
     function handleMessage(msg, socket) {
       if (isPendingLaunchError(socket, msg)) return;
       if (handleQuotaMessage(msg)) return;
-      if (handleSessionMessage(msg)) return;   // session_messages / session_message
-      if (handleTaskMessage(msg)) return;      // 看板：tasks / task / task_result / task_error …
       if (handleMigrationMessage(msg)) return; // 迁移：migrations / migration / migration_candidates / migration_error
       if (handleLoadMessage(msg)) return;      // machine_stats（machine_list 只旁听）
       if (handleFolderMessage(msg)) return;    // project_folders
@@ -152,7 +142,7 @@ export default function useRelay(token, handlers) {
     });
     relayRef.current = relay;
     return () => relay.dispose();
-  }, [handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, recordReport, setActiveSessions, notify]);
+  }, [handleQuotaMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, recordReport, setActiveSessions, notify]);
 
   const request = useCallback(msg => sendOrNotify(send, notify, msg), [send, notify]);
   // 管理员的「显示哪些会话」。服务端才是权威：relay 收到后会摘掉他人会话的订阅、回 pty_error 关掉已打开的他人窗口，
@@ -164,10 +154,8 @@ export default function useRelay(token, handlers) {
     setHideOthers(next);
     saveHideOthers(next);
     send({ type: 'set_visibility_scope', ownOnly: next });
-    // 消息、看板、迁移记录同样按可见范围投影，但 relay 切范围时只重推会话列表：这里按新范围各重拉一份
-    // （同一条连接上按序处理，这几条一定在范围切换之后）
-    messaging.refresh();
-    if (tasks.available) tasks.refresh();
+    // 迁移记录同样按可见范围投影，但 relay 切范围时只重推会话列表：这里按新范围重拉一份
+    // （同一条连接上按序处理，这一条一定在范围切换之后）
     if (migrations.available) migrations.refresh();
   };
   // 停止、改名要开发机来做：它还没报过会话时行上的可能是断线之前的，不发
@@ -207,7 +195,7 @@ export default function useRelay(token, handlers) {
     // activeSessions 是开发机报来的，shownSessions 再加上「停止中…」和先显示的新名
     activeSessions, shownSessions: pendingActions.sessions, isStopping: pendingActions.isStopping,
     isAdmin, username, relayFeatures, publicHttpsOrigin, hideOthers, toggleHideOthers,
-    messaging, tasks, migrations, projectFolders, accounts, hasAccounts, refreshQuota, quotaRefreshing,
+    migrations, projectFolders, accounts, hasAccounts, refreshQuota, quotaRefreshing,
     notices, dismiss, notify,
     stopSession, renameSession, setTitleSource, pinSession, setNeedsYouHidden,
   };

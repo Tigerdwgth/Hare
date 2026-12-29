@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import taskRelay from '../packages/server/tests/helpers/test-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { startProxy } from './helpers/connection-proxy.mts';
 import { until } from './helpers/daemon-rig.mts';
@@ -18,13 +18,13 @@ const DOCUMENT_BYTES = 1_500_000;
 
 describe('the page notices a dead relay connection', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
   const cleanup = new FixtureCleanup();
-  let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>;
+  let relay: Awaited<ReturnType<typeof taskRelay.startRelay>>;
   let machine: Awaited<ReturnType<typeof relay.machine>>;
   let proxy: Awaited<ReturnType<typeof startProxy>>;
   let browser: Awaited<ReturnType<typeof cdp.launch>>;
 
   before(async () => {
-    relay = await taskRelay.startTaskRelay({ users: [['alice', 'password']], machines: ['workbox'] });
+    relay = await taskRelay.startRelay({ users: [['alice', 'password']], machines: ['workbox'] });
     cleanup.defer(() => relay.stop());
     await serveFrontend(relay.server, relay.dataDir);
     machine = await relay.machine('workbox', [taskRelay.S('notes')]);

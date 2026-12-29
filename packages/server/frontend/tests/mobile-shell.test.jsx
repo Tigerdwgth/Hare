@@ -616,14 +616,13 @@ describe('设置：和桌面版同一套', () => {
     expect(settings().querySelector('[data-testid="accent-setting"]')).not.toBeNull();
   });
 
-  test('管理员切「显示哪些会话」：告诉 relay、记住选择、按新范围重拉消息', async () => {
+  test('管理员切「显示哪些会话」：告诉 relay、记住选择', async () => {
     await open('admin');
     openTab('管理');
     expect(option('false').getAttribute('aria-checked')).toBe('true');
     ws().sent.length = 0;
     click(option('true'));
     expect(ws().sent[0]).toEqual({ type: 'set_visibility_scope', ownOnly: false });
-    expect(ws().sent.map(m => m.type)).toContain('list_session_messages');
     expect(option('true').getAttribute('aria-checked')).toBe('true');
     expect(localStorage.getItem('hideOthers')).toBe('false');
     click(option('false'));

@@ -1,5 +1,5 @@
 // tests/project-page-browser.test.mts — working on a project page (docs/project-page.md) with real parts: Chrome on desktop and
-// phone, relay, daemon, and programs in private zmx sessions that read a pasted task and report through the real hooks, as an agent does.
+// phone, relay, daemon, and programs in private zmx sessions that read a pasted message and report through the real hooks, as an agent does.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -18,7 +18,6 @@ import { serveFrontend } from './helpers/serve-frontend.mts';
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const AGENT = path.join(import.meta.dirname, 'fixtures', 'line-agent.js');
 const SESSIONS = ['统筹', '设计', '前端', '文案', '查资料'];
-type StoredTask = { id: string; title: string; status: string; assignee: { sessionId: string } | null; folderId: string | null };
 
 describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync(chrome) && 'Chrome unavailable') }, () => {
   const cleanup = new FixtureCleanup();
@@ -26,8 +25,6 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
   const log = (name: string) => path.join(rig.data, `${name}.log`);
   const prompts = (name: string) => (fs.existsSync(log(name)) ? fs.readFileSync(log(name), 'utf8').trim().split('\n') : [])
     .filter(Boolean).map(line => JSON.parse(line).prompt as string | undefined).filter(text => text !== undefined);
-  const tasks = () => (rig.relay.relay as unknown as { _tasks: { store: { all(): StoredTask[] } } })._tasks.store.all();
-  const taskOf = (title: string) => tasks().find(task => task.title === title)!;
   const todos = () => listFolders('admin').find(f => f.id === site)!.panel!.todos.map(todo => todo.text);
 
   /** Runs `hare …` as the agent inside a session would. */
@@ -43,10 +40,9 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
   before(async () => {
     zmx = createIsolatedZmx()!;
     cleanup.defer(() => zmx.kill());
-    rig = await createDaemonRig({ machine: 'workbox', prefix: 'hare-page-', zmx, owned: [...SESSIONS, '临时工'] });
+    rig = await createDaemonRig({ machine: 'workbox', prefix: 'hare-page-', zmx, owned: SESSIONS });
     cleanup.defer(() => rig.close());
     initFolders(rig.data);
-    await (rig.relay.relay as unknown as { initTasks(dir: string): Promise<void> }).initTasks(rig.data);
     rig.writeConfig();
     await serveFrontend(rig.relay.server, rig.data);
     ({ token } = (await rig.relay.request('POST', '/api/login', { body: { username: 'admin', password: 'admin-pass' } })).body);
@@ -65,7 +61,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
   const edit = (body: object) => rig.relay.request('POST', `/api/project-folders/${site}/items`, { token, body });
   const open = (t: TestContext, phone: boolean) => pageDriver(t, browser, { origin: rig.relay.httpBase, token, phone, folder: '官网改版' });
 
-  test('desktop: add, hand over, watch, send back, approve, close and bring back', async t => {
+  test('desktop: add, hand over, watch, tick off', async t => {
     const on = await open(t, false);
     await on.openPage();
     // One field: it says what a line will become
@@ -86,81 +82,58 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     }
     await on.shot('desktop-todos');
 
-    // A todo becomes a task of a session, which gets it in its terminal
+    // The text of a todo goes to a session, which gets it in its terminal. The todo stays until it is ticked off
     await on.press('section[aria-label="待办"]', '画定价页', '交给会话');
+    await on.reads('.pp-layer', /交给谁：画定价页[^]*发给谁/);
+    assert.equal(await on.page.evaluate("document.querySelector('.pp-layer textarea').value"), '画定价页');
+    await on.page.evaluate("document.querySelector('.pp-layer textarea').select()");
+    await on.type('.pp-layer textarea', '画定价页，先出两版');
     await on.shot('desktop-pick');
     await on.choose('设计');
-    await on.rowReads('画定价页', /停下来了，你还没看 · workbox \/ 设计 · 你交办/);
-    await until(() => prompts('设计').some(text => text.includes('画定价页')), 'the task arrives in the terminal', 20_000, rig.logSince);
-    await until(() => todos().length === 1, 'the todo is gone once the task exists');
-    assert.equal(taskOf('画定价页').folderId, site);
+    await until(() => prompts('设计').some(text => text.includes('画定价页，先出两版')), 'the message arrives in the terminal', 20_000, rig.logSince);
+    await on.reads('section[aria-label="待办"]', /发给 设计 了，做完了再打勾/);
+    await on.rowReads('设计', /做完了，你还没看 · workbox/);
+    assert.deepEqual(todos(), ['画定价页', '慢慢做：搭定价页']);
     await on.press('section[aria-label="待办"]', '慢慢做：搭定价页', '交给会话');
     await on.choose('前端');
-    await on.rowReads('慢慢做：搭定价页', /在做 · workbox \/ 前端 · 你交办/);
-
-    // Handed in: approve or send back from the row
-    const first = taskOf('画定价页').id;
-    await hare('设计', 'task', 'review', first, '-m', '4 个版式都画完了');
-    await on.rowReads('画定价页', /做完了，等你点头 · workbox \/ 设计/);
-    await on.shot('desktop-waiting');
-    await on.press('section[aria-label="要你处理"]', '画定价页', '退回…');
-    await on.type('.pp-layer textarea', '第 2 个版式太暗');
-    await on.press('.pp-layer', null, '退回');
-    await until(() => prompts('设计').some(text => text.includes('第 2 个版式太暗')), 'the comment arrives in the terminal', 20_000, rig.logSince);
-    await hare('设计', 'task', 'review', first, '-m', '调亮了');
-    await on.press('section[aria-label="要你处理"]', '画定价页', '通过');
+    await on.rowReads('前端', /在做 · workbox/);
+    await on.shot('desktop-work');
+    await on.click('input[aria-label="做完了: 画定价页"]', null);
     await on.reads('.pp-fold[aria-label="做完的 1"]', /做完的 1/);
 
-    // What sessions say to each other
-    await hare('前端', 'msg', 'send', 'workbox/统筹', '-m', '第四屏颜色偏暗，要不要重做？');
-    await on.shot('desktop-work');
-
     // Going to a terminal keeps the page beside it
-    await on.press('.project-page', '统筹', '统筹');
+    await on.press('section[aria-label="要你处理"]', '设计', '去看');
     await on.page.waitForEl('.xterm');
     await on.page.waitForEl('.project-page .pp-row');
+    await on.rowReads('设计', /空闲 · workbox/);
     await on.shot('desktop-beside');
-
-    // Close asks once and tells what happens; the task can be brought back
-    await on.menu('慢慢做：搭定价页', '关掉…');
-    await on.reads('[role="alertdialog"], [role="dialog"]', /关掉「慢慢做：搭定价页」？/);
-    await on.shot('desktop-close');
-    await on.click('[role="alertdialog"] button, [role="dialog"] button', '关掉');
-    await until(() => taskOf('慢慢做：搭定价页').status === 'canceled', 'closed');
-    await on.click('.pp-fold > button', '做完的 2');
-    await on.press('.pp-fold[aria-label="做完的 2"]', '慢慢做：搭定价页', '捡回来');
-    await on.reads('section[aria-label="待办"]', /慢慢做：搭定价页/);
     await on.finish();
   });
 
-  test('phone: answer a question, a worker that is gone, everything outside projects', async t => {
-    await hare('统筹', 'msg', 'ask', '-m', '定价页用哪一版文案？', '--options', '甲版|乙版');
+  test('phone: hand over, look at what is finished, everything outside projects', async t => {
     const on = await open(t, true);
     await on.openPage();
-    await on.rowReads('统筹', /问你/);
-    await on.shot('phone-waiting');
-    assert.deepEqual(await on.small(), [], 'every button can be hit with a finger');
-    await on.press('section[aria-label="要你处理"]', '统筹', '乙版');
-    await until(() => prompts('统筹').some(text => text.includes('回答：乙版')), 'the answer arrives in the terminal', 20_000, rig.logSince);
-
-    // Give the task to a session and end that session
-    await on.click('.pp-fold > button', '待办 1');
-    await on.press('.pp-fold[aria-label="待办 1"]', '慢慢做：搭定价页', '交给会话');
-    await on.shot('phone-pick');
-    await on.choose('文案');
-    await on.rowReads('慢慢做：搭定价页', /在做 · workbox \/ 文案/);
-    zmx.zmx(['kill', '文案']);
-    await on.rowReads('慢慢做：搭定价页', /接手的 文案 已经不在了/);
-    await on.shot('phone-gone');
-    await on.press('section[aria-label="谁在做什么"]', '慢慢做：搭定价页', '交给别的会话');
-    await on.choose('设计');
-    await on.rowReads('慢慢做：搭定价页', /在做 · workbox \/ 设计/);
-
     await on.click('.pp-foot button', '添加');
     await on.type('.pp-foot textarea', '写帮助页');
     await on.shot('phone-add');
     await on.enter();
     await until(() => todos().includes('写帮助页'), 'the todo is stored');
+    await on.click('.pp-fold > button', '待办 2');
+    await on.press('.pp-fold[aria-label="待办 2"]', '写帮助页', '交给会话');
+    await on.page.waitForEl('.pp-layer textarea');
+    assert.equal(await on.page.evaluate("document.activeElement.matches('textarea')"), false, 'the keyboard stays down');
+    await on.shot('phone-pick');
+    assert.deepEqual(await on.small(), [], 'every button can be hit with a finger');
+    await on.choose('文案');
+    await until(() => prompts('文案').some(text => text.includes('写帮助页')), 'the message arrives in the terminal', 20_000, rig.logSince);
+    await on.reads('.pp-fold[aria-label="待办 2"]', /发给 文案 了/);
+    await on.rowReads('文案', /做完了，你还没看/);
+    await on.shot('phone-waiting');
+    assert.deepEqual(await on.small(), [], 'every button can be hit with a finger');
+    await on.press('section[aria-label="要你处理"]', '文案', '去看');
+    await on.page.waitForEl('.xterm');
+    await on.click('button[aria-label="会话列表"]', null);
+    await on.rowReads('文案', /空闲/);
 
     await on.click('.pp-head .pp-more', '');
     await on.click('button[data-unfiled]', '未归类');
@@ -170,7 +143,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await on.finish();
   });
 
-  test('desktop: a refused hand-over, unfinished parts, another session takes over, documents of a session', async t => {
+  test('desktop: a refused hand-over loses nothing; documents of a session', async t => {
     const on = await open(t, false);
     await on.openPage();
     // The relay takes at most 8000 characters: nothing is cut off and the todo stays
@@ -178,41 +151,18 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await edit({ collection: 'todos', action: 'add', text: long });
     await on.press('section[aria-label="待办"]', long, '交给会话');
     await on.choose('设计');
-    await on.reads('body', /8000 字/);
-    assert.ok(todos().includes(long));
-    assert.equal(tasks().some(task => task.title.startsWith('太长')), false);
-    await on.press('section[aria-label="待办"]', long, '交给会话');   // and it can be tried again
+    await on.reads('.pp-layer [role="alert"]', /8000 字/);
+    assert.equal(await on.page.evaluate("document.querySelector('.pp-layer textarea').value.length"), long.length);
+    assert.equal(prompts('设计').some(text => text.includes('太长')), false);
     await on.click('.pp-layer .pp-more', '');
     await edit({ collection: 'todos', action: 'delete', id: listFolders('admin').find(f => f.id === site)!.panel!.todos.find(todo => todo.text === long)!.id });
 
-    // Work of a session that has ended: finish the parts first, then somebody else takes the comments
-    zmx.start('临时工', ['/bin/sleep', '600'], { cwd: rig.home, env: rig.env() });
-    await until(() => rig.sessionOf('临时工'), 'the helper is listed', 20_000, rig.logSince);
-    assignSession('admin', 'workbox', '临时工', site);
-    await hare('临时工', 'task', 'new', '-t', '帮助页', '--review', 'human');
-    const parent = await until(() => taskOf('帮助页'), 'task') as StoredTask;
-    assert.equal(parent.folderId, site, 'a task belongs to the project of the session that made it');
-    await hare('临时工', 'task', 'claim', parent.id);
-    await hare('临时工', 'task', 'new', '-t', '帮助页文案', '--parent', parent.id);
-    await hare('临时工', 'task', 'review', parent.id, '-m', '差不多了');
-    await on.reads('section[aria-label="要你处理"]', /还不能通过，先看完：帮助页文案/);
     fs.writeFileSync(path.join(rig.home, 'help.md'), '# 帮助页\n\n第一节。\n');
     await hare('统筹', 'show', path.join(rig.home, 'help.md'), '--title', '帮助页草稿');
     await on.reads('section[aria-label="文档"]', /帮助页草稿\s*来自会话 统筹/);
     await on.menu('帮助页草稿', '留在这个项目里');
     await t.waitFor(async () => assert.equal(await on.page.evaluate("document.querySelector('.project-page').innerText.includes('来自会话')"), false), { timeout: 10_000 });
     await on.reads('section[aria-label="文档"]', /帮助页草稿/);
-
-    zmx.zmx(['kill', '临时工']);
-    await until(() => !rig.sessionOf('临时工'), 'the helper has ended', 20_000, rig.logSince);
-    await on.press('section[aria-label="要你处理"]', '帮助页', '退回…');
-    await on.type('.pp-layer textarea', '结尾太急');
-    await on.reads('.pp-layer', /临时工 已经不在了/);
-    await on.press('.pp-layer', null, '选会话接着改');
-    await on.shot('desktop-take-over');
-    await on.choose('统筹');
-    await until(() => prompts('统筹').some(text => text.includes('帮助页') && text.includes('结尾太急')), 'the comment reaches the new session', 20_000, rig.logSince);
-    await until(() => taskOf('帮助页').assignee?.sessionId === '统筹', 'and it has the task');
     await on.finish();
   });
 
@@ -525,7 +475,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     assert.deepEqual(pageOf(folder).main, { url, name: '方案' });
   });
 
-  test('work from a document: the session is told which, the rows say so, and a press leads back to it', async t => {
+  test('work from a document: the session is told which, and the page leads back to it', async t => {
     const plan = path.join(fs.realpathSync(rig.home), '拍摄方案.md');
     fs.writeFileSync(plan, '# 拍摄方案\n\n' + '先拍结尾，再拍开头。\n\n'.repeat(60));
     assert.equal((await edit({ collection: 'documents', action: 'add', kind: 'local', machineId: 'workbox', path: plan, name: '拍摄方案.md' })).status, 200);
@@ -543,7 +493,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await on.page.evaluate(`${place} = 300`);
     await on.click('.folder-document-more', null);
     await on.click('.folder-document-options button', '按这份做…');
-    await on.reads('.pp-layer', /按「拍摄方案\.md」做[^]*交给谁/);
+    await on.reads('.pp-layer', /按「拍摄方案\.md」做[^]*发给谁/);
     await on.shot('desktop-work-from');
     await on.click('.pp-layer .pp-more', '');
     await on.reads(shown, /先拍结尾/);
@@ -551,22 +501,15 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await on.click('.folder-document-more', null);
     await on.click('.folder-document-options button', '按这份做…');
     await on.page.waitForEl('.pp-layer textarea');
-    await on.page.evaluate("document.querySelector('.pp-layer textarea').select()");
-    await on.type('.pp-layer textarea', '只拍结尾那场');
+    assert.equal(await on.page.evaluate("document.querySelector('.pp-layer textarea').value"), `请按这份文档做：${plan}（在 workbox 上）`);
+    await on.type('.pp-layer textarea', ' 只拍结尾那场');
     await on.choose('摄影');
-    // The page is back, with the new work in it
-    await on.reads('.project-page', /只拍结尾那场/);
-    const task = taskOf('只拍结尾那场') as StoredTask & { doc: object };
-    assert.deepEqual([task.doc, task.folderId], [{ machineId: 'workbox', path: plan, name: '拍摄方案.md' }, site]);
-    await until(() => prompts('摄影').some(text => text.includes(`依据的文档：${plan}`)), 'the document is named in the terminal', 20_000, rig.logSince);
-    await on.reads(documents, /拍摄方案\.md\s*摄影 在按它做/);
-    await on.shot('desktop-worked-from');
-    await on.click('.pp-row .pp-said', '依据 拍摄方案.md');
+    await until(() => prompts('摄影').some(text => text.includes(plan) && text.includes('只拍结尾那场')), 'the document is named in the terminal', 20_000, rig.logSince);
+    // Back in the document, at the same place
     await on.reads(shown, /先拍结尾/);
+    assert.equal(await on.page.evaluate(place), 300);
     await on.click('.folder-doc-viewer button[aria-label="返回列表"]', null);
-    await hare('摄影', 'task', 'review', task.id, '-m', '拍完了');
-    await on.press('section[aria-label="要你处理"]', '只拍结尾那场', '通过');
-    await on.reads(documents, /拍摄方案\.md\s*1 件做完/);
+    await on.rowReads('摄影', /做完了，你还没看/);
     await on.finish();
 
     // Phone: from the menu of its row
@@ -574,14 +517,13 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await phone.openPage();
     await phone.page.clickEl('.pp-fold[aria-label^="文档"] > button');
     await phone.menu('拍摄方案.md', '按这份做…');
-    await phone.reads('.pp-layer', /交给谁/);
+    await phone.reads('.pp-layer', /发给谁/);
     assert.equal(await phone.page.evaluate("document.activeElement.matches('textarea')"), false, 'the keyboard stays down');
     await phone.shot('phone-work-from');
     assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
     await phone.choose('摄影');
-    await phone.rowReads('按「拍摄方案.md」做', /摄影/);
-    await phone.shot('phone-worked-from');
-    assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
+    await until(() => prompts('摄影').filter(text => text.includes(plan)).length === 2, 'the second message arrives', 20_000, rig.logSince);
+    await t.waitFor(async () => assert.equal(await phone.page.evaluate("!!document.querySelector('.pp-layer')"), false), { timeout: 10_000 });
     await phone.finish();
   });
 });

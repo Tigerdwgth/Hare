@@ -25,7 +25,7 @@ export default {
   sound: '提示音',
   soundHint: '有会话做完或需要你时响一声。只管这台设备。',
   sessionsShown: '显示哪些会话',
-  sessionsShownHint: '「只看我的」不显示别人的会话、任务和消息。只管这台设备。',
+  sessionsShownHint: '「只看我的」不显示别人的会话。只管这台设备。',
   onlyMine: '只看我的',
   everyone: '所有人的',
   machines: '开发机',
@@ -42,4 +42,9 @@ export default {
   changePassword: '修改密码',
   loadHint: '所有在线开发机的当前负载。',
   noLoad: '没有负载数据：这个 Dashboard 的版本还不上报开发机负载。',
+  // 会话用 hare_spawn 自己开的会话（WorkerSettings）
+  spawned: '会话自己开的会话',
+  spawnedAgent: '没指定时用哪个 Agent',
+  spawnedLimit: '最多同时几个（0 表示不许开）',
+  allowAgentMigration: '允许 Agent 迁移我的空闲会话',
 } as const satisfies Domain;

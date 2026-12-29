@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import type net from 'node:net';
 import { startAnnotationDemo } from './helpers/annotation-demo.mts';
-import helper from '../packages/server/tests/helpers/task-relay.js';
+import helper from '../packages/server/tests/helpers/test-relay.js';
 import type messageStore from '../packages/server/session-messages.js';
 
 test('annotation CLI and terminal delivery', { timeout: 90000 }, async (t) => {
@@ -121,7 +121,6 @@ test('annotation CLI and terminal delivery', { timeout: 90000 }, async (t) => {
   await t.test('rejected delivery fields finish the message on the relay', async () => {
     const message = h.relay._agents.createUserMessage({
       fromUser: 'alice', principal: 'alice', to: { machineId, sessionId }, text: 'Review',
-      questionId: undefined,
     });
     h.relay._toMachine(machineId, {
       type: 'msg_deliver', messageId: message.id, sessionId, text: 'x'.repeat(8001),

@@ -2,15 +2,15 @@
 // The machine's end is played by the test: it answers read_file as a daemon does.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import helper from './helpers/task-relay.js';
+import helper from './helpers/test-relay.js';
 import * as folders from '../session-folders.mts';
 import * as pages from '../project-pages.mts';
 
 const { S } = helper;
 type Machine = Awaited<ReturnType<typeof h.machine>>;
-let h: Awaited<ReturnType<typeof helper.startTaskRelay>>, workbox: Machine, laptop: Machine, site: string;
+let h: Awaited<ReturnType<typeof helper.startRelay>>, workbox: Machine, laptop: Machine, site: string;
 const files: Record<string, object> = {}, reads: string[] = [];
-const CAPS = { capabilities: ['messaging/1', 'tasks/1', 'titles/1', 'file-read-id/1'] };
+const CAPS = { capabilities: ['messaging/1', 'titles/1', 'file-read-id/1'] };
 
 /** Answers read_file with what `files` has for "machine path"; nothing there: stays silent. */
 function serve(machine: Machine) {
@@ -27,7 +27,7 @@ const ask = (machine: Machine, sessionId: string) => machine.call(sessionId, 'ag
 const choose = (path: string, machineId = 'workbox') => pages.editPage(site, { action: 'main', document: { machineId, path, name: path.split('/').pop()! } });
 
 before(async () => {
-  h = await helper.startTaskRelay({ users: [['root', 'password', 'admin'], ['alice', 'password'], ['bob', 'password']], machines: ['workbox', 'laptop-a'] });
+  h = await helper.startRelay({ users: [['root', 'password', 'admin'], ['alice', 'password'], ['bob', 'password']], machines: ['workbox', 'laptop-a'] });
   folders.init(h.dataDir);
   for (const [machineId, id, owner] of [['workbox', '设计', 'alice'], ['workbox', '散工', 'alice'], ['laptop-a', '前端', 'alice'], ['laptop-a', '借来的', 'bob']]) h.owners.setOwner(machineId, id, owner);
   site = folders.createFolder('alice', '官网')!.id;
@@ -43,16 +43,10 @@ test('a session in no project is told so, and nothing else', async () => {
 });
 
 test('the project, what is still to be done, and who does what', async () => {
-  const page = await h.browser('alice');
-  const make = async (body: object) => (await page.req('create_task', body)).task;
-  const open = await make({ title: '画定价页', folderId: site }), done = await make({ title: '旧的', folderId: site });
-  await make({ title: '别处的', folderId: null });
-  await page.req('update_task', { taskId: done.id, ifVersion: done.version, status: 'canceled' });
   folders.updatePanel('alice', site, { collection: 'todos', action: 'add', text: '写更新日志' });
   pages.editPage(site, { action: 'mount', machineId: 'workbox', path: '/w/site' });
-  const { project, document, tasks, todos, sessions, directories } = await ask(workbox, '设计');
+  const { project, document, todos, sessions, directories } = await ask(workbox, '设计');
   assert.deepEqual([project, document], [{ name: '官网' }, null]);
-  assert.deepEqual(tasks, [{ id: open.id, title: '画定价页', status: open.status, assignee: null }]);
   assert.deepEqual([todos, directories], [['写更新日志'], [{ machine: 'workbox', path: '/w/site' }]]);
   assert.deepEqual(sessions.map((s: { ref: string; title: string; phase: string; self?: true }) => [s.ref, s.title, s.phase, !!s.self]).sort(), [
     ['laptop-a/前端', '搭骨架', 'idle', false], ['workbox/设计', '画首页', 'running', true]]);
@@ -109,7 +103,7 @@ test('an account several people share gets nothing from other machines; nobody g
   assert.equal((await ask(workbox, '设计')).project.name, '官网');
   h.owners.setOwner('workbox', '设计', 'bob');
   const theirs = await ask(workbox, '设计');
-  assert.deepEqual([theirs.project.name, theirs.document, theirs.tasks, theirs.todos], ['我的', null, [], undefined]);
+  assert.deepEqual([theirs.project.name, theirs.document, theirs.todos], ['我的', null, undefined]);
 });
 
 test('a folder inside a project is a project of its own, as on its page', async () => {

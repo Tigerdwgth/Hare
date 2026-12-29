@@ -1,4 +1,4 @@
-// 机器负载的纯逻辑（docs/agent-tasks.md 4.1 / 4.2 / 6.1 节）。桌面「设置」面板（SettingsModal）、手机机器胶囊共用，可单测。
+// 机器负载的纯逻辑（docs/machine-load-and-migration.md 4.1 / 4.2 / 6.1 节）。桌面「设置」面板（SettingsModal）、手机机器胶囊共用，可单测。
 //
 // 数据来源：machine_list.machines[] 的 stats / load / capabilities（新 relay 才有这几个字段），
 // 之后的变化走 machine_stats { machineId, stats, load }。旧 relay 的 machine_list 没有 stats 键：

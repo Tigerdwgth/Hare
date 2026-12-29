@@ -15,8 +15,7 @@
 | `MobileSheet.jsx` | 底部动作面板 / 输入面板（触屏上替代右键菜单） |
 | `ListSheet.jsx` | 会话列表里 ⋯ 的菜单和它打开的面板（改名、移动、分享、转让） |
 | `list-place.ts` | 会话列表停在哪儿：抽屉关了再开、新建和负载面板收起、搜索清空后回到原处；搜的字留到打开一个会话为止 |
-| `question-dock.ts` | 顶上的问题哪些摊开、哪些收着；数字红到问题真的在眼前出现过 |
-| `keyboard-focus.ts` | 软键盘收起时让输入框失去焦点，弹出时把正在写的回答滚回来 |
+| `keyboard-focus.ts` | 软键盘收起时让输入框失去焦点 |
 | `MobileTerminal.jsx` | xterm + 手势 + 上传 + composer + 工具条 |
 | `terminal-touch-select.ts` | 长按选一行，按住接着拖选几行或一行里的一段 |
 | `MobileKeyBar.jsx` | 输入框里的发送键、下面的一排按键、「更多」里的内容、权限确认的回答 |
@@ -31,7 +30,7 @@
 
 改这些会同时影响两端，动之前先跑两端的测试：
 
-`../useRelay.js`（一条 WebSocket + 它带来的全部会话状态和操作：whoami、机器 / 会话列表、停止、改名、置顶、消息、看板、迁移、项目文件夹；
+`../useRelay.js`（一条 WebSocket + 它带来的全部会话状态和操作：whoami、机器 / 会话列表、停止、改名、置顶、迁移、项目文件夹；
 只有一个页面要做的事用回调传进去）、`../relay-reconnect.ts`（建连与断线重连）、`../last-viewed.ts`（关掉标签后回到上次看的那个）、
 `../theme.js`、`../Login.jsx` / `../Register.jsx`、`../TerminalComposer.jsx`（输入框与 IME 回车）、
 `../useTerminalSession.ts`（终端面板与 relay / 开发机的接线：打开、尺寸、输入、上传、直连）、

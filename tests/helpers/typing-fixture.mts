@@ -64,18 +64,22 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
     const page = await browser.newPage({ width: mobile ? 390 : 1300, height: 844, mobile, scale: 1, isolated: true, signal: t.signal });
     t.after(() => page.close());
     let connections = 0;
-    let unanswered = 0, unansweredDirect = 0;
+    /** Pings that no pong has come for, on the newest connection to the relay and on the newest one to the machine */
+    const unanswered = { relay: { id: '', pings: 0 }, direct: { id: '', pings: 0 } };
+    const count = (id: string, by: number) => { for (const socket of Object.values(unanswered)) if (socket.id === id) socket.pings += by; };
     const frames: { type: string; sessionId?: string }[] = [];
-    page.on('Network.webSocketCreated', ({ url }: { url: string }) => { if (url.includes(`:${proxy.port}/`)) { connections += 1; unanswered = 0; } else unansweredDirect = 0; });
-    page.on('Network.webSocketFrameSent', ({ response }: { response: { payloadData: string } }) => {
+    page.on('Network.webSocketCreated', ({ requestId, url }: { requestId: string; url: string }) => {
+      const relay = url.includes(`:${proxy.port}/`);
+      if (relay) connections += 1;
+      unanswered[relay ? 'relay' : 'direct'] = { id: requestId, pings: 0 };
+    });
+    page.on('Network.webSocketFrameSent', ({ requestId, response }: { requestId: string; response: { payloadData: string } }) => {
       const frame = JSON.parse(response.payloadData);
       frames.push(frame);
-      if (frame.type === 'list_session_questions') unanswered += 1;
-      if (frame.type === 'ping') unansweredDirect += 1;
+      if (frame.type === 'ping') count(requestId, 1);
     });
-    page.on('Network.webSocketFrameReceived', ({ response }: { response: { payloadData: string } }) => {
-      if (response.payloadData.startsWith('{"type":"session_questions"')) unanswered -= 1;
-      if (response.payloadData.startsWith('{"type":"pong"')) unansweredDirect -= 1;
+    page.on('Network.webSocketFrameReceived', ({ requestId, response }: { requestId: string; response: { payloadData: string } }) => {
+      if (response.payloadData.startsWith('{"type":"pong"')) count(requestId, -1);
     });
     const origin = `http://127.0.0.1:${proxy.port}`;
     await page.goto(origin + '/favicon-32.png', 0);
@@ -88,7 +92,7 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
       page, wait, evaluate, frames,
       connections: () => connections,
       /** Every line sent so far is known to have arrived */
-      answered: () => wait(() => assert.ok(unanswered <= 0 && unansweredDirect <= 0)),
+      answered: () => wait(() => assert.ok(unanswered.relay.pings <= 0 && unanswered.direct.pings <= 0)),
       value: () => evaluate(`document.querySelector('${BOX}').value`) as Promise<string>,
       notice: () => evaluate(`document.querySelector('[data-composer-notice]')?.textContent ?? ''`) as Promise<string>,
       /** What the line above the terminal reads. A bar of its own would take height from the terminal, so there must be none */

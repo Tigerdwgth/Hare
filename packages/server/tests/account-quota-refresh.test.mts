@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
-import harness from './helpers/task-relay.js';
+import harness from './helpers/test-relay.js';
 
-type Relay = Awaited<ReturnType<typeof harness.startTaskRelay>>;
+type Relay = Awaited<ReturnType<typeof harness.startRelay>>;
 type Machine = Awaited<ReturnType<Relay['machine']>>;
 type Browser = Awaited<ReturnType<Relay['browser']>>;
 const capability = { capabilities: ['quota/1'] };
 let h: Relay;
 before(async () => {
-  h = await harness.startTaskRelay({ users: [['alice', 'demo', 'admin'], ['bob', 'demo']], machines: ['workbox', 'laptop-a', 'gpubox1'] });
+  h = await harness.startRelay({ users: [['alice', 'demo', 'admin'], ['bob', 'demo']], machines: ['workbox', 'laptop-a', 'gpubox1'] });
 });
 after(async () => { await h.stop(); });
 

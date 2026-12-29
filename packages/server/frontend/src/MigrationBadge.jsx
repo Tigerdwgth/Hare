@@ -1,7 +1,7 @@
 import { useTheme } from './theme';
 import { Icon } from './icons';
 
-// 会话行上的迁移标记（docs/agent-tasks.md 6.1 / 6.2）。桌面版 SessionTabs 与手机版 MobileSessionList 共用。
+// 会话行上的迁移标记（docs/machine-load-and-migration.md 6.1 / 6.2）。桌面版 SessionTabs 与手机版 MobileSessionList 共用。
 // 数据来自 migrations.js 的 sessionMigrationBadges()：「迁移中 → GpuRig」「迁入中 ← workbox」「迁移失败」「已迁到 GpuRig」…
 // 首屏就要画，所以单独成一个小文件，迁移对话框本体是懒加载的。
 

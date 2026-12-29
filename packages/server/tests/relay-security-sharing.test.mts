@@ -7,22 +7,22 @@ import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
 import * as folders from '../session-folders.mts';
 import type { WireMessage } from './helpers/folder-wire.mts';
-// 这个助手自己不读环境变量：服务端模块是在 startTaskRelay() 里设好 DB_PATH 之后才 require 的，可以静态 import
-import taskRelay from './helpers/task-relay.js';
+// 这个助手自己不读环境变量：服务端模块是在 startRelay() 里设好 DB_PATH 之后才 require 的，可以静态 import
+import taskRelay from './helpers/test-relay.js';
 
-const { startTaskRelay, waitFor, sleep, S } = taskRelay;
+const { startRelay, waitFor, sleep, S } = taskRelay;
 
-/** helpers/task-relay.js 的 track() 给每条连接挂了收件箱 msgs。 */
+/** helpers/test-relay.js 的 track() 给每条连接挂了收件箱 msgs。 */
 interface TrackedSocket {
   msgs: WireMessage[];
   send(data: string): void;
 }
 
-let h: Awaited<ReturnType<typeof startTaskRelay>>;
+let h: Awaited<ReturnType<typeof startRelay>>;
 let pins: typeof import('../session-pins.js');
 
 before(async () => {
-  h = await startTaskRelay({
+  h = await startRelay({
     users: [['admin', 'admin-pass', 'admin'], ['alice', 'alice-pass'], ['bob', 'bob-pass']],
     machines: ['workbox', 'gpubox1', 'laptop-a'],
   });

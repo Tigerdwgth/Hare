@@ -9,9 +9,9 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const host = document.createElement('div');
 const root = createRoot(host);
-function Page({ session, board = false, waiting = 0 }: { session?: TitleSession | null; board?: boolean; waiting?: number }) {
+function Page({ session, usage = false, waiting = 0 }: { session?: TitleSession | null; usage?: boolean; waiting?: number }) {
   const t = useT();
-  useDocumentTitle(session, board ? t('dashboard.viewTasks') : undefined, waiting);
+  useDocumentTitle(session, usage ? t('dashboard.viewUsage') : undefined, waiting);
   return null;
 }
 afterEach(async () => { await act(() => root.render(null)); });
@@ -39,10 +39,10 @@ test('sidebar waiting flag appears and clears; unmount restores Hare', async () 
 
 test('whole-page view overrides a session and reacts to language changes', async () => {
   await act(() => chooseLocale('zh-CN'));
-  await act(() => root.render(<Page session={session} board />));
-  expect(document.title).toBe('看板 — Hare');
+  await act(() => root.render(<Page session={session} usage />));
+  expect(document.title).toBe('用量 — Hare');
   await act(() => chooseLocale('en'));
-  expect(document.title).toBe('Tasks — Hare');
+  expect(document.title).toBe('Usage — Hare');
   await act(() => root.render(<Page />));
   expect(document.title).toBe('Hare');
 });
@@ -50,7 +50,7 @@ test('whole-page view overrides a session and reacts to language changes', async
 test('waiting count prefixes every title as (N) and disappears at zero', async () => {
   await act(() => root.render(<Page session={session} waiting={2} />));
   expect(document.title).toBe('(2) demo · workbox — Hare');
-  await act(() => root.render(<Page session={session} board waiting={2} />));
+  await act(() => root.render(<Page session={session} usage waiting={2} />));
   expect(document.title).toMatch(/^\(2\) .+ — Hare$/);
   await act(() => root.render(<Page session={null} waiting={1} />));
   expect(document.title).toBe('(1) Hare');

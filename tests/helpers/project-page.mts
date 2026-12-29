@@ -6,17 +6,6 @@ import cdp from '../../website/tools/demo-screenshots/cdp.js';
 import { cutOff, letBack } from './cut-off.mts';
 
 type Browser = Awaited<ReturnType<typeof cdp.launch>>;
-const DAY = 86_400_000, NOW = Date.now();
-
-/** A line of tasks.jsonl as the relay writes it. */
-export function record(n: number, status: string, days: number, extra: Record<string, unknown> = {}) {
-  const t = NOW - days * DAY;
-  return { op: 'new', task: {
-    id: `T-${n}`, owner: 'alice', title: `任务 ${n}`, body: '', status, priority: 'P2', createdBy: { user: 'alice' }, assignee: null, reviewer: 'human',
-    requirements: {}, auto: false, dispatch: null, result: null, version: 1, createdAt: t, updatedAt: t, claimedAt: null, doneAt: ['done', 'canceled'].includes(status) ? t : null,
-    statusSince: t, parentId: null, blockedBy: [], pendingAssignment: null, latestReport: null, events: [{ at: t, actor: 'alice', kind: 'created', text: '' }], ...extra,
-  } };
-}
 
 export async function pageDriver(t: TestContext, browser: Browser, { origin, token, phone, folder, light = false, storage = {} }: { origin: string; token: string; phone: boolean; folder: string; light?: boolean; storage?: Record<string, string> }) {
   const page = await browser.newPage({ ...(phone ? { width: 390, height: 844, mobile: true } : { width: 1440, height: 900 }), isolated: true, signal: t.signal });

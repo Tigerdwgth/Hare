@@ -20,10 +20,7 @@ export default {
   menuPinInFolder: '在文件夹内置顶',
   menuUnpinInFolder: '取消文件夹内置顶',
   pinnedInFolder: '文件夹内置顶',
-  menuViewMessages: '查看消息',
-  menuAssignTask: '派任务给它…',
   /** 开关项：开着时菜单行尾一个勾 */
-  menuWorker: '接活',
   menuMigrating: '迁移中…',
   menuMigrateTo: '迁移到…',
   menuShare: '共享会话…',
@@ -49,7 +46,6 @@ export default {
   copyWindowPrompt: '浏览器拒绝了复制，请手动复制窗口编号：',
 
   // ── 会话行 ──
-  taskBadgeTitle: '正在做 {tasks}（点击在看板上打开）',
   sharedBy: '由 {user} 共享',
   sharedBadge: '共享',
   unownedTitle: '无主会话：仅管理员可见，建议转交给使用者',
@@ -118,7 +114,6 @@ export default {
   noMatches: '没有匹配的会话或文件夹，请更换关键词',
   machineAway: '{machine} 不在线，它的会话暂时看不到',
 
-
   // ── git 标记的悬停提示 ──
   gitRepo: '仓库：{name}（{root}）',
   gitDetached: '分离头指针：{head}',
@@ -136,17 +131,6 @@ export default {
   renameTimeout: '改名没有回应，已显示回原名',
   stopMachineOffline: '开发机不在线',
   unknownError: '未知错误',
-
-  // ── 消息徽标 ──
-  badgeUnreadTitle: { other: '{count} 条会话间消息未读' },
-  badgeUnreadAria: { other: '{count} 条未读消息' },
-  badgeAwaitingTitle: '有已送达、等回复的对话',
-  badgeAwaitingAria: '等回复',
-  badgeQueuedTitle: { other: '{count} 条消息排队中' },
-  badgeQueuedReasonsTitle: { other: '{count} 条消息排队中：{reasons}' },
-  /** 排队原因之间的分隔 */
-  badgeReasonSeparator: '；',
-  badgeQueuedAria: '有排队中的消息',
 
   // ── 共享会话 ──
   sharingTitle: '共享会话',
@@ -169,4 +153,5 @@ export default {
   transferSubmit: '转交',
   transferLoadFailed: '读取用户名单失败',
   transferFailed: '转交失败',
+  autoSpawned: '会话开的',
 } as const satisfies Domain;

@@ -21,7 +21,7 @@ const MobileSessionList = MobileSessionListJs as unknown as ComponentType<Record
 
 const SESSION = { machineId: 'workbox', sessionId: 'api', cwd: '/w/api', folderId: 'work', canShare: true, agent: 'claude', conversationId: 'c-1' };
 const FOLDERS = [{ id: 'work', name: 'Work', parentId: null }];
-const SHARED = ['置顶', '不上浮到「需要你」', '在文件夹内置顶', '查看消息', '派任务给它…', '接活', '共享会话…', '转交给…', '重命名', '复制对话 ID（c-1）', '复制地址'];
+const SHARED = ['置顶', '不上浮到「需要你」', '在文件夹内置顶', '共享会话…', '转交给…', '重命名', '复制对话 ID（c-1）', '复制地址'];
 
 let host: HTMLDivElement;
 let root: Root;
@@ -29,9 +29,8 @@ let calls: unknown[][];
 const call = (name: string) => (...args: unknown[]) => { calls.push([name, ...args]); };
 const common = () => ({
   isAdmin: true, selfUsername: 'alice', machines: [{ machineId: 'workbox' }],
-  onPinSession: call('pin'), onTitleSource: call('title-source'), onRenameSession: call('rename'), onNeedsYouHidden: call('needs-you'), onPinInFolder: call('pin-in-folder'), onViewMessages: call('messages'),
+  onPinSession: call('pin'), onTitleSource: call('title-source'), onRenameSession: call('rename'), onNeedsYouHidden: call('needs-you'), onPinInFolder: call('pin-in-folder'),
 });
-const tasks = () => ({ onAssignTask: call('assign'), onToggleWorker: call('worker') });
 
 beforeEach(() => {
   localStorage.clear();
@@ -52,7 +51,6 @@ const click = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('clic
 
 function desktop(session: object = SESSION) {
   mount(<SessionTabs {...common()} activeSessions={[session]} projectFolders={FOLDERS} openTerminals={[]} active={null}
-    taskActions={{ ...tasks(), isTaskWorker: () => true }}
     migrationActions={{ migrationFor: () => null, onMigrate: call('migrate') }} />);
   return () => {
     act(() => { $(host, '.sess-item').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
@@ -62,14 +60,14 @@ function desktop(session: object = SESSION) {
 
 function phone(session: object = SESSION) {
   mount(<MobileSessionList place={createListPlace()} {...common()} sessions={[]} folderSessions={[session]} folders={FOLDERS}
-    openSessionKeys={new Set([sessionKey('workbox', 'api')])} onViewDocs={call('docs')} taskActions={{ ...tasks(), isWorker: () => true }} />);
+    openSessionKeys={new Set([sessionKey('workbox', 'api')])} onViewDocs={call('docs')} />);
   return () => {
     click($(host, '.mobile-session-row button[aria-label="会话操作"]'));
     return $$(host, '.hare-sheet-up button').filter(b => b.getAttribute('aria-label') !== '关闭');
   };
 }
 
-const PHONE = ['重命名', '移动到文件夹', '项目文档', '查看消息', '置顶', '不上浮到「需要你」', '在文件夹内置顶', '派任务给它…', '接活', '共享会话…', '转交给…',
+const PHONE = ['重命名', '移动到文件夹', '项目文档', '置顶', '不上浮到「需要你」', '在文件夹内置顶', '共享会话…', '转交给…',
   '复制对话 ID（c-1）', '复制地址', '关闭标签', '停止会话', '取消'];
 
 test('desktop: the shared entries come first', () => {
@@ -77,7 +75,7 @@ test('desktop: the shared entries come first', () => {
   SHARED.forEach((label, i) => expect(labels[i], `entry ${i + 1}`).toContain(label));
 });
 
-test('phone: rename, move, documents, messages and pin come first, stop comes last', () => {
+test('phone: rename, move, documents and pin come first, stop comes last', () => {
   const labels = phone()().map(row => row.textContent ?? '');
   expect(labels).toHaveLength(PHONE.length);
   PHONE.forEach((label, i) => expect(labels[i], `entry ${i + 1}`).toContain(label));
@@ -91,7 +89,6 @@ test.each([['desktop', desktop], ['phone', phone]] as const)('%s: each shared en
   const target = ['workbox', 'api'];
   const expected: [string, unknown[]][] = [
     ['置顶', ['pin', ...target, true]], ['不上浮', ['needs-you', ...target, true]], ['在文件夹内置顶', ['pin-in-folder', ...target, true]],
-    ['查看消息', ['messages', ...target]], ['派任务给它', ['assign', ...target]], ['接活', ['worker', ...target, false]],
   ];
   for (const [label, wanted] of expected) {
     calls = [];

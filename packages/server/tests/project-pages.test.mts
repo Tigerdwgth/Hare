@@ -4,13 +4,13 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import helper from './helpers/task-relay.js';
+import helper from './helpers/test-relay.js';
 import * as folders from '../session-folders.mts';
 import * as pages from '../project-pages.mts';
 
-let h: Awaited<ReturnType<typeof helper.startTaskRelay>>;
+let h: Awaited<ReturnType<typeof helper.startRelay>>;
 before(async () => {
-  h = await helper.startTaskRelay({ users: [['root', 'password', 'admin'], ['alice', 'password'], ['bob', 'password']], machines: ['workbox', 'laptop-a'] });
+  h = await helper.startRelay({ users: [['root', 'password', 'admin'], ['alice', 'password'], ['bob', 'password']], machines: ['workbox', 'laptop-a'] });
   folders.init(h.dataDir);
 });
 after(async () => { await h.stop(); folders._resetForTest(); pages._resetForTest(); });

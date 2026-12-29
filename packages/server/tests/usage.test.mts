@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import harness from './helpers/task-relay.js';
+import harness from './helpers/test-relay.js';
 const require = createRequire(import.meta.url);
 interface Row { key: string; costUSD: number; totalTokens: number; machine_id: string; machineId: string }
 interface Summary { since: string | null; until: string | null; totals: Row; groups: Row[]; trend: Row[]; byMachine: Row[]; machineHarnesses: Row[]; machineModels: Row[]; machineDates: Row[]; availableMachines: Row[]; code?: string }
 
-let h: Awaited<ReturnType<typeof harness.startTaskRelay>>;
+let h: Awaited<ReturnType<typeof harness.startRelay>>;
 const records = [
   { username: 'alice', machineId: 'workbox', agent: 'claude', date: '2026-11-29', model: 'opus', totalTokens: 1e9, costUSD: 10 },
   { username: 'alice', machineId: 'workbox', agent: 'codex', date: '2026-11-30', model: 'gpt-5', totalTokens: 2e9, costUSD: 20 },
@@ -30,7 +30,7 @@ async function report() {
 }
 const summary = (query = '', user = 'alice'): Promise<{status:number; body:Summary}> => h.request('GET', '/api/usage/summary?' + query, { token: h.jwts[user] });
 before(async () => {
-  h = await harness.startTaskRelay({ users: [['alice', 'password', 'admin'], ['bob', 'password']], machines: ['workbox', 'laptop-a', 'gpubox1'] });
+  h = await harness.startRelay({ users: [['alice', 'password', 'admin'], ['bob', 'password']], machines: ['workbox', 'laptop-a', 'gpubox1'] });
   await report();
 });
 after(async () => { await h.stop(); });

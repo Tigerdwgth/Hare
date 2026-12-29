@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { after, before, describe, test, type TestContext } from 'node:test';
-import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import taskRelay from '../packages/server/tests/helpers/test-relay.js';
 import { contrast } from '../packages/server/frontend/src/accent/color.ts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { cutOff, letBack } from './helpers/cut-off.mts';
@@ -18,13 +18,13 @@ const COMPOSER = '[data-terminal-composer]', UP = '.mobile-arrow-keys > :nth-chi
 
 describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
   const cleanup = new FixtureCleanup();
-  let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>;
+  let relay: Awaited<ReturnType<typeof taskRelay.startRelay>>;
   let machine: Awaited<ReturnType<typeof relay.machine>>;
   let browser: Awaited<ReturnType<typeof cdp.launch>>;
   let viewer: { sessionId: string; browserId: string };
 
   before(async () => {
-    relay = await taskRelay.startTaskRelay({ users: [['alice', 'password']], machines: ['workbox'] });
+    relay = await taskRelay.startRelay({ users: [['alice', 'password']], machines: ['workbox'] });
     cleanup.defer(() => relay.stop());
     await serveFrontend(relay.server, relay.dataDir);
     for (const session of ['notes', 'agy']) relay.owners.setOwner('workbox', session, 'alice');

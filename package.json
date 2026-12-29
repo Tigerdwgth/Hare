@@ -42,7 +42,7 @@
     "packages/server/append-log.js",
     "packages/server/task-store.js",
     "packages/server/task-graph.mts",
-    "packages/server/task-document.mts",
+    "packages/server/document-place.mts",
     "packages/server/task-project.mts",
     "packages/server/project-agent.mts",
     "packages/server/feishu-text.mts",

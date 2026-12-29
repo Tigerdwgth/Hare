@@ -169,9 +169,9 @@ test('real Feishu: additional creatable block types compared with official expor
 });
 
 test('real Feishu: local relative image Markdown push, cloud edit and pull through relay/daemon', { skip: !token, timeout: 180000 }, async t => {
-  const { startTaskRelay } = await import('./helpers/task-relay.js');
+  const { startRelay } = await import('./helpers/test-relay.js');
   const fs = await import('node:fs'); const path = await import('node:path');
-  const h = await startTaskRelay({ users: [['alice', 'test-password']], machines: ['workbox'] });
+  const h = await startRelay({ users: [['alice', 'test-password']], machines: ['workbox'] });
   const { FeishuSync } = await import('../feishu-sync.mts');
   const { FeishuStore } = await import('../feishu-store.mts');
   const auth = await import('../auth.js');

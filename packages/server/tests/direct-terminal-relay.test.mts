@@ -7,18 +7,18 @@ import assert from 'node:assert/strict';
 import { test, before, beforeEach, after } from 'node:test';
 import WebSocket from 'ws';
 import { verifyTicket } from '../../../lib/direct-ticket.mts';
-import taskRelay from './helpers/task-relay.js';
+import taskRelay from './helpers/test-relay.js';
 
-const { startTaskRelay, waitFor } = taskRelay;
+const { startRelay, waitFor } = taskRelay;
 const URL_A = 'ws://100.64.0.7:41234/';
 
 type Msg = Record<string, unknown> & { type: string };
 interface Tracked extends WebSocket { msgs: Msg[] }
 
-let h: Awaited<ReturnType<typeof startTaskRelay>>;
+let h: Awaited<ReturnType<typeof startRelay>>;
 
 before(async () => {
-  h = await startTaskRelay({ users: [['admin', 'admin-pass', 'admin'], ['alice', 'alice-pass'], ['bob', 'bob-pass']], machines: ['workbox', 'laptop-a'] });
+  h = await startRelay({ users: [['admin', 'admin-pass', 'admin'], ['alice', 'alice-pass'], ['bob', 'bob-pass']], machines: ['workbox', 'laptop-a'] });
   await h.login('alice', 'alice-pass');
   await h.login('bob', 'bob-pass');
 });

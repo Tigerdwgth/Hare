@@ -913,11 +913,7 @@ async function loadLedgers(relay, dataDir) {
   console.log(`[relay] 项目页已载入 ${await require('./project-pages.mts').init()} 个`);
   // 通知设置与 VAPID 密钥（第一次启动时生成）：晚于握手的话，最早几条通知会按「没配置」丢掉
   console.log(`[relay] 通知设置已载入 ${await notifyStore.init()} 个用户`);
-  // 任务看板台账（tasks.jsonl，与 users.db 同目录）：晚于握手的话，浏览器连上时收到的看板是空的，
-  // agent 的认领 / 更新也会落到空台账上
-  const tasks = await relay.initTasks(dataDir);
-  console.log(`[relay] 任务看板已载入 ${tasks.tasks} 个任务、${tasks.workers} 个接活会话`
-    + `${tasks.truncatedBytes ? `（丢弃了不完整的末行 ${tasks.truncatedBytes} 字节）` : ''}${tasks.compacted ? '（已压实）' : ''}`);
+  relay.initSpawns(dataDir);
   // 对话迁移记录与租约（migrations.jsonl，同目录）：中途重启的迁移在这里转回滚，等相关机器重连后执行
   const migrations = await relay.initMigrations(dataDir);
   console.log(`[relay] 迁移记录已载入 ${migrations.migrations} 条`);

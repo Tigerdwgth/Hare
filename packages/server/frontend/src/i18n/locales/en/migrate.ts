@@ -118,6 +118,12 @@ const en: DomainShape<typeof zh> = {
   targetIs: 'Target {target}',
   planningHint: 'Planning: the source lists the files to move; the target checks directories, agent versions and sign-in state…',
   canceledHint: 'Canceled. Nothing was changed.',
+  // ── Suggestions under load (RebalanceSuggestions), and looking at a plan ──
+  rebalance: 'Busy machine: consider moving',
+  rebalanceRoute: 'Move {session} to {to}',
+  preview: 'Preview migration to {to}',
+  reasonSeparator: '; ',
+  errorWithDetail: '{base} ({detail})',
 };
 
 export default en;

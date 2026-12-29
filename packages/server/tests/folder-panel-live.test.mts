@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import * as folders from '../session-folders.mts';
-import helper from './helpers/task-relay.js';
+import helper from './helpers/test-relay.js';
 const token = process.env.HARE_FEISHU_TEST_USER_TOKEN;
 test('real Feishu project panel: create in personal root, resolve link title, associate, unlink and delete', { skip: !token, timeout: 60000 }, async t => {
-  const h = await helper.startTaskRelay({ users: [['alice', 'password']], machines: [] });
+  const h = await helper.startRelay({ users: [['alice', 'password']], machines: [] });
   const require = createRequire(import.meta.url);
   const auth = require('../auth.js');
   const { FeishuStore } = await import('../feishu-store.mts');

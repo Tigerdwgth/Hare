@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 
 const SRC = join(import.meta.dirname, '../src');
-const LEFT = 116;
+const LEFT = 82;
 /** Sizes written as a number. 16px stays: a smaller text field makes iOS zoom the page. */
 const LITERAL = /(?:fontSize:[^,;}\n]*?|font-size:\s*)(?<![\w.])(?!16px)\d*\.?\d+(?:px|r?em)?\b/g;
 

@@ -1,4 +1,4 @@
-// 手机版 agent 跨机迁移（docs/agent-tasks.md 6.2）：只读 —— 会话列表行显示迁移状态（迁移中 → 目标机 / 已迁到 …），
+// 手机版 agent 跨机迁移（docs/machine-load-and-migration.md 6.2）：只读 —— 会话列表行显示迁移状态（迁移中 → 目标机 / 已迁到 …），
 // 不提供发起入口。useRelay / MobileShell / MobileSessionList 全是真组件；替身只有宿主 API（tests/support/dashboard-harness.js）。
 // 迁移对象照 relay 契约的 wire 形状写全字段。
 
@@ -101,7 +101,7 @@ async function openSuggested() {
   await emit({ type: 'machine_list', machines: ['workbox', 'GpuRig'].map(machineId => ({ machineId, defaultWorkDir: '/work', stats, load: { agentSessions: 1, running: 0, idle: 1, waiting: 0 } })),
     rebalanceSuggestions: [{ machineId: 'workbox', sessionId: 'alpha', to: 'GpuRig' }] });
   await click(host.querySelector('button[aria-label="开发机负载"]'));
-  await click(host.querySelector('[aria-label="再均衡建议"] button'));
+  await click(host.querySelector('[aria-label="机器忙，建议迁走"] button'));
   await act(() => vi.dynamicImportSettled());
 }
 const migrateDialog = () => host.querySelector('[role="dialog"][aria-label="迁移会话"]');

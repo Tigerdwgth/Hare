@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import path from 'node:path';
-import taskRelay from '../../packages/server/tests/helpers/task-relay.js';
+import taskRelay from '../../packages/server/tests/helpers/test-relay.js';
 import type { FixtureCleanup } from './fixture-cleanup.mts';
 import { serveFrontend } from './serve-frontend.mts';
 
@@ -11,7 +11,7 @@ type Answer = (req: IncomingMessage, res: ServerResponse) => void;
 export const drop: Answer = req => { req.socket.destroy(); };
 
 export async function startWithheldFiles(cleanup: FixtureCleanup) {
-  const relay = await taskRelay.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox'] });
+  const relay = await taskRelay.startRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox'] });
   cleanup.defer(() => relay.stop());
   const dist = await serveFrontend(relay.server, relay.dataDir), assets = path.join(dist, 'assets');
   const [serve] = relay.server.listeners('request') as RequestListener[];

@@ -9,7 +9,7 @@ import {
 
 // agent 跨机迁移的连接侧，接在 useRelay.js 上（纯逻辑在 migrations.js）。
 //
-// 用法同 useTasks：连接回调里先把消息交给 handleMessage（认识就吃掉、返回 true）。
+// 用法：连接回调里先把消息交给 handleMessage（认识就吃掉、返回 true）。
 // relay 在浏览器连上时主动推一次 migrations，所以首次连上不发请求；重连（之前收到过 migrations）时
 // 再发一次 list_migrations，把断线期间漏掉的状态推送补回来。
 // available =「收到过 migrations」：旧 relay 从不发它，「迁移到…」、会话行迁移标记就一个都不出现。
@@ -96,7 +96,7 @@ export default function useMigrations(send, wsReady, { onNotice } = {}) {
   const request = useCallback((payload) => {
     const requestId = nextRequestId();
     if (!send({ ...payload, requestId })) {
-      noticeRef.current?.(t('tasks.notConnected'), 'error');
+      noticeRef.current?.(t('dashboard.notConnected'), 'error');
       return null;
     }
     sentRef.current.add(requestId);

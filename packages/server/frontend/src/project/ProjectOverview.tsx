@@ -14,7 +14,6 @@ import { lazyPanel } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
 import { shortMachineId } from '../machine-name';
 import { basename } from '../path-utils';
-import { describeReason } from '../session-messages';
 import { readSessionToken } from '../session-ticket';
 import { documentIdOf, savedDocument } from './document-work';
 import { excerptOf, type Excerpt } from './excerpt';
@@ -24,7 +23,7 @@ import { usePage } from './page-context';
 import { Act, Block, MenuButton } from './parts';
 import { documentKey, type Root } from './project-work';
 import { directoryDocumentId } from './session-documents';
-import type { SessionRef, TaskDocument } from './waiting';
+import type { DocumentPlace, Session } from './waiting';
 
 // The project document on the page (docs/project-page.md): where the project stands, in the words of the one document
 // the user has chosen for that. Sessions write it, the page only reads it.
@@ -38,8 +37,8 @@ export function useMain() {
   const { pageDocuments: { supported, kept, edit } } = usePage(), { features } = useContext(Docs)!;
   const able = supported && !!features?.includes(PROJECT_MAIN), feishu = able && !!features?.includes(PROJECT_FEISHU);
   /** Files, and the documents of Feishu this relay can read; any other page only has an address. */
-  const canBe = (document: TaskDocument) => 'path' in document ? able && docKindOf(document.path) !== null : feishu && feishuDocumentUrl(document.url) !== null;
-  return { canBe, main: able ? kept?.main : undefined, choose: (document: TaskDocument | null) => edit({ action: 'main', document }) };
+  const canBe = (document: DocumentPlace) => 'path' in document ? able && docKindOf(document.path) !== null : feishu && feishuDocumentUrl(document.url) !== null;
+  return { canBe, main: able ? kept?.main : undefined, choose: (document: DocumentPlace | null) => edit({ action: 'main', document }) };
 }
 
 export function ProjectOverview() {
@@ -151,7 +150,7 @@ function useListed(roots: Root[]): { listed: Listed[]; reading: boolean } {
 export function PickMain({ onDone }: { onDone: () => void }) {
   const { p, now, show, folderId, folders, pageDocuments, work: { roots, documents } } = usePage(), { choose, canBe } = useMain(), { listed, reading } = useListed(roots);
   const candidates = mainCandidates(documents.map(savedDocument).filter(canBe), listed), project = folders.find(folder => folder.id === folderId)?.name ?? '';
-  const pick = async (file: TaskDocument) => { if (await choose(file)) onDone(); };
+  const pick = async (file: DocumentPlace) => { if (await choose(file)) onDone(); };
   const write = ({ machineId, path }: Root) => {
     const file = { machineId, path: `${path.replace(/\/$/, '')}/${MAIN_NAME}`, name: MAIN_NAME };
     show({ kind: 'tell', title: p('askWriteTitle'), text: p('askWriteText', { project, path: file.path, machine: machineId }), onSent: () => void choose(file) });
@@ -179,24 +178,33 @@ export function PickMain({ onDone }: { onDone: () => void }) {
   </div>;
 }
 
+const REFUSED: Record<string, 'tellTooOld' | 'tellGone' | 'tellQueueFull'> = { unsupported_daemon: 'tellTooOld', session_gone: 'tellGone', target_queue_full: 'tellQueueFull' };
+
 /** A message to one session, to be read and changed before it goes. Stays open until the relay has it. */
-export function Tell({ text: initial, onSent }: { text: string; onSent: () => void }) {
+export function Tell({ text: initial, onSent, onClose }: { text: string; onSent?: (to: Session) => void; onClose: () => void }) {
   const { p, mobile, token } = usePage(), [text, setText] = useState(initial), [sending, setSending] = useState(false), [problem, setProblem] = useState('');
-  const send = async ({ machineId, sessionId }: SessionRef) => {
+  // The browser repeats a request by itself when the answer was lost: the relay sends the same id only once
+  const last = useRef({ what: '', id: '' });
+  // An answer that comes after this was left must not close what is open by then
+  const open = useRef(false);
+  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
+  const send = async (session: Session) => {
     setSending(true); setProblem('');
+    const what = `${session.machineId}/${session.sessionId} ${text.trim()}`;
+    if (last.current.what !== what) last.current = { what, id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}` };
     try {
       const response = await fetch('/api/messages/send', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ to: [`${machineId}/${sessionId}`], text: text.trim() }),
+        body: JSON.stringify({ id: last.current.id, to: [`${session.machineId}/${session.sessionId}`], text: text.trim() }),
       });
       const answer = await response.json(), refused = answer.messages?.find((m: { status: string }) => ['denied', 'undeliverable', 'rejected'].includes(m.status));
       if (!response.ok) setProblem(describeServerMessage(answer, p('tellFailed')));
-      else if (refused || !answer.messages.length) setProblem(refused?.reason ? describeReason(refused.reason) : p('tellFailed'));
-      else return onSent();
+      else if (refused || !answer.messages.length) setProblem(p(REFUSED[refused?.reason] ?? 'tellFailed'));
+      else { onSent?.(session); if (open.current) onClose(); return; }
     } catch { setProblem(p('tellUnsure')); }
     setSending(false);
   };
-  return <SessionPicker onPick={ref => void send(ref)} disabled={sending || !text.trim()}>
+  return <SessionPicker onPick={session => void send(session)} disabled={sending || !text.trim()}>
     <textarea autoFocus={!mobile} className="pp-input" rows={7} maxLength={4000} readOnly={sending} aria-label={p('tellText')} value={text} onChange={event => setText(event.target.value)} />
     {problem && <p className="pp-error" role="alert">{problem}</p>}
     <h3>{p(sending ? 'telling' : 'tellWho')}</h3>

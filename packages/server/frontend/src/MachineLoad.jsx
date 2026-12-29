@@ -3,7 +3,7 @@ import { shortMachineId, machineTitle } from './machine-name';
 import { loadView, loadCounts, pct } from './machine-load';
 import { useT } from './i18n/react';
 
-// 机器负载的小条（docs/agent-tasks.md 6.1 / 6.2）。桌面「设置」面板（SettingsModal）每台机器一行，
+// 机器负载的小条（docs/machine-load-and-migration.md 6.1 / 6.2）。桌面「设置」面板（SettingsModal）每台机器一行，
 // 手机负载面板共用同一行。数据与规则在 machine-load.js；没数据（旧 daemon / 离线）显示「—」。
 
 function levelColor(T, x) {

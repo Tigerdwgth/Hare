@@ -7,16 +7,12 @@ export default {
   sessionStopped: '会话已停止',
   sessionRenamed: '会话已重命名',
   sessionMoved: '会话已移动',
-  messagingFailed: '消息操作失败：{reason}',
   migrationFailed: '迁移失败：{reason}',
   launchOffline: '开发机 {name} 已离线',
   launchTimeout: '开发机 {name} 没有回应，会话可能没起来。可以重试。',
   // ── 侧栏 ──
   expandSidebar: '展开侧边栏',
   collapseSidebar: '折叠侧边栏',
-  messagesTitle: '会话间消息（agent 之间互发的消息）',
-  messages: '消息',
-  messagesUnreadAria: { other: '消息，{count} 条未读' },
   settings: '设置',
   logoutConfirm: '退出登录？下次打开要重新输密码。',
   logout: '退出登录',
@@ -25,10 +21,6 @@ export default {
 
   // ── 折叠窄条 ──
   railExpandTo: '展开侧栏，看「{name}」',
-  /** 窄条里「消息」按钮的名字（按钮只有 42px 宽） */
-  railMessages: '消息',
-  railMessagesUnread: { other: '会话间消息（{count} 条未读）' },
-  railMessagesTitle: '会话间消息',
 
   // ── 视图切换 ──
   viewSwitch: '视图切换',
@@ -37,7 +29,6 @@ export default {
   viewTerminalRail: '终端',
   viewPixel: '像素',
   viewUsage: '用量',
-  viewTasks: '看板',
   docs: '文档',
   docsClose: '收起右侧面板',
   docsOpen: '在终端右侧打开文档、看板和项目文件夹',

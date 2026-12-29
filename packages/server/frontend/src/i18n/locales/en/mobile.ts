@@ -6,15 +6,9 @@ import type zh from '../zh-CN/mobile';
 const en: DomainShape<typeof zh> = {
   // ── top bar & connection ──
   sessionList: 'Sessions',
-  sessionMessages: 'Session messages',
-  messages: 'Messages',
-  messagesUnread: { other: 'Messages, {count} unread' },
-  taskBoard: 'Task board',
-  boardShort: 'Board',
   toggleTheme: 'Toggle theme',
   tapToReconnect: 'Tap to reconnect',
   notConnectedRetry: 'Not connected to the server yet. Try again shortly.',
-
 
   // ── inside the Hare app (native/) ──
   appNoReply: 'The Hare app did not respond',
@@ -46,13 +40,8 @@ const en: DomainShape<typeof zh> = {
   pinHint: 'Stays on top on every dev machine',
   unpinHint: 'Back to its dev machine\'s list',
   moveToFolderEllipsis: 'Move to folder…',
-  unreadCount: { other: '{count} unread' },
-  messagesHint: 'Messages to and from this session',
   projectDocs: 'Project docs',
   projectDocsHint: 'README, CLAUDE.md, docs/ of its project',
-  assignTaskHint: 'Pick a to-do task, or create one',
-  workerOnHint: 'Auto-assign sends tasks here',
-  workerOffHint: 'Mark it to get auto-assigned tasks',
   stopSession: 'Stop session',
   stopSessionHint: 'End programs running in this session',
 
@@ -109,57 +98,9 @@ const en: DomainShape<typeof zh> = {
   selectCommandFirst: 'Long-press any line of a command to select it, then tap "Copy cmd"',
   copiedCommand: 'Command copied',
 
-  // ── task board ──
-  moveToAria: 'Move to',
-  moveToStatus: 'Move to {status}',
-  waitingForWorker: 'Waiting for a free worker',
-  unassigned: 'Unassigned',
-  taskAria: 'Task {id}',
-  backToTaskList: 'Back to tasks',
-  assigneeLine: 'Assignee: {assignee}',
-  autoWaitingForWorker: 'Auto-assign · waiting for a free worker',
-  reviewLine: 'Review: {reviewer}',
-  reviewNotNeeded: 'Not needed',
-  requirementsLine: 'Requirements: {requirements}',
-  createdLine: 'Created: {who} · {when}',
-  resultLine: 'Outcome: {result}',
-  taskActionsAria: 'Task actions',
-  assignToSessionAria: 'Assign a task to the session',
-  assignToTitle: 'Assign a task to {session}',
-  noTodoTasks: 'No to-do tasks',
-  handOver: 'Hand over',
-  newTaskForSession: 'New task for it',
-  taskListAria: 'Task list',
-  noTasks: 'No tasks yet',
-  taskCount: { one: '{count} task', other: '{count} tasks' },
-  newTask: 'New task',
-
-  // ── task edit ──
-  reviewerMe: 'I review',
-  reviewerNone: 'No review',
-  editTaskAria: 'Edit task {id}',
-  backToTaskDetail: 'Back to task',
-  editTaskTitle: 'Edit {id}',
-  editConflict: 'This task was just changed elsewhere (the details show the latest). Your edits are still below; tap "Save" again to overwrite these fields on top of the latest version.',
-  fieldTitle: 'Title',
-  fieldBodyLabel: 'Body (sent to the agent in full when assigned; tasks already handed out are not resent)',
-  fieldBody: 'Body',
-  fieldPriority: 'Priority',
-  fieldReview: 'Review',
-  sessionReviews: '{reviewer} reviews',
-  fieldNoteLabel: 'Note (optional, added to the timeline)',
-  fieldNote: 'Note',
-
   // ── questions ──
   hideHeader: 'Collapse header',
   showHeader: 'Expand header',
-
-  // ── session messages ──
-  threadAria: 'Message thread',
-  backToMessages: 'Back to messages',
-  closeMessages: 'Close messages',
-  noMessages: 'No session messages yet',
-  noSessionMessages: 'This session hasn\'t sent or received any messages yet',
 
   // ── project docs ──
   docsBackToList: '‹ List',

@@ -5,14 +5,14 @@ import { requireServer } from './support/server-source';
 import FolderProjectPanel from '../src/FolderProjectPanel';
 import { TodoBadge } from '../src/TodoBadge';
 import type { FolderPanelData } from '../src/FolderProjectPanel';
-const { startTaskRelay } = requireServer('tests/helpers/task-relay.js');
+const { startRelay } = requireServer('tests/helpers/test-relay.js');
 const store = requireServer('session-folders.mts');
-let h: Awaited<ReturnType<typeof startTaskRelay>>;
+let h: Awaited<ReturnType<typeof startRelay>>;
 declare const jsdom: { reconfigure(options: { url: string }): void };
 const originalUrl = window.location.href;
 const originalFetch = globalThis.fetch;
 beforeAll(async () => {
-  h = await startTaskRelay({ users: [['alice', 'password']], machines: [] }); store.init(h.dataDir);
+  h = await startRelay({ users: [['alice', 'password']], machines: [] }); store.init(h.dataDir);
   jsdom.reconfigure({ url: `http://127.0.0.1:${h.port}/` });
   // Node fetch needs an absolute URL and the Origin header a browser sends on POST.
   globalThis.fetch = (url, init) => {

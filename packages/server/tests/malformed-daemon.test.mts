@@ -2,13 +2,13 @@
 // 开发机发来形状不对的消息（改过的 daemon）只影响它自己：relay 不退出，别的连接照常。真 relay、真 WebSocket。
 import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
-import taskRelay from './helpers/task-relay.js';
+import taskRelay from './helpers/test-relay.js';
 
-const { startTaskRelay, waitFor, S } = taskRelay;
+const { startRelay, waitFor, S } = taskRelay;
 
-let h: Awaited<ReturnType<typeof startTaskRelay>>;
+let h: Awaited<ReturnType<typeof startRelay>>;
 before(async () => {
-  h = await startTaskRelay({ users: [['alice', 'alice-pass']], machines: ['workbox', 'laptop-a'] });
+  h = await startRelay({ users: [['alice', 'alice-pass']], machines: ['workbox', 'laptop-a'] });
   h.owners.setOwner('workbox', 'main', 'alice');
 });
 after(() => h.stop());

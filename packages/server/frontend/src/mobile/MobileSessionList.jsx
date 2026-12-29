@@ -24,7 +24,6 @@ import { sessionActions } from '../session-menu';
 import { sessionKey } from '../session-key';
 import { LazyListSheet } from './LazySheet';
 import { comeBackTo, spotOf } from './list-place';
-import SessionMessageBadge from '../SessionMessageBadge';
 import { ShowBadge } from '../docs/ShowIndicators';
 import MigrationBadge from '../MigrationBadge';
 import SessionGitChip from '../SessionGitChip';
@@ -108,7 +107,7 @@ const ROW_BUTTON = {
 // machineLabel：置顶组、项目文件夹里的行要标出会话在哪台开发机上（里面混着几台机器的会话）
 // needsYou：「需要你」里的行只占一行，和桌面一样：灯、名字、有才出现的标记，再是等什么或者多久以前。其余在悬停提示和 ⋯ 里
 // mark：needsYou 的行与别的会话重名时跟在名字后面的灰字（sameNameMarks）。migrationBadge：迁移状态（只读，手机上不发起迁移）
-const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou, machineId, machineLabel, depth, inFolder = false, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
+const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou, machineId, machineLabel, depth, inFolder = false, isOpen, isActive, onOpen, onCloseTab, onMenu, migrationBadge, T }) {
   const t = useT();
   const phase = effectiveSessionPhase(session);
   const detail = getRunningSessionDetail(session);
@@ -118,9 +117,8 @@ const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou
   const badges = <>
     {session.sharedBy && <span style={{ color: T.accent }}>{t('sessions.sharedBadge')}</span>}
     <ShowBadge session={session} />
-    <SessionMessageBadge badge={msgBadge} size="md" onOpen={() => onViewMessages(machineId, session.sessionId)} />
     <MigrationBadge badge={migrationBadge} size="md" />
-    {session.autoSpawned && <span style={{ color: T.accent }}>{t('tasks.autoWorker')}</span>}
+    {session.autoSpawned && <span style={{ color: T.accent }}>{t('sessions.autoSpawned')}</span>}
   </>;
   const waits = phase === 'permission' || phase === 'question';
   return (
@@ -210,13 +208,9 @@ export default function MobileSessionList({
   // folderSessions 是归进了文件夹的会话，来自所有开发机；sessions 里不含它们
   folders = null, folderSessions = [],
   onMoveSession, onPinInFolder, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder,
-  // 会话间消息：relay 不支持时都不给（没有徽标、⋯ 里没有「消息」）
-  messageBadges, onViewMessages, onViewAllMessages, unreadMessages = 0,
   // 跨机迁移状态（只读）：relay 不支持时不给
   migrationBadges,
   rebalance,
-  // 任务看板（与桌面右键同两项）：{ isWorker, onToggleWorker, onAssignTask }；relay 不支持任务时不给
-  taskActions,
   // ⋯ 里的「项目文档」：打开这个会话所在项目的核心文档（docs/project-docs.md）
   onViewDocs, onRecentShow,
 }) {
@@ -295,14 +289,12 @@ export default function MobileSessionList({
   const openRow = useCommittedCallback(onOpen);
   // 会话的 ⋯：与桌面右键菜单共用的那一段（session-menu.ts），只有手机版有的在 ListSheet.jsx 里接上
   const sharedItems = session => sessionActions(session, {
-    filed: Boolean(folders?.some(f => f.id === session.folderId)), onTitleSource, onPinSession, onNeedsYouHidden, onPinInFolder, onViewMessages,
-    isTaskWorker: taskActions?.isWorker, onAssignTask: taskActions?.onAssignTask, onToggleWorker: taskActions?.onToggleWorker,
+    filed: Boolean(folders?.some(f => f.id === session.folderId)), onTitleSource, onPinSession, onNeedsYouHidden, onPinInFolder,
     onRename: () => setSheet({ kind: 'rename-session', session }),
     onShare: () => setSheet({ kind: 'share', session }),
     onTransfer: isAdmin ? () => setSheet({ kind: 'transfer', session }) : undefined,
   });
   const closeRowTab = useCommittedCallback(onCloseTab);
-  const viewRowMessages = useCommittedCallback(onViewMessages);
 
   // ── 递归渲染一层 ──
   // 文件夹里的会话来自不同开发机，每行标出机器短名
@@ -351,8 +343,6 @@ export default function MobileSessionList({
         inFolder={inFolder}
         isOpen={openSessionKeys.has(key)}
         isActive={activeSessionKey === key}
-        onViewMessages={viewRowMessages}
-        msgBadge={messageBadges?.get(key)}
         migrationBadge={migrationBadges?.get(key)}
         onOpen={openRow}
         onCloseTab={closeRowTab}
@@ -387,18 +377,6 @@ export default function MobileSessionList({
           flex: 1, minWidth: 0, fontSize: T.fontCaption, fontWeight: 600, color: T.textMuted,
           whiteSpace: 'nowrap',
         }}>{t('mobile.sessionsHeader', { count: allSessions.length })}</span>
-        {onViewAllMessages && <button
-          type="button" onClick={onViewAllMessages} title={t('mobile.sessionMessages')}
-          aria-label={unreadMessages ? t('mobile.messagesUnread', { count: unreadMessages }) : t('mobile.messages')}
-          style={headerBtn({ position: 'relative' })}
-        >
-          <Icon name="mail" size={15} />
-          {unreadMessages > 0 && <span style={{
-            position: 'absolute', top: '-4px', right: '-4px', padding: '0 3px',
-            borderRadius: T.radiusPill, background: T.accentFill, color: T.onAccent,
-            fontSize: T.fontCaption, lineHeight: '14px',
-          }}>{unreadMessages > 99 ? '99+' : unreadMessages}</span>}
-        </button>}
         {machineLoad && <LoadButton loads={machineLoad} onClick={() => togglePanel('load')} style={headerBtn()} />}
         {foldersAvailable && (
           <button
@@ -528,7 +506,7 @@ export default function MobileSessionList({
       {launchFolder && createPortal(<LazyDialog dialog={FolderLaunch} folderId={launchFolder} machines={machines} sessions={filed} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />, document.body)}
       {sheet && <LazyListSheet
         sheet={sheet} setSheet={setSheet} sharedItems={sheet.kind === 'session' && sharedItems(sheet.session)} token={token} folders={folders} sessions={filed}
-        openSessionKeys={openSessionKeys} messageBadges={messageBadges} taskActions={taskActions}
+        openSessionKeys={openSessionKeys}
         onOpenProject={setProjectId} onLaunch={setLaunchFolder}
         {...{ onCloseTab, onStop, onRenameSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder,
           onPinFolder, onViewDocs, onRecentShow }}

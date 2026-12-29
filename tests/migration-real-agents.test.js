@@ -1,5 +1,5 @@
 // tests/migration-real-agents.test.js
-// 对话迁移第二层：真 Claude Code / Codex / OpenCode 的「暗号」测试（docs/agent-tasks.md 7.3 节）。
+// 对话迁移第二层：真 Claude Code / Codex / OpenCode 的「暗号」测试（docs/machine-load-and-migration.md 7.3 节）。
 // 会花真钱、要登录凭据，默认跳过：`HARE_REAL_AGENT_E2E=1 node --test tests/migration-real-agents.test.js`
 // 只测其中几家：`HARE_REAL_AGENTS=claude,opencode`（默认三家；没装 / 没凭据的那家跳过并写明原因）。
 //

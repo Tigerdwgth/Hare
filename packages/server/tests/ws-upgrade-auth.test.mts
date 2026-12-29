@@ -1,5 +1,5 @@
 // packages/server/tests/ws-upgrade-auth.test.mts
-// relay 的 WebSocket 在升级前鉴权、单帧有上限（relay.js 的 attachToHttpServer）：真 relay（helpers/task-relay.js）、真 ws 客户端。
+// relay 的 WebSocket 在升级前鉴权、单帧有上限（relay.js 的 attachToHttpServer）：真 relay（helpers/test-relay.js）、真 ws 客户端。
 //   - 没凭据 / 登录票不对 / 机器 token 不对：HTTP 401，不回 101、relay 里也不出现这条连接；
 //   - 机器 token 不对但带着有效登录票：照旧按浏览器接入（与以前的顺序一致）；正常的开发机、浏览器不受影响；
 //   - 已鉴权的连接发超过 32 MiB 的帧（含压缩后很小、解压后超限的）：以 1009 关闭；27 MiB 级别的帧（20 MB 文件上传）照常收。
@@ -7,12 +7,12 @@
 import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
 import WebSocket from 'ws';
-import taskRelay from './helpers/task-relay.js';
+import taskRelay from './helpers/test-relay.js';
 
-const { startTaskRelay, waitFor } = taskRelay;
+const { startRelay, waitFor } = taskRelay;
 
-let h: Awaited<ReturnType<typeof startTaskRelay>>;
-before(async () => { h = await startTaskRelay({ users: [['alice', 'alice-pass']], machines: ['workbox'] }); });
+let h: Awaited<ReturnType<typeof startRelay>>;
+before(async () => { h = await startRelay({ users: [['alice', 'alice-pass']], machines: ['workbox'] }); });
 after(() => h.stop());
 
 const url = (query = '') => `ws://127.0.0.1:${h.port}/ws${query}`;

@@ -452,8 +452,8 @@ test('开发机连上了、还没报会话：状态变化照常到，但不替�
   send(machine, { type: 'hook_event', hookEvent: 'PermissionRequest', hookState: 'done', sessionId: 'work', tmuxSession: 'work' });
   await waitFor(alice.msgs, m => m.type === 'hook_event' && m.hookEvent === 'PermissionRequest', '状态变化');
   global.relayServer.refreshSessionLists();
-  send(alice, { type: 'list_session_questions' });
-  await waitFor(alice.msgs, m => m.type === 'session_questions', '前面的都到了');
+  send(alice, { type: 'suggest_machines', requestId: 'after' });
+  await waitFor(alice.msgs, m => m.type === 'machine_suggestions' && m.requestId === 'after', '前面的都到了');
   assert.deepEqual(lists(), []);
 
   send(machine, { type: 'active_sessions', sessions: [{ sessionId: 'work' }] });

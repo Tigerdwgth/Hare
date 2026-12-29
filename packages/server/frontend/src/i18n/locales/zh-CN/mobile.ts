@@ -5,16 +5,9 @@ import type { Domain } from '../../types';
 export default {
   // ── 顶栏与连接状态（MobileShell） ──
   sessionList: '会话列表',
-  sessionMessages: '会话间消息',
-  messages: '消息',
-  messagesUnread: { other: '消息，{count} 条未读' },
-  taskBoard: '任务看板',
-  boardShort: '看板',
   toggleTheme: '切换主题',
   tapToReconnect: '点这里重连',
   notConnectedRetry: '还没连上服务器，稍后再试',
-  /** 行内错误条：点一下关掉 */
-
 
   // ── 在 Hare app 里打开（native/） ──
   appNoReply: 'Hare app 没有应答',
@@ -46,13 +39,8 @@ export default {
   pinHint: '放到列表最上面，换开发机也看得到',
   unpinHint: '回到所在开发机的列表里',
   moveToFolderEllipsis: '移动到文件夹…',
-  unreadCount: { other: '{count} 条未读' },
-  messagesHint: '这个会话收发的会话间消息',
   projectDocs: '项目文档',
   projectDocsHint: '这个会话所在项目的 README、CLAUDE.md、docs/ 等',
-  assignTaskHint: '挑一个待办任务，或新建一个',
-  workerOnHint: '自动指派会派给它',
-  workerOffHint: '标上后自动指派才会派给它',
   stopSession: '停止会话',
   stopSessionHint: '结束会话中运行的程序',
 
@@ -109,57 +97,9 @@ export default {
   selectCommandFirst: '先长按命令的任意一行选中它，再点「复制命令」',
   copiedCommand: '已复制命令',
 
-  // ── 任务看板（MobileTasks） ──
-  moveToAria: '移到',
-  moveToStatus: '移到{status}',
-  waitingForWorker: '等空闲 worker',
-  unassigned: '未指派',
-  taskAria: '任务 {id}',
-  backToTaskList: '返回任务列表',
-  assigneeLine: '认领者：{assignee}',
-  autoWaitingForWorker: '自动派 · 等空闲 worker',
-  reviewLine: '审核：{reviewer}',
-  reviewNotNeeded: '不需要',
-  requirementsLine: '要求：{requirements}',
-  createdLine: '创建：{who} · {when}',
-  resultLine: '结论：{result}',
-  taskActionsAria: '任务操作',
-  assignToSessionAria: '派任务给会话',
-  assignToTitle: '派任务给 {session}',
-  noTodoTasks: '没有待办任务',
-  handOver: '交接',
-  newTaskForSession: '新建任务派给它',
-  taskListAria: '任务列表',
-  noTasks: '还没有任务',
-  taskCount: { other: '{count} 个任务' },
-  newTask: '新建任务',
-
-  // ── 任务编辑（MobileTaskEdit） ──
-  reviewerMe: '我审',
-  reviewerNone: '不需要审',
-  editTaskAria: '编辑任务 {id}',
-  backToTaskDetail: '返回任务详情',
-  editTaskTitle: '编辑 {id}',
-  editConflict: '任务刚被别处改过（详情里已是最新内容）。下面还是你的修改，再点「保存」会以最新版本为准覆盖这些字段。',
-  fieldTitle: '标题',
-  fieldBodyLabel: '正文（之后派活时整段发给 agent；已派出的不会重发）',
-  fieldBody: '正文',
-  fieldPriority: '优先级',
-  fieldReview: '审核',
-  sessionReviews: '{reviewer} 审',
-  fieldNoteLabel: '备注（可不填，记进时间线）',
-  fieldNote: '备注',
-
   // ── 提问（MobileQuestions） ──
   hideHeader: '收起顶栏',
   showHeader: '展开顶栏',
-
-  // ── 会话间消息（MobileMessages） ──
-  threadAria: '消息线程',
-  backToMessages: '返回消息列表',
-  closeMessages: '关闭消息',
-  noMessages: '还没有会话间消息',
-  noSessionMessages: '这个会话还没有收发过会话间消息',
 
   // ── 项目文档（MobileDocs） ──
   docsBackToList: '‹ 清单',

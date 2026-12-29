@@ -39,7 +39,7 @@ type ListedSession = Term & HarnessSession & RowSession & { statusPhase?: AgentP
 type RowSession = Parameters<typeof sessionMenuItems>[1];
 type Actions = Omit<RowMenuActions<ListedSession>, 'folderPaths' | 'onShare' | 'onTransfer'>;
 
-interface Props extends Pick<Actions, 'onTitleSource' | 'onPinSession' | 'onNeedsYouHidden' | 'onPinInFolder' | 'onMoveSession' | 'onViewMessages'> {
+interface Props extends Pick<Actions, 'onTitleSource' | 'onPinSession' | 'onNeedsYouHidden' | 'onPinInFolder' | 'onMoveSession'> {
   /** 开着的会话，按标签的顺序 */
   terminals: Term[];
   sessions: ListedSession[];
@@ -51,7 +51,6 @@ interface Props extends Pick<Actions, 'onTitleSource' | 'onPinSession' | 'onNeed
   token: string;
   isAdmin: boolean;
   projectFolders: ProjectFolder[] | null;
-  taskActions?: Pick<Actions, 'onAssignTask' | 'isTaskWorker' | 'onToggleWorker'>;
   migrationActions?: Pick<Actions, 'onMigrate' | 'migrationFor'>;
   onRenameSession: (machineId: string, sessionId: string, name: string) => void;
   onSelect: (term: Term) => void;
@@ -227,7 +226,7 @@ export default function SessionTabStrip(props: Props) {
     if (at < 0) return [{ label: t('mobile.newSessionButton'), icon: 'plus', onClick: onNewSession }, toSidebar];
     const { term, session } = tabs[at];
     const rest = terminals.filter(other => other !== term), right = terminals.slice(at + 1);
-    const actions = { ...props, ...props.taskActions, ...props.migrationActions, folderPaths, onShare: setSharing, onTransfer: isAdmin ? setTransferring : undefined };
+    const actions = { ...props, ...props.migrationActions, folderPaths, onShare: setSharing, onTransfer: isAdmin ? setTransferring : undefined };
     return [
       ...(session ? [...sessionMenuItems(actions, session, term.machineId, () => setEditing(key)), null] : []),
       { label: t('docs.closeTab'), icon: 'close', onClick: () => close([term]) },

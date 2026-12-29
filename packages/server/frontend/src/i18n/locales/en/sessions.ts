@@ -18,9 +18,6 @@ const en: DomainShape<typeof zh> = {
   menuPinInFolder: 'Pin in folder',
   menuUnpinInFolder: 'Unpin from folder',
   pinnedInFolder: 'Pinned in folder',
-  menuViewMessages: 'View messages',
-  menuAssignTask: 'Assign a task…',
-  menuWorker: 'Act as worker',
   menuMigrating: 'Migrating…',
   menuMigrateTo: 'Migrate to…',
   menuShare: 'Share session…',
@@ -45,7 +42,6 @@ const en: DomainShape<typeof zh> = {
   copyWindowId: 'Copy window ID ({id})',
   copyWindowPrompt: 'The browser blocked copying. Copy the window ID by hand:',
 
-  taskBadgeTitle: 'Working on {tasks} (click to open it on the task board)',
   sharedBy: 'Shared by {user}',
   sharedBadge: 'Shared',
   unownedTitle: 'Unowned session: only admins can see it. Hand it over to the person using it',
@@ -109,7 +105,6 @@ const en: DomainShape<typeof zh> = {
   noMatches: 'No matching sessions or folders. Try another keyword.',
   machineAway: '{machine} is offline; its sessions are hidden for now',
 
-
   gitRepo: 'Repository: {name} ({root})',
   gitDetached: 'Detached HEAD: {head}',
   gitBranch: 'Branch: {branch}',
@@ -125,15 +120,6 @@ const en: DomainShape<typeof zh> = {
   renameTimeout: 'Renaming got no response. The original name is shown again.',
   stopMachineOffline: 'the dev machine is offline',
   unknownError: 'unknown error',
-
-  badgeUnreadTitle: { one: '{count} unread message between sessions', other: '{count} unread messages between sessions' },
-  badgeUnreadAria: { one: '{count} unread message', other: '{count} unread messages' },
-  badgeAwaitingTitle: 'A delivered message is waiting for a reply',
-  badgeAwaitingAria: 'Awaiting reply',
-  badgeQueuedTitle: { one: '{count} message queued', other: '{count} messages queued' },
-  badgeQueuedReasonsTitle: { one: '{count} message queued: {reasons}', other: '{count} messages queued: {reasons}' },
-  badgeReasonSeparator: '; ',
-  badgeQueuedAria: 'Messages queued',
 
   sharingTitle: 'Share session',
   sharingCloseAria: 'Close sharing settings',
@@ -155,6 +141,7 @@ const en: DomainShape<typeof zh> = {
   transferSubmit: 'Transfer',
   transferLoadFailed: 'Could not load the user list',
   transferFailed: 'Could not transfer the session',
+  autoSpawned: 'Started by a session',
 };
 
 export default en;

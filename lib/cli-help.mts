@@ -1,6 +1,5 @@
 // lib/cli-help.mts
-// What `hare --help` prints: every command with one line. The options of a command are in its own help (`hare msg --help`,
-// `hare task --help`) and in the README section on commands.
+// What `hare --help` prints: every command with one line. The options of a command are in its own help (`hare msg --help`) and in the README section on commands.
 export const CLI_HELP = `用法: hare [命令] [选项]
 
   hare                       安装向导：配置 Claude Code 的 hook 与中央服务器地址（会重写 config.json）
@@ -18,13 +17,12 @@ export const CLI_HELP = `用法: hare [命令] [选项]
   hare --remove              摘掉 Hare 的 hook，删除 ~/.hare
 
 在会话里或终端里协作
-  hare msg                   会话间消息：whoami | ls | send | read | wait | inbox | reply | ask
-  hare task                  任务看板
+  hare msg                   会话间消息：whoami | ls | send | read | reply | spawn
   hare annotations           文档批注
   hare show                  在 Dashboard 里显示一个文件或网址
   hare docs                  本会话的会话文档：ls | attach | detach
-  hare project               本会话所在的项目：项目文档、没做完的事、谁在做什么
-  hare machines              各机器的负载与推荐
+  hare project               本会话所在的项目：项目文档、待办、谁在做什么
+  hare machines              各机器的负载
   hare agents                接回或迁移 agent 对话：restore | migrate
   hare zmx                   用 Hare 的 socket 目录跑 zmx
 

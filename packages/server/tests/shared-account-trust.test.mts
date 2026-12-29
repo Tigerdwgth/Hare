@@ -1,6 +1,6 @@
 // packages/server/tests/shared-account-trust.test.mts
 // 「信任共用账号」开关（docs/session-messaging.md 4.2 节）的 relay 侧真实行为：
-// 真 relay（真 http + ws、真 sql.js 临时库，tests/helpers/task-relay.js），开发机由测试按线上 machine 协议扮演。
+// 真 relay（真 http + ws、真 sql.js 临时库，tests/helpers/test-relay.js），开发机由测试按线上 machine 协议扮演。
 //
 // 布局：
 //   workbox   a1（alice）+ b1（bob）—— 两个人的会话，判为共用账号
@@ -10,9 +10,9 @@
 // 别人的会话照样够不着；关回去立刻恢复限制。全程不重连机器 —— 判权每次请求现算，开关对已连接的机器立即生效。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import helper from './helpers/task-relay.js';
+import helper from './helpers/test-relay.js';
 
-const { startTaskRelay, waitFor, S, to } = helper;
+const { startRelay, waitFor, S, to } = helper;
 
 type Ref = { machineId: string; sessionId: string };
 
@@ -29,11 +29,11 @@ const ledgerRow = async (machineId: string) =>
   (await h.request('GET', '/api/machines', { token: h.jwts.admin })).body.machines.find((m: any) => m.machineId === machineId);
 
 before(async () => {
-  h = await startTaskRelay({
+  h = await startRelay({
     users: [['admin', 'admin-pass', 'admin'], ['alice', 'alice-pass'], ['bob', 'bob-pass']],
     machines: ['workbox', 'laptop-a', 'gpubox1'],
   });
-  // DB_PATH 由 startTaskRelay 设好之后才能载入服务端模块（auth.js 在模块顶层读它）
+  // DB_PATH 由 startRelay 设好之后才能载入服务端模块（auth.js 在模块顶层读它）
   HINT = (await import('../agent-identity.js')).default.SHARED_ACCOUNT_HINT;
   h.owners.setOwner('workbox', 'a1', 'alice');
   h.owners.setOwner('workbox', 'b1', 'bob');
@@ -75,9 +75,6 @@ test('默认不信任：共用账号机器只能触达本机，跨机被拒并�
   assert.equal(read.error.code, 'denied');
   assert.equal(read.error.hint, HINT);
 
-  const task = await workbox.call('a1', 'agent_task_create', { title: '跨机派活', assignTo: to('laptop-a', 'a2') });
-  assert.equal(task.error.code, 'not_found');
-  assert.equal(task.error.hint, HINT);
 });
 
 test('接口：只有管理员能改；trusted 必须是布尔；未登记的机器 404；不带 JWT 401', async () => {
@@ -125,8 +122,6 @@ test('打开后立即生效（不重连）：能列出 / 发给 / 读另一台�
   const shared = await send(to('gpubox1', 'b3'));
   assert.equal(shared.result.messages[0].status, 'queued', '共享给主人的会话可达');
 
-  const task = await workbox.call('a1', 'agent_task_create', { title: '跨机派活', assignTo: to('laptop-a', 'a2') });
-  assert.equal(task.result.task.assignee.machineId, 'laptop-a', '任务看板与消息共用同一份判权');
 });
 
 test('打开后其余判权一条不放松：别人的、未共享的会话照样够不着（与不存在不区分，也不带共用账号的原因）', async () => {

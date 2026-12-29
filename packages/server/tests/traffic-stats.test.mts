@@ -1,6 +1,6 @@
 // packages/server/tests/traffic-stats.test.mts
 // relay 流量统计（traffic-stats.mts，docs/traffic-stats.md）：
-//   - 真 relay（helpers/task-relay.js：真 HTTP + 真 WebSocket + 真 sql.js 库）+ 真浏览器连接 + 扮演开发机的真 WS 连接，发真消息，
+//   - 真 relay（helpers/test-relay.js：真 HTTP + 真 WebSocket + 真 sql.js 库）+ 真浏览器连接 + 扮演开发机的真 WS 连接，发真消息，
 //     核对按方向 × 类型、按机器、按用户的条数与字节数（字节数按线上实际收发的帧长核对）；统计里没有任何内容；
 //   - 整点滚动（时钟注入）：到了新的一小时写一行 traffic.jsonl；同一小时重启后的两行在接口里合并；
 //   - 保留上限：文件压实到最近 retainHours 行，重新载入只剩这些；
@@ -12,21 +12,21 @@ import fs from 'node:fs';
 import { once } from 'node:events';
 import WebSocket from 'ws';
 import path from 'node:path';
-import taskRelay from './helpers/task-relay.js';
+import taskRelay from './helpers/test-relay.js';
 import { createTrafficMeter, mergeRecords, TRAFFIC_FILE, OTHER_TYPE, INVALID_TYPE } from '../traffic-stats.mts';
 import type { HourRecord, TrafficMeter } from '../traffic-stats.mts';
 
-const { startTaskRelay, waitFor, sleep, S } = taskRelay;
+const { startRelay, waitFor, sleep, S } = taskRelay;
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 10, 30, 5, 0, 0);   // 某个整点
 const SECRET = 'SECRET-MARKER-7f3a';
 
-let h: Awaited<ReturnType<typeof startTaskRelay>>;
+let h: Awaited<ReturnType<typeof startRelay>>;
 let t = T0 + 10 * 60_000;
 let meter: TrafficMeter;
 
 before(async () => {
-  h = await startTaskRelay({ users: [['admin', 'pw-admin', 'admin'], ['alice', 'pw-alice'], ['bob', 'pw-bob']], machines: ['m1'] });
+  h = await startRelay({ users: [['admin', 'pw-admin', 'admin'], ['alice', 'pw-alice'], ['bob', 'pw-bob']], machines: ['m1'] });
   // 换成时钟可注入的计量器，并接上这个 relay 的数据目录（与 index.js 启动时 initTraffic 同一个调用）
   meter = createTrafficMeter({ now: () => t, retainHours: 4 });
   (h.relay as unknown as { traffic: TrafficMeter }).traffic = meter;

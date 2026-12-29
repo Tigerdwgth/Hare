@@ -30,10 +30,6 @@ export interface SessionMenuActions<S extends MenuSession> {
   /** 改会话主人：只有管理员给 */
   onTransfer?: (session: S) => void;
   /** 会话间消息、任务看板：relay 不支持时不给，也就没有这几项 */
-  onViewMessages?: OnSession;
-  onAssignTask?: OnSession;
-  isTaskWorker?: (machineId: string, sessionId: string) => boolean;
-  onToggleWorker?: OnSwitch;
 }
 
 export interface SessionMenuItem {
@@ -73,15 +69,6 @@ export function sessionActions<S extends MenuSession>(session: S, on: SessionMen
   // 每个文件夹只置顶一个，置顶这个会把原来的换下来
   if (on.filed) items.push({ key: 'pin-in-folder', label: t(folderPinned ? 'sessions.menuUnpinInFolder' : 'sessions.menuPinInFolder'),
     icon: folderPinned ? 'pin-off' : 'pin', onClick: () => on.onPinInFolder(machineId, sessionId, !folderPinned) });
-  if (on.onViewMessages) items.push({ key: 'messages', label: t('sessions.menuViewMessages'), icon: 'mail',
-    onClick: () => on.onViewMessages!(machineId, sessionId) });
-  if (on.onAssignTask) {
-    const worker = on.isTaskWorker!(machineId, sessionId);
-    items.push(
-      { key: 'assign-task', label: t('sessions.menuAssignTask'), icon: 'clipboard', onClick: () => on.onAssignTask!(machineId, sessionId) },
-      { key: 'task-worker', label: t('sessions.menuWorker'), icon: 'inbox', checked: worker, onClick: () => on.onToggleWorker!(machineId, sessionId, !worker) },
-    );
-  }
   if (session.canShare) items.push({ key: 'share', label: t('sessions.menuShare'), icon: 'share', onClick: () => on.onShare(session) });
   if (on.onTransfer) items.push({ key: 'transfer', label: t('sessions.menuTransfer'), icon: 'user', onClick: () => on.onTransfer!(session) });
   items.push({ key: 'rename', label: t('sessions.menuRename'), icon: 'pencil', onClick: on.onRename },

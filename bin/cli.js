@@ -223,12 +223,8 @@ if (args[0] === 'msg') {
   require('../lib/messaging/show-cli.mts').runDocs(args.slice(1)).then(code => { process.exitCode = code; });
 } else if (args[0] === 'project') {
   require('../lib/messaging/project-cli.mts').run(args.slice(1)).then(code => { process.exitCode = code; });
-} else if (args[0] === 'task') {
-  // ── hare task：任务看板（docs/agent-tasks.md 3.1 节），与 msg 同一个本机 socket
-  require('../lib/messaging/task-cli').runTask(args.slice(1)).then((code) => { process.exitCode = code; });
 } else if (args[0] === 'machines') {
-  // ── hare machines：各机器负载与 agent 版本；--suggest 按用途推荐目标机（4.3 节）
-  require('../lib/messaging/task-cli').runMachines(args.slice(1)).then((code) => { process.exitCode = code; });
+  require('../lib/messaging/machines-cli').run(args.slice(1)).then((code) => { process.exitCode = code; });
 } else if (args[0] === 'agents') {
   // ── hare agents restore：按对话绑定台账在 zmx 窗格接回 agent 对话（lib/agent-restore.js）
   require('../lib/agents-cli').run(args.slice(1)).then((code) => { process.exitCode = code; }, (e) => {

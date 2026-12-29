@@ -8,7 +8,6 @@ import { chooseLocale } from '../src/i18n';
 import App from '../src/App.jsx';
 import SessionTabs from '../src/SessionTabs.jsx';
 import SessionSharing from '../src/SessionSharing.jsx';
-import SessionMessageBadge from '../src/SessionMessageBadge.jsx';
 import NoticeStack from '../src/NoticeStack.jsx';
 import { LazyPanel } from '../src/LazyPanel.jsx';
 import { lazyPanel } from '../src/lazy-chunk.js';
@@ -25,7 +24,6 @@ const HAN = /[一-鿿]/;
 // 这几个组件还是 JS：TS 从解构参数推断 props 时，没写默认值的每一个都算必填
 const Tabs = SessionTabs as ComponentType<Partial<ComponentProps<typeof SessionTabs>>>;
 const Sharing = SessionSharing as ComponentType<Partial<ComponentProps<typeof SessionSharing>>>;
-const Badge = SessionMessageBadge as ComponentType<Partial<ComponentProps<typeof SessionMessageBadge>>>;
 const Notices = NoticeStack as ComponentType<Partial<ComponentProps<typeof NoticeStack>>>;
 const Lazy = LazyPanel as ComponentType<Partial<ComponentProps<typeof LazyPanel>>>;
 const MINUTE = 60_000;
@@ -122,7 +120,6 @@ describe('sidebar session list in English', () => {
     });
     const menuText = document.body.textContent || '';
     expect(menuText).toContain('Pin');
-    expect(menuText).toContain('View messages');
     expect(menuText).toContain('Rename');
     expect(menuText).toContain('research');
     expect(document.querySelector('[role="menuitem"] [data-icon="folder"]')).toBeTruthy();
@@ -162,21 +159,6 @@ describe('shared session helpers in English', () => {
     expect(sessionLightTitle('idle')).toBe('Idle');
     expect(sessionLightTitle('done')).toBe('Done');
     expect(deepLinkFailureMessage({ machineId: 'laptop-a', sessionId: 'api' }, [])).toBe('Dev machine "laptop-a" is offline, so session "api" cannot be opened');
-  });
-
-  test('message badge titles count in English', () => {
-    act(() => root.render(
-      <ThemeContext.Provider value={DARK}>
-        <Badge badge={{ unread: 1, awaiting: true, queued: 2, queuedReasons: ['busy', 'typing'] }} />
-      </ThemeContext.Provider>,
-    ));
-    const titles = [...host.querySelectorAll('[title]')].map(e => e.getAttribute('title'));
-    expect(titles).toEqual([
-      '1 unread message between sessions',
-      'A delivered message is waiting for a reply',
-      '2 messages queued: busy; typing',
-    ]);
-    expect(host.querySelector('[aria-label="1 unread message"]')).not.toBeNull();
   });
 });
 
@@ -234,10 +216,6 @@ describe('desktop Dashboard frame in English', () => {
       ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ sessionId: 'api', cwd: '/srv/api', tool: 'claude' }] });
       ws().emit({ type: 'active_sessions', machineId: 'gpubox1', sessions: [{ sessionId: 'train', cwd: '/data/train', tool: 'bash' }, { sessionId: 'eval', cwd: '/data/eval', tool: 'bash' }] });
     });
-    // The text waits for the messages, which come after the questions: cards on top would push it down
-    expect(host.textContent).not.toContain('Select or start a session');
-    await act(async () => { ws().emit({ type: 'session_messages', messages: [] }); });
-
     expect(host.textContent).toContain('Select or start a session');
     const settings = await openSettings(host);
     for (const name of ['Change password', 'Sign out']) expect(buttonWithText(name)).toBeTruthy();

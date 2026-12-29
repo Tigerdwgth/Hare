@@ -128,4 +128,10 @@ export default {
   targetIs: '目标 {target}',
   planningHint: '正在规划：源机列出要搬的文件，目标机探测目录、agent 版本与登录态…',
   canceledHint: '已取消，什么都没动。',
+  // ── 负载高时的建议（RebalanceSuggestions）与查看计划 ──
+  rebalance: '机器忙，建议迁走',
+  rebalanceRoute: '将 {session} 迁到 {to}',
+  preview: '查看迁到 {to} 的计划',
+  reasonSeparator: '；',
+  errorWithDetail: '{base}（{detail}）',
 } as const satisfies Domain;

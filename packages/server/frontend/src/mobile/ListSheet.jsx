@@ -15,7 +15,7 @@ const SessionSharing = lazyPanel(() => import('../SessionSharing'));
 const SessionTransfer = lazyPanel(() => import('../SessionTransfer'));
 const ROOT_FOLDER_KEY = '__root__';
 /** 会话 ⋯ 里常用的几项排在最前面，不用往下翻；其余保持原来的先后 */
-const SESSION_MENU_FIRST = ['rename', 'move', 'docs', 'messages', 'pin'];
+const SESSION_MENU_FIRST = ['rename', 'move', 'docs', 'pin'];
 
 // Shared ordering actions for the session, folder, and destination menus.
 function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolder, close, t }) {
@@ -82,7 +82,7 @@ function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolde
 
 /** sheet：{ kind, ... }，一次只开一个。sharedItems：与桌面共用的那几项。sessions：归进了文件夹的和置顶的会话。其余同 MobileSessionList。 */
 export default function ListSheet({
-  sheet, setSheet, sharedItems, token, folders, sessions, openSessionKeys, messageBadges, taskActions, onOpenProject, onLaunch,
+  sheet, setSheet, sharedItems, token, folders, sessions, openSessionKeys, onOpenProject, onLaunch,
   onCloseTab, onStop, onRenameSession, onMoveSession,
   onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onViewDocs, onRecentShow,
 }) {
@@ -93,13 +93,9 @@ export default function ListSheet({
 
   function sessionMenuItems(session) {
     const key = sessionKey(session.machineId, session.sessionId);
-    const unread = messageBadges?.get(key)?.unread;
     const folder = folderPaths.find(f => f.id === session.folderId);
     const hints = {
       pin: t(isPinned(session) ? 'mobile.unpinHint' : 'mobile.pinHint'),
-      messages: unread ? t('mobile.unreadCount', { count: unread }) : t('mobile.messagesHint'),
-      'assign-task': t('mobile.assignTaskHint'),
-      'task-worker': t(taskActions?.isWorker(session.machineId, session.sessionId) ? 'mobile.workerOnHint' : 'mobile.workerOffHint'),
     };
     const items = sharedItems.map(({ onClick, ...item }) => ({ ...item, hint: hints[item.key], onSelect: () => { close(); onClick(); } }));
     // 文件夹是自己的、不分机器：哪台开发机上的会话、在不在置顶组里，都能直接挪

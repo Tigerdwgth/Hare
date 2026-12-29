@@ -200,12 +200,10 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     await p.page.waitForEl(BOX);
   });
 
-  describe('details of a task on a project page', () => {
-    before(async () => {
+  describe('a project page', () => {
+    before(() => {
       initFolders(f.relay.dataDir);
-      const folder = createFolder('bob', '官网改版')!;
-      assignSession('bob', 'workbox', 'site', folder.id);
-      await (await f.relay.browser('bob')).req('create_task', { title: '画定价页', folderId: folder.id });
+      assignSession('bob', 'workbox', 'site', createFolder('bob', '官网改版')!.id);
     });
 
     test('phone: a project page and the settings that did not load can be left, and open once the connection is back', async t => {
@@ -227,35 +225,6 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
       await project();
       await on.page.waitForEl('.project-page');
     });
-
-    for (const phone of [false, true]) {
-      test(`${phone ? 'phone' : 'desktop'}: details that did not load can be left by the arrow and by Escape`, async t => {
-        t.after(() => f.instead.clear());
-        const on = await pageDriver(t, browser, { origin: f.origin, token: f.relay.jwts.bob, phone, folder: '官网改版' });
-        t.after(() => on.page.close());
-        await on.openPage();
-        if (phone) await on.click('.pp-fold > button', '待办 1');
-        await on.reads('.project-page', /画定价页/);
-        await on.click('.pp-more', null, `[[...document.querySelectorAll('.project-page article')].find(el => el.innerText.includes('画定价页'))]`);   // loads the menu itself
-        await on.reads('body', /看详情/);
-        await on.key('Escape', 27);
-        f.instead.set(/^\/assets\//, drop);
-        for (const leave of [() => on.click('.pp-layer > header button', null), () => on.key('Escape', 27)]) {
-          await on.menu('画定价页', '看详情');
-          await on.reads('.pp-layer', /^画定价页\n+没连上，稍后再试\n+重试$/);
-          assert.deepEqual(await on.page.evaluate(`(({ x, y, width, height }) => [x, y, width, height])(document.querySelector('.pp-layer').getBoundingClientRect())`),
-            await on.page.evaluate(`(({ x, y, width, height }) => [x, y, width, height])(document.querySelector('.project-page').getBoundingClientRect())`));
-          await on.shot(`detail-${phone ? 'phone' : 'desktop'}`);
-          await leave();
-          await on.page.waitForEl('.pp-head:not([inert])');
-          assert.equal(await on.page.evaluate(`!!document.querySelector('.pp-layer')`), false);
-        }
-        f.instead.clear();
-        await on.menu('画定价页', '看详情');
-        await on.reads('body', /创建/);
-        assert.deepEqual(on.page.logs.filter((entry: { type: string }) => entry.type === 'exception'), []);
-      });
-    }
   });
 
   test('phone: a menu that has not loaded yet moves nothing on the page, and can be left', async t => {

@@ -27,7 +27,7 @@ const MACHINE = 'real-a';
 const REPLY_TIMEOUT_S = 120;
 
 let stage, relay, server, daemon, data;
-const events = [];      // relay 推给浏览器的每一次消息状态变化（含 removed：被发送方取走后删除）
+const events = [];      // relay 里每一次消息状态变化
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(pred, what, ms = 30_000, onTimeout = () => '') {
@@ -47,7 +47,7 @@ const diag = (name) => [screen(name), has('codex') ? codexThrottled(stage.home, 
 const keys = (name, key) => zx.send(name, { Enter: '\r', Down: '\x1b[B', Escape: '\x1b' }[key]);
 const sessionsOf = () => relay.machines.get(MACHINE)?.sessions || [];
 const phaseOf = (id) => sessionsOf().find((s) => s.sessionId === id)?.phase;
-const statusesOf = (id) => events.filter((e) => e.id === id && !e.removed).map((e) => e.status);
+const statusesOf = (id) => events.filter((e) => e.id === id).map((e) => e.status);
 const has = (agent) => stage?.available[agent] === true;
 // skip 在登记用例时就要定下来，那时还没搭环境；各家有没有凭据要到 before() 之后才知道，所以分两步：
 //   GATE：整个文件跑不跑（没开开关 / 没 zmx）；用例里再调 missing(t, …) 跳过缺凭据的那家，并写明原因。
@@ -81,7 +81,8 @@ async function send(target, text) {
   assert.equal(r.code, 0, r.out);
   return r.json.messages[0].id;
 }
-const waitReply = (id) => msg(['wait', id, '--timeout', String(REPLY_TIMEOUT_S)]);
+/** cc-snd 的窗格里没有 agent：回给它的信排在 relay 里，从那里读。 */
+const waitReply = (id, sid) => until(() => events.find((e) => e.replyTo === id), `${sid} 的回复`, REPLY_TIMEOUT_S * 1000, () => diag(`cc-${sid}`));
 
 /**
  * 起一个真 agent，按界面驱动到「做完首轮、hook 报 idle」。首轮 prompt 走命令行参数（不往 TUI 里打字）；
@@ -150,14 +151,10 @@ before(async () => {
   relay = new RelayServer();
   global.relayServer = relay;
   relay.attachToHttpServer(server);
-  const push = relay._broadcast.bind(relay);
-  relay._broadcast = (m, ...rest) => {
-    if (m?.type === 'session_message') {
-      const x = m.message;
-      events.push({ id: x.id, from: x.from.sessionId, to: x.to.sessionId, status: x.status, reason: x.reason, auto: x.auto, text: x.text, replyTo: x.replyTo, removed: !!m.removed, at: Date.now() });
-    }
-    return push(m, ...rest);
-  };
+  const { store } = relay._agents, { add, update } = store;
+  const note = (x) => events.push({ id: x.id, from: x.from?.sessionId, to: x.to.sessionId, status: x.status, reason: x.reason, auto: x.auto, text: x.text, replyTo: x.replyTo, at: Date.now() });
+  store.add = (fields) => { const added = add(fields); note(added.message); return added; };
+  store.update = (id, patch) => { const changed = update(id, patch); if (changed) note(store.get(id)); return changed; };
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
 
@@ -197,16 +194,16 @@ after(async () => {
 
 // ── 用例 ────────────────────────────────────────────────────────
 
-test('MCP 注册：三家真 CLI 都认出 hare；Claude / Codex 的 /mcp 面板显示 7 个工具', { skip: GATE }, async (t) => {
+test('MCP 注册：三家真 CLI 都认出 hare；Claude / Codex 的 /mcp 面板显示 11 个工具', { skip: GATE }, async (t) => {
   if (missing(t)) return;
   if (has('claude')) {
     const r = stage.run(['claude-run', 'mcp', 'list']);
     assert.match(r.stdout, /hare:.*Connected/, r.stdout + r.stderr);
-    await slashPanel('cc-cla', '/mcp', /hare\s+7 tools/, 'Esc to close');
+    await slashPanel('cc-cla', '/mcp', /hare\s+11 tools/, 'Esc to close');
   }
   if (has('codex')) {
     assert.match(stage.run(['codex', 'mcp', 'list']).stdout, /hare\s.*enabled/);
-    await slashPanel('cc-cdx', '/mcp', /hare: connected \(7 tools\)/);
+    await slashPanel('cc-cdx', '/mcp', /hare: connected \(11 tools\)/);
   }
   if (has('opencode')) {
     const r = stage.run(['opencode', 'mcp', 'list']);
@@ -225,10 +222,9 @@ for (const [sid, agent] of Object.entries({ cla: 'claude', cdx: 'codex', ocd: 'o
     if (missing(t, agent)) return;
     const text = MULTILINE(token, how);
     const id = await send(sid, text);
-    const waited = await waitReply(id);
-    assert.equal(waited.json?.status, 'replied', waited.out + diag(`cc-${sid}`));
-    assert.equal(waited.json.reply.text.trim(), token);
-    assert.equal(waited.json.reply.auto, agent !== 'opencode', '能自动回复的走自动回复，OpenCode 是显式回复');
+    const reply = await waitReply(id, sid);
+    assert.equal(reply.text.trim(), token);
+    assert.equal(reply.auto, agent !== 'opencode', '能自动回复的走自动回复，OpenCode 是显式回复');
     assert.deepEqual(statusesOf(id).slice(0, 3), ['queued', 'delivering', 'delivered']);
     const got = submittedPrompts(agent, stage.home, id);
     assert.equal(got.length, 1, `只提交一次：${JSON.stringify(got)}`);
@@ -247,12 +243,8 @@ for (const [sid, agent] of Object.entries({ cla: 'claude', cdx: 'codex', ocd: 'o
     await sleep(2000);
     const b = await send(sid, `${agent === 'opencode' ? '调用 hare_reply 显式回复本消息，内容' : '只回复'} pong-${sid}B，不要运行命令`);
     await until(() => events.some((e) => e.id === b && e.reason === 'target_running'), 'B 停在 queued(target_running)');
-    const ra = await waitReply(a);
-    assert.equal(ra.json?.status, 'replied', ra.out + diag(`cc-${sid}`));
-    assert.match(ra.json.reply.text, new RegExp(`pong-${sid}A`));
-    const rb = await waitReply(b);
-    assert.equal(rb.json?.status, 'replied', rb.out + diag(`cc-${sid}`));
-    assert.match(rb.json.reply.text, new RegExp(`pong-${sid}B`));
+    assert.match((await waitReply(a, sid)).text, new RegExp(`pong-${sid}A`));
+    assert.match((await waitReply(b, sid)).text, new RegExp(`pong-${sid}B`));
     // B 的 delivering 在 A 的最后一个事件（回复）之后
     const aDone = events.find((e) => e.id === a && e.status === 'replied').at;
     const bDelivering = events.find((e) => e.id === b && e.status === 'delivering').at;
@@ -276,10 +268,8 @@ test('claude 停在权限确认框（waiting）：不投递、确认框没被答
   // 人来放行（认出「❯ 1. Yes」才按回车）
   assert.match(dialog, /❯ 1\. Yes/);
   keys('cc-clp', 'Enter');
-  const ra = await waitReply(a);
-  assert.match(ra.json?.reply?.text || '', /done-P/, ra.out);
-  const rb = await waitReply(b);
-  assert.match(rb.json?.reply?.text || '', /pong-W/, rb.out);
+  assert.match((await waitReply(a, 'clp')).text, /done-P/);
+  assert.match((await waitReply(b, 'clp')).text, /pong-W/);
   assert.ok(fs.existsSync(path.join(stage.home, 'work-clp', 'perm-probe.txt')));
 });
 
@@ -300,11 +290,11 @@ test('MCP 互发：claude → opencode（OpenCode 收到后显式回复）', { s
   if (missing(t, 'claude', 'opencode')) return;
   const since = Date.now();
   await typePrompt('cc-cla', `用 hare MCP 的 hare_send 给会话 ${MACHINE}/ocd 发消息：请调用 hare_reply 显式回复本消息，内容为 pong 加上 3+4 的结果连写。`
-    + '然后用 hare_wait 等它回复（timeout 50），最后只输出你拿到的回复原文。不要用 Bash。');
+    + '发完就结束这一轮；回信粘进来之后只输出回信原文。不要用 Bash。');
   const req = await until(() => events.find((e) => e.at >= since && e.from === 'cla' && e.to === 'ocd' && !e.replyTo), 'claude 经 MCP 发出消息', 120_000, () => diag('cc-cla'));
   const rep = await until(() => events.find((e) => e.replyTo === req.id), 'opencode 的显式回复', 120_000, () => diag('cc-ocd'));
   assert.equal(rep.auto, false);
   assert.match(rep.text, /pong\s*7/);
-  await until(() => events.some((e) => e.id === rep.id && e.removed), 'claude 的 hare_wait 取走回复', 90_000, () => diag('cc-cla'));
+  await until(() => events.some((e) => e.id === rep.id && e.status === 'delivered'), '回信粘进 claude', 90_000, () => diag('cc-cla'));
 });
 

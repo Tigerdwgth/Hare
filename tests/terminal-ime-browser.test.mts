@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
-import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import taskRelay from '../packages/server/tests/helpers/test-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { terminalInItsFont } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
@@ -13,7 +13,7 @@ test('input method text reaches the terminal whole, whatever was left in the hid
 }, async t => {
   const cleanup = new FixtureCleanup();
   t.after(() => cleanup.close());
-  const h = await taskRelay.startTaskRelay({ users: [['alice', 'password']], machines: ['workbox'] });
+  const h = await taskRelay.startRelay({ users: [['alice', 'password']], machines: ['workbox'] });
   cleanup.defer(() => h.stop());
   await serveFrontend(h.server, h.dataDir);
   h.owners.setOwner('workbox', 'notes', 'alice');

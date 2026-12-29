@@ -1,7 +1,7 @@
 import { docTitle } from '../docs/doc-paths';
 import { basename } from '../path-utils';
 import { documentKey } from './project-work';
-import type { TaskDocument } from './waiting';
+import type { DocumentPlace } from './waiting';
 
 /** The relay keeps which document says what the project is for and where it stands (packages/server/project-pages.mts). */
 export const PROJECT_MAIN = 'project-main/1';
@@ -9,8 +9,8 @@ export const PROJECT_MAIN = 'project-main/1';
 export const PROJECT_FEISHU = 'project-main-feishu/1';
 export const MAIN_NAME = 'PROJECT.md';
 
-export type LocalFile = Extract<TaskDocument, { path: string }>;
-export type Candidate = TaskDocument & { title?: string; mtime?: number };
+export type LocalFile = Extract<DocumentPlace, { path: string }>;
+export type Candidate = DocumentPlace & { title?: string; mtime?: number };
 export interface Listed { machineId: string; root: string; docs: { path: string; group: string; mtime: number; title?: string }[] }
 
 const OFFERED = 3;
@@ -29,7 +29,7 @@ function rank(path: string, title = ''): number | undefined {
 }
 
 /** Existing documents that may well be the project document: a PROJECT.md, what the user has put on the page, plans by their name, the README. */
-export function mainCandidates(saved: TaskDocument[], listed: Listed[]): Candidate[] {
+export function mainCandidates(saved: DocumentPlace[], listed: Listed[]): Candidate[] {
   const found = [
     ...saved.map(file => ({ rank: 1, file: file as Candidate })),
     ...listed.flatMap(({ machineId, root, docs }) => docs.flatMap(doc => {

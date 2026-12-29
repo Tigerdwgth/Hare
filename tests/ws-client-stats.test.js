@@ -1,5 +1,5 @@
 // tests/ws-client-stats.test.js
-// 负载上报（docs/agent-tasks.md 4.1 / 7.2 节）：真 WsClient + 真采集器 + 本地真 ws 服务端充当 relay。
+// 负载上报（docs/machine-load-and-migration.md 4.1 / 7.2 节）：真 WsClient + 真采集器 + 本地真 ws 服务端充当 relay。
 // 只把周期缩短（15s / 60s → 毫秒级）以免测试太慢，节奏判定与采集都是生产代码。
 // 本文件改了 HOME / HARE_HOME，单独成文件（node --test 每个文件一个进程）。
 const assert = require('node:assert');
@@ -79,14 +79,14 @@ test('默认节奏：15 秒采、60 秒保底、agent 版本每小时', () => {
   assert.strictEqual(AGENT_VERSION_REFRESH, 3_600_000);
 });
 
-test('register 声明 stats/1（没挂消息模块时不声明 messaging/1、tasks/1）；machine_stats 字段齐全、数值合理', async () => {
+test('register 声明 stats/1（没挂消息模块时不声明 messaging/1、spawn/2）；machine_stats 字段齐全、数值合理', async () => {
   const relay = await startRelay({ intervalMs: 300, heartbeatMs: 1200 });
   try {
     const reg = await relay.waitFor((m) => m.type === 'register');
     assert.ok(reg.capabilities.includes('stats/1'));
-    // 派活走消息投递：没挂消息模块（这里的 WsClient 就没挂）就不能声明 tasks/1
+    // 新开会话由消息模块交代要做的事：没挂它（这里的 WsClient 就没挂）就不能声明 spawn/2
     assert.equal(reg.capabilities.includes('messaging/1'), false);
-    assert.equal(reg.capabilities.includes('tasks/1'), false);
+    assert.equal(reg.capabilities.includes('spawn/2'), false);
     // 直接浏览（lib/site-files.mts）不依赖消息模块：Node 能跑 .mts 就声明
     assert.equal(reg.capabilities.includes('site/1'), !!process.features.typescript);
     const s = await relay.waitFor((m) => m.type === 'machine_stats');
@@ -154,15 +154,14 @@ test('断线即停采停发；重连后第一份立即发（relay 断线已清�
   }
 });
 
-test('msg_deliver 新字段：from 可为 null、taskId / taskKind / fromUser 为字符串；坏字段回对应消息的失败回执', async () => {
+test('msg_deliver：from 可为 null、fromUser 为字符串；坏字段回对应消息的失败回执', async () => {
   const relay = await startRelay({ intervalMs: 60_000, heartbeatMs: 60_000 });
   try {
     await relay.waitFor((m) => m.type === 'register');
     const send = (msg) => relay.sockets[0].send(JSON.stringify(msg));
-    send({ type: 'msg_deliver', messageId: 'm_ok', sessionId: 's-ok', text: 'hi', from: null,
-      fromUser: 'alice', taskId: 'T-1', taskKind: 'assign' });
+    send({ type: 'msg_deliver', messageId: 'm_ok', sessionId: 's-ok', text: 'hi', from: null, fromUser: 'alice' });
     send({ type: 'msg_deliver', messageId: 'm_old', sessionId: 's-old', text: 'hi', from: { machineId: 'a', sessionId: 'b' } });
-    send({ type: 'msg_deliver', messageId: 'm_bad', sessionId: 's-bad', text: 'hi', from: null, taskId: 42 });
+    send({ type: 'msg_deliver', messageId: 'm_bad', sessionId: 's-bad', text: 'hi', from: null, fromUser: 42 });
     send({ type: 'msg_deliver', messageId: 'm_bad2', sessionId: 's-bad2', text: 'hi', from: 'alice' });
     const err = await relay.waitFor((m) => m.type === 'msg_undeliverable' && m.messageId === 'm_bad');
     assert.equal(err.sessionId, 's-bad');

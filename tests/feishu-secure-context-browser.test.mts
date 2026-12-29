@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { makeCert } from '../packages/server/tests/helpers/local-https.mts';
-import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import taskRelay from '../packages/server/tests/helpers/test-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { buildFrontend } from './helpers/serve-frontend.mts';
@@ -35,7 +35,7 @@ async function logIn(page: Page) {
 }
 
 describe('Feishu secure context in Chromium', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
-  let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>;
+  let relay: Awaited<ReturnType<typeof taskRelay.startRelay>>;
   let browser: Awaited<ReturnType<typeof cdp.launch>>;
   let serve: Awaited<ReturnType<typeof buildFrontend>>;
   let httpsOrigin: string, folderId: string, documentId: string;
@@ -48,7 +48,7 @@ describe('Feishu secure context in Chromium', { skip: !existsSync(chrome) && 'Ch
     process.env.HOME = home;
     process.env.HARE_HOME = path.join(home, '.hare');
     delete process.env.HARE_PUBLIC_HTTPS_ORIGIN;
-    relay = await taskRelay.startTaskRelay({ users: [['alice', 'password']], machines: [] });
+    relay = await taskRelay.startRelay({ users: [['alice', 'password']], machines: [] });
     suite.defer(() => relay.stop());
     serve = await buildFrontend(relay.dataDir);
     const folders = await import('../packages/server/session-folders.mts');

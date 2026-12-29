@@ -1,5 +1,5 @@
 // packages/server/tests/session-messages.test.js
-// 会话间消息的内存收件箱（session-messages.js）：不落盘，终态 + 已取走即删，24 小时 / 每会话 200 条兜底。
+// 会话间消息的内存收件箱（session-messages.js）：不落盘，到终态即删，24 小时 / 每会话 200 条兜底。
 // 时钟注入，其余都是真模块。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -33,25 +33,21 @@ test('会话键用 \\0 分隔：(m1, "a:b") 与 ("m1:a", "b") 不会撞到同一
   assert.equal(store.forSession('m1:a', 'b').length, 1);
 });
 
-test('终态判定：replied / undeliverable / expired / unknown 是终态；delivered 只在无需回复且已读时才是', () => {
-  for (const status of ['replied', 'undeliverable', 'expired', 'unknown']) assert.equal(isTerminal({ status }), true);
-  assert.equal(isTerminal({ status: 'queued' }), false);
-  assert.equal(isTerminal({ status: 'delivered', expectReply: true, readAt: 1 }), false);
-  assert.equal(isTerminal({ status: 'delivered', expectReply: false, readAt: null }), false);
-  assert.equal(isTerminal({ status: 'delivered', expectReply: false, readAt: 1 }), true);
+test('终态判定：replied / undeliverable / expired / unknown 是终态；送到了的只有回信和人发的才是，别的还可能被回复', () => {
+  for (const status of ['replied', 'undeliverable', 'expired', 'unknown']) assert.equal(isTerminal({ status, from: A }), true);
+  assert.equal(isTerminal({ status: 'queued', from: null }), false);
+  assert.equal(isTerminal({ status: 'delivered', from: A }), false);
+  assert.equal(isTerminal({ status: 'delivered', from: A, replyTo: 'm_x' }), true);
+  assert.equal(isTerminal({ status: 'delivered', from: null }), true);
 });
 
-test('collectGarbage：终态且发送方已取走的才删，其余留着', () => {
+test('collectGarbage：到终态的删，其余留着', () => {
   const store = createMessageStore();
-  const keep1 = store.add({ from: A, to: B, principal: 'alice', text: '1' }).message;              // queued
-  const keep2 = store.add({ from: A, to: B, principal: 'alice', text: '2', status: 'undeliverable' }).message; // 没取走
-  const gone = store.add({ from: A, to: B, principal: 'alice', text: '3', status: 'undeliverable', collected: true }).message;
-  const removed = store.collectGarbage();
-  assert.deepEqual(removed.map((m) => m.id), [gone.id]);
-  assert.ok(store.get(keep1.id));
-  assert.ok(store.get(keep2.id));
+  const keep = store.add({ from: A, to: B, principal: 'alice', text: '1' }).message;
+  const gone = store.add({ from: A, to: B, principal: 'alice', text: '3', status: 'undeliverable' }).message;
+  assert.deepEqual(store.collectGarbage().map((m) => m.id), [gone.id]);
   assert.equal(store.get(gone.id), null);
-  assert.deepEqual(store.forSession('m1', 'b').map((m) => m.id), [keep1.id, keep2.id], '索引同步摘掉');
+  assert.deepEqual(store.forSession('m1', 'b').map((m) => m.id), [keep.id], '索引同步摘掉');
 });
 
 test('24 小时兜底：到点还没终结的记 expired 再删，终态的直接删；没到点的不动', () => {
@@ -108,7 +104,7 @@ test('update：状态真的变了才更新 statusAt；queuedFor 只回发往该�
 
 test('自己发给自己：只占一个桶位，删除时不出错', () => {
   const store = createMessageStore();
-  const m = store.add({ from: A, to: A, principal: 'alice', text: 'self', status: 'unknown', collected: true }).message;
+  const m = store.add({ from: A, to: A, principal: 'alice', text: 'self', status: 'unknown' }).message;
   assert.equal(store.forSession('m1', 'a').length, 1);
   store.collectGarbage();
   assert.equal(store.get(m.id), null);

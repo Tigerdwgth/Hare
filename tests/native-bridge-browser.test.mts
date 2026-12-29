@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test, type TestContext } from 'node:test';
 import { assignSession, createFolder, deleteFolder } from '../packages/server/session-folders.mts';
-import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import taskRelay from '../packages/server/tests/helpers/test-relay.js';
 import { StandInApp } from '../packages/mobile-contract/stand-in-app.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
@@ -39,13 +39,13 @@ const BRIDGE = {
 
 describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
   const cleanup = new FixtureCleanup();
-  let h: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>;
+  let h: Awaited<ReturnType<typeof taskRelay.startRelay>>;
   let machine: Awaited<ReturnType<typeof h.machine>>;
   let browser: Awaited<ReturnType<typeof cdp.launch>>;
   let dist: string;
 
   before(async () => {
-    h = await taskRelay.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox'] });
+    h = await taskRelay.startRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox'] });
     cleanup.defer(() => h.stop());
     dist = await serveFrontend(h.server, h.dataDir);
     for (const [session, owner] of [['notes', 'alice'], ['site', 'alice'], ['draft', 'bob']]) h.owners.setOwner('workbox', session, owner);
@@ -409,8 +409,6 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
       await covers('Close');
     };
     await usage();
-    await p.tap('Messages');
-    await covers('Close messages');
 
     // The sheets at the bottom reach both edges too, and what stands in them keeps clear of the camera
     const sheet = async () => {

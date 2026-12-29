@@ -84,28 +84,6 @@ test('Chromium shows the launch deadline, lists late zmx sessions and names a di
   await page.clickEl('[role=alertdialog] button', 'Stop');
   await eventually(t, async () => assert.match(String(await notices()), /Session stopped/));
 
-  // An offline, pinned recipient accepts a message into the real relay's delivery queue.
-  sessionOwners().setOwner('laptop-a', 'notes', 'admin');
-  rig.toRelay({ type: 'pin_session', machineId: 'laptop-a', sessionId: 'notes', pinned: true });
-  await page.clickEl('button[aria-label="Messages"]');
-  const editor = 'textarea[aria-label="Message"]';
-  await page.waitForEl(editor);
-  await page.evaluate(`document.querySelector('${editor}').focus()`);
-  await page.s('Input.insertText', { text: 'First message' });
-  let responseId: string | undefined;
-  const unsubscribe = page.on('Fetch.requestPaused', (event: { requestId: string }) => { responseId = event.requestId; });
-  await page.s('Fetch.enable', { patterns: [{ urlPattern: '*/api/messages/send', requestStage: 'Response' }] });
-  await page.clickEl('button[type=submit]', 'Send');
-  await eventually(t, () => assert.ok(responseId));
-  await page.evaluate(`document.querySelector('${editor}').select()`);
-  await page.s('Input.insertText', { text: 'Next draft' });
-  await page.s('Fetch.continueResponse', { requestId: responseId });
-  await page.s('Fetch.disable');
-  unsubscribe();
-  await eventually(t, async () => assert.match(String(await notices()), /Queued for 1 recipient/));
-  assert.equal(await page.evaluate(`document.querySelector('${editor}').value`), 'Next draft');
-  await page.clickEl('button[aria-label="Messages"]');
-
   await page.clickEl('button[aria-label="New"]');
   await page.clickEl('[role=dialog] button', 'bash');
   await page.evaluate("document.querySelector('[role=dialog] input').select()");

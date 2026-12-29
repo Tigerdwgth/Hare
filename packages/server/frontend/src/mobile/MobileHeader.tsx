@@ -14,12 +14,10 @@ type Props = {
   title: string; machineId?: string; session?: ComponentProps<typeof TerminalStatus>['session'];
   link: TerminalLink; profile: ComponentProps<typeof Avatar>['profile']; isDark: boolean;
   menuOpen: boolean; onMenu: (open: boolean) => void;
-  questions: number; collapsed: boolean; unseen: boolean; onQuestions: () => void;
-  onDrawer: () => void; onSettings: () => void; onUsage: () => void; onBoard?: () => void; onTheme: () => void;
+  onDrawer: () => void; onSettings: () => void; onUsage: () => void; onTheme: () => void;
 };
 
-export default function MobileHeader({ title, machineId, session, link, profile, isDark, menuOpen, onMenu, questions,
-  collapsed, unseen, onQuestions, onDrawer, onSettings, onUsage, onBoard, onTheme }: Props) {
+export default function MobileHeader({ title, machineId, session, link, profile, isDark, menuOpen, onMenu, onDrawer, onSettings, onUsage, onTheme }: Props) {
   const T = useTheme(), t = useT();
   const [expanded, setExpanded] = useState(false);
   const harness = session && sessionHarness(session);
@@ -45,10 +43,7 @@ export default function MobileHeader({ title, machineId, session, link, profile,
     { key: 'usage', label: t('dashboard.viewUsage'), icon: 'chart', onSelect: onUsage },
     { key: 'theme', label: t('mobile.toggleTheme'), icon: isDark ? 'sun' : 'moon', onSelect: onTheme },
   ];
-  if (machineId) {
-    items.unshift({ key: 'settings', label: t('settings.title'), icon: 'settings', onSelect: onSettings });
-    if (onBoard) items.push({ key: 'board', label: t('mobile.taskBoard'), icon: 'board', onSelect: onBoard });
-  }
+  if (machineId) items.unshift({ key: 'settings', label: t('settings.title'), icon: 'settings', onSelect: onSettings });
   return <>
     <header className="mobile-header" data-terminal={!!machineId} data-expanded={expanded} style={{
       display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0,
@@ -67,14 +62,7 @@ export default function MobileHeader({ title, machineId, session, link, profile,
         {!machineId && <button type="button" onClick={onSettings} aria-label={t('settings.title')} style={button}><Avatar profile={profile} size={22} radius="50%" style={{ display: 'block' }}/></button>}
         {offline && machineId ? <button className="terminal-reconnect" type="button" onClick={offline.onRetry} style={{ ...button, display: 'block', placeItems: undefined, flex: 1, minWidth: 0, textAlign: 'left', color: T.textPrimary }}>{heading}</button>
           : <div style={{ minWidth: 0, flex: 1 }}>{heading}</div>}
-        {!machineId && onBoard && <button type="button" onClick={onBoard} title={t('mobile.taskBoard')} aria-label={t('mobile.boardShort')} style={button}><Icon name="board" size={20}/></button>}
       </div>
-      {questions > 0 && <button className="mobile-question-count" type="button"
-        onClick={onQuestions} aria-expanded={!collapsed} aria-label={t(unseen ? 'messages.newQuestions' : 'messages.pendingQuestions', { count: questions })}
-        style={{ ...button, fontSize: T.fontCaption }}>
-        <span style={{ borderRadius: T.radiusPill, padding: '2px 8px', ...(unseen ? { background: T.danger, border: `1px solid ${T.danger}`, color: T.bgPanel, fontWeight: 700 }
-          : { background: T.accentDim, border: `1px solid ${T.borderAccent}`, color: T.accent }) }}>{questions}</span>
-      </button>}
       <button className="mobile-header-more" type="button" onClick={() => onMenu(true)} aria-label={t('common.more')} style={button}><Icon name="more" size={20}/></button>
     </header>
     {menuOpen && <LazySheet title={t('common.more')} items={items.map(item => ({

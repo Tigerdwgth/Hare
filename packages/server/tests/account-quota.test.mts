@@ -4,9 +4,9 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import harness from './helpers/task-relay.js';
+import harness from './helpers/test-relay.js';
 
-type Relay = Awaited<ReturnType<typeof harness.startTaskRelay>>;
+type Relay = Awaited<ReturnType<typeof harness.startRelay>>;
 type Browser = Awaited<ReturnType<Relay['browser']>>;
 type Machine = Awaited<ReturnType<Relay['machine']>>;
 let h: Relay;
@@ -26,7 +26,7 @@ const quotaMessages = (ws: Browser) => ws.msgs.filter(m => m.type === 'account_q
 const latest = (ws: Browser) => quotaMessages(ws).at(-1)?.accounts;
 
 before(async () => {
-  h = await harness.startTaskRelay({ users, machines: ['workbox', 'laptop-a', 'gpubox1'] });
+  h = await harness.startRelay({ users, machines: ['workbox', 'laptop-a', 'gpubox1'] });
 });
 after(async () => { await h.stop(); });
 

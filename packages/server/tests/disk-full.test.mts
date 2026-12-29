@@ -1,8 +1,8 @@
 // packages/server/tests/disk-full.test.mts
 // 磁盘满时 relay 照常服务：终端和列表都不需要写盘。用文件大小上限（ulimit -f 0）让子进程里每一次写文件都真的失败（EFBIG），
 // 走生产入口 `node packages/server/index.js`：
-//   - 起得来（migrations.jsonl 和 tasks.jsonl 的启动压实写不出新文件；配了飞书同步时启动也不必写盘）；
-//   - 开发机重连（last_seen 写 users.db）、继续回滚（迁移日志）、到点的自动指派（任务日志）都失败，进程不退；
+//   - 起得来（migrations.jsonl 的启动压实写不出新文件；配了飞书同步时启动也不必写盘）；
+//   - 开发机重连（last_seen 写 users.db）、继续回滚（迁移日志）都失败，进程不退；
 //   - 整点的流量汇总写不下去只记一行，计数留到下个整点。
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
@@ -40,11 +40,6 @@ const SETUP = `
     const token = machineTokens.redeemInvite(machineTokens.createInvite({ machineId: 'workbox' }).code).machineToken;
     machineTokens.setDefaultOwner('workbox', 'alice');
     require(S + '/session-folders.mts').init(dataDir);
-    const store = require(S + '/task-store.js').createTaskStore({ file: dataDir + '/tasks.jsonl' });
-    const task = store.create({ owner: 'alice', title: 'build', auto: true, createdBy: { human: 'alice' } }, { actor: { human: 'alice' }, kind: 'created' });
-    for (let i = 0; i < 6; i++) store.update(task, {}, [{ actor: { human: 'alice' }, kind: 'note', text: 'n' + i }]);   // 废行过半，启动时要压实
-    store.setWorker('workbox', 'main', true);
-    store.close();
     const migration = { id: 'mg-abc1234567', state: 'copying', owner: 'alice', agent: 'claude', conversationId: 'c1', events: [], updatedAt: Date.now(),
       source: { machineId: 'workbox', sessionId: 'moved' }, target: { machineId: 'laptop-a', sessionId: null } };
     require('node:fs').writeFileSync(dataDir + '/migrations.jsonl', JSON.stringify({ m: migration }) + '\\n');
@@ -52,14 +47,12 @@ const SETUP = `
   })();
 `;
 
-test('写不进任何文件：relay 起得来，开发机连上、继续回滚、自动指派都失败后仍在服务', { timeout: 40_000 }, async () => {
+test('写不进任何文件：relay 起得来，开发机连上、继续回滚都失败后仍在服务', { timeout: 40_000 }, async () => {
   fs.mkdirSync(path.join(root, 'home'));
   const setup = spawnSync(process.execPath, ['-e', SETUP, SERVER], { env: env(), encoding: 'utf8' });
   assert.equal(setup.status, 0, setup.stderr);
   const { token } = JSON.parse(setup.stdout.trim().split('\n').at(-1)!) as { token: string };
 
-  const tasksFile = path.join(root, 'data', 'tasks.jsonl');
-  const tasksBefore = fs.readFileSync(tasksFile, 'utf8');
   const port = await freePort();
   relay = spawn('sh', noDisk([path.join(SERVER, 'index.js')]), { env: env({ PORT: String(port), HARE_FEISHU_APP_ID: 'test-app', HARE_FEISHU_APP_SECRET: 'test-secret' }) });
   let output = '';
@@ -73,16 +66,13 @@ test('写不进任何文件：relay 起得来，开发机连上、继续回滚�
   };
   await until(() => output.includes('Server running'), '没有起来');
   assert.match(output, /migrations\.jsonl 压实失败/);
-  assert.match(output, /tasks\.jsonl 压实失败/);
-  assert.equal(fs.readFileSync(tasksFile, 'utf8'), tasksBefore, '旧的任务日志原样还在');
 
   const machine = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { 'x-machine-token': token, 'x-machine-id': 'workbox' } });
   await once(machine, 'open');
-  machine.send(JSON.stringify({ type: 'register', machineId: 'workbox', capabilities: ['messaging/1', 'tasks/1'] }));
+  machine.send(JSON.stringify({ type: 'register', machineId: 'workbox', capabilities: ['messaging/1'] }));
   machine.send(JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'main', cwd: '/w', phase: 'idle', agent: 'claude' }] }));
   await until(() => output.includes('last_seen 写入失败'), '没有试着写 last_seen');
   await until(() => output.includes('迁移 mg-abc1234567 中断'), '没有继续回滚');
-  await until(() => output.includes('自动指派 处理失败'), '没有自动指派');
   const login = await fetch(`http://127.0.0.1:${port}/api/login`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'alice', password: 'alice-pass' }),
   });

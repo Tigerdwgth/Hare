@@ -5,7 +5,7 @@ import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import taskRelay from '../packages/server/tests/helpers/test-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
@@ -22,7 +22,7 @@ const sdkSource = process.env.FEISHU_DOC_SDK_PATH ? readFileSync(process.env.FEI
   : await fetch(sdkUrl, { signal: AbortSignal.timeout(20000) }).then(r => r.ok ? r.text() : null).catch(() => null);
 const skipSdk = !sdkSource && `Cannot download ${sdkUrl}; set FEISHU_DOC_SDK_PATH to a saved copy`;
 const alert = '[role=dialog] article [role=alert]';
-let h: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>;
+let h: Awaited<ReturnType<typeof taskRelay.startRelay>>;
 let chrome: Awaited<ReturnType<typeof launch>>, page: Awaited<ReturnType<typeof chrome.newPage>>;
 let store: import('../packages/server/feishu-store.mts').FeishuStore;
 let visit: { folderId: string; visit: { documentId: string } };
@@ -56,7 +56,7 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
   after(() => suite.close());
   afterEach(() => resources.close());
   before(async () => {
-    h = await taskRelay.startTaskRelay({ users: [['alice', 'password']], machines: ['laptop-a'] });
+    h = await taskRelay.startRelay({ users: [['alice', 'password']], machines: ['laptop-a'] });
     suite.defer(() => h.stop());
     await serveFrontend(h.server, h.dataDir);
     const auth = require('../packages/server/auth.js'), folders = require('../packages/server/session-folders.mts');

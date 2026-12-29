@@ -159,6 +159,8 @@ const bindings = (): Record<string, Binding | undefined> =>
 const ptyText = (sessionId: string, from: number = 0): string => browser.msgs.slice(from)
   .filter((m) => m.type === 'pty_data' && m.sessionId === sessionId).map((m) => Buffer.from(m.data || '', 'base64').toString()).join('');
 const toRelay = (m: Record<string, unknown>): void => browser.send(JSON.stringify({ machineId: MACHINE, ...m }));
+/** 回给一个窗格里没有 agent 的会话的回信：排在 relay 里。 */
+const replyTo = (sessionId: string, id: string) => until(() => (relayEnv.relay._agents.store as unknown as { to(machineId: string, sessionId: string): { replyTo?: string; text: string; from: { machineId: string; sessionId: string }; auto?: boolean }[] }).to(MACHINE, sessionId).find(m => m.replyTo === id), '回信');
 const viaOf = (messageId: string): string | null | undefined => relayEnv.relay._agents.store.get(messageId)?.via;
 const agentCommand = [process.execPath, FIXTURE];
 
@@ -263,10 +265,9 @@ test('发送方向 agent 投递：多行正文括号粘贴进 zmx 会话、只�
   const m = sent.json.messages[0] as MsgJson['messages'][number];
   assert.equal(await until(() => viaOf(m.id), '投递回执'), 'zmx', '回执标明经 zmx 送达');
 
-  const waited = await msg(inZmx('cc-tsender'), ['wait', m.id, '--timeout', '20']);
-  assert.equal(waited.json.status, 'replied', waited.out + waited.err);
-  assert.equal(waited.json.reply.text, 'pong（显式回复）');
-  assert.equal(waited.json.reply.from, `${MACHINE}/zagent`, 'zmx 会话里跑的 `hare msg reply` 认对了自己的身份');
+  const reply = await replyTo('tsender', m.id);
+  assert.equal(reply.text, 'pong（显式回复）');
+  assert.deepEqual(reply.from, { machineId: MACHINE, sessionId: 'zagent' }, 'zmx 会话里跑的 `hare msg reply` 认对了自己的身份');
   const got = prompts('zagent').filter((e) => e.prompt);
   assert.equal(got.length, 1, '一次投递只提交一次');
   const prompt = got[0]?.prompt || '';
@@ -281,12 +282,10 @@ test('两个 zmx 会话 投递与自动回复；zmx → zmx 的回信粘回发�
   const sent = await msg(inZmx('cc-zsender'), ['send', `${MACHINE}/tagent`, '-m', '从 zmx 会话发来']);
   const id = (sent.json.messages[0] as MsgJson['messages'][number]).id;
   assert.equal(await until(() => viaOf(id), '投递回执'), 'zmx');
-  const waited = await msg(inZmx('cc-zsender'), ['wait', id, '--timeout', '20']);
-  assert.equal(waited.json.status, 'replied', waited.out + waited.err);
-  assert.equal(waited.json.reply.auto, true);
+  assert.equal((await replyTo('zsender', id)).auto, true);
   assert.ok(prompts('tagent').some((e) => e.prompt?.includes(`from="${MACHINE}/zsender"`)));
 
-  // 两个 agent 之间发送消息，不挂 wait：对方的自动回复作为回信粘回 zmx 会话（msg-push/1）
+  // 两个 agent 之间发送消息，对方的自动回复作为回信粘回 zmx 会话（msg-push/1）
   await until(() => sessionOf('zagent')?.phase === 'idle' && sessionOf('tagent')?.phase === 'idle', '两个 agent 空闲');
   const pushed = await msg(inZmx('cc-zagent'), ['send', `${MACHINE}/tagent`, '-m', '推送测试：随便问一句']);
   const pid = (pushed.json.messages[0] as MsgJson['messages'][number]).id;
@@ -305,9 +304,7 @@ test('zmx 里的普通 shell：永不粘贴，返回 undeliverable(not_agent)，
   const sent = await msg(inZmx('cc-tsender'), ['send', `${MACHINE}/zshell`, '-m', 'echo 不该被执行']);
   const first = sent.json.messages[0] as MsgJson['messages'][number];
   if (first.status !== 'undeliverable') {
-    const waited = await msg(inZmx('cc-tsender'), ['wait', first.id, '--timeout', '10']);
-    assert.equal(waited.json.status, 'failed');
-    assert.equal(waited.json.message.reason, 'not_agent');
+    await until(() => relayEnv.relay._agents.store.get(first.id) === null, '判为送不到并回收');
   } else {
     assert.equal(first.reason, 'not_agent');
   }

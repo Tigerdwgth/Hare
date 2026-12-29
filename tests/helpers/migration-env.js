@@ -1,5 +1,5 @@
 // tests/helpers/migration-env.js
-// 迁移端到端测试的两台「模拟开发机」+ 真 relay 进程（docs/agent-tasks.md 7.3 节）：
+// 迁移端到端测试的两台「模拟开发机」+ 真 relay 进程（docs/machine-load-and-migration.md 7.3 节）：
 //   - relay：真 `node packages/server/index.js` 子进程（独立数据目录、HTTP、127.0.0.1），能被 SIGKILL 再拉起（测「relay 中途重启」）；
 //     users.db 在启动前由本进程按真模块建好（用户、邀请码换的机器令牌、机器默认主人、会话归属）。
 //   - 每台机器：独立 HOME / HARE_HOME / IPC 目录 / 私有 zmx 目录

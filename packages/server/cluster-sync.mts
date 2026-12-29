@@ -14,7 +14,7 @@ import zlib from 'node:zlib';
 
 /** relay 的数据文件（与 users.db 同目录）。jwt-secret 是虚拟的：内容是主当前用的密钥（可能来自环境变量）。 */
 export const SYNCED_FILES: readonly string[] = [
-  'users.db', 'jwt-secret', 'tasks.jsonl', 'migrations.jsonl', 'project-folders.json', 'session-shows.json',
+  'users.db', 'jwt-secret', 'migrations.jsonl', 'project-folders.json', 'session-shows.json',
   'doc-annotations.json', 'spawned-workers.json', 'account-quota.json', 'session-status.json',
   // 加入集群的开发机名单（cluster-members.mts）：每台并进自己的节点表
   'cluster-members.json',
@@ -23,7 +23,7 @@ export const SYNCED_FILES: readonly string[] = [
  * 只追加的日志（append-log.js）：平时只在末尾加行，压实或截掉残行时才整份重写。跟随者带上本地的大小与哈希来取，
  * 主那边的前 size 字节和它一样时只回新增的部分（见 LeaderFiles.read），否则回整份。
  */
-export const APPEND_ONLY_FILES: readonly string[] = ['tasks.jsonl', 'migrations.jsonl'];
+export const APPEND_ONLY_FILES: readonly string[] = ['migrations.jsonl'];
 /** 数据目录里每台 relay 各自的文件：不同步。 */
 export const LOCAL_FILES: readonly string[] = ['cluster.json', 'cluster-state.json', 'traffic.jsonl'];
 

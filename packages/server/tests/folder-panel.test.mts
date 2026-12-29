@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as folders from '../session-folders.mts';
 import { emptyPanel } from '../folder-panel.mts';
-import helper from './helpers/task-relay.js';
-let h: Awaited<ReturnType<typeof helper.startTaskRelay>>;
-before(async () => { h = await helper.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password'], ['kai', 'password', 'admin']], machines: [] }); folders.init(h.dataDir); });
+import helper from './helpers/test-relay.js';
+let h: Awaited<ReturnType<typeof helper.startRelay>>;
+before(async () => { h = await helper.startRelay({ users: [['alice', 'password'], ['bob', 'password'], ['kai', 'password', 'admin']], machines: [] }); folders.init(h.dataDir); });
 after(async () => { await h.stop(); folders._resetForTest(); });
 const edit = (folderId: string, body: object, owner = 'alice') => h.request('POST', `/api/project-folders/${folderId}/items`, { token: h.jwts[owner], body });
 test('real relay: concurrent browser edits sync privately, timestamps, ordering, links and deletion persist', async () => {

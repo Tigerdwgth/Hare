@@ -6,7 +6,7 @@ import { startAnnotationDemo } from './helpers/annotation-demo.mts';
 import { AnnotationStore } from '../packages/server/doc-annotations.mts';
 import * as folders from '../packages/server/session-folders.mts';
 import { validateLocalDocument } from '../lib/local-document.mts';
-import helper from '../packages/server/tests/helpers/task-relay.js';
+import helper from '../packages/server/tests/helpers/test-relay.js';
 
 test(
   'local documents: real daemon file checks, private folder, shared threads and session CLI',
@@ -150,14 +150,14 @@ test(
 );
 
 test('localDocs.agent reply/resolve survives caller session exit or caller machine disconnect while checking document', async (t) => {
-  const h = await helper.startTaskRelay({ users: [['alice2', 'demo-password']], machines: ['workbox', 'laptop-a'] });
+  const h = await helper.startRelay({ users: [['alice2', 'demo-password']], machines: ['workbox', 'laptop-a'] });
   t.after(() => h.stop());
   h.relay.localDocs.store.init(h.dataDir);
   const docPath = '/workspace/notes.md';
   h.owners.setOwner('laptop-a', 'review', 'alice2');
   // 文档在 alice2 自己的会话目录里（批注按文档的访问权判）
   h.owners.setOwner('workbox', 'notes', 'alice2');
-  const caps = { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'local-docs/1'] };
+  const caps = { capabilities: ['messaging/1', 'stats/1', 'local-docs/1'] };
   const docMachine = await h.machine('workbox', [helper.S('notes', { cwd: '/workspace' })], caps);
   const callerMachine = await h.machine('laptop-a', [helper.S('review', { agent: 'codex' })], caps);
   const alice = await h.browser('alice2');
@@ -218,14 +218,14 @@ test('localDocs.agent reply/resolve survives caller session exit or caller machi
 });
 
 test('批注跟着文档的访问权：看不到会话的人订阅不到线程、回复 / 解决被拒；共享后能参与，取消共享后不再推送', async (t) => {
-  const h = await helper.startTaskRelay({ users: [['kai', 'demo-password', 'admin'], ['bob2', 'demo-password'], ['carol', 'demo-password']], machines: ['workbox'] });
+  const h = await helper.startRelay({ users: [['kai', 'demo-password', 'admin'], ['bob2', 'demo-password'], ['carol', 'demo-password']], machines: ['workbox'] });
   t.after(() => h.stop());
   h.relay.localDocs.store.init(h.dataDir);
   const docPath = '/srv/proj/plan.md';
   h.owners.setOwner('workbox', 'proj', 'carol');
   // 会话开在仓库的子目录里，文档在仓库根：按会话所在 git 工作区（daemon 报的 git.root / repoRoot）放行
   const git = { root: '/srv/proj', repoRoot: '/srv/proj', repoName: 'proj', branch: 'main', head: 'abc123', linked: false, worktree: null };
-  const docMachine = await h.machine('workbox', [helper.S('proj', { cwd: '/srv/proj/pkg', git })], { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'local-docs/1'] });
+  const docMachine = await h.machine('workbox', [helper.S('proj', { cwd: '/srv/proj/pkg', git })], { capabilities: ['messaging/1', 'stats/1', 'local-docs/1'] });
   // 扮演开发机的文件检查：文件在、可读
   docMachine.on('message', (raw: Buffer) => {
     const m = JSON.parse(raw.toString());
@@ -266,7 +266,7 @@ test('批注跟着文档的访问权：看不到会话的人订阅不到线程�
 });
 
 test('同一个浏览器里两个视图看同一篇文档：后一个订阅没核对成，前一个照样收到推送；退订和没有权限仍然作数', async (t) => {
-  const h = await helper.startTaskRelay({ users: [['bob3', 'demo-password', 'admin'], ['alice3', 'demo-password']], machines: ['workbox'] });
+  const h = await helper.startRelay({ users: [['bob3', 'demo-password', 'admin'], ['alice3', 'demo-password']], machines: ['workbox'] });
   t.after(() => h.stop());
   h.relay.localDocs.store.init(h.dataDir);
   const docPath = '/srv/proj/plan.md';

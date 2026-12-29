@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { startTaskRelay, waitFor } from './helpers/task-relay.js';
+import { startRelay, waitFor } from './helpers/test-relay.js';
 import { DocSyncFiles, DOC_SYNC_FIELDS, DOC_SYNC_FEATURE, sha256, readMarkdown, writeMarkdown, SyncError } from '../../../lib/doc-sync-files.mts';
 import { decideSync, type Binding } from '../feishu-sync-state.mts';
 
 test('Feishu: real relay, daemon files, state decisions, CAS, restart and token encryption', async t => {
-  const h = await startTaskRelay({ users: [['alice', 'test-password'], ['bob', 'test-password']], machines: ['workbox'] });
+  const h = await startRelay({ users: [['alice', 'test-password'], ['bob', 'test-password']], machines: ['workbox'] });
   const { FeishuSync } = await import('../feishu-sync.mts');
   const { FeishuStore } = await import('../feishu-store.mts');
   const auth = await import('../auth.js');

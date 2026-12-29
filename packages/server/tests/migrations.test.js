@@ -1,22 +1,22 @@
 // packages/server/tests/migrations.test.js
-// relay 侧的对话迁移编排（docs/agent-tasks.md 第 5 节，packages/server/migrations.js）：
+// relay 侧的对话迁移编排（docs/machine-load-and-migration.md 第 5 节，packages/server/migrations.js）：
 // 判权（只能迁自己的会话、目标必须是自己的机器、看不见 = 不存在且回 migration_error）、步骤往返与数据面转发、
 // 租约、收尾时任务 / 归属跟到新会话、relay 重启后转回滚并在机器重连时执行。
-// 真 relay + 测试扮演的开发机（按 daemon 的协议回 migrate_step）+ 真浏览器连接（tests/helpers/task-relay.js）。
+// 真 relay + 测试扮演的开发机（按 daemon 的协议回 migrate_step）+ 真浏览器连接（tests/helpers/test-relay.js）。
 // 两台真 daemon + 真 git + 替身 agent 的端到端在根目录 tests/migration-e2e.test.js。
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { startTaskRelay, waitFor, S } = require('./helpers/task-relay.js');
+const { startRelay, waitFor, S } = require('./helpers/test-relay.js');
 
 let h;
-const CAPS = ['messaging/1', 'tasks/1', 'stats/1', 'migrate/2'];
+const CAPS = ['messaging/1', 'msg-push/1', 'stats/1', 'migrate/2'];
 const projectFolders = require('../session-folders.mts');
 const CONV = '11111111-2222-3333-4444-555555555555';
 
 before(async () => {
-  h = await startTaskRelay({
+  h = await startRelay({
     users: [['admin', 'admin-pass', 'admin'], ['alice', 'alice-pass'], ['bob', 'bob-pass']],
     machines: ['mA', 'mB', 'mBob', 'mShared'],
   });
@@ -314,7 +314,7 @@ test('confirmation requires current source ownership and current destination acc
   }
 });
 
-test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结 / 打包 / 目标经 relay 拉块 / 落地 / 启动（验证中）/ 收尾；任务与归属跟到新会话；租约随状态；重试源收尾保留目标文件夹', async () => {
+test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结 / 打包 / 目标经 relay 拉块 / 落地 / 启动（验证中）/ 收尾；排着的消息与归属跟到新会话；租约随状态；重试源收尾保留目标文件夹', async () => {
   const mA = await h.machine('mA', [S('a1', { conversationId: CONV }), S('ctl')], { capabilities: CAPS });
   const mB = await h.machine('mB', [S('b0')], { capabilities: CAPS });
   const alice = await h.browser('alice');
@@ -344,22 +344,15 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
       assert.deepEqual(h.owners.getShares('mB', targetId), []);
       mB.send(JSON.stringify({ type: 'migrate_progress', migrationId: msg.migrationId, phase: 'verifying', tmuxSession: args.sessionName }));
       await waitFor(() => h.relay._migrations.records.get(msg.migrationId).state === 'verifying', '进入验证');
-      // 验证期间：租约挡住派活
-      const blocked = await mA.call('ctl', 'agent_task_create', { title: 'x', assignTo: { machineId: 'mA', sessionId: 'a1' } });
-      seen.push(`lease:${blocked.error?.code}`);
+      seen.push(`lease:${h.relay._migrations.blockingMigration('mA', 'a1')?.id === msg.migrationId}`);
       return { targetCwd: '/t.hare/a', command: `claude --resume ${CONV} …` };
     },
   });
   try {
-    const task = (await mA.call('ctl', 'agent_task_create', { title: '跟随', assignTo: { machineId: 'mA', sessionId: 'a1' } })).result.task;
     const coordinator = { machineId: 'mA', sessionId: 'ctl' };
-    const queued = (await mA.call('a1', 'agent_task_create', { title: 'Check', assignTo: coordinator })).result.task;
-    const deferred = (await mA.call('a1', 'agent_task_create', {
-      title: 'Release', assignTo: coordinator, blockedBy: [queued.id],
-    })).result.task;
     const sent = await mA.call('a1', 'agent_send', { to: [coordinator], text: 'Ready?' });
     const messageId = sent.result.messages[0].id;
-    const waiting = mA.call('a1', 'agent_wait', { messages: [messageId], until: 'reply' });
+    const waiting = (await mA.call('ctl', 'agent_send', { to: [{ machineId: 'mA', sessionId: 'a1' }], text: 'Later' })).result.messages[0].id;
     const planned = await alice.req('migrate_plan', { machineId: 'mA', sessionId: 'a1' }, ['migration', 'migration_error']);
     assert.equal(planned.migration.target.machineId, 'mB', '不给 to：用推荐第一的机器');
     const id = planned.migration.id;
@@ -373,7 +366,7 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
 
     await alice.req('migrate_confirm', { migrationId: id }, ['migration', 'migration_error']);
     await waitFor(() => rec().state === 'done', 'done', 5000);
-    assert.deepEqual(seen, ['A:prepare', 'B:probe', 'A:freeze', 'A:pack', 'B:receive', 'B:apply', 'B:start', 'lease:migrating', `A:finish→${targetId}`]);
+    assert.deepEqual(seen, ['A:prepare', 'B:probe', 'A:freeze', 'A:pack', 'B:receive', 'B:apply', 'B:start', 'lease:true', `A:finish→${targetId}`]);
     assert.equal(received.f0.toString(), '对话内容', '数据块经 relay 原样转发');
     const states = rec().events.map((e) => e.kind);
     assert.deepEqual(states, ['planning', 'planned', 'freezing', 'copying', 'starting', 'verifying', 'finishing', 'done']);
@@ -382,12 +375,10 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
     assert.equal(h.owners.getOwner('mB', targetId), 'alice', '新会话登记同一个主人');
     assert.equal(projectFolders.folderOf('alice', 'mB', targetId), folder.id);
     assert.equal(projectFolders.folderOf('alice', 'mA', 'a1'), null);
-    assert.deepEqual(h.relay._tasks.store.get(task.id).assignee.machineId, 'mB', '任务认领者跟到新会话');
-    const destination = { machineId: 'mB', sessionId: targetId };
-    assert.deepEqual(h.relay._tasks.store.get(queued.id).dispatch.from, destination);
-    assert.deepEqual(h.relay._tasks.store.get(deferred.id).pendingAssignment.from, destination);
+    await mB.deliver(m => m.messageId === waiting && m.sessionId === targetId, '排着的消息改投新会话');
+    await mB.sessions([S('b0'), S(targetId, { conversationId: CONV })]);
     await mA.call('ctl', 'agent_send', { replyTo: messageId, text: 'Ready.' });
-    assert.equal((await waiting).result.reply.text, 'Ready.', '原连接收到给已迁移会话的回复');
+    assert.equal((await mB.deliver(m => m.replyTo === messageId)).sessionId, targetId, '回信粘到迁过去的会话');
     assert.equal(h.relay._migrations.blockingMigration('mA', 'a1'), null, '完成后租约释放');
     const pushed = [...alice.msgs].reverse().find((m) => m.type === 'migration' && m.migration.id === id).migration;
     assert.deepEqual(Object.keys(pushed).filter((k) => k.startsWith('_')), [], '内部字段不下发');

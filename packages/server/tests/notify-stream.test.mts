@@ -8,9 +8,9 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import WebSocket from 'ws';
-import taskRelay from './helpers/task-relay.js';
+import taskRelay from './helpers/test-relay.js';
 
-const { startTaskRelay, waitFor, S } = taskRelay;
+const { startRelay, waitFor, S } = taskRelay;
 const require = createRequire(import.meta.url);
 const jwt = require('jsonwebtoken') as { sign(payload: object, secret: string): string };
 
@@ -18,13 +18,13 @@ type Machine = Awaited<ReturnType<typeof h.machine>>;
 interface Item { machineId: string; sessionId: string; kind: string; at: number; title: string; body: string }
 interface Message { type: string; items: Item[]; heartbeatMs: number; title: string; body: string }
 
-let h: Awaited<ReturnType<typeof startTaskRelay>>;
+let h: Awaited<ReturnType<typeof startRelay>>;
 const HEARTBEAT = { notifyPingMs: 240_000, notifyPongMs: 60_000 };
 const heartbeat = () => (h.relay as unknown as { _heartbeat: typeof HEARTBEAT })._heartbeat;
 
 before(async () => {
   process.env.MACHINE_TOKENS = 'shared-token';   // 旧全局 token：relay.js 载入时读一次
-  h = await startTaskRelay({
+  h = await startRelay({
     users: [['root', 'root-pass', 'admin'], ['alice', 'alice-pass'], ['bob', 'bob-pass']], machines: ['workbox', 'gpubox1', 'laptop-a'],
   });
 });
@@ -69,6 +69,8 @@ const settled = () => new Promise(resolve => setTimeout(resolve, 300));
 const working = (id: string) => S(id, { phase: 'running', isRunning: true });
 const waiting = (id: string) => S(id, { phase: 'waiting' });
 const own = (username: string, machineId: string, ...ids: string[]) => { for (const id of ids) h.owners.setOwner(machineId, id, username); };
+/** agent 用自己的提问工具问了一句。 */
+const question = (machine: Machine, id: string, timestamp?: number) => machine.send(JSON.stringify({ type: 'hook_event', hookEvent: 'PreToolUse', notificationType: 'ask_user', hookState: 'done', sessionId: id, tmuxSession: id, timestamp }));
 /** 让会话做完一轮。 */
 async function finish(machine: Machine, ...ids: string[]) {
   await machine.sessions(ids.map(working));
@@ -119,7 +121,7 @@ test('清单：三种状态的字段；同一会话只有一条；内容没变�
   await app.until([]);
 
   await machine.sessions([S('build'), waiting('notes'), S('docs'), S('idle')]);
-  const asked = await machine.call('docs', 'agent_ask', { question: 'Which plan?', options: ['A', 'B'] });
+  question(machine, 'docs');
   await waitFor(() => app.items()?.length === 3, '三条');
   const byId = Object.fromEntries(app.items()!.map(i => [i.sessionId, i]));
   const at = byId.docs!.at;
@@ -131,7 +133,7 @@ test('清单：三种状态的字段；同一会话只有一条；内容没变�
 
   // 同一份清单不重发：改一个与通知无关的字段，再做一件会变的事，中间没有多出来的
   const sent = app.snapshots().length;
-  await machine.sessions([S('build', { mtime: 2 }), waiting('notes'), S('docs'), S('idle')]);
+  await machine.sessions([S('build', { mtime: 2 }), waiting('notes'), waiting('docs'), S('idle')]);
   const tab = await h.browser('alice');
   const row = tab.msgs.filter(m => m.type === 'active_sessions').at(-1).sessions.find((s: { sessionId: string }) => s.sessionId === 'build');
   await settled();
@@ -139,7 +141,8 @@ test('清单：三种状态的字段；同一会话只有一条；内容没变�
   await app.until(['docs:ask', 'notes:permission']);
   assert.equal(app.snapshots().length, sent + 1);
 
-  tab.send(JSON.stringify({ type: 'answer_session_question', machineId: 'workbox', sessionId: 'docs', questionId: asked.result.question.id, choice: 0 }));
+  // 在终端里答了，接着干活
+  await machine.sessions([S('build', { mtime: 2 }), waiting('notes'), working('docs'), S('idle')]);
   await app.until(['notes:permission']);
 });
 
@@ -212,27 +215,26 @@ test('被共享的人看过了，主人那边还在；主人自己看过才消�
   await app.until([]);
 });
 
-test('种类开关、「不上浮」、语言改了立刻反映；关掉提问时，没看过的「已完成」照样在', async () => {
-  own('alice', 'workbox', 'notes');
-  const machine = await h.machine('workbox', [S('notes')]);
-  await finish(machine, 'notes');
-  await machine.call('notes', 'agent_ask', { question: 'Go on?' });
+test('种类开关、「不上浮」、语言改了立刻反映', async () => {
+  own('alice', 'workbox', 'notes', 'build');
+  const machine = await h.machine('workbox', [S('notes'), S('build')]);
+  await finish(machine, 'notes', 'build');
+  question(machine, 'notes');
   const app = open('alice');
-  await app.until(['notes:ask']);
+  await app.until(['notes:ask', 'build:done']);
   const kinds = (body: object) => api('PUT', '/api/notify/kinds', 'alice', { kinds: body });
   await kinds({ ask: false });
-  await app.until(['notes:done']);
-  await kinds({ done: false });
-  await app.until([]);
-  await kinds({ ask: true, done: true });
+  await app.until(['build:done']);
+  await kinds({ ask: true, done: false });
   await app.until(['notes:ask']);
-  await machine.sessions([waiting('notes')]);
-  await app.until(['notes:permission']);
+  await machine.sessions([waiting('notes'), waiting('build')]);
+  await app.until(['build:permission', 'notes:ask']);
   await kinds({ permission: false });
   await app.until(['notes:ask']);
-  await kinds({ permission: true });
-  await app.until(['notes:permission']);
-  await machine.sessions([S('notes')]);
+  await kinds({ permission: true, done: true });
+  await machine.sessions([waiting('notes'), S('build')]);
+  await waitFor(() => app.items()?.some(i => i.sessionId === 'notes' && i.kind === 'ask') && !app.items()!.some(i => i.kind === 'permission'), 'build 已经放行');
+  await kinds({ done: false });
   await app.until(['notes:ask']);
 
   const tab = await h.browser('alice');
@@ -246,6 +248,7 @@ test('种类开关、「不上浮」、语言改了立刻反映；关掉提问�
   const english = await waitFor(() => app.items()?.find(i => i.title.includes('·')), '英文');
   assert.deepEqual([english.title, english.body], ['notes · Waiting for your answer', 'workbox · Tap to reply']);
   await api('PATCH', '/api/profile', 'alice', { language: null });
+  await kinds({ done: true });
 });
 
 test('会话改名：换成新名字，时间不变', async () => {
@@ -263,10 +266,8 @@ test('会话改名：换成新名字，时间不变', async () => {
 test('自动开的 worker：标题用它的会话名，哪怕名字像自动起的', async () => {
   own('alice', 'workbox', 'site');
   const site = S('site', { cwd: '/w/site' });
-  const machine = await h.machine('workbox', [site], { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'spawn/2'] });
-  const tab = await h.browser('alice');
-  const { task } = await tab.req('create_task', { title: 'new-claude-check', requirements: { machine: 'workbox', cwd: '/w/site' } });
-  const spawned = tab.req('spawn_worker', { taskId: task.id });
+  const machine = await h.machine('workbox', [site], { capabilities: ['messaging/1', 'spawn/2'] });
+  const spawned = machine.call('site', 'agent_spawn', { name: 'new-claude-check', text: 'Check the site' });
   const { sessionId, launchId } = await waitFor(() => machine.msgs.find(m => m.type === 'launch_worker'), 'launch_worker');
   await machine.sessions([site, S(sessionId, { cwd: '/w/site', phase: 'waiting', workerLaunchId: launchId })]);
   await spawned;
@@ -338,35 +339,16 @@ test('断线期间的变化不丢：重连后第一条就是现状；relay 重�
   assert.equal(third.items()![1]!.at, at, '时间不变，App 靠它认出已经提醒过');
 });
 
-test('hare_ask 盖着没看过的「已完成」：回答后、或 relay 重启丢了问题后露出来，时间是那一轮做完的时刻；自带提问工具的不丢', async () => {
-  own('alice', 'workbox', 'docs', 'plan', 'review');
-  const rows = (extra: object) => ['docs', 'plan', 'review'].map(id => S(id, extra));
-  const machine = await h.machine('workbox', rows({ phase: 'running', isRunning: true }));
-  // 真实的先后：在一轮里提问，随后这一轮结束
-  const asked = await machine.call('docs', 'agent_ask', { question: 'Which plan?', options: ['A', 'B'] });
-  await machine.call('plan', 'agent_ask', { question: 'Go on?' });
-  await machine.sessions(rows({}));
+test('没回答的提问撑过 relay 重启，时间不变', async () => {
+  own('alice', 'workbox', 'review');
+  const machine = await h.machine('workbox', [working('review')]);
   const timestamp = Date.now() + 1000;
-  machine.send(JSON.stringify({ type: 'hook_event', hookEvent: 'PreToolUse', notificationType: 'ask_user', hookState: 'done', sessionId: 'review', tmuxSession: 'review', timestamp }));
-  const app = open('alice');
-  await app.until(['review:ask', 'plan:ask', 'docs:ask']);
-  const at = (from: typeof app, id: string) => from.items()!.find(i => i.sessionId === id)!.at;
-  const [docsAsked, planAsked] = [at(app, 'docs'), at(app, 'plan')];
-
-  const tab = await h.browser('alice');
-  await settled();
-  const seen = app.snapshots().length;
-  tab.send(JSON.stringify({ type: 'answer_session_question', machineId: 'workbox', sessionId: 'docs', questionId: asked.result.question.id, choice: 0 }));
-  await waitFor(() => app.snapshots().length > seen, '回答后的清单');
-  assert.deepEqual(app.items()!.map(i => `${i.sessionId}:${i.kind}`), ['review:ask', 'docs:done', 'plan:ask']);
-  assert.ok(at(app, 'docs') >= docsAsked);
-
+  question(machine, 'review', timestamp);
+  await open('alice').until(['review:ask']);
   await h.restart();
   const next = open('alice');
-  await waitFor(() => next.items(), '重启后的清单');
-  assert.deepEqual(Object.fromEntries(next.items()!.map(i => [i.sessionId, i.kind])), { review: 'ask', docs: 'done', plan: 'done' });
-  assert.equal(at(next, 'review'), timestamp);
-  assert.ok(at(next, 'plan') >= planAsked);
+  await next.until(['review:ask']);
+  assert.equal(next.items()![0]!.at, timestamp);
 });
 
 test('改密码：这个人的连接当场断开（4001），对端不理会也一样；别人的不受影响', async () => {
@@ -500,8 +482,8 @@ test('文档第 7 节里的消息样例和真发出来的一样：App 照着它�
   const sample = (type: string) => samples.find(m => m.type === type)!;
   own('alice', 'workbox', 'docs', 'notes', 'build');
   const machine = await h.machine('workbox', ['docs', 'notes', 'build'].map(working));
-  await machine.sessions([S('docs'), waiting('notes'), S('build')]);
-  await machine.call('docs', 'agent_ask', { question: 'Which plan?' });
+  await machine.sessions([waiting('docs'), waiting('notes'), S('build')]);
+  question(machine, 'docs');
   Object.assign(heartbeat(), { notifyPingMs: 1000 });
   const app = open('alice');
   await waitFor(() => app.items()?.length === 3, '清单');

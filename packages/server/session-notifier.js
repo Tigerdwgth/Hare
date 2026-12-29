@@ -4,7 +4,7 @@
 // 什么时候发：会话**新进入**下面三种状态之一（与菜单栏状态灯闪烁的判据同源，session-phase.js）——
 //   permission  等你确认（权限框、计划批准）
 //   done        做完了（在跑 → 停下，或 Stop hook）
-//   ask         agent 用原生工具或 hare_ask / msg ask 提了个问题
+//   ask         agent 用它自己的提问工具提了个问题
 // 第一次见到的会话只记下状态、不发（relay 重启 / 机器重连后不会把所有停着的会话都推一遍）；
 // 同一会话同一种通知 COOLDOWN_MS 内只发一次（权限框连着弹几个时不刷屏）。
 //
@@ -75,12 +75,11 @@ class SessionNotifier {
     this.dirty = false;
   }
 
-  project(machineId, sessionId, username, questionAt) {
+  project(machineId, sessionId, username) {
     const row = this.byMachine.get(machineId)?.get(sessionId);
-    const question = questionAt !== null && row?.phase !== 'permission';
     return {
-      statusPhase: question ? 'question' : row?.phase ?? 'idle',
-      statusAt: question ? questionAt : row?.statusAt ?? 0,
+      statusPhase: row?.phase ?? 'idle',
+      statusAt: row?.statusAt ?? 0,
       completionId: row?.completionId ?? null,
       completionUnread: !!row?.completionId && !row.readBy.includes(username),
     };
@@ -89,23 +88,21 @@ class SessionNotifier {
   /**
    * 这个用户现在该处理的会话（notify-stream.mts 的清单），新的在前。发给谁与 _send 同一条规则：会话的主人，无主会话算机器的默认主人。
    * 每个会话最多一条，按「等你确认 > 等你回答 > 做完了还没看」取第一个没被关掉的种类。
-   * @param openSince (machineId, sessionId) => 还没回答的提问的时间 | null
    * @param kinds     { permission, ask, done } 各种类开没开
    * @param known     (machineId) => 这台机器还归这个 relay 管；离线的照样算，移除了的不算
    * @returns {{ machineId: string, sessionId: string, kind: 'permission'|'ask'|'done', at: number, cwd: string }[]}
    */
-  pendingFor(username, { openSince, kinds, known }) {
+  pendingFor(username, { kinds, known }) {
     const items = [];
     for (const [machineId, rows] of this.byMachine) {
       if (!known(machineId)) continue;
       for (const [sessionId, row] of rows) {
-        const askedAt = openSince(machineId, sessionId) ?? (row.phase === 'question' ? row.statusAt : null);
         let kind = null;
         if (row.phase === 'permission' && kinds.permission) kind = 'permission';
-        else if (askedAt !== null && kinds.ask) kind = 'ask';
+        else if (row.phase === 'question' && kinds.ask) kind = 'ask';
         else if (row.completionId && !row.readBy.includes(username) && kinds.done) kind = 'done';
         if (!kind || this.ownerOf(machineId, sessionId) !== username) continue;
-        items.push({ machineId, sessionId, kind, at: kind === 'ask' ? askedAt : row.statusAt, cwd: row.cwd });
+        items.push({ machineId, sessionId, kind, at: row.statusAt, cwd: row.cwd });
       }
     }
     return items.sort((a, b) => b.at - a.at);
@@ -190,11 +187,6 @@ class SessionNotifier {
     this._update(machineId, new Map(list).set(sid, next));
     this._transition(machineId, sid, cur.phase, phase);
     return true;
-  }
-
-  /** agent 提了个问题（agent-questions.js ask）。 */
-  onQuestionOpened(q) {
-    this._send(q.from.machineId, q.from.sessionId, 'ask');
   }
 
   onMachineClosed(machineId) {

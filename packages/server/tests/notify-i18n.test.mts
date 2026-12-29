@@ -7,21 +7,21 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert';
 import https from 'node:https';
 import { makeCert, allowLocal } from './helpers/local-https.mts';
-import taskRelay from './helpers/task-relay.js';
-// 服务端模块在 startTaskRelay() 设好 DB_PATH 之后才真正碰库（notify-store 在 init() 里才 require auth），
+import taskRelay from './helpers/test-relay.js';
+// 服务端模块在 startRelay() 设好 DB_PATH 之后才真正碰库（notify-store 在 init() 里才 require auth），
 // 可以静态 import；这里 import 的是 CommonJS 模块的 module.exports。
 import delivery from '../notify-delivery.js';
 import store from '../notify-store.js';
 
-const { startTaskRelay } = taskRelay;
+const { startRelay } = taskRelay;
 
 const ORIGIN = 'https://hare.example.ts.net';
 const CJK = /[\u4e00-\u9fff]/;
 
-let h: Awaited<ReturnType<typeof startTaskRelay>>;
+let h: Awaited<ReturnType<typeof startRelay>>;
 
 before(async () => {
-  h = await startTaskRelay({ users: [['alice', 'pw-alice'], ['bob', 'pw-bob'], ['carol', 'pw-carol']], machines: ['m1'] });
+  h = await startRelay({ users: [['alice', 'pw-alice'], ['bob', 'pw-bob'], ['carol', 'pw-carol']], machines: ['m1'] });
   await store.init();
   // alice 设成英文，bob 显式中文，carol 不设（回落中文）
   await h.request('PATCH', '/api/profile', { token: h.jwts.alice, body: { language: 'en' } });

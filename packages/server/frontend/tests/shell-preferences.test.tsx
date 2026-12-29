@@ -10,13 +10,13 @@ import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness
 import { requireServer } from './support/server-source';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const { startTaskRelay } = requireServer('tests/helpers/task-relay.js');
-let relay: Awaited<ReturnType<typeof startTaskRelay>>;
+const { startRelay } = requireServer('tests/helpers/test-relay.js');
+let relay: Awaited<ReturnType<typeof startRelay>>;
 const fetchHttp = globalThis.fetch;
 let host: HTMLDivElement, root: Root, restore: () => void;
 let maintenance: boolean, missingProfile: boolean;
 beforeAll(async () => {
-  relay = await startTaskRelay({ users: [['alice', 'password']], machines: ['workbox', 'laptop-a'] });
+  relay = await startRelay({ users: [['alice', 'password']], machines: ['workbox', 'laptop-a'] });
   await relay.machine('workbox', []);
 });
 afterAll(() => relay.stop());

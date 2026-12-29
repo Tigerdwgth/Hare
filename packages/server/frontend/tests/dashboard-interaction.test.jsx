@@ -289,11 +289,11 @@ describe('断线期间的输入', () => {
       fireKey(box(), 'keydown', { key: 'Enter' });
     });
     await act(async () => {
-      ws().emit({ type: 'session_questions', questions: [] });
+      ws().emit({ type: 'whoami', role: 'user', username: 'alice', features: ['ping/1'] });
       ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [SESSION, { ...SESSION, sessionId: 'other', cwd: '/w/b' }] });
     });
     await write('到了的');
-    await act(async () => { ws().emit({ type: 'session_questions', questions: [] }); });
+    await act(async () => { ws().emit({ type: 'pong' }); });
     await write('没到的');
     expect(sent('terminal_input').map(decode)).toEqual(['到了的', '\r', '没到的', '\r']);
     await act(async () => { item('/w/b').click(); });

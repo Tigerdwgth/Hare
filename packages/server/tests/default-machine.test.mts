@@ -3,11 +3,11 @@ import { test, before, after } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import harness from './helpers/task-relay.js';
+import harness from './helpers/test-relay.js';
 const require = createRequire(import.meta.url);
-let h: Awaited<ReturnType<typeof harness.startTaskRelay>>;
+let h: Awaited<ReturnType<typeof harness.startRelay>>;
 before(async () => {
-  h = await harness.startTaskRelay({ users: [['alice', 'demo-pass'], ['bob', 'demo-pass']], machines: ['workbox', 'laptop-a'] });
+  h = await harness.startRelay({ users: [['alice', 'demo-pass'], ['bob', 'demo-pass']], machines: ['workbox', 'laptop-a'] });
   await h.machine('workbox', []);
 });
 after(async () => { await h.stop(); });

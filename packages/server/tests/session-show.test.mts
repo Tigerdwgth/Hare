@@ -1,10 +1,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import helper from './helpers/task-relay.js';
+import helper from './helpers/test-relay.js';
 
-let h: Awaited<ReturnType<typeof helper.startTaskRelay>>;
+let h: Awaited<ReturnType<typeof helper.startRelay>>;
 before(async () => {
-  h = await helper.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox', 'laptop-a'] });
+  h = await helper.startRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox', 'laptop-a'] });
 });
 after(() => h.stop());
 

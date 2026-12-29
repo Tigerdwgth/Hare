@@ -187,6 +187,11 @@ after(async () => {
 
 const skip = zx ? false : '本机没有 zmx';
 
+/** 粘进这个窗格的回信（回的是 id 那条）。 */
+const replyIn = (name, id) => until(() => prompts(name).find((e) => e.prompt?.includes(`reply-to="${id}"`))?.prompt, `回信粘进 ${name}`, 25000);
+/** 会话停在空闲，可以收消息了。 */
+const ready = (...ids) => until(() => ids.every((id) => phaseOf(id) === 'idle'), `${ids} 都空闲`);
+
 
 test('whoami：在 zmx 会话里返回 机器/会话 与主人；不在 zmx 里报 not_in_session', { skip }, async () => {
   const r = await msg(panes['cc-alpha'], ['whoami']);
@@ -216,61 +221,44 @@ test('ls：只列出主人自己的会话，别人的、无主的都不出现；
   assert.equal(beta.phase, 'idle');
   assert.equal(beta.agent, 'claude', 'status.js 从 transcript_path 认出 claude');
   assert.equal(r.json.sessions.find((s) => s.sessionId === 'alpha').self, true);
-  // daemon 声明了 tasks/1：relay 给 machines[] 加 tasks / load / agents，sessions[] 加 task（docs/agent-tasks.md 4.2 节）
   assert.equal(r.json.machines.length, 1);
   const [mach] = r.json.machines;
-  assert.deepEqual(Object.keys(mach).sort(), ['agents', 'load', 'machineId', 'messaging', 'online', 'tasks']);
-  assert.deepEqual({ machineId: mach.machineId, online: mach.online, messaging: mach.messaging, tasks: mach.tasks },
-    { machineId: MACHINE, online: true, messaging: true, tasks: true });
+  assert.deepEqual(Object.keys(mach).sort(), ['agents', 'load', 'machineId', 'messaging', 'online']);
+  assert.deepEqual({ machineId: mach.machineId, online: mach.online, messaging: mach.messaging },
+    { machineId: MACHINE, online: true, messaging: true });
   assert.deepEqual(Object.keys(mach.load).sort(),
     ['agentSessions', 'at', 'cpu', 'disk', 'gpuError', 'gpus', 'idle', 'mem', 'running', 'waiting']);
   assert.equal(mach.load.agentSessions, 2, 'alice 看得见的 agent 会话只有 beta、gamma（bob 的不算）');
-  assert.ok(r.json.sessions.every((s) => s.task === null), '没有任务时 task 为 null');
   // 过滤
   const idle = await msg(panes['cc-alpha'], ['ls', '--phase', 'idle']);
   assert.deepEqual(idle.json.sessions.map((s) => s.sessionId).sort(), ['beta', 'gamma']);
 });
 
-test('send → 目标空闲时被括号粘贴进去、只提交一次、逐字一致 → 显式 reply → wait 拿到回复', { skip }, async () => {
+test('send → 目标空闲时被括号粘贴进去、只提交一次、逐字一致 → 显式 reply → 回复粘回发送方，没有多出自动回复', { skip }, async () => {
   const text = '请显式回复：看下 "train-rover" 的 loss\n第二行：中文、引号 \' " 与 <尖括号>';
-  const sent = await msg(panes['cc-alpha'], ['send', `${MACHINE}/beta`], { input: text });
+  const sent = await msg(panes['cc-gamma'], ['send', `${MACHINE}/beta`], { input: text });
   assert.equal(sent.code, 0, sent.out + sent.err);
   const [m] = sent.json.messages;
   assert.match(m.id, /^m_/);
   assert.equal(m.to, `${MACHINE}/beta`);
 
-  const waited = await msg(panes['cc-alpha'], ['wait', m.id, '--timeout', '20']);
-  assert.equal(waited.code, 0, waited.out + waited.err);
-  assert.equal(waited.json.status, 'replied');
-  assert.equal(waited.json.reply.text, 'pong（显式回复）');
-  assert.equal(waited.json.reply.auto, false);
-  assert.equal(waited.json.reply.from, `${MACHINE}/beta`);
+  const reply = await replyIn('gamma', m.id);
+  assert.match(reply, new RegExp(`from="${MACHINE}/beta" thread="[^"]+" reply-to="${m.id}">`), '不带 auto');
+  assert.match(reply, /pong（显式回复）/);
 
   const got = prompts('beta').filter((e) => e.prompt);
   assert.equal(got.length, 1, '一次投递只提交一次');
-  assert.ok(got[0].prompt.includes(`<hare-message id="${m.id}" from="${MACHINE}/alpha"`), got[0].prompt);
+  assert.ok(got[0].prompt.includes(`<hare-message id="${m.id}" from="${MACHINE}/gamma"`), got[0].prompt);
   assert.ok(got[0].prompt.includes(text), '正文逐字一致（多行、中文、引号）');
   const replied = await until(() => prompts('beta').find((e) => e.replyExit !== undefined), 'line-agent 里的 msg reply 退出');
   assert.equal(replied.replyExit, 0, replied.replyOut);
   // 显式回复优先：随后那次 Stop 的 last_assistant_message 不会再生成一条自动回复
   await sleep(1500);
-  const inbox = await msg(panes['cc-alpha'], ['inbox']);
-  assert.deepEqual(inbox.json.messages, [], '回复已被 wait 取走，不会再出现在收件箱里，也没有多出自动回复');
-  // 终态且已被取走：relay 内存里删掉了
-  assert.equal(relay._agents.store.get(m.id), null);
+  assert.equal(prompts('gamma').filter((e) => e.prompt?.includes(`reply-to="${m.id}"`)).length, 1);
+  await until(() => relay._agents.store.get(m.id) === null, '回复过就从内存里删掉');
 });
 
-test('不显式回复：本轮 Stop 的 last_assistant_message 作为自动回复回来', { skip }, async () => {
-  await until(() => phaseOf('beta') === 'idle', 'beta 回到 idle');
-  const sent = await msg(panes['cc-alpha'], ['send', `${MACHINE}/beta`, '-m', '随便问一句']);
-  const id = sent.json.messages[0].id;
-  const waited = await msg(panes['cc-alpha'], ['wait', id, '--timeout', '20']);
-  assert.equal(waited.json.status, 'replied');
-  assert.equal(waited.json.reply.auto, true);
-  assert.match(waited.json.reply.text, /^自动回复：我看完了 \d+ 字$/);
-});
-
-test('回信推送（msg-push/1）：发送方不挂 wait，对方的自动回复粘回发送方窗格（带 reply-to）；发送方处理回信那一轮不会再弹回去', { skip }, async () => {
+test('回信推送（msg-push/1）：不显式回复时，对方本轮最后一段回答粘回发送方窗格（带 reply-to）；发送方处理回信那一轮不会再弹回去', { skip }, async () => {
   assert.ok(relay.machines.get(MACHINE).capabilities.includes('msg-push/1'), 'daemon 声明 msg-push/1');
   await until(() => phaseOf('beta') === 'idle' && phaseOf('gamma') === 'idle', 'beta / gamma 都空闲');
   const betaBefore = prompts('beta').filter((e) => e.prompt).length;
@@ -290,39 +278,6 @@ test('回信推送（msg-push/1）：发送方不挂 wait，对方的自动回�
   await until(() => relay._agents.store.get(id) === null, '原消息与回信都回收');
 });
 
-test('向人提问（msg ask）：真 CLI 问完立即返回；页面上点选项后，回答作为 <hare-message question=…> 粘回提问的窗格；--timeout 挂着等时直接拿到', { skip }, async () => {
-  const alice = await openBrowser('alice', 'alice-pass');
-  try {
-    await until(() => phaseOf('gamma') === 'idle', 'gamma 空闲');
-    const asked = await msg(panes['cc-gamma'], ['ask', '-m', '先跑哪个实验？', '--options', 'A：基线|B：新方法']);
-    assert.equal(asked.code, 0, asked.out + asked.err);
-    const q = asked.json.question;
-    assert.equal(q.status, 'open');
-    assert.deepEqual(q.options, ['A：基线', 'B：新方法']);
-    const pushed = await until(() => alice.msgs.find((m) => m.type === 'session_question' && m.question.id === q.id), 'alice 看到提问');
-    assert.deepEqual(pushed.question.from, { machineId: MACHINE, sessionId: 'gamma' });
-    await until(() => alice.msgs.some((m) => m.type === 'active_sessions' && m.sessions.find((x) => x.sessionId === 'gamma')?.askOpen), '会话带 askOpen');
-    const before = prompts('gamma').filter((e) => e.prompt).length;
-    alice.send(JSON.stringify({ type: 'answer_session_question', machineId: MACHINE, sessionId: 'gamma', questionId: q.id, choice: 1 }));
-    const got = await until(() => prompts('gamma').filter((e) => e.prompt).slice(before).find((e) => e.prompt.includes(`question="${q.id}"`)), '回答粘回 gamma', 25000);
-    assert.ok(got.prompt.includes(`<hare-message id="`), got.prompt);
-    assert.ok(got.prompt.includes(`from="alice" question="${q.id}">\n问题：先跑哪个实验？\n回答：B：新方法\n</hare-message>`), got.prompt);
-    assert.match(got.prompt, /不用回复，按回答继续/);
-
-    // 挂着等：CLI 一直等到人在页面上回答
-    await until(() => phaseOf('gamma') === 'idle', 'gamma 回到空闲');
-    const waiting = msg(panes['cc-gamma'], ['ask', '-m', '要不要重跑？', '--timeout', '20']);
-    const q2 = await until(() => alice.msgs.find((m) => m.type === 'session_question' && m.question.question === '要不要重跑？'), '第二个提问');
-    alice.send(JSON.stringify({ type: 'answer_session_question', machineId: MACHINE, sessionId: 'gamma', questionId: q2.question.id, text: '先别，等我看下日志' }));
-    const answered = await waiting;
-    assert.equal(answered.code, 0, answered.out + answered.err);
-    assert.equal(answered.json.status, 'answered');
-    assert.equal(answered.json.question.answer, '先别，等我看下日志');
-    await sleep(1000);
-    assert.ok(!prompts('gamma').some((e) => e.prompt && e.prompt.includes(`question="${q2.question.id}"`)), '等着拿到了就不再粘');
-  } finally { alice.terminate(); }
-});
-
 test('read：读到对方窗格输出，凭据在目标机上被脱敏', { skip }, async () => {
   const r = await msg(panes['cc-alpha'], ['read', `${MACHINE}/beta`, '--lines', '50']);
   assert.equal(r.code, 0, r.out + r.err);
@@ -334,7 +289,7 @@ test('read：读到对方窗格输出，凭据在目标机上被脱敏', { skip 
   assert.ok(r.json.redactions >= 1);
 });
 
-test('越权：别人的会话 send / read / wait 都被拒，且与「会话不存在」完全一致', { skip }, async () => {
+test('越权：别人的会话 send / read 都被拒，且与「会话不存在」完全一致', { skip }, async () => {
   const bob = await msg(panes['cc-alpha'], ['send', `${MACHINE}/bobs`, '-m', '越权']);
   const nope = await msg(panes['cc-alpha'], ['send', `${MACHINE}/no-such-session`, '-m', '越权']);
   assert.deepEqual(bob.json.messages, [{ id: null, to: `${MACHINE}/bobs`, status: 'denied' }]);
@@ -346,8 +301,6 @@ test('越权：别人的会话 send / read / wait 都被拒，且与「会话不
   assert.equal(readBob.json.error.code, 'denied');
   assert.equal(readBob.json.error.message.replace('bobs', 'X'), readNope.json.error.message.replace('no-such-session', 'X'));
 
-  const waitBob = await msg(panes['cc-alpha'], ['wait', '--session', `${MACHINE}/bobs`, '--timeout', '1']);
-  assert.equal(waitBob.json.error.code, 'denied');
   await sleep(1000);
   assert.deepEqual(prompts('bobs'), [], 'bob 的窗格里什么都没有被粘贴');
 });
@@ -359,9 +312,7 @@ test('普通 shell 会话：永不粘贴，返回 undeliverable(not_agent)，窗
   const first = sent.json.messages[0].status;
   if (first !== 'undeliverable') {
     // agent 未知时由目标机的门控判定（窗格当前命令是 shell）
-    const waited = await msg(panes['cc-alpha'], ['wait', id, '--timeout', '10']);
-    assert.equal(waited.json.status, 'failed');
-    assert.equal(waited.json.message.reason, 'not_agent');
+    await until(() => relay._agents.store.get(id) === null, '判为送不到并回收');
   } else {
     assert.equal(sent.json.messages[0].reason, 'not_agent');
   }
@@ -410,7 +361,7 @@ test('无主会话：没配 defaultOwner 拒绝（no_owner）；管理员配置�
   }
 });
 
-test('MCP：官方 SDK 调用 hare_show、hare_send + hare_wait、hare_ask', { skip }, async () => {
+test('MCP：官方 SDK 调用 hare_project、hare_show、hare_docs、hare_send', { skip }, async () => {
   const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
   const client = new Client({ name: 'hare-e2e', version: '1.0.0' });
@@ -421,9 +372,7 @@ test('MCP：官方 SDK 调用 hare_show、hare_send + hare_wait、hare_ask', { s
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
-      'hare_annotation', 'hare_ask', 'hare_docs', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_project', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_show', 'hare_spawn', 'hare_suggest_target',
-      'hare_task_claim', 'hare_task_create', 'hare_task_fanout', 'hare_task_get', 'hare_task_list', 'hare_task_review', 'hare_task_update',
-      'hare_task_worker', 'hare_wait', 'hare_whoami',
+      'hare_annotation', 'hare_docs', 'hare_list_sessions', 'hare_migrate', 'hare_project', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_show', 'hare_spawn', 'hare_whoami',
     ]);
     // 开场白在握手时就给，三家 CLI 都会交给模型；要紧的话在前 512 个字符里
     assert.match(client.getInstructions(), /先调用 hare_project/);
@@ -476,20 +425,13 @@ test('MCP：官方 SDK 调用 hare_show、hare_send + hare_wait、hare_ask', { s
     await until(() => phaseOf('beta') === 'idle', 'beta 回到 idle');
     const sent = await client.callTool({ name: 'hare_send', arguments: { to: [`${MACHINE}/beta`], text: '请显式回复：来自 MCP' } });
     const id = sent.structuredContent.messages[0].id;
-    const waited = await client.callTool({ name: 'hare_wait', arguments: { messages: [id], timeout: 20 } });
-    assert.equal(waited.structuredContent.status, 'replied');
-    assert.equal(waited.structuredContent.reply.text, 'pong（显式回复）');
+    const reply = await until(() => relay._agents.store.to(MACHINE, 'alpha').find((m) => m.replyTo === id), '回信排给 alpha');
+    assert.equal(reply.text, 'pong（显式回复）');
 
     const denied = await client.callTool({ name: 'hare_read_output', arguments: { target: `${MACHINE}/bobs` } });
     assert.equal(denied.isError, true);
     assert.equal(denied.structuredContent.error.code, 'denied');
 
-    const asked = await client.callTool({ name: 'hare_ask', arguments: { question: 'MCP 提问', options: ['是', '否'] } });
-    assert.equal(asked.isError, undefined, JSON.stringify(asked.structuredContent));
-    assert.equal(asked.structuredContent.question.status, 'open');
-    assert.ok(relay._agents.questions.hasOpen(MACHINE, 'alpha'));
-    relay._agents.onSessionGone(MACHINE, 'alpha');    // 撤掉这个问题（问题跟着会话走），不影响后面的用例
-    assert.equal(relay._agents.questions.hasOpen(MACHINE, 'alpha'), false);
   } finally {
     await client.close();
   }
@@ -507,10 +449,7 @@ test('没装 hook 的目标：消息排队（no_hook）；zmx 会话没了之后
   const ls = await msg(panes['cc-alpha'], ['ls', '--query', 'delta']);
   assert.equal(ls.json.sessions[0].pendingFromMe, 1);
   zx.zmx(['kill', 'cc-delta']);
-  const waited = await msg(panes['cc-alpha'], ['wait', id, '--timeout', '10']);
-  assert.equal(waited.json.status, 'failed');
-  assert.equal(waited.json.message.status, 'undeliverable');
-  assert.equal(waited.json.message.reason, 'session_gone');
+  await until(() => relay._agents.store.get(id) === null, '判为送不到并回收');
 });
 
 /** 浏览器连接（JWT），收下所有下行消息。 */
@@ -524,74 +463,25 @@ async function openBrowser(username, password) {
   return ws;
 }
 
-test('浏览器：主人看得到消息推送与列表、未读数；别人看不到；在页面上停止会话 → 排队消息 session_gone', { skip }, async () => {
+test('在页面上停止会话：排着的消息撤掉', { skip }, async () => {
   const alice = await openBrowser('alice', 'alice-pass');
-  const bob = await openBrowser('bob', 'bob-pass');
   try {
-    const sent = await msg(panes['cc-alpha'], ['send', `${MACHINE}/epsilon`, '-m', '页面上能看到我']);
-    const id = sent.json.messages[0].id;
-    const pushed = await until(() => alice.msgs.find((m) => m.type === 'session_message' && m.message.id === id), 'alice 收到推送');
-    assert.equal(pushed.message.text, '页面上能看到我');
-    assert.deepEqual(pushed.message.from, { machineId: MACHINE, sessionId: 'alpha' });
-    assert.deepEqual(pushed.message.to, { machineId: MACHINE, sessionId: 'epsilon' });
-    assert.equal(pushed.message.seen, false);
-    assert.equal('_seenBy' in pushed.message, false, '内部字段不出 relay');
-
-    alice.send(JSON.stringify({ type: 'list_session_messages', machineId: MACHINE, sessionId: 'epsilon' }));
-    const list = await until(() => alice.msgs.find((m) => m.type === 'session_messages' && m.sessionId === 'epsilon'
-      && m.messages.some(item => item.id === id)), 'alice 拿到列表');
-    assert.ok(list.messages.some((m) => m.id === id));
-    assert.deepEqual(list.unread.find((u) => u.sessionId === 'epsilon'), { machineId: MACHINE, sessionId: 'epsilon', count: 1 });
-
-    alice.send(JSON.stringify({ type: 'mark_messages_seen', machineId: MACHINE, sessionId: 'epsilon', messageIds: [id] }));
-    await until(() => alice.msgs.filter((m) => m.type === 'session_messages').some((m) => !m.sessionId
-      && !m.unread.some((u) => u.sessionId === 'epsilon')), '已读后未读数清零');
-
-    // bob 的列表请求越权被拒，推送也收不到
-    bob.send(JSON.stringify({ type: 'list_session_messages', machineId: MACHINE, sessionId: 'epsilon' }));
-    await until(() => bob.msgs.some((m) => m.type === 'pty_error' && m.action === 'list_session_messages'), 'bob 被拒');
-    bob.send(JSON.stringify({ type: 'list_session_messages' }));
-    const bobList = await until(() => bob.msgs.find((m) => m.type === 'session_messages'), 'bob 的全量列表');
-    assert.ok(!bobList.messages.some((m) => m.id === id));
-    assert.ok(!bob.msgs.some((m) => m.type === 'session_message' && m.message.id === id));
-
-    // 在页面上停止 epsilon：relay 把排队的消息置 session_gone 并让目标机撤回
+    const id = (await msg(panes['cc-alpha'], ['send', `${MACHINE}/epsilon`, '-m', '排着'])).json.messages[0].id;
     alice.send(JSON.stringify({ type: 'stop_terminal', machineId: MACHINE, sessionId: 'epsilon' }));
-    const gone = await until(() => alice.msgs.find((m) => m.type === 'session_message' && m.message.id === id
-      && m.message.status === 'undeliverable'), 'alice 看到 session_gone');
-    assert.equal(gone.message.reason, 'session_gone');
     await until(() => zx.zmx(['get', 'cc-epsilon']).status !== 0, '目标机执行 pty_kill');
-  } finally {
-    alice.close();
-    bob.close();
-  }
+    await until(() => relay._agents.store.get(id) === null, '撤掉');
+  } finally { alice.close(); }
 });
 
-test('群组发送按主人、机器和文件夹过滤并去重，Dashboard 使用登录身份', { skip }, async () => {
-  const pins = require('../packages/server/session-pins');
-  const folders = require('../packages/server/session-folders.mts');
-  const folder = folders.createFolder('alice', 'Build');
-  pins.pin('alice', MACHINE, 'alpha');
-  pins.pin('alice', MACHINE, 'bobs');
-  pins.pin('bob', MACHINE, 'shellbox');
-  for (const id of ['alpha', 'shellbox', 'bobs']) folders.assignSession('alice', MACHINE, id, folder.id);
-  folders.assignSession('alice', 'laptop-a', 'other', folder.id);
-  try {
-    const group = `@folder:${MACHINE}/${folder.id}`;
-    const sent = await msg(panes['cc-alpha'], ['send', '@pinned', group, '-m', 'Batch', '--no-reply']);
-    assert.equal(sent.code, 0, sent.out);
-    assert.deepEqual(sent.json.messages.map(m => m.to).sort(), ['alpha', 'shellbox'].map(id => `${MACHINE}/${id}`));
-    const { body: { token } } = await request('POST', '/api/login', { body: { username: 'alice', password: 'alice-pass' } });
-    const result = await request('POST', '/api/messages/send', { token, body: { to: ['@pinned'], text: 'Checkpoint' } });
-    assert.equal(result.status, 200);
-    assert.deepEqual(result.body.messages.map(m => m.to), [`${MACHINE}/alpha`]);
-    assert.equal(relay._agents.store.get(result.body.messages[0].id).fromUser, 'alice');
-    const denied = await request('POST', '/api/messages/send', { token, body: { to: [`${MACHINE}/bobs`], text: 'Private' } });
-    assert.equal(denied.body.messages[0].status, 'denied');
-  } finally {
-    folders.deleteFolder('alice', folder.id);
-    pins.unpin('alice', MACHINE, 'alpha');
-    pins.unpin('alice', MACHINE, 'bobs');
-    pins.unpin('bob', MACHINE, 'shellbox');
-  }
+test('重复的地址只发一份；从页面发用登录身份，够不着的会话 denied；群组地址不再支持', { skip }, async () => {
+  const sent = await msg(panes['cc-alpha'], ['send', `${MACHINE}/shellbox`, `${MACHINE}/shellbox`, '-m', 'Batch', '--no-reply']);
+  assert.equal(sent.code, 0, sent.out);
+  assert.deepEqual(sent.json.messages.map(m => m.to), [`${MACHINE}/shellbox`]);
+  const { body: { token } } = await request('POST', '/api/login', { body: { username: 'alice', password: 'alice-pass' } });
+  const send = to => request('POST', '/api/messages/send', { token, body: { to: [to], text: 'Checkpoint' } });
+  const result = await send(`${MACHINE}/alpha`);
+  assert.equal(result.status, 200);
+  assert.equal(relay._agents.store.get(result.body.messages[0].id).fromUser, 'alice');
+  assert.equal((await send(`${MACHINE}/bobs`)).body.messages[0].status, 'denied');
+  assert.equal((await send('@pinned')).status, 400);
 });

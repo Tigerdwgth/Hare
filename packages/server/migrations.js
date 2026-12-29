@@ -1,5 +1,5 @@
 // packages/server/migrations.js
-// agent 对话跨机迁移的 relay 侧（docs/agent-tasks.md 第 5 节；第 11 节已拍板第 3、4 条）：
+// agent 对话跨机迁移的 relay 侧（docs/machine-load-and-migration.md 第 5 节；第 11 节已拍板第 3、4 条）：
 // 迁移记录、对话租约、步骤编排、失败回滚、relay 重启后的续跑 / 回滚。daemon 侧的每一步在 lib/migration/。
 //
 // 状态机：
@@ -8,12 +8,12 @@
 //
 // 不两边同时跑（设计 5.6）：
 //   - 冻结在先：源 agent 退出、文件写完后才打包；
-//   - 租约：迁移进行中（含回滚没完成的 failed）这个对话不接受新迁移、不接受派活（agent-tasks._checkTarget 来问）；
+//   - 租约：迁移进行中（含回滚没完成的 failed）这个对话不接受新迁移；
 //   - 回滚顺序：先让目标机关掉新会话、删掉放进去的东西，**确认之后**才在源机原窗格重新拉起；目标机可能已经在跑
 //     （启动 / 验证阶段）而它又联系不上时，源机不拉起 —— 停在「两边都不跑」（failed），界面 / CLI 可重试；
 //   - 收尾（源机标 migratedTo、归档对话文件、关源会话）在目标已验证之后，失败只记 finishPending，不回滚。
 //
-// 持久化：migrations.jsonl（与 tasks.jsonl 共用 append-log，users.db 同目录），每次变更追加整条记录，重放取最后一条。
+// 持久化：migrations.jsonl（append-log.js，与 users.db 同目录），每次变更追加整条记录，重放取最后一条。
 // relay 在迁移中途重启：planning / planned 作废；freezing … verifying 一律回滚（不在不确定的状态上往前走）；
 // finishing 记成 done + 待重试的收尾。
 //
@@ -245,7 +245,7 @@ class AgentMigrations {
       });
     }
     const ranked = rankMachines({
-      machines, purpose: 'migrate', requirements: { agent: entry.agent }, mineOnly: false,
+      machines, purpose: 'migrate', agent: entry.agent,
       source: { agentVersion: src?.stats?.agents?.[entry.agent] || null },
     });
     for (const c of ranked) {
@@ -424,7 +424,6 @@ class AgentMigrations {
       stage = 'finishing';
       m.plan.resumeCommand = started.command || m.plan.resumeCommand;
       this._setState(m, 'finishing', `新会话 ${refText(m.target)} 已接回同一对话并答完迁移说明`);
-      this.relay._tasks?.onConversationMoved(m.source, m.target, m.conversationId, m.agent);
       this.relay._workerSpawns.move(m.source, m.target);
       this.relay._agents?.onSessionMoved(m.source, m.target);
       await this._finish(m);

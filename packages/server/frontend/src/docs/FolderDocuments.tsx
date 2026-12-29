@@ -144,7 +144,7 @@ export function FolderDocumentViewer({
   mobile: boolean;
   onBack?: () => void; actions?: ReactNode; historyControls?: ReactNode; initialHash?: string; initialSearch?: string;
   /** What the project page can do with the document, in its menu; each needs a relay with that feature */
-  entries?: { feature: string; label: string; start: (path: string) => void }[];
+  entries?: { feature?: string; label: string; start: (path: string) => void }[];
   onLocalLink?: (path: string, hash: string, search?: string) => void; onDocumentLink?: (url: string) => void;
   /** 带着同一个锚点又打开一次时要变，好再滚过去 */
   seq?: number; visible?: boolean; visit?: object;

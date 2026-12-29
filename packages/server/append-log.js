@@ -1,8 +1,8 @@
 // packages/server/append-log.js
 // 追加式日志：每条记录一行 JSON，写时同步追加，启动时整文件重放，过大时压实成一份快照
-// （docs/agent-tasks.md 2.3 节）。任务台账（task-store.js）用它，1b 的迁移记录（migrations.jsonl）也用它。
+// （docs/machine-load-and-migration.md 2.3 节）。对话迁移的记录（migrations.jsonl）用它。
 //
-// 为什么不进 users.db：sql.js 每次写入都是全库导出 + 整文件重写，任务的进度备注比归属变更频繁得多；
+// 为什么不进 users.db：sql.js 每次写入都是全库导出 + 整文件重写，迁移每走一步就写一条；
 // 追加一行是常数开销，崩溃时最多丢最后半行。
 //
 // 崩溃语义：

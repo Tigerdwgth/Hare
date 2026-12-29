@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import harness from './helpers/task-relay.js';
+import harness from './helpers/test-relay.js';
 import protocol from '../../../lib/messaging/protocol.js';
 
 test('only sustained overload recommends an owned idle conversation to a supported healthy target', async () => {
-  const h = await harness.startTaskRelay({ machines: ['workbox', 'laptop-a'], users: [['alice', 'alice-pass'], ['bob', 'bob-pass']] });
+  const h = await harness.startRelay({ machines: ['workbox', 'laptop-a'], users: [['alice', 'alice-pass'], ['bob', 'bob-pass']] });
   try {
-    const caps = { capabilities: ['tasks/1', protocol.MIGRATE_CAPABILITY, 'stats/1', 'messaging/1'] };
+    const caps = { capabilities: [protocol.MIGRATE_CAPABILITY, 'stats/1', 'messaging/1'] };
     h.owners.setOwner('workbox', 'worker', 'alice');
     h.owners.setOwner('workbox', 'coordinator', 'alice');
     h.machineTokens.setDefaultOwner('laptop-a', 'alice');
@@ -28,12 +28,6 @@ test('only sustained overload recommends an owned idle conversation to a support
     send(src, initial + 120_000, 0.98);
     assert.deepEqual((await stats(alice, initial + 120_000)).rebalanceSuggestions, [{ machineId: 'workbox', sessionId: 'worker', to: 'laptop-a' }]);
     assert.deepEqual((await stats(bob, initial + 120_000)).rebalanceSuggestions, []);
-    const recommend = (sid: string) => src.call(sid, 'agent_suggest_target', { purpose: 'migrate' });
-    assert.deepEqual((await recommend('coordinator')).result.rebalanceSuggestions, [{ machineId: 'workbox', sessionId: 'worker', to: 'laptop-a' }]);
-    assert.deepEqual((await recommend('worker')).result.rebalanceSuggestions, []);
-    h.owners.setOwner('workbox', 'other', 'bob');
-    await src.sessions([...sessions, harness.S('other')]);
-    assert.deepEqual((await recommend('coordinator')).result.rebalanceSuggestions, []);
     send(src, initial + 121_000, 0.3);
     assert.deepEqual((await stats(alice, initial + 121_000)).rebalanceSuggestions, []);
   } finally { await h.stop(); }

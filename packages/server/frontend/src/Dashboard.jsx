@@ -22,7 +22,6 @@ import { createDraftStore } from './composer-drafts';
 import NoticeStack from './NoticeStack';
 import { TerminalHeading } from './TerminalHeading';
 import { canMigrate, isOpenMigration } from './migrations';
-import QuestionStack from './QuestionStack';
 import useBuildWatch from './useBuildWatch';
 // 点小人打开会话时要拼启动命令（与侧栏点会话走同一套规则）
 import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt } from './session-list-utils';
@@ -81,9 +80,7 @@ const MachinesPanel = lazyPanel(() => import('./MachinesPanel'));
 const ChangePasswordModal = lazyPanel(() => import('./ChangePasswordModal'));
 const UsagePanel = lazyPanel(() => import('./UsagePanel'));
 // 会话间消息抽屉：只有点开「消息」才用到
-const MessagesPanel = lazyPanel(() => import('./MessagesPanel'));
 // 任务看板（含抽屉、新建表单）：只有切到「看板」才用到
-const TaskBoard = lazyPanel(() => import('./TaskBoard'));
 const MigrateDialog = lazyPanel(() => import('./MigrateDialog'));
 // 终端右边的面板（markdown 解析、代码高亮都在这一块里）：打开文档、看板或项目文件夹时才用到
 const SessionDocuments = lazyPanel(loadSessionDocuments);
@@ -159,7 +156,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const {
     ws, wsReady, connection, send, machineSnapshot, machines: onlineMachines, machineLoad, awayMachines, reportedMachines, hasReported,
     activeSessions, shownSessions, isStopping, isAdmin, username, relayFeatures, publicHttpsOrigin, hideOthers, toggleHideOthers,
-    messaging, tasks, migrations, projectFolders, accounts, hasAccounts, refreshQuota, quotaRefreshing, notices, dismiss, notify,
+    migrations, projectFolders, accounts, hasAccounts, refreshQuota, quotaRefreshing, notices, dismiss, notify,
     stopSession, renameSession, setTitleSource, pinSession, setNeedsYouHidden,
   } = useRelay(token, { onAuthFailed, onCloseSession: closeTerminal, onSessionRenamed: followRename, onOpen: setOpenWs });
   useEffect(() => {
@@ -182,11 +179,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const tabsOnTop = tabsPosition === 'top' && !isMobile;
   const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [waited, setWaited] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setWaited(true), 1000);
-    return () => clearTimeout(timer);
-  }, []);
   const [launchFolder, setLaunchFolder] = useState(null);
   const [newSession, setNewSession] = useState(null);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
@@ -195,10 +187,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const { profile, setProfile, error: profileError } = useAccountProfile(token);
   // 读文档清单 / 正文 / 文档里的图片（docs/doc-client.js）。回执按请求配对，别的标签页、别人点开的文件不会串进来
   const docClient = useDocClient(openWs);
-  const [messagesOpen, setMessagesOpen] = useState(false);
-  const [messageFilter, setMessageFilter] = useState(null);   // { machineId, sessionId } | null
-  const [openTaskId, setOpenTaskId] = useState(null);     // 看板抽屉里开着的任务
-  const [assignTarget, setAssignTarget] = useState(null); // 右键「派任务给它…」的会话 { machineId, sessionId }
   const [migrateTarget, setMigrateTarget] = useState(null);  // 迁移对话框 { machineId, sessionId, migrationId }
   const rebalance = migrations.available && <RebalanceSuggestions loads={machineLoad} onPick={setMigrateTarget} />;
 
@@ -357,7 +345,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const link = useTerminalLink(activeTerminal, activeSessions, machineSnapshot, connection, reportedMachines);
   const offlineBar = link.offline && <ReconnectBanner {...link.offline} />;
   const readingTerminal = viewMode === 'terminal' && !docsCover
-    && !(isMobile && mobileMenuOpen) && !messagesOpen && !migrateTarget && !launchFolder && !newSession
+    && !(isMobile && mobileMenuOpen) && !migrateTarget && !launchFolder && !newSession
     && !showSettings && !(isAdmin && showMachines) && !showAddUser && !showPasswordModal;
   useReadSessionCompletion(listedSession, readingTerminal && link.connected, send);
 
@@ -394,12 +382,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   useEffect(() => { adoptTabs(); }, [adoptTabs, panelScope]);
   // 从项目页去一个会话：终端打开，这一页留在它旁边；窄窗口放不下两样，只看终端
   const { page, waiting } = useProjectPage(relayFeatures, {
-    username, tasks, messaging, reported: reportedMachines, openFolder: openProject,
+    username, reported: reportedMachines, openFolder: openProject,
     openSession: (ref, folderId) => {
       docTabs.openProject(sessionKey(ref.machineId, ref.sessionId), folderId);
       docsPanel.setOpenOf(docsScope(ref), !isMobile);
       if (docsPanel.expanded) docsPanel.toggleExpanded();
-      openSessionFromTask(ref);
+      openListed(ref);
     },
   }, activeSessions, projectFolders.folders);
   const renderProject = (folderId, visible, onClose) => {
@@ -421,7 +409,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     enabled: showEnabled,
     username,
     sessions: activeSessions,
-    current: viewMode === 'terminal' && !messagesOpen && !migrateTarget && !showSettings && !launchFolder && !newSession && !(isMobile && mobileMenuOpen) && !(isAdmin && showMachines) && !showPasswordModal && !showAddUser ? listedSession : null,
+    current: viewMode === 'terminal' && !migrateTarget && !showSettings && !launchFolder && !newSession && !(isMobile && mobileMenuOpen) && !(isAdmin && showMachines) && !showPasswordModal && !showAddUser ? listedSession : null,
     mobile: isMobile,
     onOpen: docsPanel.present,
     onError: (message) => notify(message, 'error'),
@@ -441,43 +429,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     });
   }
 
-  // ── 会话间消息 ──────────────────────────────────────────────
-  function toggleMessageOverview() {
-    setMobileMenuOpen(false);
-    setMessagesOpen(!messagesOpen || !!messageFilter);
-    setMessageFilter(null);
-  }
-
-  function viewSessionMessages(machineId, sessionId) {
-    setMobileMenuOpen(false);
-    setMessageFilter({ machineId, sessionId });
-    setMessagesOpen(true);
-  }
-  // 抽屉里点会话名 = 打开那个会话的终端（与侧栏点会话同一套启动命令规则）
-  const openSessionFromMessage = useCommittedCallback((ref) => {
-    const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
-    if (!found) { notify(t('dashboard.sessionGone'), 'error'); return; }
-    setMessagesOpen(false);
-    openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
-  });
-  const closeMessages = useCallback(() => setMessagesOpen(false), []);
-
-  // ── 任务看板 ──────────────────────────────────────────────
-  // 卡片 / 抽屉里点认领者 = 打开那个会话的终端（切回终端视图）
-  const openSessionFromTask = useCommittedCallback((ref) => {
+  // 项目页、迁移对话框里点会话名 = 打开那个会话的终端（与侧栏点会话同一套启动命令规则）
+  const openListed = useCommittedCallback((ref) => {
     const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
     if (!found) { notify(t('dashboard.sessionGone'), 'error'); return; }
     openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
   });
-  // 会话行与右键菜单里的任务入口（relay 不支持任务时整组不给）
-  const taskActions = tasks.available ? {
-    sessionTasks: tasks.sessionTasks,
-    isTaskWorker: tasks.isWorker,
-    onAssignTask: (machineId, sessionId) => { setAssignTarget({ machineId, sessionId }); setOpenTaskId(null); setViewMode('tasks'); },
-    onToggleWorker: (machineId, sessionId, on) => tasks.setWorker(machineId, sessionId, on),
-    onOpenTask: (taskId) => { setOpenTaskId(taskId); setViewMode('tasks'); },
-  } : undefined;
-
   // ── 跨机迁移 ──────────────────────────────────────────────
   // 会话行与右键菜单里的迁移入口（relay 不支持迁移时整组不给）
   const migrationActions = migrations.available ? {
@@ -535,9 +492,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   const viewTitles = {
     pixel: t('dashboard.viewPixel'), usage: t('dashboard.viewUsage'),
-    tasks: t('dashboard.viewTasks'),
   };
-  // 标签页标题前的 (N) 和图标上的圆点：N = 侧栏「需要你处理」里的会话数，像素 / 用量 / 看板页也保留
+  // 标签页标题前的 (N) 和图标上的圆点：N = 侧栏「需要你处理」里的会话数，像素 / 用量页也保留
   const waitingCount = useMemo(() => needsYouSessions(activeSessions, username).length, [activeSessions, username]);
   useDocumentTitle(listedSession, viewTitles[viewMode], waitingCount);
   useAttentionFavicon(waitingCount > 0);
@@ -560,7 +516,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       { key: 'terminal', icon: 'terminal', name: t('dashboard.viewTerminal'), railName: t('dashboard.viewTerminalRail') },
       { key: 'pixel', icon: 'gamepad', name: t('dashboard.viewPixel') },
       { key: 'usage', icon: 'chart', name: t('dashboard.viewUsage') },
-      ...(tasks.available ? [{ key: 'tasks', icon: 'board', name: t('dashboard.viewTasks') }] : []),
     ],
     docs: { shown: docsShown, enabled: docsAvailable, onToggle: toggleDocsPanel },
   };
@@ -569,10 +524,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const terminalPanels = useOpeningOrder(openTerminals);
   // 会话的右键菜单要用的：侧栏的会话行和上方的标签是同一份
   const rowActions = {
-    token, isAdmin, selfUsername: username, projectFolders: projectFolders.folders, taskActions, migrationActions,
+    token, isAdmin, selfUsername: username, projectFolders: projectFolders.folders, migrationActions,
     onRenameSession: renameSession, onTitleSource: setTitleSource, onPinSession: pinSession, onNeedsYouHidden: setNeedsYouHidden,
     onMoveSession: projectFolders.moveSession, onPinInFolder: projectFolders.pinInFolder,
-    onViewMessages: messaging.available ? viewSessionMessages : undefined,
   };
 
   return (
@@ -680,27 +634,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
                   <Icon name="folder-plus" size={14} />
                 </button>}
-                {messaging.available && (
-                  <button
-                    type="button" className="sidebar-btn"
-                    onClick={toggleMessageOverview}
-                    title={t('dashboard.messagesTitle')}
-                    aria-label={messaging.unreadTotal ? t('dashboard.messagesUnreadAria', { count: messaging.unreadTotal }) : t('dashboard.messages')}
-                    aria-pressed={messagesOpen && !messageFilter}
-                    style={{
-                      ...toolbarButton, position: 'relative',
-                      background: messagesOpen ? T.accentDim : 'none',
-                      color: messagesOpen ? T.accent : T.textMuted,
-                    }}
-                  >
-                    <Icon name="mail" />
-                    {messaging.unreadTotal > 0 && <span style={{
-                      position: 'absolute', top: '-4px', right: '-4px', padding: '0 3px',
-                      borderRadius: T.radiusPill, background: T.accentFill, color: T.onAccent,
-                      fontSize: T.fontBadge, lineHeight: '14px',
-                    }}>{messaging.unreadTotal > 99 ? '99+' : messaging.unreadTotal}</span>}
-                  </button>
-                )}
                 <button type="button" className="sidebar-btn" onClick={openSettings}
                   title={t('dashboard.settings')} aria-label={t('dashboard.settings')} style={toolbarButton}
                 ><Icon name="settings" /></button>
@@ -730,25 +663,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 loading={machineSnapshot === null}
                 onLaunch={(cwd, command, machineId) => setNewSession({ sourceDirectory: { cwd, machineId }, initialCommand: command })}
                 onPreviewMd={previewMd}
-                messageBadges={messaging.available ? messaging.badges : undefined}
-                machineSuggestion={tasks.available ? tasks.suggestedMachine : null}
-                onRequestMachineSuggestion={tasks.available ? tasks.suggestMachines : undefined}
               />
             </>
           ) : (
-            // 折叠成窄条：页签 + 消息 + 设置，图标带名字；点页签 = 展开侧栏并直接进那个页签
+            // 折叠成窄条：页签 + 设置，图标带名字；点页签 = 展开侧栏并直接进那个页签
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', padding: '8px 0', overflowY: 'auto' }}>
               {[['running', 'sessions', t('sessions.tabSessions')], ['files', 'folder', t('sessions.tabFiles')]].map(([key, icon, name]) => (
                 <RailButton key={key} icon={icon} name={name} title={t('dashboard.railExpandTo', { name })} onClick={() => { setSidebarTab(key); sidebar.toggle(); }} />
               ))}
-              {messaging.available && (
-                <RailButton
-                  icon="mail" name={t('dashboard.railMessages')} aria-label={t('dashboard.messages')} active={messagesOpen} accent={messaging.unreadTotal > 0} badge={messaging.unreadTotal > 0}
-                  title={messaging.unreadTotal ? t('dashboard.railMessagesUnread', { count: messaging.unreadTotal }) : t('dashboard.railMessagesTitle')}
-                  aria-pressed={messagesOpen && !messageFilter}
-                  onClick={toggleMessageOverview}
-                />
-              )}
               <RailButton icon="settings" name={t('dashboard.settings')} onClick={openSettings} />
             </div>
           )}
@@ -797,10 +719,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             {isMobile && <div style={{ flex: '1 1 0', minWidth: 0, overflowX: 'auto' }}><ViewSwitcher layout="bar" {...viewSwitcher} /></div>}
           </div>}
 
-          <QuestionStack
-            questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
-            sessionLabel={messaging.questionLabel} onOpenSession={openSessionFromMessage}
-          />
           {/* 会话标签放在顶部：壳定高，标签条的分块晚到也不会让终端再变一次高 */}
           {tabStrip && <div style={{ display: 'flex', height: 'calc(var(--hare-control-size) + 10px)', flexShrink: 0, background: T.bgBase, borderBottom: `1px solid ${T.border}` }}>
             <LazyPanel><SessionTabStrip {...rowActions}
@@ -835,8 +753,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   visible={viewMode === 'terminal' && isSameSession(active, term.machineId, term.sessionId)}
                 />
               ))}</LazyPanel>
-              {/* 等消息列表到了再画：待答问题排在它前面到，先画出来会被问题卡片顶下去。连不上、或 relay 不发消息列表时也只等一秒 */}
-              {!active && (messaging.available || waited) && (
+              {!active && (
                 <div style={{
                   flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
                   flexDirection: 'column', gap: '0.75rem',
@@ -937,50 +854,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               </div>
             )}
 
-            {/* 任务看板层：与用量同样铺满内容区（绝对定位，不进终端那一行 flex） */}
-            {viewMode === 'tasks' && tasks.available && (
-              <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                <LazyPanel>
-                  <TaskBoard
-                    rebalance={rebalance}
-                    tasks={tasks}
-                    username={username}
-                    activeSessions={activeSessions}
-                    onOpenSession={openSessionFromTask}
-                    openTaskId={openTaskId}
-                    onOpenTask={setOpenTaskId}
-                    assignTarget={assignTarget}
-                    onAssignTargetDone={() => setAssignTarget(null)}
-                  />
-                </LazyPanel>
-              </div>
-            )}
-
-            {/* 会话间消息抽屉：盖在右侧，不挤压终端（见 MessagesPanel.jsx）。外壳必须是绝对定位的：
-                分块还在加载时 LazyPanel 渲染的「加载中…」是 flex:1，放进这一行会把终端层挤窄、触发 resize */}
-            {messagesOpen && messaging.available && (
-              <div style={{
-                position: 'absolute', top: 0, right: 0, bottom: 0, zIndex: 30,
-                width: 'min(440px, 100%)', display: 'flex', flexDirection: 'column',
-                background: T.bgPanel, borderLeft: `1px solid ${T.border}`,
-                boxShadow: T.shadow,
-              }}>
-              <LazyPanel onClose={closeMessages}>
-                <MessagesPanel
-                  groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions, notify }}
-                  threads={messaging.threads}
-                  hasMore={messaging.hasMore}
-                  sessionFilter={messageFilter}
-                  onClearSessionFilter={() => setMessageFilter(null)}
-                  sessionLabel={messaging.sessionLabel}
-                  canSee={messaging.canSee}
-                  onSeen={messaging.markSeen}
-                  onOpenSession={openSessionFromMessage}
-                  onClose={closeMessages}
-                />
-              </LazyPanel>
-              </div>
-            )}
           </div>
         </div>
       </div>

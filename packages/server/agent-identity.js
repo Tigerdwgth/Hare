@@ -1,5 +1,5 @@
 // packages/server/agent-identity.js
-// agent 发起的请求的代理身份与判权（docs/session-messaging.md 4.2 节；docs/agent-tasks.md 2.4 节）。
+// agent 发起的请求的代理身份与判权（docs/session-messaging.md 4.2 节）。
 // 会话间消息（agent-messaging.js）与任务看板（agent-tasks.js）共用这一份，不各写一套。
 //
 // 身份：请求只能经开发机连接进来，machineId 由台账决定（relay.js authenticateMachine），

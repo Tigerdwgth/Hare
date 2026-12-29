@@ -1,5 +1,5 @@
 // tests/migration-e2e.test.js
-// agent 对话跨机迁移端到端（docs/agent-tasks.md 7.3 节里不需要大模型的那些行）。全部是真组件：
+// agent 对话跨机迁移端到端（docs/machine-load-and-migration.md 7.3 节里不需要大模型的那些行）。全部是真组件：
 //   真 relay 进程（node packages/server/index.js，能 SIGKILL 再拉起）、两个真 daemon 子进程（各自独立 HOME /
 //   HARE_HOME / 私有 zmx directory）、真 `hare agents migrate` 命令行、按浏览器协议登录的真 ws 客户端、
 //   真 git 仓库（裸 origin + 两台各 clone 一份到不同路径；A 有未推送提交、未提交改动、未跟踪文件、被忽略的 .env、
@@ -170,17 +170,10 @@ after(async () => {
 
 const skip = HAS_ZMX ? false : '本机没有 zmx';
 
-test('claude 替身：迁到 B 后答对暗号；代码三件套进新 worktree、.env 与凭据不带；B 原仓库不变；A 归档并关会话，restore 跳过、手动 resume 找不到；任务跟过去', { skip }, async () => {
+test('claude 替身：迁到 B 后答对暗号；代码三件套进新 worktree、.env 与凭据不带；B 原仓库不变；A 归档并关会话，restore 跳过、手动 resume 找不到；消息跟过去', { skip }, async () => {
   const conv = await startAgentOnA('cc-cla', 'claude');
   const beforeB = snapshotRepo(repoB());
-  // 迁移前给它派一个任务（人在看板上派）：迁移后任务的认领者应跟到 B 的新会话
-  const taskFrom = alice.msgs.length;
-  alice.request({ type: 'create_task', requestId: 'tk1', title: '迁移跟随', assign: { machineId: 'mig-a', sessionId: 'cla' }, reviewer: null });
-  const taskId = (await until(() => alice.msgs.find((m) => m.type === 'task_result' && m.requestId === 'tk1'), '建任务')).task.id;
-  await until(() => [...alice.msgs].reverse().find((m) => m.type === 'task' && m.task.id === taskId)?.task.status === 'in_progress', '任务送达转 in_progress');
-  await turnDone('cc-cla', taskFrom, '派活那一轮');
-
-  // 迁移前 cc-ctl 给它发一条不要求回复的消息（不 wait，记录留在 relay）：迁移后两端引用跟到 B，B 上的会话能回复它
+  // 迁移前 cc-ctl 给它发一条不要求回复的消息（记录留在 relay）：迁移后两端引用跟到 B，B 上的会话能回复它
   const msgFrom = alice.msgs.length;
   const sent = await A.cli('cc-ctl', ['msg', 'send', 'mig-a/cla', '-m', '迁移前的消息', '--no-reply', '--json']);
   assert.equal(sent.code, 0, sent.out + sent.err);
@@ -240,22 +233,11 @@ test('claude 替身：迁到 B 后答对暗号；代码三件套进新 worktree�
   assert.equal(manual.status, 1, '手动 resume 找不到（文件已归档）');
   assert.match(manual.stdout, /No conversation found/);
 
-  // 任务跟到 B 的新会话
-  const t = await until(() => {
-    const x = [...alice.msgs].reverse().find((mm) => mm.type === 'task' && mm.task.id === taskId)?.task;
-    return x?.assignee?.machineId === 'mig-b' && x;
-  }, '任务的认领者跟到 B');
-  assert.deepEqual([t.assignee.machineId, t.assignee.sessionId, t.assignee.conversationId], ['mig-b', 'cla', conv]);
-  assert.equal(t.status, 'in_progress');
-
-  // 消息跟到 B：B 上的新会话以收件人身份回复迁移前那条消息，回复回到 A 的 cc-ctl
+  // 消息跟到 B：B 上的新会话以收件人身份回复迁移前那条消息
   await until(() => sessionOf('mig-b', 'cla')?.conversationId === conv, 'B 的新会话出现在 relay 的会话列表里');
   const rep = await B.cli('cc-cla', ['msg', 'reply', msgId, '-m', '迁移后回复', '--json']);
-  assert.equal(rep.code, 0, rep.out + rep.err);
-  const inbox = await A.cli('cc-ctl', ['msg', 'inbox', '--json']);
-  const got = inbox.json.messages.find((x) => x.replyTo === msgId);
-  assert.equal(got.text, '迁移后回复');
-  assert.equal(got.from, 'mig-b/cla');
+  // cc-ctl 的窗格里没有 agent，回信送不到；引用没跟过来的话会是 denied
+  assert.equal(rep.json.error?.code, 'undeliverable', rep.out + rep.err);
 });
 
 test('codex 替身：rollout 按原相对路径放进 B 的 $CODEX_HOME，`codex resume -C` 在新 worktree 里接回并答对暗号；A 的 rollout 归档', { skip }, async () => {
@@ -341,17 +323,16 @@ test('失败注入：B 上 agent 起不来 → 回滚：B 的 worktree / 分支 
     const running = migrateCli(A, ['mig-a/fail', '--to', 'mig-b']);
     let early;   // 命令还没到启动那一步就退出了：马上报它说了什么，不干等
     void running.then((r) => { early = r.out; });
-    // 冻结之后（租约 migrating）派活给源会话 → migrating
+    // 冻结之后（租约 migrating）这个对话不能再发起一次
     await until(() => {
       const reached = alice.msgs.find((x) => x.type === 'migration' && x.migration.source.sessionId === 'fail'
         && ['starting', 'verifying'].includes(x.migration.state));
       assert.ok(reached || early === undefined, `迁移没到启动就结束了：${early}`);
       return reached;
     }, '迁移进入启动 / 验证', 60_000);
-    alice.request({ type: 'create_task', requestId: 'tk2', title: '租约', assign: { machineId: 'mig-a', sessionId: 'fail' }, reviewer: null });
-    const te = await until(() => alice.msgs.find((x) => (x.type === 'task_error' || x.type === 'task_result') && x.requestId === 'tk2'), '派活回执');
-    assert.equal(te.type, 'task_error');
-    assert.equal(te.error.code, 'migrating');
+    alice.request({ type: 'migrate_plan', requestId: 'again', machineId: 'mig-a', sessionId: 'fail', to: 'mig-b' });
+    const refused = await until(() => alice.msgs.find((x) => x.requestId === 'again'), '再次发起的回执');
+    assert.deepEqual([refused.type, refused.error?.code], ['migration_error', 'conflict']);
     const r = await running;
     assert.equal(r.code, 1, r.out);
     m = r.json.migration;

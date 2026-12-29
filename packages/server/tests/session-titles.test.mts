@@ -3,18 +3,18 @@
 // connections. The dev machine is a connection that speaks the daemon's protocol.
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
-import taskRelay from './helpers/task-relay.js';
+import taskRelay from './helpers/test-relay.js';
 
-const { startTaskRelay, waitFor, S } = taskRelay;
-type Relay = Awaited<ReturnType<typeof startTaskRelay>>;
+const { startRelay, waitFor, S } = taskRelay;
+type Relay = Awaited<ReturnType<typeof startRelay>>;
 
-const BASE = ['messaging/1', 'tasks/1', 'stats/1'];
+const BASE = ['messaging/1', 'stats/1'];
 const TITLES = { capabilities: [...BASE, 'titles/1'] };
 const AUTO = 'new-claude-1766490001234';
 let h: Relay;
 
 before(async () => {
-  h = await startTaskRelay({ users: [['alice', 'alice-pass'], ['bob', 'bob-pass'], ['kai', 'kai-pass']], machines: ['workbox', 'laptop-a'] });
+  h = await startRelay({ users: [['alice', 'alice-pass'], ['bob', 'bob-pass'], ['kai', 'kai-pass']], machines: ['workbox', 'laptop-a'] });
   h.relay.localDocs.store.init(h.dataDir);
 });
 after(() => h.stop());

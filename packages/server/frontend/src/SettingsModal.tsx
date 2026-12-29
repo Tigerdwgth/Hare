@@ -33,7 +33,7 @@ import type { Profile } from './profile';
 // 通知 —— 提示音，以及这台设备的系统推送、飞书群机器人、推哪几种（NotificationSettings）。切到这页才挂载：
 //   它一挂载就去读 /api/notify，不该每次开设置都读一遍。
 //
-// 开发机负载（docs/agent-tasks.md 6.1）—— 每台机器一行 CPU / 内存 / GPU 小条与「跑 / 闲 / 等」数。
+// 开发机负载（docs/machine-load-and-migration.md 6.1）—— 每台机器一行 CPU / 内存 / GPU 小条与「跑 / 闲 / 等」数。
 //   原来常驻在侧栏顶部、机器下拉的上面，机器一多就占掉半屏会话列表（2026-11-29 用户要求挪进设置）。
 //   同时展示所有在线机器的负载。
 //   loads：负载的存放处，自己订阅。旧 relay 不带负载字段（available 为假）时给一句说明，不画空行。

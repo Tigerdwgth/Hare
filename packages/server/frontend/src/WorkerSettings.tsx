@@ -26,8 +26,8 @@ export default function WorkerSettings({ token, profile, onSaved }: { token: str
   }
   return <fieldset disabled={busy} style={{ display: 'grid', gap: 10, border: 0, borderTop: `1px solid ${T.border}`,
     padding: '12px 0', margin: '8px 0', fontSize: '0.8rem', color: T.textSecondary }}>
-    <legend>{t('tasks.workerSettings')}</legend>
-    <label style={{ display: 'grid', gap: 4 }}>{t('tasks.defaultHarness')}
+    <legend>{t('settings.spawned')}</legend>
+    <label style={{ display: 'grid', gap: 4 }}>{t('settings.spawnedAgent')}
       <select style={input} value={profile.defaultHarness} onChange={e => void save({ defaultHarness: e.target.value })}>
         {['claude', 'codex', 'opencode'].map(agent => <option value={agent} key={agent}>{agent}</option>)}
       </select>
@@ -35,13 +35,13 @@ export default function WorkerSettings({ token, profile, onSaved }: { token: str
     <form style={{ display: 'flex', alignItems: 'end', gap: 6 }} onSubmit={e => {
       e.preventDefault(); if (limit !== null) void save({ maxAutoWorkers: Number(limit) });
     }}>
-      <label style={{ display: 'grid', gap: 4, flex: 1 }}>{t('tasks.workerLimit')}
+      <label style={{ display: 'grid', gap: 4, flex: 1 }}>{t('settings.spawnedLimit')}
         <input type="number" min="0" step="1" required style={input} value={limit ?? profile.maxAutoWorkers}
           onChange={e => setLimit(e.target.value)} /></label>
       <button type="submit" disabled={limit === null || limit === ''} style={{ ...input, width: 'auto', background: T.bgCard }}>{t('common.save')}</button>
     </form>
     <label><input type="checkbox" checked={profile.migration.allowAgents}
-      onChange={e => void save({ migration: { allowAgents: e.target.checked } })} /> {t('tasks.allowAgentMigration')}</label>
+      onChange={e => void save({ migration: { allowAgents: e.target.checked } })} /> {t('settings.allowAgentMigration')}</label>
     {error && <span role="alert" style={{ color: T.danger }}>{error}</span>}
   </fieldset>;
 }

@@ -7,7 +7,7 @@ import { sessionLightStyle } from '../session-light';
 import { useTheme } from '../theme';
 import { useEscape } from '../useDialogFocus';
 import type { AgentPhase } from '../pixel-office/types';
-import { usePage, type TaskCallbacks } from './page-context';
+import { usePage } from './page-context';
 
 // The few shapes every block of the page is made of (project-page.css).
 
@@ -59,12 +59,6 @@ export function Act({ children, onClick, main, disabled, sends }: { children: Re
     onClick();
   }
   return <button type="button" className="pp-act" data-main={main} disabled={disabled} onClick={sends ? press : onClick}>{children}</button>;
-}
-
-/** A button that asks the relay for something. It rests until the answer is there, so pressing it twice asks once. */
-export function RequestAct({ children, main, request }: { children: ReactNode; main?: boolean; request: (callbacks: TaskCallbacks) => unknown }) {
-  const [sent, setSent] = useState(false), settled = () => setSent(false);
-  return <Act sends main={main} disabled={sent} onClick={() => { if (request({ onDone: settled, onFail: settled })) setSent(true); }}>{children}</Act>;
 }
 
 export interface MenuItem { label: string; icon: IconName; onClick: () => void; danger?: boolean }

@@ -3,11 +3,11 @@
 // 随 machine_list 发给浏览器；不合法的项不下发，重新 register 时整份替换。
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startTaskRelay, waitFor } = require('./helpers/task-relay.js');
+const { startRelay, waitFor } = require('./helpers/test-relay.js');
 
 let h;
 before(async () => {
-  h = await startTaskRelay({ users: [['alice', 'alice-pass']], machines: ['workbox', 'gpubox1'] });
+  h = await startRelay({ users: [['alice', 'alice-pass']], machines: ['workbox', 'gpubox1'] });
 });
 after(async () => { await h.stop(); });
 

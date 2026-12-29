@@ -3,11 +3,11 @@ import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { startTaskRelay, waitFor, S } from './helpers/task-relay.js';
+import { startRelay, waitFor, S } from './helpers/test-relay.js';
 
-let h: Awaited<ReturnType<typeof startTaskRelay>>;
+let h: Awaited<ReturnType<typeof startRelay>>;
 before(async () => {
-  h = await startTaskRelay({ users: [['alice', 'demo', 'admin'], ['bob', 'demo']], machines: ['workbox'] });
+  h = await startRelay({ users: [['alice', 'demo', 'admin'], ['bob', 'demo']], machines: ['workbox'] });
 });
 afterEach(async () => {
   h.closeAll();
@@ -45,8 +45,8 @@ test('lists and hooks reach viewers during a status write failure and the next s
   await pong;
   await h.restart();
   const status = h.relay._notifier;
-  assert.equal(status.project('workbox', 'build', 'alice', null).completionId, completionId);
-  assert.equal(status.project('workbox', 'docs', 'alice', null).statusPhase, 'permission');
+  assert.equal(status.project('workbox', 'build', 'alice').completionId, completionId);
+  assert.equal(status.project('workbox', 'docs', 'alice').statusPhase, 'permission');
 });
 
 test('a replacement session ignores a cached Stop from before it was created', async () => {
@@ -119,15 +119,10 @@ test('session status separates questions and permissions, synchronizes one compl
   read(menu, second);
   await waitFor(() => !row(fresh).completionUnread, 'read second completion');
   await h.restart();
-  const reconnected = await h.machine('workbox', [S('work')]);
+  await h.machine('workbox', [S('work')]);
   assert.equal(row(await h.browser('bob')).completionId, second);
   assert.equal(row(await h.browser('bob')).completionUnread, false);
   assert.equal(row(await h.browser('alice')).completionUnread, true);
-  const web = await h.browser('bob');
-  await reconnected.call('work', 'agent_ask', { question: 'Continue?' });
-  await waitFor(() => row(web).statusPhase === 'question', 'messaging question');
-  assert.equal(row(web).askOpen, true);
-  assert.ok(row(web).statusAt > 0);
 });
 
 test('a burst of status changes is written to session-status.json once, about a second later', async () => {

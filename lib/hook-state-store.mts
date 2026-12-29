@@ -2,7 +2,7 @@
 // 会话的 hook 状态（running / idle / waiting、agent 所在窗格、哪家 agent）落盘，daemon 重启后读回来。
 //
 // 为什么要落盘：这份状态只由 hook 事件更新，从前只在 daemon 内存里。daemon 一重启（升级、托管拉起），所有空闲着的 agent
-// 会话都变成「没收到过 hook」（phase unknown）——会话间消息与看板派活的投递门控只在 phase 为 idle 时才投，
+// 会话都变成「没收到过 hook」（phase unknown）——会话间消息的投递门控只在 phase 为 idle 时才投，
 // 于是发给它们的消息一直排队（no_hook），直到有人去那个会话里说一句话。空闲的 agent 不会自己再发 hook 事件。
 //
 // 读回来的状态会不会过期：daemon 不在的这段时间里 hook 照常把事件写进 IPC 目录，daemon 起来后先读这份文件、再把积压的事件

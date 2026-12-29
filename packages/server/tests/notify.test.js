@@ -15,7 +15,7 @@ const { execFileSync } = require('node:child_process');
 const ece = require('http_ece');
 const WebSocket = require('ws');
 const { makeCert, allowLocal } = require('./helpers/local-https.mts');
-const { startTaskRelay, waitFor, sleep, S } = require('./helpers/task-relay');
+const { startRelay, waitFor, sleep, S } = require('./helpers/test-relay');
 
 let h;
 let push;          // 本机推送服务
@@ -70,7 +70,7 @@ before(async () => {
   push.pair = pair;
   restoreOutbound = allowLocal({ push: [push.port] }, cert);
 
-  h = await startTaskRelay({ users: [['alice', 'pw-alice'], ['bob', 'pw-bob']], machines: ['m1'] });
+  h = await startRelay({ users: [['alice', 'pw-alice'], ['bob', 'pw-bob']], machines: ['m1'] });
   store = require('../notify-store');
   delivery = require('../notify-delivery');
   await store.init();
@@ -233,8 +233,7 @@ test('会话做完了 / 等你确认 / 提问：推给主人；首次见到不�
   assert.strictEqual(push.requests.length, 2);
 
   // agent 提问 → 在问你
-  const ask = await m1.call('work', 'agent_ask', { question: '用哪个方案？', options: ['A', 'B'] });
-  assert.ok(ask.result?.question?.id, JSON.stringify(ask));
+  m1.send(JSON.stringify({ type: 'hook_event', hookEvent: 'PreToolUse', notificationType: 'ask_user', hookState: 'done', sessionId: 'uuid-1', tmuxSession: 'work' }));
   await waitFor(() => push.requests.length === 3, '提问推送');
 
   // 关掉「做完了」：再做完不推
@@ -314,7 +313,7 @@ test('会话标题不进任何通知：推送、飞书卡片、App 清单里都�
     await report('waiting');
     await reached(2, '等你确认');
     await report('running');
-    assert.ok((await m1.call(sid, 'agent_ask', { question: '用哪个方案？', options: ['A', 'B'] })).result?.question?.id);
+    m1.send(JSON.stringify({ type: 'hook_event', hookEvent: 'PreToolUse', notificationType: 'ask_user', hookState: 'done', sessionId: sid, tmuxSession: sid }));
     await reached(3, '等你回答');
     const sent = [...push.requests.map(r => JSON.stringify(openPush(r, dev).payload)), ...cards, ...snapshots];
     assert.ok(h.relay.machines.get('m1').sessions[0].title === SECRET, '列表里确实带着标题');

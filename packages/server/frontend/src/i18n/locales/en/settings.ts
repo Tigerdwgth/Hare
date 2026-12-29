@@ -26,7 +26,7 @@ const en: DomainShape<typeof zh> = {
   sound: 'Sounds',
   soundHint: 'Plays a sound when a session finishes or needs you. Only on this device.',
   sessionsShown: 'Sessions shown',
-  sessionsShownHint: "\"Only mine\" leaves out other people's sessions, tasks and messages. Only on this device.",
+  sessionsShownHint: "“Only mine” hides other people's sessions. Applies to this device.",
   onlyMine: 'Only mine',
   everyone: "Everyone's",
   machines: 'Dev machines',
@@ -43,6 +43,11 @@ const en: DomainShape<typeof zh> = {
   changePassword: 'Change password',
   loadHint: 'Current load on all online dev machines.',
   noLoad: 'No load data: this version of the Dashboard does not report dev machine load yet.',
+  // Sessions that sessions start themselves with hare_spawn (WorkerSettings)
+  spawned: 'Sessions started by sessions',
+  spawnedAgent: 'Agent when none is asked for',
+  spawnedLimit: 'How many at a time (0: none may be started)',
+  allowAgentMigration: 'Allow agents to migrate my idle sessions',
 };
 
 export default en;

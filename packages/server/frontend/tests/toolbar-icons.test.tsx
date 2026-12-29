@@ -64,11 +64,10 @@ describe('桌面侧栏', () => {
     expect($$(host, 'button').some(b => /提示音|切换到(日间|夜间)模式|只看我的/.test(b.title + b.textContent))).toBe(false);
   });
 
-  test('折叠成窄条也有设置；窄条的页签与消息都是 SVG 图标', async () => {
+  test('折叠成窄条也有设置；窄条的页签都是 SVG 图标', async () => {
     await bootDashboard('user');
-    await act(async () => { ws().emit({ type: 'session_messages', machineId: null, sessionId: null, messages: [], hasMore: false, unread: [] }); });
     await click(byTitle('折叠侧边栏'));
-    for (const [name, text, icon] of [['会话', '会话', 'sessions'], ['目录', '目录', 'folder'], ['消息', '消息', 'mail'], ['设置', '设置', 'settings']]) {
+    for (const [name, text, icon] of [['会话', '会话', 'sessions'], ['目录', '目录', 'folder'], ['设置', '设置', 'settings']]) {
       const b = byLabel(name);
       expect(iconOf(b)).toBe(icon);
       expect(b.textContent).toBe(text);
@@ -118,7 +117,7 @@ describe('设置里的入口', () => {
 });
 
 describe('手机版顶栏', () => {
-  test('会话列表 / 消息 / 看板 / 主题都是 SVG 图标，名字原样，点了照常生效', async () => {
+  test('会话列表 / 主题都是 SVG 图标，名字原样，点了照常生效', async () => {
     let toggled = 0;
     await act(async () => {
       root.render(
@@ -130,9 +129,7 @@ describe('手机版顶栏', () => {
     await act(async () => { ws().open(); });
     await act(async () => {
       ws().emit({ type: 'whoami', role: 'user', username: 'alice' });
-      ws().emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/work', capabilities: ['tasks/1'] }] });
-      ws().emit({ type: 'tasks', tasks: [], workers: [] });
-      ws().emit({ type: 'session_messages', machineId: null, sessionId: null, messages: [], hasMore: false, unread: [] });
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/work' }] });
     });
     expect(iconOf(byLabel('会话列表'))).toBe('menu');
     expect(byLabel('会话列表').title).toBe('会话列表');
@@ -141,12 +138,6 @@ describe('手机版顶栏', () => {
     expect(iconOf(theme)).toBe('sun');
     await click(theme);
     expect(toggled).toBe(1);
-    const board = byLabel('看板');
-    expect(iconOf(board)).toBe('board');
-    expect(board.textContent).toBe('');
-    const mail = byLabel('消息');
-    expect(iconOf(mail)).toBe('mail');
-    expect(mail.textContent).toBe('');
   });
 });
 

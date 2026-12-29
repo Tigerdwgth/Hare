@@ -2,7 +2,7 @@
 // the block list of the official API gives them; the queue of document operations is the one the live adapter answers.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import helper from './helpers/task-relay.js';
+import helper from './helpers/test-relay.js';
 import * as folders from '../session-folders.mts';
 import * as pages from '../project-pages.mts';
 import { blocksToMarkdown, type Block } from '../feishu-blocks.mts';
@@ -10,7 +10,7 @@ import type { FeishuSync } from '../feishu-sync.mts';
 import type { FeishuStore } from '../feishu-store.mts';
 
 const URL_1 = 'https://example.feishu.cn/docx/Plan', URL_2 = 'https://example.feishu.cn/wiki/Node', { S } = helper;
-let h: Awaited<ReturnType<typeof helper.startTaskRelay>>, sync: FeishuSync, store: FeishuStore, site: string;
+let h: Awaited<ReturnType<typeof helper.startRelay>>, sync: FeishuSync, store: FeishuStore, site: string;
 const connect = (user: string) => store.connect(user, { access: 'a', refresh: 'r', expiresAt: Date.now() + 3600000, refreshExpiresAt: Date.now() + 7200000 });
 const read = async (user = 'alice', folder = site) => h.request('GET', `/api/project-folders/${folder}/main`, { token: h.jwts[user] });
 const choose = (document: object) => h.request('POST', `/api/project-folders/${site}/page`, { token: h.jwts.alice, body: { action: 'main', document } });
@@ -25,7 +25,7 @@ async function answer(link: string, known: number | null, text: { revision: numb
 const later = () => { for (const kept of sync.texts.kept.values()) kept.at -= 61_000; };
 
 before(async () => {
-  h = await helper.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox', 'laptop-a'] });
+  h = await helper.startRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox', 'laptop-a'] });
   folders.init(h.dataDir);
   const { FeishuSync } = await import('../feishu-sync.mts'), { FeishuStore } = await import('../feishu-store.mts'), auth = await import('../auth.js');
   store = new FeishuStore(await auth.getDb(), auth.deriveHkdfSecret('feishu-tokens'));

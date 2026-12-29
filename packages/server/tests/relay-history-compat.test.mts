@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { startTaskRelay, waitFor } from './helpers/task-relay.js';
+import { startRelay, waitFor } from './helpers/test-relay.js';
 
 test('older peers can use the live session list without exchanging transcript history', async () => {
-  const h = await startTaskRelay({ users: [['alice', 'demo', 'admin']], machines: ['workbox'] });
+  const h = await startRelay({ users: [['alice', 'demo', 'admin']], machines: ['workbox'] });
   try {
     const tab = await h.browser('alice', { capabilities: ['history-subscription/1'] });
     const machine = await h.machine('workbox', []);

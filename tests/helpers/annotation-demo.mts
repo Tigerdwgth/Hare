@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import relayHelper from '../../packages/server/tests/helpers/task-relay.js';
+import relayHelper from '../../packages/server/tests/helpers/test-relay.js';
 import { createIsolatedZmx } from './isolated-zmx.mts';
 import { FixtureCleanup } from './fixture-cleanup.mts';
 import { stopChild } from './stop-child.mts';
@@ -23,7 +23,7 @@ export async function startAnnotationDemo() {
 }
 
 async function start(cleanup: FixtureCleanup) {
-  const h = await relayHelper.startTaskRelay({
+  const h = await relayHelper.startRelay({
     users: [
       ['alice', 'demo-password'],
       ['bob', 'demo-password'],

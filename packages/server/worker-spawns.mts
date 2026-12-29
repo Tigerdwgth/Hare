@@ -5,29 +5,33 @@ import { writeFileAtomic } from '../../lib/atomic-file.js';
 import { workerSessionName } from '../../lib/messaging/protocol.js';
 import { AgentError, effectiveOwner } from './agent-identity.js';
 import { orchestrationSettings } from './auth.js';
-import { pathRelation, rankSessions } from './placement.js';
-import { full, workerKey } from './task-store.js';
 import { claimOwner, getOwner, getShares } from './session-owners.js';
 import { sessionPins } from './session-pins.js';
-import { sessionFilings, pendingLaunch, reserveLaunch, cancelLaunch } from './session-folders.mts';
+import { folderOf, folderSessions, sessionFilings, pendingLaunch, reserveLaunch, cancelLaunch } from './session-folders.mts';
+import { sessionKey } from './session-messages.js';
 import type { RelayServer } from './relay.js';
 
+// Sessions that a session starts (hare_spawn): a name, and what is to be done there. The relay reserves the name, the
+// machine creates the session, and once its agent is idle the relay hands over the text as a message from the caller.
+// The text is kept in memory only, like every message: after a restart of the relay the session stays, without it.
+
 type Ref = { machineId: string, sessionId: string };
-type Task = { id: string, title: string, owner: string, auto: boolean, status: string, assignee: Ref | null,
-  createdBy: { ref?: Ref }, requirements: { machine?: string, cwd?: string, agent?: string },
-  projectScope?: { folderId: string } | { machineId: string, cwd: string } | null };
-type Worker = Ref & { owner: string, taskId: string | null, agent: string, cwd: string, seen: boolean,
-  launchId?: string, baseName?: string, folderId?: string };
-const system = { name: 'system', human: true, auto: true };
-const error = (code: string, message: string) => new AgentError(code, message, undefined, undefined);
-const titleName = (task: Task) => workerSessionName(Array.from(task.title).slice(0, 40).join('')) || task.id;
+type Caller = Ref & { principal: string, shared: boolean };
+type Request = { name?: unknown, text?: unknown, machine?: unknown, agent?: unknown, cwd?: unknown, hop: number };
+type Session = { sessionId?: string, id?: string, cwd?: string, mtime?: number, agent?: string, phase?: string, workerLaunchId?: string };
+type Worker = Ref & { owner: string, agent: string, cwd: string, seen: boolean, launchId?: string, baseName?: string, folderId?: string };
+
+const error = (code: string, message: string, hint?: string) => new AgentError(code, message, hint, undefined);
+const failed = (detail: string) => new AgentError('spawn_failed', detail, undefined, { params: { detail } });
 
 export class WorkerSpawns {
   relay: InstanceType<typeof RelayServer>;
   file: string | null = null;
   workers = new Map<string, Worker>();
-  // Explicit callers share the outcome, including a suffix chosen after a daemon-side collision.
+  // The caller learns the final name, including a suffix chosen after a collision on the machine.
   waiting = new Map<Worker, PromiseWithResolvers<Ref>>();
+  /** What a new session is to be told, until its agent can take it. */
+  first = new Map<Worker, { from: Caller, text: string, hop: number }>();
   sent = new Map<string, object>();
   inspecting = new Map<string, object>();
 
@@ -37,7 +41,7 @@ export class WorkerSpawns {
     this.file = path.join(dir, 'spawned-workers.json');
     if (fs.existsSync(this.file)) {
       const rows: Worker[] = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      for (const w of rows) this.workers.set(workerKey(w.machineId, w.sessionId), w);
+      for (const w of rows) this.workers.set(sessionKey(w.machineId, w.sessionId), w);
     }
   }
 
@@ -45,137 +49,107 @@ export class WorkerSpawns {
     if (this.file) writeFileAtomic(this.file, JSON.stringify([...this.workers.values()]));
   }
 
-  isPending(id: string) { return [...this.workers.values()].some(w => w.taskId === id); }
-  marked(machineId: string, sessionId: string) { return this.workers.get(workerKey(machineId, sessionId))?.seen === true; }
-  reserved(machineId: string, sessionId: string) { return this.workers.get(workerKey(machineId, sessionId))?.seen === false; }
+  marked(machineId: string, sessionId: string) { return this.workers.get(sessionKey(machineId, sessionId))?.seen === true; }
+  reserved(machineId: string, sessionId: string) { return this.workers.get(sessionKey(machineId, sessionId))?.seen === false; }
 
-  launchId(machineId: string, sessionId: string) { return this.workers.get(workerKey(machineId, sessionId))?.launchId; }
+  launchId(machineId: string, sessionId: string) { return this.workers.get(sessionKey(machineId, sessionId))?.launchId; }
   matches(machineId: string, sessionId: string, entry: {workerLaunchId?: string}) {
-    const w = this.workers.get(workerKey(machineId, sessionId));
+    const w = this.workers.get(sessionKey(machineId, sessionId));
     return !w || (w.seen && (!w.launchId || entry.workerLaunchId === w.launchId));
   }
 
-  localMachine(task: Task, caller?: { machineId: string, shared: boolean }) {
-    const origin = this.relay._tasks.autoMachine(task);
-    if (caller?.shared && origin && origin !== caller.machineId) throw error('denied', '共享账号仅可触达本机');
-    return caller?.shared ? caller.machineId : origin;
+  #sessions(machineId: string): Session[] { return this.relay.machines.get(machineId)?.sessions ?? []; }
+  #entry({ machineId, sessionId }: Ref) { return this.#sessions(machineId).find(s => (s.sessionId || s.id) === sessionId); }
+
+  /** Where it starts: beside the caller, or on another machine of the same user. */
+  #place(caller: Caller, { machine, cwd }: Request): { machineId: string, cwd: string } {
+    const machineId = typeof machine === 'string' && machine ? machine : caller.machineId;
+    const target = this.relay.machines.get(machineId), { principal } = caller;
+    if (machineId !== caller.machineId) {
+      if (caller.shared) throw error('denied', '共享账号仅可触达本机');
+      const mine = this.relay._defaultOwnerOf(machineId) === principal
+        || this.#sessions(machineId).some(s => effectiveOwner(machineId, s.sessionId || s.id || '')?.owner === principal);
+      if (!target || !mine) throw error('no_target', `开发机 ${machineId} 不在线，或者不是你的`, '用 hare_list_sessions 看有哪些开发机');
+    }
+    if (!target.sessionsKnown || !target.capabilities.includes('spawn/2')) throw error('no_target', `开发机 ${machineId} 现在不能新开会话`);
+    if (typeof cwd === 'string' && cwd) {
+      if (!path.posix.isAbsolute(cwd)) throw error('bad_request', '工作目录要写绝对路径');
+      return { machineId, cwd };
+    }
+    if (machineId === caller.machineId) return { machineId, cwd: this.#entry(caller)?.cwd || target.defaultWorkDir };
+    // Where the project was last worked on over there
+    const folderId = folderOf(principal, caller.machineId, caller.sessionId);
+    const beside = (folderId ? folderSessions(principal, folderId) : []).filter(ref => ref.machineId === machineId)
+      .flatMap(ref => this.#entry(ref) ?? []).filter(s => s.cwd).sort((a, b) => (b.mtime || 0) - (a.mtime || 0))[0];
+    return { machineId, cwd: beside?.cwd ?? target.defaultWorkDir };
   }
 
-  choose(task: Task, local: string | null) {
-    const settings = orchestrationSettings(task.owner);
-    if (!settings) return null;
-    const running = [...this.workers.values()].filter(w => w.owner === task.owner);
-    if (running.length >= settings.maxAutoWorkers) return { code: 'worker_limit', message: '自动 worker 已达到用户上限' };
-    const agent: string = task.requirements.agent ?? settings.defaultHarness;
-    const mine = (m: string, s: string) => effectiveOwner(m, s)?.owner === task.owner;
-    // 受限任务只在项目所在的机器上开，目录就是项目目录；明确要求的目录也必须在项目里
-    const dirs: Map<string, string> | null = this.relay._tasks.projectDirectories(task);
-    const wanted = task.requirements.cwd;
-    const inside = (machineId: string) => !dirs || (dirs.has(machineId)
-      && (!wanted || ['same', 'sub'].includes(pathRelation(wanted, dirs.get(machineId)) ?? '')));
-    const candidates = this.relay._tasks._rankMachines(task.owner, 'task', { ...task.requirements, agent }, mine, true)
-      .filter(c => !c.blockers.length && (!local || c.machineId === local) && inside(c.machineId)
-        && this.relay.machines.get(c.machineId).sessionsKnown && this.relay.machines.get(c.machineId).capabilities.includes('spawn/2'));
-    const selected = candidates.find(c => c.machineId === settings.defaultMachine) ?? candidates[0];
-    if (!selected) {
-      if (dirs && !dirs.size) return { code: 'no_target', message: '这个项目在在线的开发机上还没有会话，不知道该在哪个目录开 worker' };
-      return { code: 'no_target', message: dirs ? '项目所在的开发机都不能启动此 worker' : '没有可启动此 worker 的开发机' };
+  /** agent_spawn: answers once the machine has created the session. */
+  async request(caller: Caller, asked: Request) {
+    const baseName = workerSessionName(asked.name), { text } = asked;
+    if (!baseName) throw error('bad_request', '请给新会话起一个说明用途的名字（name）');
+    this.relay._agents._checkText(text);
+    const settings = orchestrationSettings(caller.principal);
+    if (!settings) throw error('no_owner', '会话主人不存在');
+    const agent = asked.agent === undefined ? settings.defaultHarness : asked.agent;
+    if (!['claude', 'codex', 'opencode'].includes(agent as string)) throw error('bad_request', 'agent 只能是 claude / codex / opencode');
+    if ([...this.workers.values()].filter(w => w.owner === caller.principal).length >= settings.maxAutoWorkers) {
+      throw error('worker_limit', `会话自己新开的会话已经有 ${settings.maxAutoWorkers} 个，到了上限`, '停掉一个再开，或者让用户在「设置」里调上限');
     }
-    const machineId: string = selected.machineId;
-    const cwd: string = wanted ?? dirs?.get(machineId) ?? this.relay.machines.get(machineId).defaultWorkDir;
-    return { machineId, agent, cwd };
+    const place = this.#place(caller, asked);
+    this.relay._agents._takeRate(caller, 1);
+    const worker = this.#reserve(caller, { ...place, agent: agent as string }, baseName);
+    this.first.set(worker, { from: caller, text: text as string, hop: asked.hop });
+    const { machineId, sessionId } = await this.#address(worker);
+    return { ref: `${machineId}/${sessionId}`, machineId, sessionId, agent, cwd: place.cwd };
   }
 
-  async request(task: Task, caller?: { machineId: string, shared: boolean }, name?: unknown) {
-    const tasks = this.relay._tasks;
-    const baseName = caller ? workerSessionName(name) : titleName(task);
-    if (!baseName) throw error('bad_request', '请给新 worker 起一个说明用途的名字（name）');
-    tasks._requireReady(task);
-    if (task.status !== 'todo' || task.assignee) throw error('bad_transition', '只能为未分派的待办任务启动 worker');
-    const local = this.localMachine(task, caller);
-    const pending = [...this.workers.values()].find(w => w.taskId === task.id);
-    if (pending) {
-      if (local && pending.machineId !== local) throw error('denied', '共享账号仅可触达本机');
-      return { task: full(task), worker: await this.address(pending) };
-    }
-    const sessions = tasks._sessionInputs((m: string, s: string, entry: {workerLaunchId?: string}) =>
-      (!local || m === local) && tasks.acceptsWork(m, s, entry) && tasks.inProject(task, m, s, entry)
-      && !tasks._failedTargets.get(task.id)?.has(workerKey(m, s)));
-    const idle = rankSessions({ sessions, requirements: task.requirements, principal: task.owner, now: tasks.now() }).find(c => !c.blockers.length);
-    if (idle) {
-      const worker = { machineId: idle.machineId, sessionId: idle.sessionId };
-      return { task: full(tasks._assign(task, worker, tasks._sessionEntry(worker), system)), worker };
-    }
-    const choice = this.choose(task, local);
-    if (!choice) throw error('no_owner', '任务主人不存在');
-    if ('code' in choice) throw error(choice.code!, choice.message!);
-    return { task: full(task), worker: await this.address(this.reserve(task, choice, baseName)) };
-  }
-
-  tryAuto(task: Task) {
-    const local = this.localMachine(task);
-    const choice = this.choose(task, local);
-    if (choice && !('code' in choice)) this.reserve(task, choice, titleName(task));
-  }
-
-  address(w: Worker) {
-    if (w.seen) return { machineId: w.machineId, sessionId: w.sessionId };
-    let result = this.waiting.get(w);
-    if (!result) {
-      result = Promise.withResolvers<Ref>();
-      this.waiting.set(w, result);
-    }
+  #address(w: Worker) {
+    const result = Promise.withResolvers<Ref>();
+    this.waiting.set(w, result);
+    this.#launch(w);
     return result.promise;
   }
 
   availableName(machineId: string, base: string, start = 1) {
     for (let n = start; ; n++) {
       const id = n === 1 ? base : `${base}-${n}`;
-      if (!this.workers.has(workerKey(machineId, id)) && !this.relay._machineHasSession(machineId, id)
+      if (!this.workers.has(sessionKey(machineId, id)) && !this.relay._machineHasSession(machineId, id)
         && !getOwner(machineId, id) && !getShares(machineId, id).length && !sessionPins(machineId, id).length
         && !sessionFilings(machineId, id).length && !pendingLaunch(machineId, id)
-        && !this.relay._tasks.store.isWorker(machineId, id) && !this.relay._tasks.hasSessionRef(machineId, id)
         && !this.relay._agents.hasSessionMessages(machineId, id)) return id;
     }
   }
 
-  reserve(task: Task, choice: { machineId: string, agent: string, cwd: string }, baseName: string) {
+  #reserve(caller: Caller, choice: { machineId: string, agent: string, cwd: string }, baseName: string) {
     const sessionId = this.availableName(choice.machineId, baseName);
-    const folderId = task.projectScope && 'folderId' in task.projectScope ? task.projectScope.folderId : undefined;
-    const worker: Worker = { ...choice, sessionId, baseName, launchId: randomUUID(), owner: task.owner, taskId: task.id, seen: false,
+    const folderId = folderOf(caller.principal, caller.machineId, caller.sessionId);
+    const worker: Worker = { ...choice, sessionId, baseName, launchId: randomUUID(), owner: caller.principal, seen: false,
       ...(folderId && { folderId }) };
-    const key = workerKey(choice.machineId, sessionId);
+    const key = sessionKey(choice.machineId, sessionId);
     this.workers.set(key, worker);
     try {
       this.save();
       // 新会话一出现在 active_sessions 就归进项目文件夹（relay 的 confirmLaunch）
-      if (folderId) reserveLaunch(task.owner, choice.machineId, sessionId, folderId);
+      if (folderId) reserveLaunch(caller.principal, choice.machineId, sessionId, folderId);
     } catch (cause) {
       this.workers.delete(key);
       cancelLaunch(choice.machineId, sessionId);
-      const detail = String(cause);
-      throw new AgentError('spawn_failed', detail, undefined, { params: { detail } });
+      throw failed(String(cause));
     }
-    this.launch(worker);
     return worker;
   }
 
-  launch(w: Worker) {
-    const key = workerKey(w.machineId, w.sessionId);
-    const machine = this.relay.machines.get(w.machineId);
-    if (!machine.capabilities.includes('spawn/2') || this.sent.get(key) === machine.ws) return;
-    if (!w.launchId) {
-      // A pre-upgrade UUID reservation whose session does not exist yet.
-      w.launchId = randomUUID();
-      this.save();
-    }
+  #launch(w: Worker) {
+    const key = sessionKey(w.machineId, w.sessionId), machine = this.relay.machines.get(w.machineId);
+    if (this.sent.get(key) === machine.ws) return;
     if (this.relay._toMachine(w.machineId, { type: 'launch_worker', sessionId: w.sessionId, launchId: w.launchId, cwd: w.cwd, agent: w.agent })) this.sent.set(key, machine.ws);
   }
 
-  confirm(w: Worker) {
+  #confirm(w: Worker) {
     const owner = getOwner(w.machineId, w.sessionId);
     if (owner && owner !== w.owner) {
-      this.fail(w, 'Worker session ownership changed');
+      this.#fail(w, 'Worker session ownership changed');
       return;
     }
     if (!owner) claimOwner(w.machineId, w.sessionId, w.owner);
@@ -185,108 +159,88 @@ export class WorkerSpawns {
     this.waiting.delete(w);
   }
 
-  fail(w: Worker, detail: string) {
-    const tasks = this.relay._tasks;
-    const task = w.taskId && tasks.store.get(w.taskId);
-    if (task && task.status === 'todo' && !task.assignee) tasks._commit(task, { auto: false }, [{
-      actor: 'system', kind: 'dispatch_failed', text: detail, code: 'spawn_failed', params: { detail },
-    }]);
-    const key = workerKey(w.machineId, w.sessionId);
+  #fail(w: Worker, detail: string) {
+    const key = sessionKey(w.machineId, w.sessionId);
     this.workers.delete(key);
     this.sent.delete(key);
     this.inspecting.delete(key);
+    this.first.delete(w);
     if (!w.seen) cancelLaunch(w.machineId, w.sessionId);
-    if (w.seen && tasks.store.setWorker(w.machineId, w.sessionId, false)) tasks._publishWorkers();
     this.save();
-    this.waiting.get(w)?.reject(new AgentError('spawn_failed', detail, undefined, { params: { detail } }));
+    this.waiting.get(w)?.reject(failed(detail));
     this.waiting.delete(w);
   }
 
   machineMessage(machineId: string, msg: { type: string, action?: string, sessionId?: string, launchId?: string, error?: string, code?: string, exists?: boolean, starting?: boolean }) {
     if (msg.type === 'worker_presence') {
       if (typeof msg.sessionId !== 'string' || typeof msg.exists !== 'boolean') return true;
-      const key = workerKey(machineId, msg.sessionId);
+      const key = sessionKey(machineId, msg.sessionId);
       const worker = this.workers.get(key);
       if (worker && msg.launchId === worker.launchId && this.inspecting.delete(key)) {
-        if (!msg.exists) this.fail(worker, 'Worker session exited');
+        if (!msg.exists) this.#fail(worker, 'Worker session exited');
         else if (!worker.seen && !msg.starting) {
-          this.confirm(worker);
-          const entry = this.relay._tasks._sessionEntry(worker);
-          if (worker.seen && entry && (!worker.launchId || entry.workerLaunchId === worker.launchId)) this.sessions(machineId);
+          this.#confirm(worker);
+          this.sessions(machineId);
         }
       }
       return true;
     }
-    const failed = msg.type === 'pty_error' && msg.action === 'launch_worker';
-    if (!failed && msg.type !== 'worker_launched') return false;
-    if (typeof msg.sessionId !== 'string' || (failed && typeof msg.error !== 'string')) return true;
-    const key = workerKey(machineId, msg.sessionId);
+    const refused = msg.type === 'pty_error' && msg.action === 'launch_worker';
+    if (!refused && msg.type !== 'worker_launched') return false;
+    if (typeof msg.sessionId !== 'string' || (refused && typeof msg.error !== 'string')) return true;
+    const key = sessionKey(machineId, msg.sessionId);
     const w = this.workers.get(key);
     if (w && !w.seen && w.launchId && msg.launchId === w.launchId) {
-      if (failed && msg.code === 'name_conflict' && w.baseName) {
+      if (refused && msg.code === 'name_conflict' && w.baseName) {
         const next = w.sessionId === w.baseName ? 2 : Number(w.sessionId.slice(w.baseName.length + 1)) + 1;
         this.sent.delete(key);
         this.workers.delete(key);
         cancelLaunch(machineId, w.sessionId);
         w.sessionId = this.availableName(machineId, w.baseName, next);
-        this.workers.set(workerKey(machineId, w.sessionId), w);
+        this.workers.set(sessionKey(machineId, w.sessionId), w);
         this.save();
         if (w.folderId) reserveLaunch(w.owner, machineId, w.sessionId, w.folderId);
-        this.launch(w);
-      } else if (failed) this.fail(w, msg.error!);
+        this.#launch(w);
+      } else if (refused) this.#fail(w, msg.error!);
       else {
-        this.confirm(w);
+        this.#confirm(w);
         this.sessions(machineId);
       }
     }
     return true;
   }
 
+  /** The machine has reported its sessions. */
   sessions(machineId: string) {
-    const tasks = this.relay._tasks;
-    for (const w of this.workers.values()) {
+    for (const w of [...this.workers.values()]) {
       if (w.machineId !== machineId) continue;
-      const entry = tasks._sessionEntry(w);
-      const task = w.taskId && tasks.store.get(w.taskId);
-      if (!w.seen) {
-        if (entry && (!w.launchId || entry.workerLaunchId === w.launchId)) {
-          this.confirm(w);
-          if (!w.seen) continue;
-        } else if (task && !task.assignee && task.status === 'todo' && !tasks.isBlocked(task)) {
-          this.launch(w);
-          continue;
-        }
-      }
-      if (!entry || !w.seen || (w.launchId && entry.workerLaunchId !== w.launchId)) {
+      const entry = this.#entry(w), there = entry && (!w.launchId || entry.workerLaunchId === w.launchId);
+      if (!w.seen && there) this.#confirm(w);
+      if (!there || !w.seen) {
         // A scan can race creation or omit a live session. Verify on its backend before freeing quota.
-        const key = workerKey(machineId, w.sessionId);
-        const ws = this.relay.machines.get(machineId).ws;
-        if (this.inspecting.get(key) !== ws && this.relay._toMachine(machineId, { type: 'inspect_worker', sessionId: w.sessionId, launchId: w.launchId })) this.inspecting.set(key, ws);
+        const key = sessionKey(machineId, w.sessionId), { ws } = this.relay.machines.get(machineId);
+        if (this.workers.get(key) === w && this.inspecting.get(key) !== ws
+          && this.relay._toMachine(machineId, { type: 'inspect_worker', sessionId: w.sessionId, launchId: w.launchId })) this.inspecting.set(key, ws);
         continue;
       }
-      if (!w.taskId) continue;
-      if (task && task.status === 'todo' && !task.assignee && !tasks.isBlocked(task)) {
-        if (entry.agent !== w.agent || entry.phase !== 'idle') continue;
-        const local = this.localMachine(task);
-        if ((!local || local === machineId) && effectiveOwner(machineId, w.sessionId)?.owner === task.owner) {
-          tasks._assign(task, { machineId, sessionId: w.sessionId }, entry, system);
-        }
-      }
-      w.taskId = null;
-      if (tasks.store.setWorker(machineId, w.sessionId, true)) tasks._publishWorkers();
-      this.save();
+      const first = this.first.get(w);
+      // Not before its agent stands at an empty prompt: until then there may be a question on the screen
+      if (!first || entry.agent !== w.agent || entry.phase !== 'idle') continue;
+      this.first.delete(w);
+      this.relay._agents.sendFirst(first.from, { machineId, sessionId: w.sessionId }, first);
     }
   }
 
   move(from: Ref, to: Ref) {
-    const old = workerKey(from.machineId, from.sessionId);
+    for (const { from: caller } of this.first.values()) if (caller.machineId === from.machineId && caller.sessionId === from.sessionId) Object.assign(caller, to);
+    const old = sessionKey(from.machineId, from.sessionId);
     const worker = this.workers.get(old);
     if (!worker || !worker.seen) return;
     this.workers.delete(old);
     this.sent.delete(old);
     this.inspecting.delete(old);
     Object.assign(worker, to);
-    this.workers.set(workerKey(to.machineId, to.sessionId), worker);
+    this.workers.set(sessionKey(to.machineId, to.sessionId), worker);
     this.save();
   }
 }

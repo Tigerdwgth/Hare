@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import taskRelay from '../packages/server/tests/helpers/test-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { eventually } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
@@ -16,7 +16,7 @@ test('folders nest from the sidebar row, stay indented at every width and move b
 }, async t => {
   const cleanup = new FixtureCleanup();
   t.after(() => cleanup.close());
-  const h = await taskRelay.startTaskRelay({ users: [['alice', 'password']], machines: ['workbox'] });
+  const h = await taskRelay.startRelay({ users: [['alice', 'password']], machines: ['workbox'] });
   cleanup.defer(() => h.stop());
   await serveFrontend(h.server, h.dataDir);
   await h.machine('workbox', [taskRelay.S('notes')]);

@@ -121,9 +121,9 @@ test('同步：跟随者按清单取回变了的文件、删掉主那边没有�
   const followerDir = tmpDir('hare-cluster-f-');
   try {
     fs.writeFileSync(path.join(leaderDir, 'users.db'), Buffer.from([1, 2, 3, 0, 255]));
-    fs.writeFileSync(path.join(leaderDir, 'tasks.jsonl'), '{"op":"new"}\n');
+    fs.writeFileSync(path.join(leaderDir, 'migrations.jsonl'), '{"op":"new"}\n');
     fs.writeFileSync(path.join(leaderDir, 'package.json'), '{}');   // 数据目录就是代码目录时的代码文件：不同步
-    fs.writeFileSync(path.join(followerDir, 'migrations.jsonl'), 'stale\n');
+    fs.writeFileSync(path.join(followerDir, 'project-folders.json'), 'stale\n');
     fs.writeFileSync(path.join(followerDir, 'cluster.json'), '{"self":"b"}');
     const leader = new LeaderFiles(leaderDir, () => 'leader-jwt');
     const follower = new FollowerFiles(followerDir);
@@ -133,24 +133,24 @@ test('同步：跟随者按清单取回变了的文件、删掉主那边没有�
       return f;
     };
     const changed = await follower.apply(leader.manifest(3), fetchFile);
-    assert.deepEqual(changed.sort(), ['jwt-secret', 'migrations.jsonl', 'tasks.jsonl', 'users.db']);
+    assert.deepEqual(changed.sort(), ['jwt-secret', 'migrations.jsonl', 'project-folders.json', 'users.db']);
     assert.deepEqual([...fs.readFileSync(path.join(followerDir, 'users.db'))], [1, 2, 3, 0, 255]);
     assert.equal(fs.readFileSync(path.join(followerDir, 'jwt-secret'), 'utf8'), 'leader-jwt');
     assert.equal(fs.statSync(path.join(followerDir, 'users.db')).mode & 0o777, 0o600);
-    assert.ok(!fs.existsSync(path.join(followerDir, 'migrations.jsonl')));
+    assert.ok(!fs.existsSync(path.join(followerDir, 'project-folders.json')));
     assert.ok(!fs.existsSync(path.join(followerDir, 'package.json')));
     assert.equal(fs.readFileSync(path.join(followerDir, 'cluster.json'), 'utf8'), '{"self":"b"}');
     // 没变就什么都不取
     assert.deepEqual(await follower.apply(leader.manifest(3), async () => { throw new Error('不该取'); }), []);
     // 主改了一个文件：只取这一个
-    fs.appendFileSync(path.join(leaderDir, 'tasks.jsonl'), '{"op":"upd"}\n');
-    assert.deepEqual(await follower.apply(leader.manifest(3), fetchFile), ['tasks.jsonl']);
+    fs.appendFileSync(path.join(leaderDir, 'migrations.jsonl'), '{"op":"upd"}\n');
+    assert.deepEqual(await follower.apply(leader.manifest(3), fetchFile), ['migrations.jsonl']);
     assert.equal(leader.read('../users.db'), null);
     assert.equal(leader.read('package.json'), null);
     // 让位前的备份：只有数据文件
     const backup = backupDataFiles(followerDir);
     assert.ok(backup);
-    assert.deepEqual(fs.readdirSync(backup).sort(), ['tasks.jsonl', 'users.db']);
+    assert.deepEqual(fs.readdirSync(backup).sort(), ['migrations.jsonl', 'users.db']);
     assert.ok(SYNCED_FILES.includes('project-folders.json'));
   } finally {
     fs.rmSync(leaderDir, { recursive: true, force: true });
@@ -316,7 +316,7 @@ interface Pair {
 async function clusterPair(): Promise<Pair> {
   const dirs = { a: tmpDir('hare-pair-a-'), b: tmpDir('hare-pair-b-') };
   fs.writeFileSync(path.join(dirs.a, 'users.db'), crypto.randomBytes(64 * 1024));
-  fs.writeFileSync(path.join(dirs.a, 'tasks.jsonl'), '{"op":"new","id":1}\n');
+  fs.writeFileSync(path.join(dirs.a, 'migrations.jsonl'), '{"op":"new","id":1}\n');
   const seen: string[] = [];
   const sent: Array<{ url: string; bytes: number }> = [];
   const legacy = { old: false, oldFile: false };
@@ -376,7 +376,7 @@ const same = (p: Pair, name: string) => fs.existsSync(path.join(p.dirs.b, name))
 test('清单哈希：主的文件没变时跟随者连续多轮不取清单；本地文件丢了照样补回；主一改下一轮就对齐', async () => {
   const p = await clusterPair();
   try {
-    assert.ok(same(p, 'users.db') && same(p, 'tasks.jsonl'), '第一轮同步到了');
+    assert.ok(same(p, 'users.db') && same(p, 'migrations.jsonl'), '第一轮同步到了');
     assert.equal(p.manifestRequests(), 1);
     const statusBefore = p.seen.filter((u) => u.startsWith('/api/cluster/status')).length;
     for (let i = 0; i < 10; i++) await p.b.tick();
@@ -391,9 +391,9 @@ test('清单哈希：主的文件没变时跟随者连续多轮不取清单；�
     assert.equal(p.manifestRequests(), 1);
 
     // 主追加一行、改写 users.db（大小不变）：各一轮就对齐
-    fs.appendFileSync(path.join(p.dirs.a, 'tasks.jsonl'), '{"op":"upd","id":1}\n');
+    fs.appendFileSync(path.join(p.dirs.a, 'migrations.jsonl'), '{"op":"upd","id":1}\n');
     await p.b.tick();
-    assert.ok(same(p, 'tasks.jsonl'));
+    assert.ok(same(p, 'migrations.jsonl'));
     assert.equal(p.manifestRequests(), 2);
     fs.writeFileSync(path.join(p.dirs.a, 'users.db'), crypto.randomBytes(64 * 1024));
     await p.b.tick();
@@ -411,9 +411,9 @@ test('清单哈希：新跟随者配旧主（status 不带 manifestHash）每轮
     const before = p.manifestRequests();
     for (let i = 0; i < 3; i++) await p.b.tick();
     assert.equal(p.manifestRequests(), before + 3);
-    fs.appendFileSync(path.join(p.dirs.a, 'tasks.jsonl'), '{"op":"upd","id":2}\n');
+    fs.appendFileSync(path.join(p.dirs.a, 'migrations.jsonl'), '{"op":"upd","id":2}\n');
     await p.b.tick();
-    assert.ok(same(p, 'tasks.jsonl'));
+    assert.ok(same(p, 'migrations.jsonl'));
     // 主升级回新版：下一轮取一次带哈希的清单，之后又不取了
     p.legacy.old = false;
     await p.b.tick();
@@ -441,8 +441,8 @@ test('压缩缓存：同一份内容几台跟随者取只压一次；文件变�
   }
 });
 
-/** 一行任务记录（随机内容，压缩不了多少），约 300 字节 */
-const taskLine = (i: number) => `${JSON.stringify({ op: 'upd', id: i, note: crypto.randomBytes(128).toString('hex') })}\n`;
+/** 一行记录（随机内容，压缩不了多少），约 300 字节 */
+const logLine = (i: number) => `${JSON.stringify({ op: 'upd', id: i, note: crypto.randomBytes(128).toString('hex') })}\n`;
 
 /** 跑一轮，返回这一轮取 name 的请求（路径、主写回去的字节数） */
 async function syncRound(p: Pair, name: string): Promise<{ url: string; bytes: number }> {
@@ -455,44 +455,44 @@ async function syncRound(p: Pair, name: string): Promise<{ url: string; bytes: n
 
 test('只追加的日志：主追加一行，跟随者只取新增的那行；压实 / 截短 / 前面被改写时退回整份；旧主不认参数时整份替换', async () => {
   const p = await clusterPair();
-  const tasks = path.join(p.dirs.a, 'tasks.jsonl');
-  const log = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => taskLine(from + i)).join('');
+  const logFile = path.join(p.dirs.a, 'migrations.jsonl');
+  const log = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => logLine(from + i)).join('');
   try {
     // ~300KB 的日志：本地比主短，但前面整个不一样 → 带了参数，前缀对不上，回整份
-    fs.writeFileSync(tasks, log(0, 1000));
-    const full = await syncRound(p, 'tasks.jsonl');
-    assert.ok(same(p, 'tasks.jsonl'));
+    fs.writeFileSync(logFile, log(0, 1000));
+    const full = await syncRound(p, 'migrations.jsonl');
+    assert.ok(same(p, 'migrations.jsonl'));
     assert.match(full.url, /from=\d+&prefix=[0-9a-f]{64}/);
 
     // 追加一行：只回这一行
-    const line = taskLine(5000);
-    fs.appendFileSync(tasks, line);
-    const inc = await syncRound(p, 'tasks.jsonl');
-    assert.ok(same(p, 'tasks.jsonl'));
+    const line = logLine(5000);
+    fs.appendFileSync(logFile, line);
+    const inc = await syncRound(p, 'migrations.jsonl');
+    assert.ok(same(p, 'migrations.jsonl'));
     assert.match(inc.url, /from=\d+&prefix=[0-9a-f]{64}/);
     assert.ok(inc.bytes < Buffer.byteLength(line) + 400, `增量回了 ${inc.bytes} 字节（一行 ${Buffer.byteLength(line)} 字节）`);
     assert.ok(full.bytes > 50 * inc.bytes, `整份 ${full.bytes} 字节，增量 ${inc.bytes} 字节`);
     // 再追加几行：仍然只回新增的
-    fs.appendFileSync(tasks, log(6000, 6003));
-    const inc3 = await syncRound(p, 'tasks.jsonl');
-    assert.ok(same(p, 'tasks.jsonl'));
+    fs.appendFileSync(logFile, log(6000, 6003));
+    const inc3 = await syncRound(p, 'migrations.jsonl');
+    assert.ok(same(p, 'migrations.jsonl'));
     assert.ok(inc3.bytes < 3 * Buffer.byteLength(line) + 400);
 
     // 压实：主的日志变短（本地比主长）→ 不带参数，整份
-    fs.writeFileSync(tasks, log(10, 12));
-    const compacted = await syncRound(p, 'tasks.jsonl');
-    assert.ok(same(p, 'tasks.jsonl'));
+    fs.writeFileSync(logFile, log(10, 12));
+    const compacted = await syncRound(p, 'migrations.jsonl');
+    assert.ok(same(p, 'migrations.jsonl'));
     assert.ok(!compacted.url.includes('from='));
     // 截掉末尾半行（append-log 重放时截残行）后再追加：长度可能比本地长，前缀对不上 → 整份
-    fs.writeFileSync(tasks, log(10, 11) + log(20, 23));
-    await syncRound(p, 'tasks.jsonl');
-    assert.ok(same(p, 'tasks.jsonl'));
+    fs.writeFileSync(logFile, log(10, 11) + log(20, 23));
+    await syncRound(p, 'migrations.jsonl');
+    assert.ok(same(p, 'migrations.jsonl'));
 
     // 旧版主：不认 from / prefix，回整份；跟随者整份替换
     p.legacy.oldFile = true;
-    fs.appendFileSync(tasks, taskLine(7000));
-    const legacy = await syncRound(p, 'tasks.jsonl');
-    assert.ok(same(p, 'tasks.jsonl'));
+    fs.appendFileSync(logFile, logLine(7000));
+    const legacy = await syncRound(p, 'migrations.jsonl');
+    assert.ok(same(p, 'migrations.jsonl'));
     assert.match(legacy.url, /from=/, '跟随者照样带了参数');
   } finally {
     await p.close();

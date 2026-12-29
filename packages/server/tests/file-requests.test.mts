@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { WsClient } from '../../../lib/ws-client.js';
 import { PtyManager } from '../../../lib/pty-manager.js';
-import helper from './helpers/task-relay.js';
+import helper from './helpers/test-relay.js';
 
 test('file requests through the relay and daemon', async t => {
-  const h = await helper.startTaskRelay({ users: [['alice', 'password', 'user'], ['bob', 'password', 'user']], machines: ['workbox'] });
+  const h = await helper.startRelay({ users: [['alice', 'password', 'user'], ['bob', 'password', 'user']], machines: ['workbox'] });
   t.after(() => h.stop());
   const machine = await h.machine('workbox', [], { capabilities: ['file-read-id/1'] });
   const daemon = new WsClient({ url: machine.url, machineToken: h.tokens.workbox, machineId: 'workbox', ptyManager: new PtyManager() });

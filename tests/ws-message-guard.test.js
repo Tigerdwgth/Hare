@@ -143,7 +143,7 @@ test('launch_worker refuses a real zmx namesake and only replays the labelled re
   relay.send({ type: 'inspect_worker', sessionId: name, launchId: other });
   assert.equal((await relay.waitFor(m => m.type === 'worker_presence' && m.launchId === other)).exists, false);
   const delivery = { type: 'msg_deliver', sessionId: name, workerLaunchId: reservation,
-    messageId: 'assigned', text: 'private assignment', fromUser: 'alice', taskId: 'T-1', taskKind: 'assign' };
+    messageId: 'assigned', text: 'private assignment', fromUser: 'alice' };
   relay.send(delivery);
   await relay.waitFor(m => m.type === 'msg_deferred' && m.messageId === delivery.messageId);
   assert.equal(iso.zmx(['kill', sessionName]).status, 0);

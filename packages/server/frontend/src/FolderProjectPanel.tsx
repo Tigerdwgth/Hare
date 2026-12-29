@@ -12,12 +12,11 @@ import { FolderDocumentHeader } from './docs/FolderDocumentHeader';
 import FolderLists from './project/FolderLists';
 import ProjectPage, { type PageActions } from './project/ProjectPage';
 import { PROJECT_MAIN } from './project/main-document';
-import { TASK_DOCUMENT } from './docs/task-document';
 import { usePanelItems } from './project/panel-items';
 import { sessionDocumentRow } from './project/session-documents';
 import type { PageSource } from './project/page-context';
 import { fileToWorkFrom } from './project/document-work';
-import { UNFILED, type TaskDocument } from './project/waiting';
+import { UNFILED, type DocumentPlace } from './project/waiting';
 import { usePageText } from './project/text';
 export interface Todo { id: string; text: string; createdAt: number; completedAt: number | null }
 interface LocalDocument { kind: 'local'; id: string; machineId: string; path: string; name: string }
@@ -55,7 +54,7 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
     remember({ folderId: folder.id, visit });
     return () => remember(null);
   }, [visible, visit, folder.id, selected?.id]);
-  const [handing, setHanding] = useState<TaskDocument | null>(null), p = usePageText(), pageActions = useRef<PageActions>(null);
+  const [handing, setHanding] = useState<DocumentPlace | null>(null), p = usePageText(), pageActions = useRef<PageActions>(null);
   function openRow(documentId: string) {
     setNavigation({ visits: [{ documentId }], index: 0 });
   }
@@ -80,7 +79,7 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
     </header>}
     {selected?.kind === 'local' ? (<div style={{ display: handing ? 'none' : 'contents' }}>
       <FolderDocumentViewer key={JSON.stringify(visit)} visible={visible && !handing} entries={page && [
-        { feature: TASK_DOCUMENT, label: p('workFrom'), start: path => setHanding(fileToWorkFrom(selected.machineId, path)) },
+        { label: p('workFrom'), start: path => setHanding(fileToWorkFrom(selected.machineId, path)) },
         ...(folder.id === UNFILED ? [] : [{ feature: PROJECT_MAIN, label: p('makeMain'), start: (path: string) => void pageActions.current!.makeMain(fileToWorkFrom(selected.machineId, path)).then(done => { if (done) backToList(); }) }]),
       ]} visit={visit} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} seq={visit.hash ? navigation.index : 0} initialSearch={visit.search} onLocalLink={(path, hash, search) => follow({path, hash, search})} folderId={opened ? null : folder.id} sessionId={opened?.from?.sessionId} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     </div>) : selected ? (
@@ -89,10 +88,10 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
         : <FeishuEmbed key={selected.url} {...(opened ? { session: opened.from! } : { project: { folderId: folder.id, documentId: selected.id, url: visit.url } })} account={feishu.state} url={selected.url} name={selected.name} token={token} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     ) : !page && <FolderLists folderId={folder.id} panel={folder.panel} items={items} feishu={feishu} mobile={mobile} openRow={openRow} />}
     {/* Stays while a document is read: the way back leads to the same place, with the same blocks open */}
-    {page && <ProjectPage folder={folder} source={page} items={items} feishu={feishu} token={token} mobile={mobile} visible={visible && (!selected || !!handing)} handing={handing} onHanded={sent => { setHanding(null); if (sent) backToList(); }} actions={pageActions} onClose={onClose} onLaunch={onLaunch} openDocument={openRow} />}
+    {page && <ProjectPage folder={folder} source={page} items={items} feishu={feishu} token={token} mobile={mobile} visible={visible && (!selected || !!handing)} handing={handing} onHanded={() => setHanding(null)} actions={pageActions} onClose={onClose} onLaunch={onLaunch} openDocument={openRow} />}
   </section>;
 }
 
-// Sessions and tasks change all the time; a panel that cannot be seen catches up when it is shown.
+// Sessions change all the time; a panel that cannot be seen catches up when it is shown.
 export default memo(FolderProjectPanel, (before, after) => (before.visible === false && after.visible === false)
   || (Object.keys({ ...before, ...after }) as (keyof Props)[]).every(key => Object.is(before[key], after[key])));

@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type auth from './auth.js';
 import { SyncError } from '../../lib/doc-sync-error.mts';
-import { taskDocument, type TaskDocument } from './task-document.mts';
+import { documentPlace, type DocumentPlace } from './document-place.mts';
+
+/** In the features of whoami: this relay has project pages. */
+export const PROJECT_PAGE_FEATURE = 'project-page/1';
 
 // What a project page keeps besides the folder's own todos and documents (docs/project-page.md):
 //   roots   directories of any machine whose documents the page lists live
@@ -23,13 +26,13 @@ export interface Root { id: string; machineId: string; path: string; at: number;
 /** What a daemon says of a directory; several: it has come to hold several projects, so it is none. */
 export interface ReportedRoot { path: string; level: 'mount' | 'suggest' | 'several' }
 export type KeptDocument = Shown & Ref;
-export interface ProjectPage { roots: Root[]; docs: KeptDocument[]; hidden: string[]; refused: string[]; main: TaskDocument | null }
+export interface ProjectPage { roots: Root[]; docs: KeptDocument[]; hidden: string[]; refused: string[]; main: DocumentPlace | null }
 export type PageEdit =
   | { action: 'mount'; machineId: string; path: string }
   | { action: 'unmount'; id: string }
   | { action: 'refuse'; machineId: string; path: string }
   | { action: 'hide'; kind: Shown['kind']; machineId: string; target: string }
-  | { action: 'main'; document: TaskDocument | null };
+  | { action: 'main'; document: DocumentPlace | null };
 
 export const MAX_ROOTS = 10, MAX_AUTO = 3;
 const MAX_DOCS = 100, MAX_HIDDEN = 500, MAX_TEXT = 4096;
@@ -92,7 +95,7 @@ export function parsePageEdit(input: unknown): PageEdit {
   }
   if (body.action === 'unmount') return { action: 'unmount', id: text('id') };
   if (body.action === 'main') {
-    const document = body.document === null ? null : taskDocument(body.document);
+    const document = body.document === null ? null : documentPlace(body.document);
     return document === undefined ? invalid('document') : { action: 'main', document };
   }
   if (body.action !== 'hide') return invalid('action');

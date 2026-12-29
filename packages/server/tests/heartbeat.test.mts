@@ -9,16 +9,16 @@ import net from 'node:net';
 import { once } from 'node:events';
 import { test, before, after } from 'node:test';
 import WebSocket from 'ws';
-import taskRelay from './helpers/task-relay.js';
+import taskRelay from './helpers/test-relay.js';
 
-const { startTaskRelay, waitFor } = taskRelay;
+const { startRelay, waitFor } = taskRelay;
 const BYTES_PER_MS = 4_000;
 const PAYLOAD = 8_000_000;
 
-let h: Awaited<ReturnType<typeof startTaskRelay>>;
+let h: Awaited<ReturnType<typeof startRelay>>;
 let proxy: net.Server;
 before(async () => {
-  h = await startTaskRelay({ users: [['alice', 'alice-pass']], machines: ['workbox'] });
+  h = await startRelay({ users: [['alice', 'alice-pass']], machines: ['workbox'] });
   Object.assign((h.relay as unknown as { _heartbeat: object })._heartbeat, { pingMs: 200, pongMs: 100, drainBytesPerSec: 1_000_000, busyMs: 6_000 });
   proxy = net.createServer((client) => {
     const relay = net.connect(h.port, '127.0.0.1');

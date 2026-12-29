@@ -50,11 +50,10 @@
   min-inline-size: var(--hare-control-size);
   min-block-size: var(--hare-control-size);
 }
-/* On touch ⋯ stays in the row and a button is 44px. Beside badges the name comes first: the age goes, what it waits for may go, and a badge keeps only its height. */
+/* On touch ⋯ stays in the row and a button is 44px. Beside badges the name comes first: the age goes, and what it waits for may go. */
 @media (hover: none) {
   .sess-badges:not(:empty) ~ .sess-time { display: none; }
   .sess-badges:not(:empty) ~ .sess-status-text { min-width: 0; }
-  .workspace-sidebar .sess-badges button { min-inline-size: 28px; }
 }
 .workspace-sidebar:not(.sidebar-compact) .view-pill svg { display: none !important; }
 .sidebar-compact .view-switcher {

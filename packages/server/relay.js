@@ -7,18 +7,16 @@ const owners = require('./session-owners');
 const pins = require('./session-pins');
 const projectFolders = require('./session-folders.mts');
 const machineTokens = require('./machine-tokens');
-const { AgentMessaging, projectOne, canSeeMessage } = require('./agent-messaging');
+const { AgentMessaging } = require('./agent-messaging');
 const { SessionShows } = require('./session-show.mts');
 const path = require('node:path');
 const { AccountQuotaStore, parseQuotaSnapshot } = require('./account-quota.mts');
 const identity = require('./agent-identity');
-const { AgentTasks, BROWSER_TYPES: TASK_BROWSER_TYPES } = require('./agent-tasks');
-const { PROJECT_PAGE_FEATURE } = require('./task-project.mts');
-const { TASK_DOCUMENT_FEATURE } = require('./task-document.mts');
 const projectPages = require('./project-pages.mts');
+const { PROJECT_PAGE_FEATURE } = projectPages;
 const { PROJECT_DOCS_FEATURE, PROJECT_MAIN_FEATURE, PROJECT_FEISHU_FEATURE } = require('./project-pages-http.mts');
 const { WorkerSpawns } = require('./worker-spawns.mts');
-const { sanitizeStats, recordPressure, AGENT_KINDS } = require('./placement');
+const { sanitizeStats, recordPressure, rankMachines, AGENT_KINDS } = require('./placement');
 const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./migrations');
 const { SessionNotifier } = require('./session-notifier');
 const notifyDelivery = require('./notify-delivery');
@@ -75,11 +73,7 @@ function sessionIdOf(s) {
 //   ownerOnly: 只有会话主人（或管理员，受「隐藏他人会话」约束）能做 —— 共享是让人一起看、一起敲，
 //     停掉进程的权限由 owners.canControl 单独判定
 //   noMachine: 不指向某一台开发机的消息；其余类型的 machineId 必须是非空字符串
-//   taskBoard: 任务看板请求（docs/agent-tasks.md 3.3 节）：归属按 task.owner 判，判在 agent-tasks.js；
-//     被拒一律回 task_error（不回 pty_error —— 它带 sessionId，前端会关掉终端标签）
-//   task: 取出要校验归属的 taskId（看不见与不存在一样回 not_found）
-//   taskSession: 取出要校验可见性的 sessionId（undefined = 这条请求不指向会话）
-//   migration: 对话迁移请求（docs/agent-tasks.md 第 5 节）：被拒一律回 migration_error（同样不回 pty_error）；
+//   migration: 对话迁移请求（docs/machine-load-and-migration.md 第 5 节）：被拒一律回 migration_error（不回 pty_error —— 它带 sessionId，前端会关掉终端标签）；
 //     migrationSession 取出要校验可见性的会话（主人本人的判定在 migrations.js），migrationId 取出要校验归属的迁移
 const BROWSER_POLICY = {
   account_quota_refresh: { open: true, noMachine: true },
@@ -136,26 +130,12 @@ const BROWSER_POLICY = {
   site_grant:           { open: true },
   site_changes:         { open: true },
   set_visibility_scope: { open: true, noMachine: true },
-  // 会话间消息面板（docs/session-messaging.md 5.3 节）：给了 sessionId 就校验它的归属；
-  // 不给则列出该用户看得见的全部（逐条过滤在 PROJECTIONS.session_messages 里）
-  list_session_messages: { optionalSession: m => m.sessionId, noMachine: true },
-  mark_messages_seen:    { session: m => m.sessionId },
-  // agent 向人提的问题（agent-questions.js）：列表逐条按提问会话的可见性过滤；回答要能访问提问的会话
-  list_session_questions:  { noMachine: true },
-  answer_session_question: { session: m => m.sessionId },
-  // 任务看板。指派目标、reviewer 等嵌套的会话引用在 agent-tasks 里按「有效主人 === task.owner」再判一次
-  list_tasks:       { taskBoard: true, noMachine: true },
-  get_task:         { taskBoard: true, noMachine: true, task: m => m.taskId },
-  spawn_worker:     { taskBoard: true, noMachine: true, task: m => m.taskId },
-  create_task:      { taskBoard: true, noMachine: true },
-  fanout_tasks:     { taskBoard: true, noMachine: true },
-  update_task:      { taskBoard: true, noMachine: true, task: m => m.taskId },
-  assign_task:      { taskBoard: true, noMachine: true, task: m => m.taskId, taskSession: m => (m.auto === true ? undefined : m.sessionId ?? null) },
-  review_task:      { taskBoard: true, noMachine: true, task: m => m.taskId },
-  set_task_worker:  { taskBoard: true, taskSession: m => m.sessionId ?? null },
-  suggest_task:     { taskBoard: true, noMachine: true, task: m => m.taskId },
+  // 页面探连接还通不通（frontend/src/relay-reconnect.ts）。list_session_questions 是去掉 agent 提问之前的页面用的：
+  // 不回话，那些还开着的页面每次回到前台都会当连接断了
+  ping: { open: true, noMachine: true },
+  list_session_questions: { open: true, noMachine: true },
   // 新建会话的推荐机器：人在页面上本来就能看到全部在线机器（忙闲数按可见会话现算）
-  suggest_machines: { taskBoard: true, noMachine: true },
+  suggest_machines: { open: true, noMachine: true },
   // 对话迁移：发起两种指向会话（只能迁自己的，判在 migrations.js）；其余指向一条迁移记录（看不见与不存在一样）
   migrate_candidates: { migration: true, migrationSession: m => m.sessionId },
   migrate_plan:       { migration: true, migrationSession: m => m.sessionId },
@@ -169,7 +149,7 @@ const BROWSER_POLICY = {
 // 它们会被拼进台账 key、绑进 SQL、原样转给开发机：对象/数组混进来轻则错路由，
 // 重则 sql.js 绑定时抛异常。
 const STRING_FIELDS = ['machineId', 'sessionId', 'folderId', 'parentId', 'path', 'data', 'name', 'newName', 'cwd', 'direction', 'text',
-  'title', 'body', 'taskId', 'requestId', 'note', 'result', 'verdict', 'priority', 'purpose', 'migrationId', 'to', 'questionId', 'token', 'completionId'];
+  'title', 'requestId', 'purpose', 'migrationId', 'to', 'token', 'completionId'];
 
 /**
  * 新认领的 sessionId 必须是「zmx 名稳定」的：开发机把 sessionId 映射成 zmx 名时会
@@ -223,18 +203,6 @@ const PROJECTIONS = {
     const roots = projectPages.pageOf(f.id).roots.map(root => ({ machineId: root.machineId, path: root.path }));
     return roots.length ? { ...f, roots } : f;
   }) }),
-  // 会话间消息：列表逐条按可见性过滤、按用户算未读；单条推送换上这个用户的 seen（内部的 _seenBy 不出 relay）
-  session_messages: (relay, b, msg) => relay._agents.projectList(b, msg),
-  session_message:  (relay, b, msg) => ({ ...msg, message: projectOne(msg.message, b.user.username) }),
-  session_questions: (relay, b, msg) => relay._agents.questions.projectList(b, msg),
-  // 任务看板：全量与接活标记按这个人看得见的任务 / 会话过滤；单条删除通知去掉内部的 _owner。
-  // 凡是带任务的消息都在这里登记：项目文件夹只给任务主人（agent-tasks.js 的 projectMessage）
-  tasks:        (relay, b, msg) => relay._tasks.projectList(b, msg),
-  task_workers: (relay, b, msg) => relay._tasks.projectList(b, msg),
-  task:         (relay, b, msg) => relay._tasks.projectMessage(b, msg),
-  task_result:  (relay, b, msg) => relay._tasks.projectMessage(b, msg),
-  task_error:   (relay, b, msg) => relay._tasks.projectMessage(b, msg),
-  task_fanout_result: (relay, b, msg) => relay._tasks.projectMessage(b, msg),
   // 负载：忙闲会话数只数这个人看得见的会话（daemon 报整机数会把别人的会话数漏出去）
   machine_stats: (relay, b, msg) => ({ ...msg, load: relay._visibleLoad(msg.machineId, relay._browserCanSee(b)),
     rebalanceSuggestions: relay._migrations.rebalanceSuggestions(b) }),
@@ -271,12 +239,6 @@ const VISIBILITY = {
     b.watching.has(owners.key(msg.machineId, msg.sessionId)) &&
     !relay.direct.isDirect(b, owners.key(msg.machineId, msg.sessionId)) &&
     relay._canAccess(b, msg.machineId, msg.sessionId),
-  // 消息的发送会话或接收会话任一可见即可见（与 session_messages 的逐条过滤同一个判据）
-  session_message: (relay, b, msg) => canSeeMessage(relay, b, msg.message),
-  // 问题跟着提问的会话走：看得见那个会话的人才看得见、才能答
-  session_question: (relay, b, msg) => relay._canAccess(b, msg.question.from.machineId, msg.question.from.sessionId),
-  // 任务按看板主人：本人；管理员未开「隐藏他人会话」时看全部
-  task: (relay, b, msg) => relay._tasks._browserSees(b, msg.task ? msg.task.owner : msg._owner),
   migration: (relay, b, msg) => relay._migrations._sees(b, msg.migration?.owner),
 };
 
@@ -401,8 +363,6 @@ class RelayServer {
     this.shows = new SessionShows(this);
     this._quotaForwardedAt = new Map(); // machineId → 上次转发刷新的时间（跨重连保留，重连不算互动）
     this.quotas = new AccountQuotaStore(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
-    // 任务看板（agent_task_*、看板请求、派活、自动指派），见 agent-tasks.js；没 initTasks 时只存内存
-    this._tasks = new AgentTasks(this);
     this._workerSpawns = new WorkerSpawns(this);
     // agent 对话跨机迁移（记录、租约、步骤编排、回滚），见 migrations.js；没 initMigrations 时只存内存
     this._migrations = new AgentMigrations(this);
@@ -429,10 +389,9 @@ class RelayServer {
     return this._migrations.init(dataDir);
   }
 
-  /** 绑定任务台账的数据目录（与 users.db 同目录）并重放 tasks.jsonl。启动链里在 listen 之前 await。 */
-  initTasks(dataDir) {
+  /** 载入会话自己新开的会话（spawned-workers.json，与 users.db 同目录）。 */
+  initSpawns(dataDir) {
     this._workerSpawns.init(dataDir);
-    return this._tasks.init(dataDir);
   }
 
   /** 载入 traffic.jsonl 并开始整点写汇总（与 users.db 同目录）。 */
@@ -821,11 +780,20 @@ class RelayServer {
     return load;
   }
 
+  /** 新建会话开在哪台机器上合适（placement.js）。忙闲按这个人看得见的会话算。 */
+  _rankForNewSession(browser) {
+    const { username } = browser.user, canSee = this._browserCanSee(browser);
+    const machines = [...this.machines].map(([machineId, m]) => ({
+      machineId, online: true, capabilities: m.capabilities || [], stats: m.stats || null, running: this._visibleLoad(machineId, canSee).running,
+      mine: this._defaultOwnerOf(machineId) === username || (m.sessions || []).some(s => identity.effectiveOwner(machineId, sessionIdOf(s))?.owner === username),
+    }));
+    return rankMachines({ machines, purpose: 'new_session' });
+  }
+
   /** 这个用户现在该处理的会话。机器离线时保留它的，从台账里移除之后不再算；旧全局 token 的机器没有台账，只在连着时算。 */
   _pendingFor(username, kinds) {
     return this._notifier.pendingFor(username, {
       kinds,
-      openSince: (machineId, sessionId) => this._agents.questions.openSince(machineId, sessionId),
       known: machineId => this.machines.has(machineId) || machineTokens.hasMachine(machineId),
     });
   }
@@ -846,7 +814,6 @@ class RelayServer {
       const owner = owners.getOwner(mid, sid);
       // 置顶是每个用户自己的：同一个会话，置顶的人收到 pinnedAt，别人收不到这个字段
       const pinnedAt = pins.pinnedAt(browser.user.username, mid, sid);
-      const questionAt = this._agents.questions.openSince(mid, sid);
       out.push({
         ...s,
         // 归类同样是每个人自己的：folderId 是**这个人**把它放进的项目文件夹（没归类为 null）。
@@ -858,8 +825,7 @@ class RelayServer {
         ...(this._workerSpawns.marked(mid, sid) && this._workerSpawns.matches(mid, sid, s) ? { autoSpawned: true } : {}),
         ...(pinnedAt ? { pinnedAt } : {}),
         ...(pins.hiddenFromNeedsYou(browser.user.username, mid, sid) ? { hideFromNeedsYou: true } : {}),
-        ...(questionAt !== null ? { askOpen: true } : {}),
-        ...this._notifier.project(mid, sid, browser.user.username, questionAt),
+        ...this._notifier.project(mid, sid, browser.user.username),
         canShare: owners.canManageSharing(browser.user, mid, sid),
         sharedBy: owners.getShares(mid, sid).includes(browser.user.username) && owner !== browser.user.username
           ? (owner || '管理员') : null,
@@ -873,15 +839,6 @@ class RelayServer {
   _denyAccess(browser, action, machineId, sessionId) {
     this._sendTo(browser, {
       type: 'pty_error', action, machineId, sessionId, error: '无权访问该会话', code: 'session_forbidden',
-    });
-  }
-
-  // 看板请求被拒：task_error（看不见的任务与不存在一样回 not_found）
-  _denyTask(browser, msg) {
-    this._sendTo(browser, {
-      type: 'task_error', ...(msg.requestId != null ? { requestId: msg.requestId } : {}),
-      ...(typeof msg.taskId === 'string' ? { taskId: msg.taskId } : {}),
-      error: { code: 'not_found', message: '任务或会话不存在，或无权访问' },
     });
   }
 
@@ -979,7 +936,6 @@ class RelayServer {
         if (b.user.username === username) this._sendTo(b, { type: 'active_sessions', machineId: mid, sessions: m.sessions });
       }
     }
-    this._tasks.syncFolders();
   }
 
   /** 归类（move_session）：记在用户名下，这台机器的列表重推给这个人的所有连接，别的页面立刻跟上。 */
@@ -1022,10 +978,8 @@ class RelayServer {
     } else if (msg.type === 'move_folder') {
       projectFolders.moveFolder(username, msg.folderId, msg.parentId || null, msg.position);
     } else {
-      const { parentId } = projectFolders.listFolders(username).find(f => f.id === msg.folderId);
       machines = projectFolders.deleteFolder(username, msg.folderId);
       this._safely('删除项目页', () => projectPages.removePage(msg.folderId));
-      this._safely('任务移到上一层文件夹', () => this._tasks.onFolderDeleted(username, msg.folderId, parentId));
     }
     if (machines.length) this._pushSessions(username);
     this._pushProjectFolders(username);
@@ -1064,7 +1018,7 @@ class RelayServer {
             snapshot = {
               filings: projectFolders.sessionFilings(machineId, sessionId), pins: pins.sessionPins(machineId, sessionId),
               hidden: pins.hiddenSnapshot(machineId, sessionId),
-              work: this._tasks.sessionWork(machineId, sessionId), inbox: this._agents.sessionInbox(machineId, sessionId),
+              inbox: this._agents.sessionInbox(machineId, sessionId),
             };
             // What it showed stays on the project pages it was filed in.
             projectPages.keepDocuments(snapshot.filings.flatMap(f => f.folderId ?? []), { machineId, sessionId }, this.shows.shownIn({ machineId, sessionId }));
@@ -1082,7 +1036,6 @@ class RelayServer {
           pins.saveStop(id, { ...saved, snapshot });
           m.confirmedStops.delete(id);
         }
-        this._tasks.onSessionGone(machineId, sessionId, actor, snapshot.work);
         this._agents.onSessionGone(machineId, sessionId, snapshot.inbox);
         pins.removeSession(machineId, sessionId, snapshot.pins);
         pins.clearHidden(machineId, sessionId, snapshot.hidden || []);
@@ -1291,7 +1244,6 @@ class RelayServer {
       this.unregisterMachine(machineId);
       this._agents.onMachineClosed(machineId);
       this._migrations.onMachineClosed(machineId);
-      this._tasks.onMachineClosed(machineId);
       this.site.onMachineClosed(machineId);
       this.localDocs.closed(machineId);
       if (this.feishu) this.feishu.onMachineClosed(machineId);
@@ -1461,7 +1413,7 @@ class RelayServer {
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
-    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE, NOTIFY_STREAM_FEATURE, PROJECT_PAGE_FEATURE, PROJECT_DOCS_FEATURE, TASK_DOCUMENT_FEATURE, PROJECT_MAIN_FEATURE];
+    const features = ['ping/1', sitePreview.FEATURE, 'show/1', DIRECT_FEATURE, NOTIFY_STREAM_FEATURE, PROJECT_PAGE_FEATURE, PROJECT_DOCS_FEATURE, PROJECT_MAIN_FEATURE];
     if (this.feishu) features.push('feishu-doc-sync/1', PROJECT_FEISHU_FEATURE);
     this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin,
       serverId: notifyStore.serverId(), entries: this._entries(user) });
@@ -1475,8 +1427,6 @@ class RelayServer {
     for (const [machineId, m] of this.machines) {
       if (m.sessionsKnown) this._sendTo(browser, { type: 'active_sessions', machineId, sessions: m.sessions });
     }
-    // 任务看板全量：前端以「收到过 tasks」作为显示看板入口的前提（新前端配旧 relay 时没有入口）
-    this._sendTo(browser, this._tasks.listMessage());
     // 迁移记录全量：前端以「收到过 migrations」作为显示迁移入口的前提
     this._sendTo(browser, this._migrations.listMessage());
     this.shows.sendInitial(browser);
@@ -1538,8 +1488,6 @@ class RelayServer {
       });
     }
     this.refreshSessionLists();
-    // 可见范围变了，消息列表（投影按可见性过滤）也要跟着重推，否则别人的线程还留在页面上
-    this._sendTo(browser, this._agents.listAllMessages());
   }
 
   /**
@@ -1620,7 +1568,7 @@ class RelayServer {
       this._receiveAccountQuota(machineId, msg.accounts);
       return;
     }
-    // 负载上报（docs/agent-tasks.md 4.2 节）：存在机器表里，随连接；旧 daemon 不报，stats 为 null
+    // 负载上报（docs/machine-load-and-migration.md 4.2 节）：存在机器表里，随连接；旧 daemon 不报，stats 为 null
     if (msg.type === 'machine_stats') {
       const m = this.machines.get(machineId);
       const stats = m && sanitizeStats(msg);
@@ -1628,7 +1576,6 @@ class RelayServer {
       m.stats = stats;
       recordPressure(m, stats, Date.now());
       this._broadcast({ type: 'machine_stats', machineId, stats });
-      this._tasks.onLoadChanged();
       return;
     }
     if (this.feishu && this.feishu.handleMachineMessage(machineId, msg)) return;
@@ -1694,8 +1641,7 @@ class RelayServer {
       this._safely('项目文件夹 renameSession', () => { refiled = projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId); });
       this._agents.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       this._safely('文档批注 renameSession', () => this.localDocs.renameSession(machineId, msg.oldSessionId, msg.newSessionId));
-      this._tasks.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
-      for (const username of refiled) this._pushSessions(username);   // 任务先换成新名字，不然会算成不在项目里，多发一次
+      for (const username of refiled) this._pushSessions(username);
       this._finishRename(machineId, msg.oldSessionId, { type: 'session_action_succeeded', action: 'rename_session' });
       // 也要下发给浏览器：sessionId 就是 zmx 名，改完之后开着的那个标签还指着旧名，
       // 下次重连时 open_terminal 会照旧名**新建**一个空会话（手机切后台就重连，尤其明显）。
@@ -1793,8 +1739,7 @@ class RelayServer {
       this._broadcast({ ...msg, machineId });
       this._scheduleSessionStatusFlush();
       this.notifyStreams.changed();
-      this._agents.onSessionsUpdated(machineId, firstReport);   // 等会话状态（phase）变化的 wait
-      this._tasks.onSessionsUpdated(machineId);    // 跟随 conversationId、补发派活、自动释放、自动指派
+      this._agents.onSessionsUpdated(machineId, firstReport);
       return;
     }
     // 开发机本地的旧文件夹树。界面只认 relay 上的项目文件夹，这条消息不再下发给浏览器，只用来导入。
@@ -1854,22 +1799,6 @@ class RelayServer {
       return false;
     }
 
-    if (policy.task) {
-      const taskId = policy.task(msg);
-      if (typeof taskId !== 'string' || !taskId || !this._tasks.canBrowserSee(browser, taskId)) {
-        this._denyTask(browser, msg);
-        return false;
-      }
-    }
-    if (policy.taskSession) {
-      const sessionId = policy.taskSession(msg);
-      if (sessionId !== undefined && (typeof msg.machineId !== 'string' || !msg.machineId || typeof sessionId !== 'string'
-        || !sessionId || !this._canAccess(browser, msg.machineId, sessionId))) {
-        this._denyTask(browser, msg);
-        return false;
-      }
-    }
-
     if (policy.migration) {
       const sessionId = policy.migrationSession?.(msg);
       const id = policy.migrationId?.(msg);
@@ -1881,17 +1810,6 @@ class RelayServer {
         return false;
       }
       return true;
-    }
-
-    if (policy.optionalSession) {
-      const sessionId = policy.optionalSession(msg);
-      if (sessionId != null) {
-        if (typeof msg.machineId !== 'string' || !msg.machineId || typeof sessionId !== 'string' || !sessionId) return false;
-        if (!this._canAccess(browser, msg.machineId, sessionId)) {
-          this._denyAccess(browser, msg.type, msg.machineId, sessionId);
-          return false;
-        }
-      }
     }
 
     if (FOLDER_TREE_TYPES.has(msg.type) && msg.machineId != null) {
@@ -1977,7 +1895,9 @@ class RelayServer {
 
     const watchKey = () => owners.key(msg.machineId, msg.sessionId);
 
-    if (msg.type === 'account_quota_refresh') {
+    if (msg.type === 'ping') this._sendTo(browser, { type: 'pong' });
+    else if (msg.type === 'list_session_questions') this._sendTo(browser, { type: 'session_questions', questions: [] });
+    else if (msg.type === 'account_quota_refresh') {
       this._requestQuota(browser, msg.force === true);
     } else if (msg.type === 'set_visibility_scope') {
       this._setVisibilityScope(browserId, msg.ownOnly);
@@ -2075,8 +1995,8 @@ class RelayServer {
       }
       machine.stopRequests.set(stop.id, { sessionId: msg.sessionId, actor: stop.actor, browserId, state: expectsResult ? 'pending' : 'sent' });
       this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId, browserId, requestId: stop.id });
-    } else if (TASK_BROWSER_TYPES.has(msg.type)) {
-      this._tasks.handleBrowser(browser, msg);
+    } else if (msg.type === 'suggest_machines') {
+      this._sendTo(browser, { type: 'machine_suggestions', requestId: msg.requestId, purpose: 'new_session', machines: this._rankForNewSession(browser) });
     } else if (MIGRATION_BROWSER_TYPES.has(msg.type)) {
       this._migrations.handleBrowser(browser, msg);
     } else if (msg.type === 'doc_annotation') {
@@ -2115,25 +2035,6 @@ class RelayServer {
       }
     } else if (msg.type === 'pin_session') {
       this._setPinned(browser, msg.machineId, msg.sessionId, msg.pinned);
-    } else if (msg.type === 'list_session_messages') {
-      this._sendTo(browser, this._agents.listMessage(msg));
-    } else if (msg.type === 'list_session_questions') {
-      this._sendTo(browser, this._agents.questions.listMessage());
-    } else if (msg.type === 'answer_session_question') {
-      const error = this._agents.questions.answer(browser, msg);
-      this._sendTo(browser, {
-        type: 'session_question_result', ...(msg.requestId != null ? { requestId: msg.requestId } : {}),
-        questionId: typeof msg.questionId === 'string' ? msg.questionId : null, ...(error ? { error } : {}),
-      });
-    } else if (msg.type === 'mark_messages_seen') {
-      if (!Array.isArray(msg.messageIds) || !msg.messageIds.every(id => typeof id === 'string')) return;
-      // 已读记在用户名下：同一个人的桌面、手机、别的标签页都要立刻看到未读数变化
-      if (this._agents.markRead(browser.user.username, msg.machineId, msg.sessionId, msg.messageIds)) {
-        const list = this._agents.listAllMessages();
-        for (const b of this.browsers.values()) {
-          if (b.user.username === browser.user.username) this._sendTo(b, list);
-        }
-      }
     } else if (msg.type === 'move_session' || msg.type === 'pin_in_folder' || FOLDER_TREE_TYPES.has(msg.type)) {
       try {
         if (msg.type === 'move_session') this._moveSession(browser, msg);

@@ -1,12 +1,21 @@
-// agent 跨机迁移的纯逻辑（docs/agent-tasks.md 5.2 / 5.7 / 6.1 / 6.2 节）。桌面迁移对话框、会话行标记、手机列表共用，可单测。
+// agent 跨机迁移的纯逻辑（docs/machine-load-and-migration.md 5.2 / 5.7 / 6.1 / 6.2 节）。桌面迁移对话框、会话行标记、手机列表共用，可单测。
 //
 // 前端不保存迁移真值：全量（migrations）与单条变更（migration）都由 relay 按用户投影下发，这里只负责
 // 归并、按会话找迁移、状态 → 步骤名、进度、能不能确认 / 取消 / 重试这类按状态机推出来的判断。
 
 import { sessionKey } from './session-key';
 import { shortMachineId } from './machine-name';
-import { t, formatBytes as formatSize } from './i18n';
-import { labelTable, codedErrorText } from './tasks';
+import { t, getLocale, formatBytes as formatSize } from './i18n';
+
+/**
+ * 存键、读时取词的只读表：keys 是「值 → 词条键」，返回的表里 表[值] 每次读都是当前界面语言的文字
+ * （模块加载时不取词，切换语言后再读就是新语言）。
+ */
+function labelTable(keys) {
+  const table = {};
+  for (const [name, key] of Object.entries(keys)) Object.defineProperty(table, name, { enumerable: true, get: () => t(key) });
+  return Object.freeze(table);
+}
 
 /** 浏览器发起的迁移请求：relay 拒绝时回 migration_error；万一回了 pty_error 也不能当成「无权会话」去关终端标签。 */
 export const MIGRATION_REQUEST_TYPES = new Set([
@@ -184,7 +193,7 @@ export function sessionMigrationBadges(list, now = Date.now()) {
     const k = sessionKey(ref.machineId, ref.sessionId);
     if (!map.has(k)) map.set(k, badge);
   };
-  const sep = t('tasks.reasonSeparator');
+  const sep = t('migrate.reasonSeparator');
   for (const m of sortMigrations(list)) {
     const to = shortMachineId(m.target?.machineId);
     const from = shortMachineId(m.source?.machineId);
@@ -259,9 +268,11 @@ const ERROR_TEXT = labelTable({
   connection_lost: 'migrate.errorConnectionLost',   // 本页自己给的：断线时请求还没回话
 });
 
-/** migration_error 的人话：码对应的说法（中文界面再括上 relay 给的说明，见 tasks.js 的 codedErrorText）。 */
+/** migration_error 的人话：码对应的说法（中文界面再括上 relay 给的说明，它是中文原文，英文界面只显示说法）。码不认识时显示说明原文。 */
 export function migrationErrorText(error) {
-  return codedErrorText(ERROR_TEXT[error?.code] || '', error);
+  const base = ERROR_TEXT[error?.code], detail = String(error?.message || '').trim();
+  if (base && detail && detail !== base && getLocale() === 'zh-CN') return t('migrate.errorWithDetail', { base, detail });
+  return base || detail || t('dashboard.unknownError');
 }
 
 /** 候选里排第一、且没有 blockers 的那个（推荐）；都被挡住时为 null。 */
@@ -273,4 +284,12 @@ export function recommendedCandidate(candidates) {
 export function orderMigrationCandidates(candidates) {
   const list = [...(candidates || [])];
   return [...list.filter(c => !c.blockers?.length), ...list.filter(c => c.blockers?.length)];
+}
+
+/** 事件时间线上的时刻：今天只写时分，别的日子带月日。 */
+export function formatEventTime(at, now = Date.now()) {
+  if (!at) return '';
+  const d = new Date(at);
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return d.toDateString() === new Date(now).toDateString() ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
 }

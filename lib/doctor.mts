@@ -335,7 +335,7 @@ function checkAgents(home: string): { checks: Check[]; claudeBareNode: boolean }
     else if (!hooks.every(scriptsExist)) checks.push(bad('fail', g, `hooks.${name}`, `${name} 的状态 hook 指向的脚本不存在（代码挪过位置？）`, hookFix));
     else if (barePathNode) checks.push(bad('warn', g, `hooks.${name}`, `${name} 的状态插件是旧版写的，用的是 PATH 里的 node；那份低于 ${MIN_NODE} 时状态灯不动`, hookFix));
     else checks.push(ok(g, `hooks.${name}`, `${name} 的状态上报 hook 已装`));
-    checks.push(mcp ? ok(g, `mcp.${name}`, `${name} 已注册 hare MCP 工具`) : bad('warn', g, `mcp.${name}`, `${name} 没注册 hare MCP 工具（会话间消息 / 任务看板）`, mcpFix));
+    checks.push(mcp ? ok(g, `mcp.${name}`, `${name} 已注册 hare MCP 工具`) : bad('warn', g, `mcp.${name}`, `${name} 没注册 hare MCP 工具（项目、会话间消息、新开会话）`, mcpFix));
   }
   return { checks, claudeBareNode };
 }

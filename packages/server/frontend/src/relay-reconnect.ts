@@ -4,12 +4,12 @@
 //
 // 手机锁屏、切后台、换网之后，旧连接常常「看着开着其实已死」：relay 早把它断了，断开的通知没到页面，
 // readyState 仍是 OPEN，画面不动，敲的字发进去就没了。relay 的心跳是协议层 ping，页面里看不到，所以这里自己探：
-// - 回到前台、网络恢复时发一条一定有回话的消息（list_session_questions），PROBE_TIMEOUT_MS 内没回就判死；
+// - 回到前台、网络恢复时发一条 ping（回 pong），PROBE_TIMEOUT_MS 内没回就判死；
 //   停在前台而连接安静超过 QUIET_PROBE_MS 时也探一次（换网不一定有事件）。
 // - 探测排在没发完的上传后面：还在往外发就继续等，不能把上传掐断。
 // - 上传还在等回执、要来的文件还没到、刚发了一大段文字时等得更久（awaited-replies.ts）：交给系统的那几百 KB、
 //   正收到一半的消息，页面都看不见。
-// - 旧 relay 不认这条消息，静默丢掉：relay 在开头的 whoami 里报了它认得，或者这条连接回过一次，才探它。
+// - relay 在开头的 whoami 里报了 ping/1 才探它。
 // - 别的消息只说明刚才还通着（切后台前就收在缓冲里的也会这时送到），重新计时，不算回话。
 // - 判死不等 close 事件（网断着时它几分钟后才来）：按断开收拾，马上建新的，旧连接迟到的事件一律不理。
 //
@@ -69,7 +69,7 @@ export interface RelayConnection {
 interface RelayCheck {
   /** 刚醒来、换了网或者安静太久，正在确认这条连接还在不在：返回 true，有结局时调一次 settle */
   whenConfirmed(settle: Settle): boolean;
-  /** 确认刚发出去的那些送到了没有。这条连接从没回过话（旧 relay）就问不出来，当场给 left */
+  /** 确认刚发出去的那些送到了没有。relay 还没报过 ping/1 就问不出来，当场给 left */
   confirm(settle: Settle): void;
 }
 const relayChecks = new WeakMap<WebSocket, RelayCheck>();
@@ -89,7 +89,7 @@ function createSocket(ticket: string): WebSocket {
   // 打出来等于把 30 天有效的登录票留在控制台、截图和用户贴过来的排障日志里
   console.log('[relay] WebSocket connecting to:', endpoint);
   // ownOnly 随握手带上（原因见 relay.js 的浏览器连接处）。直接读偏好：切开关时同步写了它，桌面和手机也用同一份
-  const socket = new WebSocket(`${endpoint}?token=${encodeURIComponent(ticket)}&ownOnly=${loadHideOthers() ? '1' : '0'}&capability=session-delta%2F1&capability=task-summary%2F1`);
+  const socket = new WebSocket(`${endpoint}?token=${encodeURIComponent(ticket)}&ownOnly=${loadHideOthers() ? '1' : '0'}&capability=session-delta%2F1`);
   socket.onerror = event => console.error('[relay] WebSocket error:', event);
   return socket;
 }
@@ -105,9 +105,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   let startedAt = 0;
   let connectTimer: ReturnType<typeof setTimeout> | undefined;
   let lastMessageAt = 0;
-  /** 最近一次回话的原文；null = 这条连接还没回过 */
-  let answer: string | null = null;
-  /** relay 会回话，可以探。刚连上、一次都还没回就断了的，也要认得出来 */
+  /** relay 会回话，可以探。刚连上就断了的，也要认得出来 */
   let answers = false;
   let probe: { timer: ReturnType<typeof setTimeout>; since: number; limit: number; unsent: number } | null = null;
   let checks = createChecks();
@@ -119,12 +117,11 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
     socket = mine;
     o.onSocket(mine);
     startedAt = Date.now();
-    answer = null;
     answers = false;
     checks = createChecks();
     relayChecks.set(mine, {
       whenConfirmed: settle => checks.pending().includes(wakeCheck) && !!wakeCheck.push(settle),
-      confirm(settle) { if (answer === null) settle('left'); else ask().push(settle); },
+      confirm(settle) { if (!answers) settle('left'); else ask().push(settle); },
     });
     let opened = false;
     const end = (why: string, unauthorized: boolean) => {
@@ -155,15 +152,12 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
       lastMessageAt = Date.now();
       const msg = parseWsMessage(event);
       if (msg) replyArrived(mine, msg);
-      if (msg?.type === 'whoami' && msg.features?.includes('project-page/1')) answers = true;   // 有项目页的 relay 都认得
-      if (msg?.type === 'session_questions') {
-        answers = true;
-        // 第一句答的是页面自己连上就问的那次（useSessionMessages.js），不是答探测
-        const repeated = answer !== null && checks.answer() && event.data === answer;
-        answer = event.data;
+      if (msg?.type === 'whoami' && msg.features?.includes('ping/1')) answers = true;
+      if (msg?.type === 'pong') {
+        checks.answer();
         stopProbe();
         if (checks.pending().length) waitForAnswer(mine.bufferedAmount);
-        if (repeated) return;   // 只是答了探测，内容没变：不让整个页面跟着重渲染
+        return;   // 页面用不着：不让它跟着重渲染
       } else if (probe) waitForAnswer(probe.unsent);
       // 改名的回执当场重画：行上早就显示新名，等 React 排队重画的话，这一刻点它会按旧名开标签，
       // 而改标签的更新已经排在前面了，那个标签会一直停在「会话已结束」。
@@ -245,7 +239,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
 
   function ask() {
     const unsent = socket!.bufferedAmount;
-    socket!.send(JSON.stringify({ type: 'list_session_questions' }));
+    socket!.send(JSON.stringify({ type: 'ping' }));
     if (!probe) waitForAnswer(unsent);   // 已经在等回话：从最早没回的那次算起
     return checks.ask();
   }

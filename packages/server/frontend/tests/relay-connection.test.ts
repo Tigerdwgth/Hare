@@ -29,9 +29,10 @@ class Socket extends EventTarget {
     this.dispatchEvent(event);
   }
   drop(code = 1006) { this.readyState = WebSocket.CLOSED; this.onclose!({ code, reason: '' }); }
-  probes() { return this.sent.filter(m => m.type === 'list_session_questions').length; }
+  probes() { return this.sent.filter(m => m.type === 'ping').length; }
 }
-const answer = { type: 'session_questions', questions: [] };
+const answer = { type: 'pong' };
+const welcome = { type: 'whoami', features: ['ping/1'] };
 
 let sockets: Socket[], log: string[], relay: RelayConnection, visibility: DocumentVisibilityState;
 let renewed: (ticket: string | null) => void;
@@ -58,10 +59,10 @@ beforeEach(() => {
 });
 afterEach(() => { relay.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-/** A connection that has shown it answers the probe. */
+/** A connection to a relay that answers the probe. */
 function live() {
   sockets[0].open();
-  sockets[0].receive(answer);
+  sockets[0].receive(welcome);
   log.length = 0;
   return sockets[0];
 }
@@ -83,15 +84,12 @@ test.each(['online', 'pageshow'])('%s: no answer to the probe replaces the conne
   expect(sockets).toHaveLength(2);
 });
 
-test('an answered probe keeps the connection, and an unchanged answer does not reach the page again', () => {
+test('an answered probe keeps the connection, and the answer does not reach the page', () => {
   const s = live();
   show('visible');
   s.receive(answer);
   vi.advanceTimersByTime(PROBE_TIMEOUT_MS);
   expect([log, sockets.length]).toEqual([[], 1]);
-  show('visible');
-  s.receive({ type: 'session_questions', questions: [{ id: 'q' }] });
-  expect(log).toEqual(['session_questions']);
 });
 
 test('messages that were already on the way only restart the wait', () => {
@@ -114,7 +112,6 @@ test('an old relay that never answers is not probed, so its connection stays', (
 });
 
 test('a connection that dies before the first answer is noticed when the relay said it can answer', () => {
-  const welcome = { type: 'whoami', features: ['project-page/1'] };
   sockets[0].open();
   sockets[0].receive(welcome);
   wake();
@@ -126,19 +123,6 @@ test('a connection that dies before the first answer is noticed when the relay s
   sockets[1].receive({ type: 'whoami', features: [] });
   wake();
   expect(sockets[1].probes()).toBe(0);
-});
-
-test('the first answer is the one to the question of the page itself, not to a probe sent meanwhile', () => {
-  sockets[0].open();
-  sockets[0].receive({ type: 'whoami', features: ['project-page/1'] });
-  wake();
-  const { check } = outcomes(sockets[0]);
-  sockets[0].receive(answer);
-  expect(check.whenConfirmed(() => {})).toBe(true);
-  sockets[0].receive(answer);
-  expect(check.whenConfirmed(() => {})).toBe(false);
-  vi.advanceTimersByTime(PROBE_TIMEOUT_MS);
-  expect(sockets).toHaveLength(1);
 });
 
 test('waits as long as the send buffer keeps shrinking', () => {
@@ -440,7 +424,7 @@ test('a connection that ends right after a line loses it; one the app closes its
 
   vi.advanceTimersByTime(1000);
   sockets[1].open();
-  sockets[1].receive(answer);
+  sockets[1].receive(welcome);
   const second = outcomes(sockets[1]);
   second.confirm('paused');
   relay.pause();
@@ -448,7 +432,7 @@ test('a connection that ends right after a line loses it; one the app closes its
 
   show('visible');
   sockets[2].open();
-  sockets[2].receive(answer);
+  sockets[2].receive(welcome);
   const third = outcomes(sockets[2]);
   third.confirm('signed out');
   relay.dispose();

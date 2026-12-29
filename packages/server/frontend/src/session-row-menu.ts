@@ -26,7 +26,7 @@ export interface RowMenuActions<S extends RowSession> extends Omit<SessionMenuAc
   migrationFor?: (machineId: string, sessionId: string) => { id: string } | null | undefined;
 }
 
-// agent 跨机迁移（docs/agent-tasks.md 6.1）在会话右键菜单里的一项。relay 不支持迁移时 onMigrate 不给，这一项不出。
+// agent 跨机迁移（docs/machine-load-and-migration.md 6.1）在会话右键菜单里的一项。relay 不支持迁移时 onMigrate 不给，这一项不出。
 // 这个会话有没结束的迁移 →「迁移中…」打开同一个对话框看进度；否则能迁（三家 agent、绑定了对话、自己的）才给「迁移到…」。
 function migrateMenuItems<S extends RowSession>(actions: RowMenuActions<S>, session: S, machineId: string): MenuItem[] {
   const { onMigrate, migrationFor } = actions;

@@ -176,7 +176,6 @@ export class LocalDocs {
             principal: browser.user.username,
             to: target,
             text: body.slice(start, end),
-            questionId: undefined,
           });
           this.relay._agents._dispatch(message);
           start = end;

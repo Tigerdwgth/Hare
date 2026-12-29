@@ -1,5 +1,5 @@
 // tests/migration-units.test.js
-// agent 对话迁移（docs/agent-tasks.md 第 5 节）的纯函数与真 git 环节：编码 / 参数过滤 / 远端归一化 / 凭据识别 / 恢复命令，
+// agent 对话迁移（docs/machine-load-and-migration.md 第 5 节）的纯函数与真 git 环节：编码 / 参数过滤 / 远端归一化 / 凭据识别 / 恢复命令，
 // 以及真 git 仓库上的 inspect → pack → probe → apply → rollback（各在独立临时目录，不碰用户仓库）。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');

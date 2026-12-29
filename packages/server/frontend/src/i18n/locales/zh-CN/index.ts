@@ -13,12 +13,10 @@ import profile from './profile';
 import dashboard from './dashboard';
 import sessions from './sessions';
 import terminal from './terminal';
-import tasks from './tasks';
 import migrate from './migrate';
 import machines from './machines';
 import usage from './usage';
 import quota from './quota';
-import messages from './messages';
 import docs from './docs';
 import notify from './notify';
 import mobile from './mobile';
@@ -39,12 +37,10 @@ const zhCN = {
   dashboard,
   sessions,
   terminal,
-  tasks,
   migrate,
   machines,
   usage,
   quota,
-  messages,
   docs,
   notify,
   mobile,

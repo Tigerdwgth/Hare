@@ -141,6 +141,28 @@ function LaunchMenu({ path, choices, onLaunch, T }) {
 // 旧 relay 在开发机离线时也什么都不回
 const LIST_DIR_TIMEOUT_MS = 15_000;
 
+/** relay 按忙闲给新会话推荐的机器：打开这一页时问一次，换了连接再问 */
+function useSuggestedMachine(ws) {
+  const [suggested, setSuggested] = useState(null);
+  useEffect(() => {
+    if (!ws) return undefined;
+    const requestId = newRequestId();
+    const request = () => ws.send(JSON.stringify({ type: 'suggest_machines', requestId, purpose: 'new_session' }));
+    const answered = event => {
+      const msg = parseWsMessage(event);
+      if (msg?.type === 'machine_suggestions' && msg.requestId === requestId) setSuggested(msg.machines.find(m => !m.blockers.length) ?? null);
+    };
+    ws.addEventListener('message', answered);
+    if (ws.readyState === WebSocket.OPEN) request();
+    else ws.addEventListener('open', request, { once: true });
+    return () => {
+      ws.removeEventListener('message', answered);
+      ws.removeEventListener('open', request);
+    };
+  }, [ws]);
+  return suggested;
+}
+
 function DirTree({ ws, machineId, rootPath, choices, onLaunch, onPreviewMd, onNavigate }) {
   const T = useTheme();
   const t = useT();
@@ -274,7 +296,7 @@ export default function FileBrowser(props) {
   </div>;
 }
 
-function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPreviewMd, onSelectMachine, machineSuggestion, onRequestMachineSuggestion }) {
+function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPreviewMd, onSelectMachine }) {
   const T = useTheme();
   const t = useT();
   const machine = machines.find(m => m.machineId === machineId);
@@ -305,7 +327,7 @@ function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPre
     setDraft(null);
   };
 
-  useEffect(() => { onRequestMachineSuggestion?.(); }, [onRequestMachineSuggestion]);
+  const suggested = useSuggestedMachine(ws);
 
   // 把来源机器和路径交给启动表单；换目标机后使用那台机器自己的默认目录。
   const launchWithMachine = (path, cmd) => onLaunch(path, cmd, machineId);
@@ -319,14 +341,14 @@ function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPre
       {directoryStorageFailed && <p role="alert" style={{ color: T.danger }}>{t('dashboard.machinePreferenceFailed')}</p>}
       <style>{`.recent-tag:hover { background: ${T.accentDim} !important; border-color: ${T.borderAccent} !important; color: ${T.accent} !important; } .path-input:focus { border-color: ${T.borderAccent} !important; box-shadow: 0 0 0 2px ${T.accentDim}; } .crumb:hover { background: ${T.bgHover} !important; color: ${T.accent} !important; }`}</style>
 
-      {machineSuggestion && (
+      {suggested && (
         <div className="machine-suggestion" style={{ marginBottom: '0.5rem', fontSize: T.fontCaption, color: T.textMuted, lineHeight: 1.5 }}>
-          {t.rich('terminal.browserSuggested', { machine: <span style={{ color: T.accent, fontWeight: 600 }}>{shortMachineId(machineSuggestion.machineId)}</span> })}
-          {machineSuggestion.reasons?.length > 0 && t('terminal.browserSuggestedReasons', { reasons: describeNotes(machineSuggestion.reasons, machineSuggestion.reasonCodes).join(' · ') })}
-          {machineSuggestion.machineId !== machineId && onSelectMachine && (
+          {t.rich('terminal.browserSuggested', { machine: <span style={{ color: T.accent, fontWeight: 600 }}>{shortMachineId(suggested.machineId)}</span> })}
+          {suggested.reasons?.length > 0 && t('terminal.browserSuggestedReasons', { reasons: describeNotes(suggested.reasons, suggested.reasonCodes).join(' · ') })}
+          {suggested.machineId !== machineId && (
             <button
               type="button"
-              onClick={() => onSelectMachine(machineSuggestion.machineId)}
+              onClick={() => onSelectMachine(suggested.machineId)}
               style={{ marginLeft: '6px', background: 'none', border: `1px solid ${T.borderAccent}`, color: T.accent, borderRadius: T.radiusPill, cursor: 'pointer', padding: '0 6px', fontSize: T.fontCaption }}
             >{t('terminal.browserUseIt')}</button>
           )}

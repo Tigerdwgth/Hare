@@ -8,7 +8,7 @@ import { FeishuError } from '../src/FeishuSync';
 import { componentFailure, projectHttpsUrl } from '../src/feishu-embed';
 import { restoreLinkedProject } from '../src/feishu-link';
 import { requireServer } from './support/server-source';
-const { startTaskRelay } = requireServer('tests/helpers/task-relay.js');
+const { startRelay } = requireServer('tests/helpers/test-relay.js');
 declare const jsdom: { reconfigure(options: { url: string }): void };
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 test('a project HTTPS link restores a followed document on the same mobile route after changing origin', () => {
@@ -37,7 +37,7 @@ test('a project HTTPS link restores a followed document on the same mobile route
 });
 
 test('real component and HTTP relay: connect, reauthorize, retry a failed load and restore the selected document', async () => {
-  const h = await startTaskRelay({ users: [['alice', 'password']], machines: [] });
+  const h = await startRelay({ users: [['alice', 'password']], machines: [] });
   const originalFetch = globalThis.fetch;
   const origin = `http://127.0.0.1:${h.port}`;
   const originalUrl = location.href;

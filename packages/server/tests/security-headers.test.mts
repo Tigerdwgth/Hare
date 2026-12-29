@@ -1,18 +1,18 @@
 // packages/server/tests/security-headers.test.mts
-// Dashboard 的安全头（static-assets.js 的 PAGE_SECURITY_HEADERS，index.js 的全局中间件）：真 relay（helpers/task-relay.js）、真 HTTP。
+// Dashboard 的安全头（static-assets.js 的 PAGE_SECURITY_HEADERS，index.js 的全局中间件）：真 relay（helpers/test-relay.js）、真 HTTP。
 // 页面与 /api 都带；/preview 保留它自己的那套隔离头（site-preview-http.mts），不被全局的覆盖。
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { test, before, after } from 'node:test';
-import taskRelay from './helpers/task-relay.js';
+import taskRelay from './helpers/test-relay.js';
 import staticAssets from '../static-assets.js';
 import { SECURITY_HEADERS as PREVIEW_HEADERS } from '../site-preview-http.mts';
 
-const { startTaskRelay } = taskRelay;
+const { startRelay } = taskRelay;
 const { PAGE_SECURITY_HEADERS } = staticAssets;
 
-let h: Awaited<ReturnType<typeof startTaskRelay>>;
-before(async () => { h = await startTaskRelay({ users: [['alice', 'alice-pass']], machines: [] }); });
+let h: Awaited<ReturnType<typeof startRelay>>;
+before(async () => { h = await startRelay({ users: [['alice', 'alice-pass']], machines: [] }); });
 after(() => h.stop());
 
 function get(path: string, method = 'GET'): Promise<{ status: number; headers: http.IncomingHttpHeaders }> {

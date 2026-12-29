@@ -6,14 +6,14 @@ import { UsageTrend, usageColor } from '../src/UsageTrend';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { chooseLocale } from '../src/i18n';
 import { requireServer } from './support/server-source';
-const { startTaskRelay } = requireServer('tests/helpers/task-relay.js');
-let h: Awaited<ReturnType<typeof startTaskRelay>>;
+const { startRelay } = requireServer('tests/helpers/test-relay.js');
+let h: Awaited<ReturnType<typeof startRelay>>;
 const realFetch = globalThis.fetch;
 let host: HTMLDivElement, root: Root;
 const urls: string[] = [];
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 beforeAll(async () => {
-  h = await startTaskRelay({ users: [['alice','password','admin'],['bob','password']], machines: ['workbox','laptop-a'] });
+  h = await startRelay({ users: [['alice','password','admin'],['bob','password']], machines: ['workbox','laptop-a'] });
   // The reporting machine is already on the next calendar day.
   const date = localDaysAgo(0);
   const records = [

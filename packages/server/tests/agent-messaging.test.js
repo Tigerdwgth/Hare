@@ -132,19 +132,6 @@ after(async () => {
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
-test('dashboard message is seen by its author while queued', async () => {
-  owners.setOwner('workbox', 'queued', 'alice');
-  const alice = await browser('alice');
-  try {
-    const res = await request('POST', '/api/messages/send', { token: jwts.alice, body: { to: ['workbox/queued'], text: 'hello' } });
-    assert.equal(res.status, 200);
-    assert.equal(res.body.messages[0].status, 'queued');
-    const id = res.body.messages[0].id;
-    const pushed = await waitFor(alice.msgs, m => m.type === 'session_message' && m.message.id === id, 'dashboard message');
-    assert.equal(pushed.message.seen, true);
-  } finally { closeAll(); }
-});
-
 test('源码约束：浏览器出口仍只有 _sendTo；daemon 会发的每个 agent_* 都在 AGENT_POLICY 里登记', async () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'relay.js'), 'utf8');
   const sendCalls = src.split('\n').filter((l) => l.includes('browser.ws.send('));
@@ -161,7 +148,7 @@ test('源码约束：浏览器出口仍只有 _sendTo；daemon 会发的每个 a
     if (method === 'docs') return (await b({ action: 'list' })).type;
     if (method === 'annotation') return b({ action:'list', machine:'workbox', path:'/notes.md' }).type;
     // action：migrate 必须带动作（plan 用得上 session），其余 builder 忽略它
-    try { return b({ to: ['m/s'], text: 'x', id: 'm_x', target: 'm/s', session: 'm/s', action: 'plan', question: 'x' }).type; } catch { return null; }
+    try { return b({ to: ['m/s'], text: 'x', id: 'm_x', target: 'm/s', session: 'm/s', action: 'plan', name: 'x' }).type; } catch { return null; }
   })));
   sent.add('agent_cancel');
   for (const type of sent) assert.ok(Object.hasOwn(AGENT_POLICY, type), `${type} 没在 AGENT_POLICY 登记`);
@@ -241,11 +228,11 @@ test('投递：queued → msg_deliver 下发 → delivering → delivered；回�
     await waitFor([1], () => relay._agents.store.get(id).status === 'delivering', 'delivering');
     mA.receipt('msg_delivered', id, { sessionId: 'a1', via: 'zmx' });
     await waitFor([1], () => relay._agents.store.get(id).status === 'delivered', 'delivered');
-    assert.ok(relay._agents.store.get(id).readAt, '粘贴进窗格 = 收件方已读');
+    assert.equal(relay._agents.store.get(id).via, 'zmx', '还可能被回复，先留着');
   } finally { closeAll(); }
 });
 
-test('至多一次：重连后只重发 queued，delivering 的不重发；delivering 超时没回执记 unknown', async () => {
+test('至多一次：重连后只重发 queued，delivering 的不重发；delivering 超时没回执就不再等', async () => {
   const { AgentMessaging } = require('../agent-messaging.js');
   const saved = relay._agents;
   relay._agents = new AgentMessaging(relay, { deliveringTimeoutMs: 150 });
@@ -261,8 +248,7 @@ test('至多一次：重连后只重发 queued，delivering 的不重发；deliv
     await waitFor(mA.msgs, (m) => m.type === 'msg_deliver' && m.messageId === q, '重连后重发 queued');
     await sleep(30);
     assert.ok(!mA.msgs.some((m) => m.type === 'msg_deliver' && m.messageId === d), 'delivering 的不重发');
-    await waitFor([1], () => relay._agents.store.get(d)?.status === 'unknown', 'delivering 超时 → unknown', 1000);
-    assert.equal(relay._agents.store.get(d).reason, 'no_receipt');
+    await waitFor([1], () => !relay._agents.store.get(d), 'delivering 超时 → 状态未知，回收', 1000);
   } finally {
     closeAll();
     relay._agents.stop();
@@ -282,7 +268,10 @@ test('旧 daemon（register 不带 messaging 能力）作为目标：send 立即
     const read = await mA.call('a1', 'agent_read_output', { target: to('mOld', 'o1'), lines: 10, pane: 'agent' });
     assert.equal(read.error.code, 'unsupported');
     const ls = await mA.call('a1', 'agent_list_sessions', { filter: {} });
-    assert.deepEqual(ls.result.machines.find((m) => m.machineId === 'mOld'), { machineId: 'mOld', online: true, messaging: false });
+    assert.deepEqual(ls.result.machines.find((m) => m.machineId === 'mOld'), {
+      machineId: 'mOld', online: true, messaging: false, agents: null,
+      load: { agentSessions: 1, running: 0, idle: 1, waiting: 0, cpu: null, mem: null, gpus: null, gpuError: null, disk: null, at: null },
+    });
   } finally { closeAll(); }
 });
 
@@ -317,11 +306,11 @@ test('排队上限：同一目标排队 20 条后，第 21 条 rejected(target_q
     assert.equal(queued, 20);
     const r = await mA.call('a4', 'agent_send', { to: [to('mA', 'a1')], text: '第 21 条' });
     assert.deepEqual(r.result.messages, [{ id: null, to: 'mA/a1', status: 'rejected', reason: 'target_queue_full' }]);
-    // 收件方从 inbox 读走：排队的变成 delivered(via inbox)，并通知目标机撤回粘贴
-    const inbox = await mA.call('a1', 'agent_inbox', { unread: true, limit: 200 });
-    assert.equal(inbox.result.messages.length, 20);
-    await waitFor(mA.msgs, (m) => m.type === 'msg_cancel' && m.messageId === inbox.result.messages[0].id, 'msg_cancel');
-    assert.equal(relay._agents.store.to('mA', 'a1').filter((m) => m.status === 'queued').length, 0);
+    // 会话停止：排着的都撤掉，目标机也不再粘
+    const waiting = relay._agents.sessionInbox('mA', 'a1').messages;
+    relay._agents.onSessionGone('mA', 'a1');
+    await waitFor([1], () => waiting.every(id => mA.msgs.some(m => m.type === 'msg_cancel' && m.messageId === id)), 'msg_cancel');
+    assert.deepEqual(relay._agents.sessionInbox('mA', 'a1').messages, []);
   } finally { closeAll(); }
 });
 
@@ -348,48 +337,24 @@ test('hop 上限：一轮里处理着投递消息时再发出的消息 hop + 1�
   } finally { closeAll(); }
 });
 
-test('wait：超时回 timeout；agent_cancel 与发起机断线都清掉挂起表', async () => {
+test('回复：只能回复发给自己的；显式回复优先，随后的自动回复丢弃；发消息的会话不在了就告诉回复的人', async () => {
   const mA = await machine('mA', [S('a1'), S('a2')]);
+  const mB = await pushMachine('mB', [S('a9')]);
   try {
-    const id = (await mA.call('a2', 'agent_send', { to: [to('mA', 'a1')], text: 'wait me' })).result.messages[0].id;
-    const t = await mA.call('a2', 'agent_wait', { messages: [id], until: 'reply', timeoutMs: 100 });
-    assert.deepEqual(t.result, { status: 'timeout', messages: [{ id, status: 'queued' }] });
-    assert.equal(relay._agents._waits.size, 0);
-
-    mA.send(JSON.stringify({ type: 'agent_wait', requestId: 'w-cancel', fromSessionId: 'a2', messages: [id], until: 'reply', timeoutMs: 60_000 }));
-    await waitFor([1], () => relay._agents._waits.has('w-cancel'), '挂起');
-    mA.send(JSON.stringify({ type: 'agent_cancel', requestId: 'w-cancel' }));
-    await waitFor([1], () => !relay._agents._waits.has('w-cancel'), '取消后清掉');
-
-    mA.send(JSON.stringify({ type: 'agent_wait', requestId: 'w-drop', fromSessionId: 'a2', messages: [id], until: 'reply', timeoutMs: 60_000 }));
-    await waitFor([1], () => relay._agents._waits.has('w-drop'), '挂起');
-    mA.terminate();
-    await waitFor([1], () => !relay._agents._waits.has('w-drop'), '发起机断线后清掉');
-  } finally { closeAll(); }
-});
-
-test('回复：只能回复发给自己的；显式回复优先，随后的自动回复丢弃；wait 拿到回复后两条都删', async () => {
-  const mA = await machine('mA', [S('a1'), S('a2')]);
-  const mB = await machine('mB', [S('a9')]);
-  try {
-    const id = (await mB.call('a9', 'agent_send', { to: [to('mA', 'a1')], text: '问' })).result.messages[0].id;
-    mA.receipt('msg_delivered', id, { sessionId: 'a1', via: 'zmx' });
-    await waitFor([1], () => relay._agents.store.get(id).status === 'delivered', 'delivered');
+    const id = await sendDelivered(mA, mB);
     const notMine = await mA.call('a2', 'agent_send', { replyTo: id, text: '冒名回复' });
     assert.equal(notMine.error.code, 'denied');
     const ok = await mA.call('a1', 'agent_send', { replyTo: id, text: '答' });
     assert.equal(ok.result.messages[0].replyTo, id);
     mA.receipt('msg_auto_reply', id, { sessionId: 'a1', text: '自动的' });
     await sleep(30);
-    const waited = await mB.call('a9', 'agent_wait', { messages: [id], until: 'reply', timeoutMs: 1000 });
-    assert.equal(waited.result.status, 'replied');
-    assert.equal(waited.result.reply.text, '答');
-    assert.equal(waited.result.reply.auto, false);
+    assert.deepEqual(mB.msgs.filter(m => m.type === 'msg_deliver').map(m => [m.text, m.auto]), [['答', false]]);
     assert.equal(relay._agents.store.get(id), null);
-    assert.equal(relay._agents.store.get(ok.result.messages[0].id), null);
-    // 消息没了再 wait：unknown（relay 重启后丢失的消息也是这个结果）
-    const again = await mB.call('a9', 'agent_wait', { messages: [id], until: 'reply', timeoutMs: 100 });
-    assert.deepEqual(again.result, { status: 'failed', message: { id, status: 'unknown' } });
+
+    const other = await sendDelivered(mA, mB, '再问');
+    mB.send(JSON.stringify({ type: 'active_sessions', sessions: [] }));
+    await waitFor([1], () => !relay.machines.get('mB').sessions.length, 'a9 没了');
+    assert.equal((await mA.call('a1', 'agent_send', { replyTo: other, text: '晚了' })).error.code, 'undeliverable');
   } finally { closeAll(); }
 });
 
@@ -417,7 +382,7 @@ test('读输出：pty_capture 转给目标机，结果只认目标机；目标�
   } finally { closeAll(); }
 });
 
-test('未登记的 agent_* 一律丢弃（不回任何东西）；坏参数回 bad_request', async () => {
+test('未登记的 agent_* 一律丢弃（不回任何东西）；去掉了的立刻说明，旧 daemon 不用等到超时；坏参数回 bad_request', async () => {
   const mA = await machine('mA', [S('a1')]);
   try {
     mA.send(JSON.stringify({ type: 'agent_unregistered', requestId: 'x1', fromSessionId: 'a1' }));
@@ -425,22 +390,19 @@ test('未登记的 agent_* 一律丢弃（不回任何东西）；坏参数回 b
     assert.ok(!mA.msgs.some((m) => m.requestId === 'x1'));
     assert.equal((await mA.call('a1', 'agent_send', { to: [{ machineId: 1 }], text: 'x' })).error.code, 'bad_request');
     assert.equal((await mA.call('a1', 'agent_send', { to: [to('mA', 'a1')], text: 'x'.repeat(8001) })).error.code, 'bad_request');
-    assert.equal((await mA.call('a1', 'agent_wait', { until: 'reply', timeoutMs: 10 })).error.code, 'bad_request');
+    for (const type of ['agent_ask', 'agent_inbox', 'agent_suggest_target', 'agent_task_create']) {
+      assert.equal((await mA.call('a1', type)).error.code, 'unsupported', type);
+    }
+    const waited = (await mA.call('a1', 'agent_wait', { messages: ['m_x'], until: 'reply', timeoutMs: 45_000 })).error;
+    assert.equal(waited.code, 'unsupported');
+    assert.match(waited.message, /已经发出，不用重发/);
   } finally { closeAll(); }
 });
 
-test('会话改名：消息跟到新 sessionId；浏览器推送按可见性过滤、带当前用户的 seen', async () => {
+test('会话改名：消息跟到新 sessionId，排队的改投新名字', async () => {
   const mA = await machine('mA', [S('a1'), S('a2'), S('b1')]);
-  const alice = await browser('alice');
-  const bob = await browser('bob');
   try {
     const id = (await mA.call('a2', 'agent_send', { to: [to('mA', 'a1')], text: '改名前发的' })).result.messages[0].id;
-    const push = await waitFor(alice.msgs, (m) => m.type === 'session_message' && m.message.id === id, 'alice 收到推送');
-    assert.equal(push.message.seen, false);
-    assert.equal('_seenBy' in push.message, false);
-    await sleep(30);
-    assert.ok(!bob.msgs.some((m) => m.type === 'session_message'), 'bob 看不到 alice 会话之间的消息');
-
     mA.send(JSON.stringify({ type: 'msg_deferred', messageId: id, sessionId: 'a1', reason: 'busy' }));
     mA.send(JSON.stringify({ type: 'session_renamed', oldSessionId: 'a1', newSessionId: 'a1-new' }));
     await waitFor([1], () => relay._agents.store.get(id).to.sessionId === 'a1-new', '迁移');
@@ -453,13 +415,6 @@ test('会话改名：消息跟到新 sessionId；浏览器推送按可见性过�
     await waitFor([1], () => relay._agents.store.get(id).status === 'delivered', '新名上的送达回执生效');
     owners.renameSession('mA', 'a1-new', 'a1');   // 还原归属，免得影响后面的用例
     relay._agents.onSessionRenamed('mA', 'a1-new', 'a1');
-
-    alice.send(JSON.stringify({ type: 'list_session_messages', machineId: 'mA', sessionId: 'a1' }));
-    const opened = await waitFor(alice.msgs, m => m.type === 'session_messages' && m.sessionId === 'a1' && m.messages.some(x => x.id === id), '展开会话消息');
-    const messageIds = opened.messages.filter(m => m.to.machineId === 'mA' && m.to.sessionId === 'a1' && !m.seen).map(m => m.id);
-    alice.send(JSON.stringify({ type: 'mark_messages_seen', machineId: 'mA', sessionId: 'a1', messageIds }));
-    const list = await waitFor(alice.msgs, (m) => m.type === 'session_messages' && m.messages.some((x) => x.id === id && x.seen), '已读后列表');
-    assert.ok(!list.unread.some((u) => u.sessionId === 'a1'));
   } finally { closeAll(); }
 });
 
@@ -488,48 +443,6 @@ test('defaultOwner：只有管理员能设置；设置后无主会话按它认�
   } finally { closeAll(); }
 });
 
-test('relay 主动重推的列表按上限取：标已读后不会从 500 条缩成默认的 100 条；管理员切「隐藏他人会话」立刻重推并滤掉别人的线程', async () => {
-  const mA = await machine('mA', [S('a1'), S('a2'), S('b1')]);
-  const alice = await browser('alice');
-  const admin = await browser('admin');
-  const added = [];
-  try {
-    // 用真收件箱直接灌 120 条（协议入口有限流 20 条/分钟，测不到 100 条以上）
-    for (let i = 0; i < 120; i++) {
-      added.push(relay._agents.store.add({
-        from: to('mA', 'a2'), to: to('mA', 'a1'), principal: 'alice', text: `第 ${i} 条`, status: 'delivered',
-      }).message.id);
-    }
-    alice.send(JSON.stringify({ type: 'list_session_messages', limit: 500 }));
-    const first = await waitFor(alice.msgs, (m) => m.type === 'session_messages' && m.messages.length >= 120, '拉到 120 条');
-    assert.equal(first.hasMore, false);
-
-    alice.msgs.length = 0;
-    alice.send(JSON.stringify({ type: 'mark_messages_seen', machineId: 'mA', sessionId: 'a1', messageIds: [added[0], null] }));
-    alice.send(JSON.stringify({ type: 'mark_messages_seen', machineId: 'mA', sessionId: 'a2', messageIds: [added[0]] }));
-    alice.send(JSON.stringify({ type: 'list_session_messages', machineId: 'mA', sessionId: 'a1', limit: 500 }));
-    const unchanged = await waitFor(alice.msgs, m => m.type === 'session_messages' && m.sessionId === 'a1', '核对回执接收会话与字段');
-    assert.equal(unchanged.messages.find(m => m.id === added[0]).seen, false);
-    alice.msgs.length = 0;
-    alice.send(JSON.stringify({ type: 'mark_messages_seen', machineId: 'mA', sessionId: 'a1', messageIds: [added.at(-1)] }));
-    const repush = await waitFor(alice.msgs, (m) => m.type === 'session_messages', '已读后重推');
-    assert.equal(repush.messages.filter((m) => added.includes(m.id)).length, 120);
-    assert.deepEqual(repush.messages.filter(m => added.includes(m.id) && m.seen).map(m => m.id), [added.at(-1)]);
-    assert.equal(repush.hasMore, false);
-
-    // 管理员默认看全部：alice 会话间的消息在列表里；切成只看自己的之后重推的列表里没有了
-    admin.send(JSON.stringify({ type: 'list_session_messages', limit: 500 }));
-    await waitFor(admin.msgs, (m) => m.type === 'session_messages' && m.messages.some((x) => added.includes(x.id)), '管理员看得到');
-    admin.msgs.length = 0;
-    admin.send(JSON.stringify({ type: 'set_visibility_scope', ownOnly: true }));
-    const scoped = await waitFor(admin.msgs, (m) => m.type === 'session_messages', '切范围后重推');
-    assert.ok(!scoped.messages.some((x) => added.includes(x.id)), '隐藏他人会话后看不到 alice 的线程');
-  } finally {
-    for (const id of added) relay._agents.store.remove?.(id);
-    closeAll();
-  }
-});
-
 // ── 回信推送（msg-push/1，docs/session-messaging.md 3.6 节） ─────────────────────
 
 /** 声明了 msg-push/1 的开发机（新 daemon）。 */
@@ -548,7 +461,7 @@ async function sendDelivered(mA, mB, text = '问') {
   return id;
 }
 
-test('回信推送：发送方没挂 wait 时回信排队并粘回它的窗格（带 replyTo / 原文开头）；粘完回信与原消息都回收', async () => {
+test('回信推送：回信排队并粘回发送方的窗格（带 replyTo / 原文开头）；粘完回信与原消息都回收', async () => {
   const mA = await machine('mA', [S('a1'), S('a2')]);
   const mB = await pushMachine('mB', [S('a9')]);
   try {
@@ -569,56 +482,6 @@ test('回信推送：发送方没挂 wait 时回信排队并粘回它的窗格�
     mB.receipt('msg_auto_reply', rid, { sessionId: 'a9', text: '收到' });
     await sleep(30);
     assert.ok(!mA.msgs.some((m) => m.type === 'msg_deliver' && m.replyTo === rid));
-  } finally { closeAll(); }
-});
-
-test('回信推送：发送方挂着 wait 时 wait 直接拿走，不下发；排队中被 inbox 读走的撤回目标机队列', async () => {
-  const mA = await machine('mA', [S('a1'), S('a2')]);
-  const mB = await pushMachine('mB', [S('a9')]);
-  try {
-    const id = await sendDelivered(mA, mB);
-    const waiting = mB.call('a9', 'agent_wait', { messages: [id], until: 'reply', timeoutMs: 2000 });
-    await sleep(30);
-    const rid = (await mA.call('a1', 'agent_send', { replyTo: id, text: '答' })).result.messages[0].id;
-    const got = await waiting;
-    assert.equal(got.result.status, 'replied');
-    assert.equal(got.result.reply.text, '答');
-    await sleep(50);
-    assert.ok(!mB.msgs.some((m) => m.type === 'msg_deliver' && m.messageId === rid), 'wait 拿走了就不粘');
-    assert.equal(relay._agents.store.get(rid), null);
-
-    const id2 = await sendDelivered(mA, mB, '第二个问题');
-    const rid2 = (await mA.call('a1', 'agent_send', { replyTo: id2, text: '答二' })).result.messages[0].id;
-    await waitFor(mB.msgs, (m) => m.type === 'msg_deliver' && m.messageId === rid2, '回信下发');
-    const inbox = await mB.call('a9', 'agent_inbox', {});
-    assert.deepEqual(inbox.result.messages.map((m) => m.id), [rid2]);
-    await waitFor(mB.msgs, (m) => m.type === 'msg_cancel' && m.messageId === rid2, '撤回粘贴');
-    assert.equal(relay._agents.store.get(rid2), null, '读走即终态，回收');
-  } finally { closeAll(); }
-});
-
-test('回信推送的退路：发送机没声明 msg-push/1 → 只进收件箱；粘贴报 undeliverable → 退回收件箱（未读），wait 仍拿得到', async () => {
-  const mA = await machine('mA', [S('a1'), S('a2')]);
-  const mB = await machine('mB', [S('a9')]);
-  try {
-    const id = await sendDelivered(mA, mB);
-    const rid = (await mA.call('a1', 'agent_send', { replyTo: id, text: '老 daemon' })).result.messages[0].id;
-    await sleep(50);
-    assert.ok(!mB.msgs.some((m) => m.type === 'msg_deliver' && m.messageId === rid));
-    assert.equal(relay._agents.store.get(rid).via, 'inbox');
-  } finally { closeAll(); }
-  const mA2 = await machine('mA', [S('a1'), S('a2')]);
-  const mB2 = await pushMachine('mB', [S('a9')]);
-  try {
-    const id = await sendDelivered(mA2, mB2);
-    const rid = (await mA2.call('a1', 'agent_send', { replyTo: id, text: '粘不进去' })).result.messages[0].id;
-    await waitFor(mB2.msgs, (m) => m.type === 'msg_deliver' && m.messageId === rid, '回信下发');
-    mB2.receipt('msg_undeliverable', rid, { sessionId: 'a9', reason: 'not_agent' });
-    await waitFor([1], () => relay._agents.store.get(rid)?.status === 'delivered', '退回收件箱');
-    assert.equal(relay._agents.store.get(rid).via, 'inbox');
-    assert.equal(relay._agents.store.get(rid).readAt, null);
-    const waited = await mB2.call('a9', 'agent_wait', { messages: [id], until: 'reply', timeoutMs: 500 });
-    assert.equal(waited.result.reply.text, '粘不进去');
   } finally { closeAll(); }
 });
 
@@ -645,7 +508,7 @@ async function connecting(machineId, capabilities) {
 
 const PUSH_CAPS = ['messaging/1', 'msg-push/1'];
 
-test('回信推送：发送方的机器断线期间来的回信先排队，机器回来就粘；回来的 daemon 不认推送时退回收件箱', async () => {
+test('回信推送：发送方的机器断线期间来的回信先排队，机器回来就粘；回来的 daemon 不认推送时不再留着', async () => {
   const mA = await machine('mA', [S('a1'), S('a2')]);
   let mB = await pushMachine('mB', [S('a9')]);
   try {
@@ -673,7 +536,7 @@ test('回信推送：发送方的机器断线期间来的回信先排队，机�
     for (const r of [offlineReply, early, late]) mB.receipt('msg_delivered', r.id, { sessionId: 'a9', via: 'zmx' });
     await waitFor([1], () => !relay._agents.store.get(late.id), '粘完回收');
 
-    // 断线期间排的队，回来的是旧 daemon（register 不带能力）：register 之前、之后排进来的都退回收件箱
+    // 断线期间排的队，回来的是旧 daemon（register 不带能力）：register 之前、之后排进来的都判送不到
     mB.send(JSON.stringify({ type: 'agent_send', requestId: 'again', fromSessionId: 'a9', to: [to('mA', 'a1')], text: '问四' }));
     const fourth = (await waitFor(mB.msgs, (m) => m.requestId === 'again', '再发一条')).result.messages[0].id;
     mA.receipt('msg_delivered', fourth, { sessionId: 'a1', via: 'zmx' });
@@ -682,24 +545,8 @@ test('回信推送：发送方的机器断线期间来的回信先排队，机�
     mB = await connecting('mB', []);
     const old = await reply(fourth, '旧 daemon 收不了推送');
     mB.send(JSON.stringify({ type: 'active_sessions', sessions: [S('a9')] }));
-    await waitFor([1], () => relay._agents.store.get(old.id).via === 'inbox', '退回收件箱');
-    assert.equal(relay._agents.store.get(old.id).readAt, null);
-  } finally { closeAll(); }
-});
-
-test('回信推送：机器断线期间排队的回信，回来先被 wait 拿走的不再粘', async () => {
-  const mA = await machine('mA', [S('a1'), S('a2')]);
-  let mB = await pushMachine('mB', [S('a9')]);
-  try {
-    const id = await sendDelivered(mA, mB);
-    await offline(mB);
-    const rid = (await mA.call('a1', 'agent_send', { replyTo: id, text: '答' })).result.messages[0].id;
-    mB = await machine('mB', [S('a9')], { capabilities: PUSH_CAPS });
-    await waitFor(mB.msgs, (m) => m.type === 'msg_deliver' && m.messageId === rid, '回来就下发');
-    const waited = await mB.call('a9', 'agent_wait', { messages: [id], until: 'reply', timeoutMs: 500 });
-    assert.equal(waited.result.reply.text, '答');
-    await waitFor(mB.msgs, (m) => m.type === 'msg_cancel' && m.messageId === rid, '撤回还没粘的那份');
-    assert.equal(relay._agents.store.get(rid), null);
+    await waitFor([1], () => !relay._agents.store.get(old.id), '判送不到并回收');
+    assert.ok(!mB.msgs.some(m => m.type === 'msg_deliver'));
   } finally { closeAll(); }
 });
 
@@ -713,122 +560,48 @@ test('发给刚连上、还没报会话列表的机器：有主人、够得着�
   } finally { closeAll(); }
 });
 
-// ── 向人提问（agent-questions.js，docs/session-messaging.md 3.7 节） ─────────────
-
-test('提问：参数校验；问题推给看得见提问会话的浏览器（别人收不到），会话带 askOpen；别人答不了；主人点选项后回答粘回提问会话、问题撤下', async () => {
-  const mB = await pushMachine('mB', [S('a9')]);
-  const alice = await browser('alice');
-  const bob = await browser('bob');
+test('网页发给会话：没有发送会话、写用户名、不等回复；送到就回收', async () => {
+  const mA = await machine('mA', [S('a1'), S('b1')]);
   try {
-    assert.equal((await mB.call('a9', 'agent_ask', { question: '' })).error.code, 'bad_request');
-    assert.equal((await mB.call('a9', 'agent_ask', { question: '选', options: ['只有一个'] })).error.code, 'bad_request');
-    assert.equal((await mB.call('a9', 'agent_ask', { question: '选', options: ['重', '重'] })).error.code, 'bad_request');
-    const r = await mB.call('a9', 'agent_ask', { question: '先跑哪个实验？', options: ['A：基线', 'B：新方法'] });
-    const q = r.result.question;
-    assert.match(q.id, /^q_/);
-    assert.equal(q.status, 'open');
-    const pushed = await waitFor(alice.msgs, (m) => m.type === 'session_question' && m.question.id === q.id, 'alice 收到提问');
-    assert.deepEqual(pushed.question.from, to('mB', 'a9'));
-    assert.deepEqual(pushed.question.options, ['A：基线', 'B：新方法']);
-    await waitFor(alice.msgs, (m) => m.type === 'active_sessions' && m.machineId === 'mB' && m.sessions.find((s) => s.sessionId === 'a9')?.askOpen === true, '会话带 askOpen');
-    await sleep(50);
-    assert.ok(!bob.msgs.some((m) => m.type === 'session_question'), 'bob 看不见 alice 的会话，也收不到问题');
-    alice.send(JSON.stringify({ type: 'list_session_questions' }));
-    const list = await waitFor(alice.msgs, (m) => m.type === 'session_questions', '问题列表');
-    assert.deepEqual(list.questions.map((x) => x.id), [q.id]);
-    bob.send(JSON.stringify({ type: 'list_session_questions' }));
-    assert.deepEqual((await waitFor(bob.msgs, (m) => m.type === 'session_questions', 'bob 的列表')).questions, []);
-
-    // bob 越权答：relay 按会话归属拒绝（pty_error），问题仍开着
-    bob.send(JSON.stringify({ type: 'answer_session_question', machineId: 'mB', sessionId: 'a9', questionId: q.id, choice: 0 }));
-    await waitFor(bob.msgs, (m) => m.type === 'pty_error' && m.action === 'answer_session_question', 'bob 被拒');
-    assert.equal(relay._agents.questions.questions.get(q.id).status, 'open');
-    // 选项下标越界
-    alice.send(JSON.stringify({ type: 'answer_session_question', requestId: 'r0', machineId: 'mB', sessionId: 'a9', questionId: q.id, choice: 5 }));
-    assert.equal((await waitFor(alice.msgs, (m) => m.type === 'session_question_result' && m.requestId === 'r0', '越界回执')).error, 'bad_choice');
-
-    alice.send(JSON.stringify({ type: 'answer_session_question', requestId: 'r1', machineId: 'mB', sessionId: 'a9', questionId: q.id, choice: 1 }));
-    const res = await waitFor(alice.msgs, (m) => m.type === 'session_question_result' && m.requestId === 'r1', '回答回执');
-    assert.equal(res.error, undefined);
-    const deliver = await waitFor(mB.msgs, (m) => m.type === 'msg_deliver' && m.questionId === q.id, '回答粘回提问会话');
-    assert.equal(deliver.sessionId, 'a9');
-    assert.equal(deliver.from, null);
-    assert.equal(deliver.fromUser, 'alice');
-    const answer = await waitFor(alice.msgs, m => m.type === 'session_message' && m.message.id === deliver.messageId, 'answer message');
-    assert.equal(answer.message.seen, true);
-    assert.equal(deliver.expectReply, false);
-    assert.equal(deliver.text, '问题：先跑哪个实验？\n回答：B：新方法');
-    await waitFor(alice.msgs, (m) => m.type === 'session_question' && m.question.id === q.id && m.removed && m.question.status === 'answered', '问题撤下');
-    assert.equal(relay._agents.questions.hasOpen('mB', 'a9'), false);
-    // 再答一次：已经答过
-    alice.send(JSON.stringify({ type: 'answer_session_question', requestId: 'r2', machineId: 'mB', sessionId: 'a9', questionId: q.id, text: '晚了' }));
-    assert.equal((await waitFor(alice.msgs, (m) => m.type === 'session_question_result' && m.requestId === 'r2', '重复回执')).error, 'not_found');
-    mB.receipt('msg_delivered', deliver.messageId, { sessionId: 'a9', via: 'zmx' });
-    await waitFor([1], () => relay._agents.store.get(deliver.messageId) === null, '回答粘完即回收');
+    const { body } = await request('POST', '/api/messages/send', { token: jwts.alice, body: { to: ['mA/a1', 'mA/b1'], text: '按这份做' } });
+    const [sent, denied] = body.messages;
+    assert.deepEqual([sent.status, denied.status], ['queued', 'denied']);
+    const got = await waitFor(mA.msgs, m => m.type === 'msg_deliver' && m.messageId === sent.id, '下发');
+    assert.deepEqual([got.from, got.fromUser, got.expectReply, got.text], [null, 'alice', false, '按这份做']);
+    mA.receipt('msg_delivered', sent.id, { sessionId: 'a1', via: 'zmx' });
+    await waitFor([1], () => !relay._agents.store.get(sent.id), '回收');
   } finally { closeAll(); }
 });
 
-test('提问挂着等（timeoutMs）：期间人写了一句话 → ask 直接拿到回答、不再粘；超时回 timeout，之后答了照样粘回；每会话最多 3 个没人答的；会话停止撤掉问题', async () => {
-  const mB = await pushMachine('mB', [S('a9')]);
-  const alice = await browser('alice');
+test('网页发给会话：编号相同的只发一次，答复一样；别人的同一个编号、没发出去的不算', async () => {
+  const mA = await machine('mA', [S('a1'), S('b1')]);
+  const send = async (user, body) => (await request('POST', '/api/messages/send', { token: jwts[user], body })).body.messages;
   try {
-    const asking = mB.call('a9', 'agent_ask', { question: '要不要重跑？', timeoutMs: 3000 }, { ms: 4000 });
-    const pushed = await waitFor(alice.msgs, (m) => m.type === 'session_question' && m.question.question === '要不要重跑？', '提问推送');
-    alice.send(JSON.stringify({ type: 'answer_session_question', machineId: 'mB', sessionId: 'a9', questionId: pushed.question.id, text: '先别，等我看下日志' }));
-    const got = await asking;
-    assert.equal(got.result.status, 'answered');
-    assert.equal(got.result.question.answer, '先别，等我看下日志');
-    assert.equal(got.result.question.answeredBy, 'alice');
-    await sleep(50);
-    assert.ok(!mB.msgs.some((m) => m.type === 'msg_deliver' && m.questionId === pushed.question.id), '等着的拿走了就不粘');
-
-    const late = await mB.call('a9', 'agent_ask', { question: '晚点答', options: ['好', '不好'], timeoutMs: 100 });
-    assert.equal(late.result.status, 'timeout');
-    alice.send(JSON.stringify({ type: 'answer_session_question', machineId: 'mB', sessionId: 'a9', questionId: late.result.question.id, choice: 0 }));
-    await waitFor(mB.msgs, (m) => m.type === 'msg_deliver' && m.questionId === late.result.question.id, '超时之后的回答粘回去');
-
-    for (let i = 0; i < 3; i++) assert.ok((await mB.call('a9', 'agent_ask', { question: `第 ${i} 个` })).result);
-    assert.equal((await mB.call('a9', 'agent_ask', { question: '第 4 个' })).error.code, 'rate_limited');
-    relay._agents.onSessionGone('mB', 'a9');
-    assert.equal(relay._agents.questions.size(), 0);
-    await waitFor(alice.msgs, (m) => m.type === 'session_question' && m.removed && m.question.status === 'canceled', '会话停止撤掉问题');
+    const first = await send('alice', { id: 'one', to: ['mA/a1'], text: '只做一遍' });
+    assert.deepEqual(await send('alice', { id: 'one', to: ['mA/a1'], text: '只做一遍' }), first);
+    assert.notEqual((await send('alice', { id: 'two', to: ['mA/a1'], text: '另一句' }))[0].id, first[0].id);
+    assert.equal((await send('bob', { id: 'one', to: ['mA/b1'], text: '别人的' }))[0].status, 'queued');
+    assert.equal((await send('alice', { id: 'three', to: ['mA/b1'], text: '发不了' }))[0].status, 'denied');
+    assert.equal((await send('alice', { id: 'three', to: ['mA/a1'], text: '换一个' }))[0].status, 'queued');
+    assert.deepEqual(relay._agents.store.to('mA', 'a1').map(m => m.text).filter(text => ['只做一遍', '另一句', '换一个'].includes(text)), ['只做一遍', '另一句', '换一个']);
   } finally { closeAll(); }
 });
 
-test('提问：提问的机器断线期间主人答了，机器回来后回答粘回提问会话，只粘一次', async () => {
-  owners.setOwner('mB', 'a8', 'alice');
-  const mB = await pushMachine('mB', [S('a8')]);
-  const alice = await browser('alice');
+test('发消息的会话自己收不到回信时，发的时候就说', async () => {
+  const mA = await pushMachine('mA', [S('a1'), S('sh', { agent: 'shell' })]);
   try {
-    const q = (await mB.call('a8', 'agent_ask', { question: '断线前问的' })).result.question;
-    await offline(mB);
-    alice.send(JSON.stringify({ type: 'answer_session_question', requestId: 'off', machineId: 'mB', sessionId: 'a8', questionId: q.id, text: '重跑' }));
-    const res = await waitFor(alice.msgs, (m) => m.type === 'session_question_result' && m.requestId === 'off', '回答回执');
-    assert.equal(res.error, undefined);
-    const back = await connecting('mB', PUSH_CAPS);
-    const deliver = await waitFor(back.msgs, (m) => m.type === 'msg_deliver' && m.questionId === q.id, '机器回来后粘回');
-    assert.equal(deliver.sessionId, 'a8');
-    assert.equal(deliver.text, '问题：断线前问的\n回答：重跑');
-    back.send(JSON.stringify({ type: 'active_sessions', sessions: [S('a8')] }));
-    await waitFor([1], () => relay.machines.get('mB').sessionsKnown, '列表到了');
-    await sleep(30);
-    assert.equal(back.msgs.filter((m) => m.type === 'msg_deliver' && m.questionId === q.id).length, 1);
+    assert.match((await mA.call('sh', 'agent_send', { to: [to('mA', 'a1')], text: '在吗' })).result.note, /收不到回信/);
+    assert.equal((await mA.call('sh', 'agent_send', { to: [to('mA', 'a1')], text: '知会一声', expectReply: false })).result.note, undefined);
   } finally { closeAll(); }
 });
 
-test('提问：提问的机器是旧 daemon（不认 msg-push/1）时回答进收件箱，agent 用 inbox 读到', async () => {
-  const mB = await machine('mB', [S('a9')]);
-  const alice = await browser('alice');
+test('页面探连接：ping 有 pong；去掉提问之前的旧页面问 list_session_questions 也有回音，不会当成断线', async () => {
   try {
-    const q = (await mB.call('a9', 'agent_ask', { question: '旧 daemon 问' })).result.question;
-    await waitFor(alice.msgs, (m) => m.type === 'session_question' && m.question.id === q.id, '提问推送');
-    alice.send(JSON.stringify({ type: 'answer_session_question', machineId: 'mB', sessionId: 'a9', questionId: q.id, text: '收到' }));
-    await waitFor(alice.msgs, (m) => m.type === 'session_question' && m.question.id === q.id && m.removed, '问题撤下');
-    assert.ok(!mB.msgs.some((m) => m.type === 'msg_deliver' && m.questionId === q.id));
-    const inbox = await mB.call('a9', 'agent_inbox', {});
-    const answers = inbox.result.messages.filter((m) => m.questionId === q.id);
-    assert.equal(answers.length, 1);
-    assert.equal(answers[0].fromUser, 'alice');
-    assert.equal(answers[0].text, '问题：旧 daemon 问\n回答：收到');
+    const page = await browser('alice');
+    assert.ok(page.msgs.find((m) => m.type === 'whoami').features.includes('ping/1'));
+    page.send(JSON.stringify({ type: 'ping' }));
+    await waitFor(page.msgs, (m) => m.type === 'pong', 'pong');
+    page.send(JSON.stringify({ type: 'list_session_questions' }));
+    assert.deepEqual((await waitFor(page.msgs, (m) => m.type === 'session_questions', 'session_questions')).questions, []);
   } finally { closeAll(); }
 });

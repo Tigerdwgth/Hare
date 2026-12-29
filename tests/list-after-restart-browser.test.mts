@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { after, before, describe, test, type TestContext } from 'node:test';
 import WebSocket from 'ws';
-import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import taskRelay from '../packages/server/tests/helpers/test-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { startProxy } from './helpers/connection-proxy.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
@@ -38,13 +38,13 @@ const WATCH = `(() => {
 
 describe('the session list after a restart of the relay', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
   const cleanup = new FixtureCleanup();
-  let relay: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>;
+  let relay: Awaited<ReturnType<typeof taskRelay.startRelay>>;
   let browser: Awaited<ReturnType<typeof cdp.launch>>, proxy: Awaited<ReturnType<typeof startProxy>>;
   const machines = new Map<string, Awaited<ReturnType<typeof relay.machine>>>();
   const start = async (id: string, sessions = SESSIONS) => { machines.set(id, await relay.machine(id, id === 'workbox' ? sessions : [taskRelay.S('job-3', { mtime: 1 })])); };
 
   before(async () => {
-    relay = await taskRelay.startTaskRelay({ users: [['alice', 'password']], machines: ['workbox', 'laptop-a'] });
+    relay = await taskRelay.startRelay({ users: [['alice', 'password']], machines: ['workbox', 'laptop-a'] });
     cleanup.defer(() => relay.stop());
     await serveFrontend(relay.server, relay.dataDir);
     for (const { sessionId } of SESSIONS) relay.owners.setOwner('workbox', sessionId, 'alice');

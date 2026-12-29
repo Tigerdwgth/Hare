@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { startTaskRelay } from './helpers/task-relay.js';
+import { startRelay } from './helpers/test-relay.js';
 
 test('relay sends the configured public HTTPS origin in the authenticated browser handshake', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-origin-'));
@@ -11,7 +11,7 @@ test('relay sends the configured public HTTPS origin in the authenticated browse
   delete process.env.HARE_PUBLIC_HTTPS_ORIGIN;
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  const h = await startTaskRelay({ users: [['alice', 'password']], machines: [] });
+  const h = await startRelay({ users: [['alice', 'password']], machines: [] });
   t.after(() => h.stop());
   async function advertisedOrigin() {
     const tab = await h.browser('alice');

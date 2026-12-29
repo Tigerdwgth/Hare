@@ -7,12 +7,12 @@ import { blocksToMarkdown } from '../feishu-blocks.mts';
 import { textBlock } from './helpers/feishu-block-fixtures.mts';
 import { isDeepStrictEqual } from 'node:util';
 import { once } from 'node:events';
-import { startTaskRelay } from './helpers/task-relay.js';
+import { startRelay } from './helpers/test-relay.js';
 const noCloudAccess = async (): Promise<never> => { throw new Error('Unexpected cloud request or file read'); };
 const api = new FeishuApi('feishu', noCloudAccess);
 
 test('a relay WebSocket heartbeat stays responsive during a 600-paragraph comparison', async t => {
-  const h = await startTaskRelay({ users: [['alice', 'test-password']], machines: [] });
+  const h = await startRelay({ users: [['alice', 'test-password']], machines: [] });
   t.after(() => h.stop());
   const browser = await h.browser('alice');
   const paragraphs = Array.from({ length: 600 }, (_, i) => textBlock('p-' + i, 2, 'text', 'Paragraph ' + i));
