@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App.jsx';
+import { inFront, NO_SESSION, useDocTabs, type DocTabs } from '../src/docs/doc-tabs';
 import { signIn } from '../src/session-ticket';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
 import { $, $$, must } from './support/dom';
@@ -458,6 +459,60 @@ describe('daemon 或 relay 重启的那几秒', () => {
     await emit(workbox(['stats/1']));
     expect(panel()!.querySelector('iframe[data-site-frame]')).toBeNull();
     expect(panel()!.querySelector('[data-site-legacy]')).not.toBeNull();
+  });
+});
+
+describe('标签归哪一组（useDocTabs）', () => {
+  let tabs: DocTabs;
+  function Holder({ onTabs }: { onTabs: (tabs: DocTabs) => void }) { onTabs(useDocTabs()); return null; }
+  const start = () => act(async () => root.render(<Holder onTabs={now => { tabs = now; }} />));
+  const run = (change: () => void) => act(async () => change());
+  /** 一组里的标签，眼前那个加星号；项目标签后面是它开着哪份文档 */
+  const group = (scope: string) => {
+    const { tabs: open, active } = tabs.groups[scope] ?? { tabs: [], active: null };
+    return open.map(tab => (tab.kind === 'project' ? [tab.folderId, tab.navigation?.visits[tab.navigation.index]?.documentId].filter(Boolean).join(':') : tab.kind === 'file' ? tab.path : tab.visits.at(-1)!.item.target)
+      + (tab.id === active ? '*' : ''));
+  };
+
+  test('一页并给会话：在它那里翻到眼前；收着的（show 为 false）只留下标签，眼前还是原来那一个', async () => {
+    await start();
+    await run(() => { tabs.openFile('alpha', 'workbox', '/proj/a/README.md'); tabs.openProject(NO_SESSION, 'arm'); });
+    await run(() => tabs.move(NO_SESSION, 'alpha', false));
+    expect([group('alpha'), group(NO_SESSION)]).toEqual([['/proj/a/README.md*', 'arm'], []]);
+    await run(() => tabs.openFile(NO_SESSION, 'workbox', '/proj/a/plan.md'));
+    await run(() => tabs.move(NO_SESSION, 'alpha'));
+    expect(group('alpha')).toEqual(['/proj/a/README.md', 'arm', '/proj/a/plan.md*']);
+    // 那边看的是清单：还是清单
+    await run(() => tabs.openProject(NO_SESSION, 'arm'));
+    await run(() => tabs.move(NO_SESSION, 'beta', false));
+    expect(group('beta')).toEqual(['arm']);
+  });
+
+  test('项目页里开着哪份文档记在它的标签上：两个会话各看各的，换标签、刷新之后还在', async () => {
+    await start();
+    await run(() => { tabs.openProject('alpha', 'arm'); tabs.openProject('beta', 'arm', { visits: [{ documentId: 'plan' }], index: 0 }); });
+    const { id } = tabs.groups.alpha.tabs[0];
+    await run(() => tabs.navigate('alpha', id, before => ({ visits: [...before.visits, { documentId: 'spec' }], index: before.visits.length })));
+    expect([group('alpha'), group('beta')]).toEqual([['arm:spec*'], ['arm:plan*']]);
+    act(() => root.unmount());
+    root = createRoot(host);
+    await start();
+    expect([group('alpha'), group('beta')]).toEqual([['arm:spec*'], ['arm:plan*']]);
+    await run(() => tabs.select('alpha', null));
+    await run(() => tabs.select('alpha', id));
+    expect(group('alpha')).toEqual(['arm:spec*']);
+  });
+
+  test('链接点名的那份是不是就在眼前：认眼前的标签和它翻到的那一份；只点名项目的，是这个项目就算', async () => {
+    await start();
+    const plan = { documentId: 'plan' }, spec = { documentId: 'spec', url: 'https://example.com/spec' };
+    await run(() => { tabs.openProject('alpha', 'arm', { visits: [plan, spec], index: 1 }); tabs.openProject('beta', 'arm'); });
+    const { alpha, beta, gamma } = tabs.groups;
+    expect([inFront(alpha, 'arm', spec), inFront(alpha, 'arm'), inFront(beta, 'arm')]).toEqual([true, true, true]);
+    expect([inFront(alpha, 'arm', plan), inFront(alpha, 'arm', { ...spec, url: 'https://example.com/other' }), inFront(alpha, 'leg'),
+      inFront(beta, 'arm', plan), inFront(gamma, 'arm')]).toEqual([false, false, false, false, false]);
+    await run(() => tabs.select('alpha', null));
+    expect(inFront(tabs.groups.alpha, 'arm', spec)).toBe(false);
   });
 });
 

@@ -1,0 +1,57 @@
+/* 左右分屏（docs/split-view.md）。--split（写在终端那一行上）：左边有多宽。终端旁边开着文档面板时也是它。
+   分着屏时那一行变成两列两行的格子：上面是各自的标题行，下面是终端。
+   终端、标题、文档面板都不换爹，只换格子：xterm 挪了位置会丢焦点和滚动，文档里的 iframe 会重新加载。
+   中间那几层外壳（终端层、文档面板的壳）这时不成盒子，里面的东西直接落在格子里。 */
+.split-row { display: grid !important; grid-template: auto minmax(0, 1fr) / minmax(0, var(--split)) minmax(0, 1fr); }
+.split-row > .terminal-layer, .split-row > [data-docs-shell], .split-row > [data-docs-shell] > .docs-panels { display: contents !important; }
+/* 终端层不分屏时也是这样两行，只是一列 */
+.terminal-layer { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+.terminal-layer > *, .split-row .docs-panel { grid-row: 2; grid-column: 1; min-width: 0; min-height: 0; }
+/* 起止都要写：文档面板是绝对定位的，只写起点的话另一头是整行的边 */
+.split-row [data-side=left] { grid-column: 1 / 2; }
+.split-row [data-side=right] { grid-column: 2 / 3; }
+.terminal-layer > [data-terminal-heading] { grid-row: 1; }
+/* 没有会话的一半：没有标题行，从顶到底都是它 */
+.split-row > .terminal-layer > .split-empty, .split-row .docs-panel[data-loose=true] { grid-row: 1 / -1; }
+.split-row .docs-panel { z-index: 3; background: var(--hare-bg); }
+/* 提示浮在终端顶上，不占它的高度：高度一变，里面的程序就要重画 */
+.terminal-layer > .show-banner { align-self: start; z-index: 4; border-top: 0; border-bottom: 2px solid var(--hare-accent); }
+
+/* 一半窄了，让位的先是状态的字（灯和它的提示还在）、切换模型的按钮：标题要看得出是哪个会话 */
+[data-terminal-heading][data-side] .terminal-status { flex-shrink: 99 !important; min-width: 12px !important; }
+@container (max-width: 440px) {
+  [data-terminal-heading][data-side] .terminal-status-text, [data-terminal-heading][data-side] .model-pill { display: none !important; }
+}
+
+[data-terminal-heading][data-active=true], .split-empty[data-active=true] { box-shadow: inset 0 2px var(--hare-accent); }
+/* 旁边那一页的标签不再有自己的紫线：和当前那一半的连在一起，看着像一条 */
+.docs-panel[data-loose=true][data-current=false] .doc-tab[data-active=true] { box-shadow: inset 0 2px var(--hare-border); }
+.docs-panel[data-loose=true][data-current=true]::after { content: ''; position: absolute; inset: 0 0 auto; height: 2px; background: var(--hare-accent); pointer-events: none; }
+.split-empty:focus { outline: none !important; }
+.split-empty > button {
+  position: absolute; top: 6px; right: 10px; min-width: 30px; height: 28px; padding: 0 7px; cursor: pointer;
+  border: 1px solid var(--hare-border); border-radius: var(--hare-radius-sm); background: var(--hare-panel); color: var(--hare-muted);
+}
+[data-terminal-heading][data-active=false] strong { color: var(--hare-muted); }
+
+/* 一条细线，抓得到的范围宽得多：用鼠标时都在线的右边，左边是那一半的滚动条。线在 --split 上，离左缘多远就是左外边距（SplitDivider.tsx 也按它算）。
+   两边可能都是深底的终端、也可能都是白底的网页，线的颜色在哪种底上都看得见 */
+.split-divider {
+  position: absolute; top: 0; bottom: 0; left: var(--split); z-index: 5; width: 10px; margin-left: -1px;
+  cursor: col-resize; touch-action: none;
+}
+.split-divider:focus-visible { outline: none !important; }
+.split-divider::before { content: ''; position: absolute; inset: 0 8px 0 1px; background: color-mix(in srgb, #8b93a1 45%, transparent); transition: background .12s, inset .12s; }
+.split-divider:hover::before, .split-divider:focus-visible::before, .split-divider[data-dragging=true]::before { inset: 0 7px 0 0; background: var(--hare-accent); }
+@media (hover: none) { .split-divider { width: 24px; margin-left: -12px; } .split-divider::before { inset: 0 11px 0 12px !important; } }
+
+.split-drop { position: absolute; inset: 0; z-index: 30; }
+.split-drop-zone {
+  position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; margin: 6px; padding: 12px; overflow: hidden;
+  border: 2px solid var(--hare-accent); border-radius: var(--hare-radius); background: color-mix(in srgb, var(--hare-accent) 18%, transparent);
+}
+.split-drop-zone > span {
+  max-width: 100%; padding: 6px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 1px solid var(--hare-border); border-radius: var(--hare-radius-sm); background: var(--hare-panel); color: var(--hare-primary); font-size: var(--hare-caption);
+}
+.split-drop-zone[data-closing] { border-color: var(--hare-border); background: color-mix(in srgb, var(--hare-bg) 72%, transparent); }

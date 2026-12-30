@@ -4,7 +4,7 @@ import { Icon } from './icons';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { useBackLayer } from './back-stack';
-import type { DocumentVisit, DocumentNavigation } from './feishu';
+import { PROJECT_FRONT, type DocumentVisit, type DocumentNavigation } from './feishu';
 import { useFeishu } from './feishu-client';
 import FeishuEmbed from './FeishuEmbed';
 import ExternalPage from './docs/ExternalPage';
@@ -24,51 +24,48 @@ export type FolderDocument = FeishuDocument | LocalDocument;
 export interface FeishuDocument { kind?: 'feishu' | 'web'; id: string; url: string; name: string; documentId?: string | null }
 export interface FolderPanelData { todos: Todo[]; documents: (FeishuDocument | LocalDocument)[] }
 interface Props {
-  panelHistories?: Map<string, DocumentNavigation>; initialUrl?: string; initialDocumentId?: string;
+  /** Which document is open. The desktop keeps it in the tab of the page (docs/doc-tabs.ts) */
+  navigation?: DocumentNavigation; onNavigate?: (next: (navigation: DocumentNavigation) => DocumentNavigation) => void;
+  /** The phone has no tabs: there it is kept here, for a page closed and opened again, and in the history entry for a reload */
+  panelHistories?: Map<string, DocumentNavigation>; initialVisit?: DocumentVisit;
   folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; visible?: boolean;
   onClose?: () => void; onLaunch: (folderId: string) => void;
   /** What the project page needs besides the folder; missing when the relay has no project-page/1. */
   page?: PageSource;
 }
 const button: CSSProperties = { border: 'none', borderRadius: 'var(--hare-radius-sm)', padding: '4px 8px', background: 'var(--hare-hover)', color: 'inherit', cursor: 'pointer', font: 'inherit', flexShrink: 0 };
-function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, folder, token, mobile = false, visible = true, onClose, onLaunch, page }: Props) {
+function FolderProjectPanel({ navigation: inTab, onNavigate, panelHistories, initialVisit, folder, token, mobile = false, visible = true, onClose, onLaunch, page }: Props) {
   const T = useTheme(), t = useT(), feishu = useFeishu(token, visible);
   const items = usePanelItems(folder.id, token);
-  const [navigation, setNavigation] = useState<DocumentNavigation>(() => {
-    const previous = panelHistories?.get(folder.id);
-    if (previous) return previous;
-    const saved = history.state?.folderDocument;
-    const visit = initialDocumentId ? { documentId: initialDocumentId, url: initialUrl }
-      : saved?.folderId === folder.id ? saved.visit : undefined;
-    return { visits: visit ? [visit] : [], index: 0 };
-  });
+  const [own, setOwn] = useState<DocumentNavigation>(() => panelHistories?.get(folder.id) ?? (initialVisit ? { visits: [initialVisit], index: 0 } : PROJECT_FRONT));
+  const navigation = onNavigate ? inTab ?? PROJECT_FRONT : own, setNavigation = onNavigate ?? setOwn;
   const visit = navigation.visits[navigation.index];
   const opened = visit && sessionDocumentRow(visit.documentId);
   const row = visit && (opened?.row ?? folder.panel.documents.find(item => item.id === visit.documentId));
   const selected = visit?.url && row ? { id: row.id, url: visit.url, name: '', kind: 'feishu' as const } : row;
   useEffect(() => { panelHistories?.set(folder.id, navigation); }, [panelHistories, folder.id, navigation]);
-  // 刷新页面回到正在看的文档：只记看得见的那个面板，切走时清掉
+  // 手机上刷新页面回到正在看的文档：只记看得见的那个面板，切走时清掉
   useEffect(() => {
-    if (!visible || !selected) return;
+    if (onNavigate || !visible || !selected) return;
     const remember = (folderDocument: object | null) => history.replaceState({ ...history.state, folderDocument }, '');
     remember({ folderId: folder.id, visit });
     return () => remember(null);
-  }, [visible, visit, folder.id, selected?.id]);
+  }, [onNavigate, visible, visit, folder.id, selected?.id]);
   const [handing, setHanding] = useState<DocumentPlace | null>(null), p = usePageText(), pageActions = useRef<PageActions>(null);
   function openRow(documentId: string) {
-    setNavigation({ visits: [{ documentId }], index: 0 });
+    setNavigation(() => ({ visits: [{ documentId }], index: 0 }));
   }
   const follow = useCallback((target: Omit<DocumentVisit, 'documentId'>) => {
     setNavigation(({ visits, index }) => ({
       visits: [...visits.slice(0, index + 1), { documentId: visits[index].documentId, ...target }], index: index + 1,
     }));
-  }, []);
+  }, [setNavigation]);
   const followFeishu = useCallback((url: string) => follow({ url }), [follow]);
   const historyControls = <>
     <button data-history disabled={navigation.index === 0} aria-label={t('common.back')} title={t('common.back')} onClick={() => setNavigation(n => ({ ...n, index: n.index - 1 }))}><Icon name="arrow-left" /></button>
     <button data-history disabled={navigation.index + 1 >= navigation.visits.length} aria-label={t('project.forward')} title={t('project.forward')} onClick={() => setNavigation(n => ({ ...n, index: n.index + 1 }))}><Icon name="arrow-right" /></button>
   </>;
-  const backToList = () => setNavigation({ visits: [], index: 0 });
+  const backToList = () => setNavigation(() => PROJECT_FRONT);
   useBackLayer(mobile && visible && !!selected, () => navigation.index > 0 ? setNavigation(n => ({ ...n, index: n.index - 1 })) : backToList());
   const panelActions = onClose && <button onClick={onClose} aria-label={t('project.close')} title={t('project.close')}><Icon name="close" /></button>;
   return <section data-folder-project-panel style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, background: T.bgBase, color: T.textPrimary, fontFamily: T.fontSans, fontSize: 13 }}>

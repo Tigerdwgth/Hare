@@ -26,7 +26,10 @@ export function FolderDocumentTools({ first, children }: { first?: ReactNode; ch
   return <div className="folder-document-tools">{first}<div onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }} onKeyDown={event => {
-    if (event.key === 'Escape') { event.currentTarget.querySelector('button')!.focus(); setOpen(false); }
+    if (event.key !== 'Escape' || !open) return;
+    event.preventDefault();   // only the menu closes, not the document
+    event.currentTarget.querySelector('button')!.focus();
+    setOpen(false);
   }}>
     <button className="folder-document-more" aria-label={t('common.more')} title={t('common.more')} aria-expanded={open}
       onClick={() => setOpen(!open)}><Icon name="more" /></button>

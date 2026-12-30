@@ -68,7 +68,7 @@ beforeEach(async () => {
   document.body.appendChild(host);
   root = createRoot(host);
   panelProps = {
-    client, machineId: MACHINE, cwd: path.join(backend.repo, 'src'), visible: true, wide: false,
+    client, machineId: MACHINE, cwd: path.join(backend.repo, 'src'), visible: true,
    
   };
 });

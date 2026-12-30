@@ -82,10 +82,10 @@ test('real component and HTTP relay: connect, reauthorize, retry a failed load a
     history.replaceState(null, '', '/?feishu=connected');
     expect(returningProject()).toEqual(project);
     function ReturnedPanel() {
-      const { projectId, initialDocumentId } = useFeishuProjectSelection();
+      const { projectId, initialVisit } = useFeishuProjectSelection();
       return projectId === project.folderId && <FolderProjectPanel folder={{ id: project.folderId, name: 'workbox', panel: {
         todos: [], documents: ['first', project.documentId].map(id => ({ id, url: external.href, name: id, documentId: null })),
-      } }} initialDocumentId={initialDocumentId} token={h.jwts.alice} onLaunch={() => {}} onClose={() => {}} />;
+      } }} initialVisit={initialVisit} token={h.jwts.alice} onLaunch={() => {}} onClose={() => {}} />;
     }
     await act(async () => root.render(<ReturnedPanel />));
     await until('尚未连接飞书账号');

@@ -3,6 +3,7 @@ import type { IconName } from './icons';
 import { isPinned } from './session-pins';
 import { conversationMenuItems, copyItem } from './session-conversation';
 import { sessionAddress } from './session-list-utils';
+import type { SplitWith } from './split/beside';
 
 interface MenuSession {
   machineId: string;
@@ -29,7 +30,7 @@ export interface SessionMenuActions<S extends MenuSession> {
   onShare: (session: S) => void;
   /** 改会话主人：只有管理员给 */
   onTransfer?: (session: S) => void;
-  /** 会话间消息、任务看板：relay 不支持时不给，也就没有这几项 */
+  splitWith?: SplitWith<S>;
 }
 
 export interface SessionMenuItem {
@@ -39,6 +40,12 @@ export interface SessionMenuItem {
   /** 开关项：开着时行尾一个勾 */
   checked?: boolean;
   onClick: () => void;
+}
+
+function splitItem<S extends MenuSession>(session: S, splitWith: SplitWith<S> | undefined): SessionMenuItem[] {
+  if (!splitWith) return [];
+  if (!splitWith.onScreen(session)) return [{ key: 'split', label: t('split.openBeside'), icon: 'split', onClick: () => splitWith.open(session) }];
+  return splitWith.swap ? [{ key: 'split', label: t('split.swap'), icon: 'swap', onClick: splitWith.swap }] : [];
 }
 
 /** 标题最长 80 字，菜单里只写开头，免得撑出屏幕 */
@@ -60,6 +67,7 @@ export function sessionActions<S extends MenuSession>(session: S, on: SessionMen
   const { machineId, sessionId, folderPinned, hideFromNeedsYou } = session;
   const pinned = isPinned(session);
   const items: SessionMenuItem[] = [
+    ...splitItem(session, on.splitWith),
     { key: 'pin', label: t(pinned ? 'sessions.menuUnpin' : 'sessions.menuPin'), icon: pinned ? 'pin-off' : 'pin',
       onClick: () => on.onPinSession(machineId, sessionId, !pinned) },
     { key: 'needs-you', label: t(hideFromNeedsYou ? 'sessions.menuShowNeedsYou' : 'sessions.menuHideNeedsYou'),

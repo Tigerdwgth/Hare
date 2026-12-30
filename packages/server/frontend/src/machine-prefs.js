@@ -14,11 +14,13 @@ export const OPEN_TERMINALS_KEY = 'openTerminals';
 export const MOBILE_OPEN_KEY = 'mobileOpenTerminals';
 export const MOBILE_ACTIVE_KEY = 'mobileActiveSession';
 export const MOBILE_ACTIVE_MACHINE_KEY = 'mobileActiveMachine';
-/** 这台设备连不上的直连地址，读写在 direct-terminal.ts */
+/** 平板横屏时的左右两半（split/stored-halves.ts）。桌面版的在 sessionStorage 里，名字相同 */
+export const HALVES_KEY = 'splitHalves';
 /** 看过的文档（docs/doc-seen.ts）：后面接 `机器\0路径`。 */
 export const SEEN_PREFIX = 'docSeen:';
 /** 项目页「现状」那一块上次有多高（project/ProjectOverview.tsx）：{ 哪份文档: 像素 }，最多记 50 份。 */
 const STATUS_HEIGHTS_KEY = 'statusHeights';
+/** 这台设备连不上的直连地址，读写在 direct-terminal.ts */
 export const DIRECT_FAILED_KEY = 'directFailed';
 
 // 桌面版眼前的会话，存 sessionStorage：刷新后还在原来的会话，新开的窗口仍从空页开始
@@ -75,6 +77,9 @@ export function loadActiveSession(tabs) {
   return tabs.find(tab => sessionKey(tab.machineId, tab.sessionId) === saved);
 }
 
+/** 上次记下的眼前的会话是不是它（null：眼前没有会话） */
+export const wasActiveSession = session => sessionStorage.getItem(ACTIVE_SESSION_KEY) === (session ? sessionKey(session.machineId, session.sessionId) : null);
+
 export function saveActiveSession(session) {
   if (session) sessionStorage.setItem(ACTIVE_SESSION_KEY, sessionKey(session.machineId, session.sessionId));
   else sessionStorage.removeItem(ACTIVE_SESSION_KEY);
@@ -91,8 +96,9 @@ export function saveActiveSession(session) {
 export function clearSignedInState() {
   const s = store();
   if (!s) return;
-  for (const k of [OPEN_TERMINALS_KEY, MOBILE_OPEN_KEY, MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY, DIRECT_FAILED_KEY, STATUS_HEIGHTS_KEY]) s.removeItem(k);
+  for (const k of [OPEN_TERMINALS_KEY, MOBILE_OPEN_KEY, MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY, HALVES_KEY, DIRECT_FAILED_KEY, STATUS_HEIGHTS_KEY]) s.removeItem(k);
   saveActiveSession(null);
+  sessionStorage.removeItem(HALVES_KEY);
   const dirKeys = [];   // 看过的目录、看过的文档
   for (let i = 0; i < s.length; i++) {
     const k = s.key(i);

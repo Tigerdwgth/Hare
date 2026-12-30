@@ -127,7 +127,7 @@ function mountPanel(extra: Partial<ComponentProps<typeof ProjectDocsPanelJs>> = 
   root.render(
     <ThemeContext.Provider value={DARK}>
       <ProjectDocsPanel
-        client={client} machineId={MACHINE} cwd={backend.repo} visible wide={false}
+        client={client} machineId={MACHINE} cwd={backend.repo} visible
         sitePreview={SITE} sessionId={undefined} {...extra}
       />
     </ThemeContext.Provider>,

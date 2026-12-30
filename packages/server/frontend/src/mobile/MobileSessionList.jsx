@@ -226,7 +226,7 @@ export default function MobileSessionList({
   const [start] = useState(() => place.start(needed));
   const [query, setQuery] = useState(start.query);
   const searching = Boolean(query.trim());
-  const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection(returnTo);
+  const { panelHistories, projectId, initialVisit, setProjectId } = useFeishuProjectSelection(returnTo);
   const project = projectId === UNFILED ? page && UNFILED_FOLDER : folders && folders.find(f => f.id === projectId && f.panel);
   const projectPage = useMemo(() => page && { ...page, openFolder: setProjectId }, [page, setProjectId]);
   const [launchFolder, setLaunchFolder] = useState(null);
@@ -500,7 +500,7 @@ export default function MobileSessionList({
       }}>
         <BackLayer onBack={() => setProjectId(null)} />
         <LazyPanel onClose={() => setProjectId(null)}>
-          <FolderProjectPanel key={project.id} page={projectPage} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
+          <FolderProjectPanel key={project.id} page={projectPage} panelHistories={panelHistories} initialVisit={initialVisit} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
         </LazyPanel>
       </div>, document.body)}
       {launchFolder && createPortal(<LazyDialog dialog={FolderLaunch} folderId={launchFolder} machines={machines} sessions={filed} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />, document.body)}

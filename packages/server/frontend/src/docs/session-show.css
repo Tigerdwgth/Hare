@@ -1,7 +1,15 @@
 .session-show, .show-library, .show-body {
   display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden;
 }
+.show-library { container-type: inline-size; }
 .show-library[hidden] { display: none; }
+.docs-list-and-page { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.docs-list { display: flex; flex-direction: column; flex-shrink: 0; min-height: 0; max-height: 38%; background: var(--hare-panel); border-bottom: 1px solid var(--hare-border); }
+.docs-list-and-page[data-list-only="true"] > .docs-list { flex: 1; min-width: 0; max-height: none; border: 0; }
+@container (min-width: 760px) {
+  .docs-list-and-page { flex-direction: row; }
+  .docs-list-and-page[data-list-only="false"] > .docs-list { width: 260px; max-height: none; border: 0; border-right: 1px solid var(--hare-border); }
+}
 /* 收着的标签和别的会话的面板：看不见但保持原尺寸，iframe 不重新布局、不丢滚动位置 */
 .docs-panel, .doc-tab-panel { position: absolute; inset: 0; display: flex; min-width: 0; visibility: hidden; }
 .doc-tab-panel { flex-direction: column; background: var(--hare-bg); }

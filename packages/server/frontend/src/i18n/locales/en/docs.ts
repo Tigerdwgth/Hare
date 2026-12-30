@@ -41,7 +41,7 @@ const en: DomainShape<typeof zh> = {
   list: 'List',
   sideBySideTitle: 'Back to side by side with the terminal',
   expandTitle: 'Expand to full width (covers the terminal)',
-  sideBySide: 'Split',
+  sideBySide: 'Side by side',
   expand: 'Expand',
   closePanel: 'Hide side panel',
   tabs: 'Tabs',

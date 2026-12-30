@@ -30,6 +30,8 @@
 .session-tab[data-active=true] {
   background: var(--hare-panel); border-color: var(--hare-border); box-shadow: inset 0 2px var(--hare-accent); font-weight: 600;
 }
+/* 左右分屏时另一半里的会话 */
+.session-tab[data-beside=true] { background: var(--hare-panel); color: var(--hare-primary); box-shadow: inset 0 2px var(--hare-border); }
 .session-tab[data-waiting] { color: var(--hare-primary); font-weight: 600; background: var(--tab-waiting); }
 .session-tab[data-waiting=answer] { --tab-waiting: var(--hare-danger-bg); box-shadow: inset 0 2px var(--hare-danger); }
 .session-tab[data-waiting=done] { --tab-waiting: var(--hare-hover); }

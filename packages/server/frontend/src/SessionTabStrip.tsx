@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { DndContext, MouseSensor, TouchSensor, useDraggable, useSensor, useSensors, type DragMoveEvent } from '@dnd-kit/core';
+import { DndContext, MouseSensor, TouchSensor, useDraggable, useSensor, useSensors } from '@dnd-kit/core';
 import ContextMenu from './LazyMenu';
 import SessionHarnessBadge from './SessionHarnessBadge';
 import { EditableText } from './SessionTabs';
@@ -20,6 +20,7 @@ import { sessionLightTitle } from './session-light';
 import { getRunningSessionTitle, sessionAddress } from './session-list-utils';
 import { sessionMenuItems, type MenuItem, type RowMenuActions } from './session-row-menu';
 import { clampDrag, dropIndex, moveTab, tabHints, type Slot } from './session-tab-order';
+import { sessionDrag, useSessionDrag } from './split/session-drag';
 import { useTheme } from './theme';
 import type { ProjectFolder } from './useProjectFolders';
 import { useSidewaysScroll } from './useSidewaysScroll';
@@ -39,13 +40,15 @@ type ListedSession = Term & HarnessSession & RowSession & { statusPhase?: AgentP
 type RowSession = Parameters<typeof sessionMenuItems>[1];
 type Actions = Omit<RowMenuActions<ListedSession>, 'folderPaths' | 'onShare' | 'onTransfer'>;
 
-interface Props extends Pick<Actions, 'onTitleSource' | 'onPinSession' | 'onNeedsYouHidden' | 'onPinInFolder' | 'onMoveSession'> {
+interface Props extends Pick<Actions, 'onTitleSource' | 'onPinSession' | 'onNeedsYouHidden' | 'onPinInFolder' | 'onMoveSession' | 'splitWith'> {
   /** 开着的会话，按标签的顺序 */
   terminals: Term[];
   sessions: ListedSession[];
   /** 当前会话；onShow 为假时正看着别的视图（用量、看板、像素），没有哪个标签和下面的内容连着 */
   active: Term | null;
   shown: boolean;
+  /** 左右分屏时另一半里的会话 */
+  beside?: Term | null;
   connection: { machines: { machineId: string }[] | null; ready: boolean; reported: ReadonlySet<string> };
   selfUsername: string;
   token: string;
@@ -97,10 +100,10 @@ function useTabViews({ terminals, sessions, connection, selfUsername }: Props): 
 const stateIcon = (tab: TabView): IconName | undefined => tab.ended ? 'x-circle' : tab.offline ? 'power' : undefined;
 
 export default function SessionTabStrip(props: Props) {
-  const { terminals, active, shown, token, isAdmin, projectFolders, onSelect, onClose, onReorder, onNewSession, onMoveToSidebar } = props;
+  const { terminals, active, shown, beside, token, isAdmin, projectFolders, onSelect, onClose, onReorder, onNewSession, onMoveToSidebar } = props;
   const T = useTheme(), t = useT();
   const tabs = useTabViews(props);
-  const activeKey = active && keyOf(active);
+  const activeKey = active && keyOf(active), besideKey = beside && keyOf(beside);
   const list = useRef<HTMLDivElement>(null);
   const { before, after, onScroll } = useSidewaysScroll(list, tabs.length);
 
@@ -185,12 +188,11 @@ export default function SessionTabStrip(props: Props) {
   const from = drag ? tabs.findIndex(tab => tab.key === drag.key) : -1;
   // 按了 Esc，或者拖到一半多了少了标签（量过的位置就对不上了）：当没在拖
   const dragging = drag && !drag.dropped && from >= 0 && drag.slots.length === tabs.length ? drag : null;
-  const to = dragging ? dropIndex(dragging.slots, from, dragging.dx) : -1;
-  function moveDrag(event: DragMoveEvent) {
-    setDrag(cur => cur && { ...cur, dx: event.delta.x });
-  }
+  // 拖到下面终端区的左半、右半是要分屏：标签条里不换位，它回到原来的位置
+  const held = useSessionDrag(), leaving = held !== null && held.side !== null;
+  const to = !dragging ? -1 : leaving ? from : dropIndex(dragging.slots, from, dragging.dx);
   function shiftOf(i: number): CSSProperties | undefined {
-    if (!dragging) return undefined;
+    if (!dragging || leaving) return undefined;
     if (i === from) return { transform: `translateX(${clampDrag(dragging.slots, from, dragging.dx)}px)` };
     const width = dragging.slots[from].width;
     if (i > from && i <= to) return { transform: `translateX(${-width}px)` };
@@ -199,18 +201,19 @@ export default function SessionTabStrip(props: Props) {
   }
   // 拖的时候焦点还在终端里，Esc 会打断正在干活的 agent。所以从拖起到松手都由这里接走（按住不放会连着来）；
   // dnd-kit 那边留到松手才结束，松手那一下的点击由它拦
-  const held = !!drag;
+  const holding = !!drag;
   useEffect(() => {
-    if (!held) return undefined;
+    if (!holding) return undefined;
     const onEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
       setDrag(cur => cur && { ...cur, dropped: true });
+      sessionDrag.cancel();
     };
     window.addEventListener('keydown', onEscape, true);
     return () => window.removeEventListener('keydown', onEscape, true);
-  }, [held]);
+  }, [holding]);
 
   // ── 菜单 ──
   /** key：在哪个标签上点的右键；空白处是 null；'all' 是末尾那个按钮列出的全部标签 */
@@ -246,26 +249,32 @@ export default function SessionTabStrip(props: Props) {
     event.stopPropagation();
     setMenu({ x: event.clientX, y: event.clientY, key });
   }
-  const waitingTabs = tabs.filter(tab => tab.waiting && !(shown && tab.key === activeKey)).length;
+  /** 就在眼前的会话在等人，不用标签再提醒 */
+  const inView = (key: string) => shown && (key === activeKey || key === besideKey);
+  const waitingTabs = tabs.filter(tab => tab.waiting && !inView(tab.key)).length;
   const allTitle = t('sessions.allTabs', { count: tabs.length }) + (waitingTabs ? ` · ${t('sessions.needsYou', { count: waitingTabs })}` : '');
 
   return <div className="session-tabs" data-session-tabs
     // 从这里打开的菜单和对话框挂在 body 上，React 仍把里面的右键冒泡到这里：不归标签条管
     onContextMenu={event => { if (event.currentTarget.contains(event.target as Node)) openMenu(event, null); }}>
-    <DndContext sensors={sensors} autoScroll={{ canScroll: el => !drag?.dropped && el === list.current }} accessibility={SILENT}
-      onDragStart={({ active: { id } }) => setDrag({
-        key: String(id), dx: 0,
-        slots: [...list.current!.children].map(el => ({ left: (el as HTMLElement).offsetLeft, width: (el as HTMLElement).offsetWidth })),
-      })}
-      onDragMove={moveDrag}
-      onDragEnd={() => { if (dragging && to !== from) onReorder(moveTab(terminals, dragging.key, to)); setDrag(null); }}
-      onDragCancel={() => setDrag(null)}>
+    <DndContext sensors={sensors} autoScroll={{ canScroll: el => !drag?.dropped && !sessionDrag.over() && el === list.current }} accessibility={SILENT}
+      onDragStart={({ active: { id } }) => {
+        setDrag({
+          key: String(id), dx: 0,
+          slots: [...list.current!.children].map(el => ({ left: (el as HTMLElement).offsetLeft, width: (el as HTMLElement).offsetWidth })),
+        });
+        const tab = tabs.find(({ key }) => key === id)!;
+        sessionDrag.start(tab.term, tab.title);
+      }}
+      onDragMove={({ delta }) => setDrag(cur => cur && { ...cur, dx: delta.x })}
+      onDragEnd={() => { if (!sessionDrag.drop() && dragging && to !== from) onReorder(moveTab(terminals, dragging.key, to)); setDrag(null); }}
+      onDragCancel={() => { sessionDrag.cancel(); setDrag(null); }}>
       <div className="session-tabs-list" role="tablist" aria-label={t('sessions.openTabs')} ref={list}
         data-more-before={before} data-more-after={after} data-dragging={!!dragging} onScroll={onScroll} onKeyDown={onKeyDown}
         onFocus={event => setFocused((event.target as HTMLElement).dataset.key ?? null)}
         // 切到别的窗口也会触发，那时焦点其实还在这个标签上
         onBlur={event => { if (event.target !== document.activeElement && !event.currentTarget.contains(event.relatedTarget)) setFocused(null); }}>
-        {tabs.map((tab, i) => <Tab key={tab.key} tab={tab} active={shown && tab.key === activeKey} current={tab.key === activeKey}
+        {tabs.map((tab, i) => <Tab key={tab.key} tab={tab} active={shown && tab.key === activeKey} current={tab.key === activeKey} beside={shown && tab.key === besideKey}
           stop={tab.key === stop} style={shiftOf(i)} held={!!dragging && i === from}
           onSelect={() => select(tab)} onClose={() => close([tab.term])} onMenu={event => openMenu(event, tab.key)}
           rename={editing !== tab.key ? undefined : (name, refocus) => {
@@ -300,10 +309,12 @@ const SILENT = {
   screenReaderInstructions: { draggable: '' },
 };
 
-function Tab({ tab, active, current, stop, held, style, rename, onSelect, onClose, onMenu }: {
+function Tab({ tab, active, current, beside, stop, held, style, rename, onSelect, onClose, onMenu }: {
   tab: TabView;
   /** 终端就在下面开着的那个；current：同一个会话，但正看着别的视图时也算 */
   active: boolean; current: boolean;
+  /** 在左右分屏的另一半里 */
+  beside: boolean;
   /** Tab 键停在它上面 */
   stop: boolean;
   held: boolean; style?: CSSProperties;
@@ -315,10 +326,11 @@ function Tab({ tab, active, current, stop, held, style, rename, onSelect, onClos
   const { setNodeRef, listeners } = useDraggable({ id: tab.key, disabled: !!rename });
   const { term, session, title, hint, phase, status, waiting } = tab;
   const icon = stateIcon(tab);
-  const tooltip = [title, sessionAddress(term), session?.cwd || term.cwd, status].filter(Boolean).join('\n');
+  const where = beside && t('split.otherSide');
+  const tooltip = [title, sessionAddress(term), session?.cwd || term.cwd, status, where].filter(Boolean).join('\n');
   const submit = (refocus: boolean) => (value: string, prefilled: string) => rename!(value.trim() !== prefilled ? value : null, refocus);
-  return <div ref={setNodeRef} className="session-tab" data-active={active} data-current={current} data-held={held}
-    data-waiting={waiting && !active ? (phase === 'done' ? 'done' : 'answer') : undefined} data-gone={!phase}
+  return <div ref={setNodeRef} className="session-tab" data-active={active} data-current={current} data-beside={beside} data-held={held}
+    data-waiting={waiting && !active && !beside ? (phase === 'done' ? 'done' : 'answer') : undefined} data-gone={!phase}
     style={{ touchAction: DRAGGABLE_TOUCH_ACTION, ...style }}
     {...listeners}
     // 按下不拿走焦点：在终端里打着字拖一下、关掉别的标签，接着还能打。中键同时拦掉浏览器的自动滚动
@@ -327,8 +339,8 @@ function Tab({ tab, active, current, stop, held, style, rename, onSelect, onClos
     onContextMenu={onMenu}>
     {rename ? <span className="session-tab-rename"><EditableText value={title} ariaLabel={t('sessions.menuRename')} T={T}
       onSubmit={submit(true)} onBlur={submit(false)} onCancel={() => rename(null, true)} /></span>
-      : <button type="button" role="tab" id={current ? 'session-tab-current' : undefined} data-key={tab.key} aria-selected={active} tabIndex={stop ? 0 : -1}
-        title={tooltip} aria-label={[title, hint, status].filter(Boolean).join(', ')} onClick={onSelect}>
+      : <button type="button" role="tab" id={current ? 'session-tab-current' : beside ? 'session-tab-beside' : undefined} data-key={tab.key} aria-selected={active} tabIndex={stop ? 0 : -1}
+        title={tooltip} aria-label={[title, hint, status, where].filter(Boolean).join(', ')} onClick={onSelect}>
         {phase ? <SessionLight phase={phase} /> : icon ? <Icon name={icon} size={13} /> : <span className="session-tab-unknown" />}
         {session && <SessionHarnessBadge session={session} />}
         <span className="session-tab-name">{title}</span>

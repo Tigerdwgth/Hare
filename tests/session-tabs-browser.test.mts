@@ -83,7 +83,8 @@ test('Session tabs at the top: choose, reorder, reload, keyboard, close and back
     await eventually(() => assert.ok(output.has(name), `no output from ${name}`));
   }
   await terminalInItsFont(t, page);
-  await eventually(async () => assert.equal(await page.evaluate("!!document.activeElement.closest('.xterm')?.checkVisibility()"), true));   // 报完尺寸才拿焦点
+  await eventually(async () => assert.equal(await page.evaluate("!!document.activeElement.closest('.xterm')?.checkVisibility()"), true));
+  await sizeDeclared(NAMES.at(-1)!);
   assert.equal(await page.evaluate("document.querySelector('[data-session-tabs]')"), null, 'left is the default');
 
   await t.test('choosing Top in Settings adds the strip, folds the sidebar and resizes the terminal once', async () => {

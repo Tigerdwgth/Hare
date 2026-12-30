@@ -182,7 +182,7 @@ describe('项目文档面板（英文）', () => {
     act(() => {
       root.render(
         <ProjectDocsPanel
-          client={client} machineId="workbox" cwd={ROOT} visible wide={false}
+          client={client} machineId="workbox" cwd={ROOT} visible
           onInsertPath={() => true}
           sitePreview={{ mode: 'site' }} sessionId="s-1"
         />,

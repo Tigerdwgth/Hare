@@ -59,9 +59,9 @@ test('a Feishu document follows its hidden panel instead of staying painted over
 
 test('a presentation in another session cannot reopen a dismissed panel, including after remount', () => {
   function Layout({scope}: {scope: string}) {
-    const layout = useDocsPanelLayout(scope);
-    return <div ref={layout.attachRow} data-open={layout.open}>
-      <button onClick={layout.present}>Show</button><button onClick={layout.close}>Close</button>
+    const layout = useDocsPanelLayout(scope, 1200);
+    return <div data-open={layout.open}>
+      <button onClick={layout.present}>Show</button><button onClick={() => layout.setOpenOf(scope, false)}>Close</button>
     </div>;
   }
   const select = (scope: string) => act(() => root.render(<Layout scope={scope}/>));

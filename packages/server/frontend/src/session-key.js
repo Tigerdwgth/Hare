@@ -27,7 +27,8 @@ export function isSameSession(s, machineId, sessionId) {
 export function renameOpenTerminals(openTerminals, machineId, oldSessionId, newSessionId) {
   if (!oldSessionId || !newSessionId || oldSessionId === newSessionId) return openTerminals;
   if (!openTerminals.some(t => isSameSession(t, machineId, oldSessionId))) return openTerminals;
-  return openTerminals.map(t => (
+  // 已经有一个标签叫新名字：那是一个结束了的会话留下的，名字现在归这一个
+  return openTerminals.filter(t => !isSameSession(t, machineId, newSessionId)).map(t => (
     isSameSession(t, machineId, oldSessionId)
       ? { ...t, sessionId: newSessionId, command: t.command?.map(a => (a === oldSessionId ? newSessionId : a)) }
       : t

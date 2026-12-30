@@ -48,10 +48,11 @@ const viewPill = (text) => Array.from(host.querySelectorAll('button.view-pill'))
 const shell = () => host.querySelector('[data-docs-shell]');
 const button = (text) => Array.from(host.querySelectorAll('button')).find(b => b.textContent.trim() === text);
 const stored = () => JSON.parse(localStorage.getItem('hare-docs-panel'));
-/** 并排时面板的宽度（px）。样式是 min(<宽度>px, 100% - 320px)：窗口窄的时候由后一项兜住，给终端留够 320 */
+/** 并排时面板记着的宽度（px）：那一行的 --split 是「整宽减去它」，两边各至少留 320。分隔条本身在 tests/split-view-browser.test.mts */
 function sideWidth() {
-  const m = /^min\((\d+)px, (?:calc\()?100% - 320px\)?\)$/.exec(shell().style.width);
-  if (!m) throw new Error(`面板宽度的写法变了：${shell().style.width}`);
+  const split = shell().parentElement.style.getPropertyValue('--split');
+  const m = /^min\(calc\(100% - 320px\), max\(320px, calc\(100% - (\d+)px\)\)\)$/.exec(split);
+  if (!m) throw new Error(`面板宽度的写法变了：${split}`);
   return Number(m[1]);
 }
 function visibleComposer() {
@@ -230,58 +231,6 @@ describe('面板的摆法', () => {
     await click(host.querySelector('button[aria-label="收起右侧面板"]'));
     expect(shell()).toBeNull();
     expect(stored()).toEqual({ open: false, expanded: false, width: 520 });
-  });
-
-  test('拖动分隔条调宽度：最窄 320，至少给终端留 320，松手后保存', async () => {
-    await boot();
-    await openDocsForA();
-    // jsdom 没有布局：给「终端 + 面板」那一行一个 1200 宽、右边缘在 1400 的位置
-    const rowEl = shell().parentElement;
-    rowEl.getBoundingClientRect = () => ({ left: 200, right: 1400, top: 0, bottom: 800, width: 1200, height: 800, x: 200, y: 0 });
-    const handle = shell().querySelector('[title="拖动调整宽度，双击回到一半"]');
-    // 拖动中宽度按帧直接写到外壳上（见 useDocsPanelLayout）：每次移动后等一帧再看
-    const pointer = (target, type, clientX) => act(async () => {
-      target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX }));
-      await new Promise(resolve => requestAnimationFrame(() => resolve()));
-    });
-
-    await pointer(handle, 'pointerdown', 880);
-    await pointer(window, 'pointermove', 700);
-    expect(sideWidth()).toBe(700);
-    expect(stored().width).toBe(520);                    // 拖动过程中不落盘
-    await pointer(window, 'pointermove', 1390);           // 拖到几乎贴右边：不小于 320
-    expect(sideWidth()).toBe(320);
-    await pointer(window, 'pointermove', 100);            // 拖过左边界：给终端留 320
-    expect(sideWidth()).toBe(880);
-    await pointer(window, 'pointerup', 100);
-    expect(stored().width).toBe(880);
-    // 松手之后再动鼠标不再改宽度
-    await pointer(window, 'pointermove', 900);
-    expect(sideWidth()).toBe(880);
-  });
-});
-
-describe('分隔条可以用键盘调', () => {
-  test('文档面板的分隔条是 role=separator：← 变宽、→ 变窄，夹在 320 和「给终端留 320」之间', async () => {
-    await boot();
-    await openDocsForA();
-    const rowEl = shell().parentElement;
-    rowEl.getBoundingClientRect = () => ({ left: 200, right: 1400, top: 0, bottom: 800, width: 1200, height: 800, x: 200, y: 0 });
-    const handle = shell().querySelector('[role="separator"]');
-    expect(handle.getAttribute('aria-orientation')).toBe('vertical');
-    expect(handle.tabIndex).toBe(0);
-    expect(handle.getAttribute('aria-label')).toBe('文档面板宽度：拖动或用左右方向键调整');
-    const key = (k) => act(async () => { handle.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); });
-    const before = sideWidth();
-    await key('ArrowLeft');
-    expect(sideWidth()).toBe(before + 16);
-    expect(Number(handle.getAttribute('aria-valuenow'))).toBe(before + 16);
-    await key('ArrowRight');
-    await key('ArrowRight');
-    expect(sideWidth()).toBe(before - 16);
-    for (let i = 0; i < 80; i += 1) await key('ArrowLeft');
-    expect(sideWidth()).toBe(880);
-    expect(stored().width).toBe(880);
   });
 });
 

@@ -18,7 +18,8 @@ import ExternalPage from './ExternalPage';
 import { isHome } from './home';
 import { siteSupport } from './site-preview';
 import { UNFILED } from '../project/waiting';
-import { NO_SESSION, type DocTab, type ShowTab, type TabGroup } from './doc-tabs';
+import type FolderProjectPanel from '../FolderProjectPanel';
+import { focusDocument, leaveField, NO_SESSION, type DocTab, type DocTabs, type ShowTab, type TabGroup } from './doc-tabs';
 import { useShow, type ShowItem, type ShowSession } from './useSessionShow';
 import useOpenDocument, { type Open } from './useOpenDocument';
 import './session-show.css';
@@ -30,6 +31,8 @@ import './session-show.css';
 const icons = { html: 'board', md: 'file-text', feishu: 'book', web: 'monitor' } as const;
 const NO_TABS: TabGroup = { tabs: [], active: null };
 type Client = ComponentProps<typeof ProjectDocsPanel>['client'];
+/** 项目页要的：看得见没有、开着哪份文档、怎么关掉这个标签 */
+type InTab = Pick<ComponentProps<typeof FolderProjectPanel>, 'visible' | 'navigation' | 'onNavigate' | 'onClose'>;
 
 interface Props {
   /** null：没有打开会话，只有从侧栏打开的标签，没有清单。 */
@@ -42,12 +45,12 @@ interface Props {
   /** 打开时先看「最近展示」。 */
   recent?: boolean;
   expanded?: boolean;
-  /** 够宽：旧 relay 没有标签功能时，清单放在文档左边。 */
-  wide?: boolean;
   onToggleExpand?: () => void;
+  /** 左右分屏时占着其中一半：盖着会话的，收起就回到它的终端；没有会话的，收起的是这一半 */
+  half?: boolean;
   onClose: () => void;
   onInsertPath?: (path: string) => boolean;
-  renderProject?: (folderId: string, visible: boolean, onClose: () => void) => ReactNode;
+  renderProject?: (folderId: string, tab: InTab) => ReactNode;
 }
 
 function Tool({ label, icon, click }: { label: string; icon: IconName; click: () => void }) {
@@ -55,13 +58,15 @@ function Tool({ label, icon, click }: { label: string; icon: IconName; click: ()
 }
 
 export default function SessionDocuments(props: Props) {
-  const { session, visible, mobile, expanded, onToggleExpand, onClose, renderProject } = props;
+  const { session, visible, mobile, expanded, onToggleExpand, half, onClose, renderProject } = props;
   const t = useT(), show = useShow()!, ctx = useContext(Docs)!;
   const { docTabs } = show;
   const scope = session ? sessionKey(session.machineId, session.sessionId) : NO_SESSION;
   const group = docTabs.groups[scope] ?? NO_TABS;
   // 文件夹已经被删掉的标签不再显示；树还没到手时先留着
   const tabs = group.tabs.filter(tab => tab.kind !== 'project' || !ctx.folders || tab.folderId === UNFILED || ctx.folders.some(f => f.id === tab.folderId));
+  // 没有会话的一页，它的文件夹都删掉了：真的关掉，它占着的地方才让得出来，不留一块空白
+  useEffect(() => { if (!session && !tabs.length) for (const tab of group.tabs) docTabs.close(scope, tab.id); });
   const active = tabs.some(tab => tab.id === group.active) ? group.active : session ? null : tabs[0]?.id ?? null;
   const [mounted, setMounted] = useState<ReadonlySet<string | null>>(() => new Set([active]));
   if (!mounted.has(active)) setMounted(new Set(mounted).add(active));
@@ -80,8 +85,7 @@ export default function SessionDocuments(props: Props) {
   useLayoutEffect(() => {
     const box = panels.current!, left = document.activeElement?.closest<HTMLElement>('.doc-tab-panel');
     if (!left || !box.contains(left) || left.dataset.active === 'true') return;
-    const next = box.querySelector<HTMLElement>(':scope > [data-active="true"]');
-    (next?.querySelector<HTMLElement>('[data-doc-scroll]') ?? next)?.focus({ preventScroll: true });
+    focusDocument(box);
   }, [active]);
 
   const order = [...(session ? [null] : []), ...tabs.map(tab => tab.id)];
@@ -99,8 +103,10 @@ export default function SessionDocuments(props: Props) {
   // 手机上从清单点开的文档，先退回清单；agent 展示时直接打开的（清单还没露过面），退回终端
   const toList = !!mobile && active !== null && mounted.has(null);
   const back = toList ? () => docTabs.select(scope, null) : onClose;
-  // 手机上硬件键盘的 Esc 和返回键一样；桌面上 Esc 只退出展开
-  const leave = mobile ? back : expanded ? onToggleExpand : undefined;
+  /** 回到被盖住的终端。正在这一页里写字的先从输入框里出来：不然刚写的不见了，接着打的字还进了会话 */
+  const uncover = () => { if (!leaveField(panels.current!)) onClose(); };
+  // 手机上硬件键盘的 Esc 和返回键一样；桌面上 Esc 退出展开，分着屏时回到被盖住的终端
+  const leave = mobile ? back : expanded ? onToggleExpand : half && session ? uncover : undefined;
   useEscape(visible ? leave : undefined);
 
   const panel = (id: string | null, content: ReactNode) => mounted.has(id) && (
@@ -118,12 +124,12 @@ export default function SessionDocuments(props: Props) {
       {!mobile && <>
         {onToggleExpand && <button type="button" className="doc-tabs-action" title={t(expanded ? 'docs.sideBySideTitle' : 'docs.expandTitle')} onClick={onToggleExpand}>
           {t(expanded ? 'docs.sideBySide' : 'docs.expand')}</button>}
-        <Tool label={t('docs.closePanel')} icon="arrow-right-to-line" click={onClose} />
+        <Tool label={t(!half ? 'docs.closePanel' : session ? 'split.toTerminal' : 'split.close')} icon={!half ? 'arrow-right-to-line' : session ? 'terminal' : 'close'} click={onClose} />
       </>}
     </header>
     <div className="doc-tab-panels" ref={panels}>
       {session && panel(null, <DocumentList {...props} session={session} scope={scope} visible={visible && active === null} />)}
-      {tabs.map(tab => panel(tab.id, tab.kind === 'project' ? <ProjectTab render={renderProject!} folderId={tab.folderId} visible={visible && tab.id === active} scope={scope} id={tab.id} close={docTabs.close} />
+      {tabs.map(tab => panel(tab.id, tab.kind === 'project' ? <ProjectTab render={renderProject!} tab={tab} visible={visible && tab.id === active} scope={scope} docTabs={docTabs} />
         : tab.kind === 'file' ? <MarkdownPreview client={props.client} machineId={tab.machineId} path={tab.path} selectionSeq={tab.seq}
           visible={visible && tab.id === active} onInsertPath={session ? props.onInsertPath : undefined}
           sitePreview={siteSupport(ctx.features, ctx.machines.find(m => m.machineId === tab.machineId))} />
@@ -132,12 +138,13 @@ export default function SessionDocuments(props: Props) {
   </section>;
 }
 
-/** 每个标签一个引用不变的 onClose：项目面板是 memo 的，别的会话、开发机一有动静不用跟着重画。 */
-function ProjectTab({ render, folderId, visible, scope, id, close }: {
-  render: NonNullable<Props['renderProject']>; folderId: string; visible: boolean; scope: string; id: string; close: (scope: string, id: string) => void;
+/** 每个标签自己的两个回调引用不变：项目面板是 memo 的，别的会话、开发机一有动静不用跟着重画。 */
+function ProjectTab({ render, tab: { id, folderId, navigation }, visible, scope, docTabs: { close, navigate } }: {
+  render: NonNullable<Props['renderProject']>; tab: Extract<DocTab, { kind: 'project' }>; visible: boolean; scope: string; docTabs: DocTabs;
 }) {
   const onClose = useCallback(() => close(scope, id), [close, scope, id]);
-  return render(folderId, visible, onClose);
+  const onNavigate = useCallback<NonNullable<InTab['onNavigate']>>(next => navigate(scope, id, next), [navigate, scope, id]);
+  return render(folderId, { visible, navigation, onNavigate, onClose });
 }
 
 function labelOf(tab: DocTab, folders: { id: string; name: string }[] | null, unfiled: string): { icon: IconName; title: string; hint: string } {
@@ -168,7 +175,7 @@ function Tab({ id, active, icon, title, hint, onSelect, onClose }: {
 
 /** 第一个标签：打开路径或链接、最近展示、项目文档清单。点开的都进新标签。 */
 function DocumentList(props: Props & { session: ShowSession; scope: string }) {
-  const { session: { machineId, sessionId }, mobile, recent, wide, visible, client, cwd, onInsertPath } = props;
+  const { session: { machineId, sessionId }, mobile, recent, visible, client, cwd, onInsertPath } = props;
   const t = useT(), show = useShow()!, ctx = useContext(Docs)!;
   const entries = show.states[props.scope]?.entries;
   const attached = entries?.filter(row => row.pinned), recentRows = entries?.filter(row => !row.pinned);
@@ -201,7 +208,7 @@ function DocumentList(props: Props & { session: ShowSession; scope: string }) {
       {!entries ? <p>{t('common.loading')}</p> : !recentRows!.length ? <p>{t('docs.showEmpty')}</p> :
         recentRows!.map(row => <Row key={row.target} row={row} present={present} change={change} busy={pending === row.target} />)}
     </div>}
-    <div className="show-library" hidden={historyOpen}>{mobile ? <MobileDocs {...library} /> : <ProjectDocsPanel {...library} wide={wide} />}</div>
+    <div className="show-library" hidden={historyOpen}>{mobile ? <MobileDocs {...library} /> : <ProjectDocsPanel {...library} />}</div>
   </>;
 }
 

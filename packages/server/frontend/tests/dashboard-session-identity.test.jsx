@@ -258,11 +258,15 @@ describe('刷新页面', () => {
 
     await list('one', 'two');
     await click(item('/one'));
+    await click(host.querySelector('button[aria-label="分屏"]'));
+    await click(item('/two'));
+    expect([...host.querySelectorAll('[data-terminal-heading][data-side] strong')].map(title => title.textContent)).toEqual(['one', 'two']);
+    expect(JSON.parse(sessionStorage.getItem('splitHalves')).shown).toHaveLength(2);
     await openSettings(host);
     await click(Array.from(document.querySelectorAll('button')).find(b => b.textContent === '退出登录'));
     await click(confirmDialogButton('confirm'));
     await vi.waitFor(() => expect(host.querySelector('input[type="password"]')).not.toBeNull());
-    expect(sessionStorage.getItem('activeSession')).toBeNull();
+    expect([sessionStorage.getItem('activeSession'), sessionStorage.getItem('splitHalves')]).toEqual([null, null]);
   });
 });
 

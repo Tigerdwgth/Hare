@@ -21,6 +21,9 @@ type Props = {
   visible?: boolean;
 };
 
+/** 面板最宽这么多 */
+const PANEL_PX = 330;
+
 export default function TerminalMoreKeys({ children, label, title, mobile = false, visible = true }: Props) {
   const t = useT();
   const name = title ?? t('common.more');
@@ -42,7 +45,8 @@ export default function TerminalMoreKeys({ children, label, title, mobile = fals
     }
     const rect = button.current!.getBoundingClientRect();
     const { clientWidth, clientHeight } = document.documentElement;
-    menu.style.right = Math.max(4, clientWidth - rect.right) + 'px';
+    // 和键的右边对齐；键靠着窗口左边（左右分屏里窄的左半）时往右挪，左边不出窗口
+    menu.style.right = Math.max(4, Math.min(clientWidth - rect.right, clientWidth - PANEL_PX - 8)) + 'px';
     menu.style.bottom = clientHeight - rect.top + 4 + 'px';
     menu.style.maxHeight = Math.max(44, rect.top - 8) + 'px';
   };
@@ -71,7 +75,7 @@ export default function TerminalMoreKeys({ children, label, title, mobile = fals
       // Closed and opened again at once, the browser sends one toggle event, from open to open: closing is only seen here
       onBeforeToggle={event => { if (event.newState === 'closed') setOpen(false); }}
       onToggle={event => setOpen(event.newState === 'open')}
-      style={mobile ? undefined : { inset: 'auto', margin: 0, width: 'max-content', maxWidth: 'min(330px, calc(100vw - 16px))',
+      style={mobile ? undefined : { inset: 'auto', margin: 0, width: 'max-content', maxWidth: `min(${PANEL_PX}px, calc(100vw - 16px))`,
         padding: 8, overflowY: 'auto', border: `1px solid ${T.termBorder}`, color: T.termText,
         borderRadius: T.radiusMd, background: T.termBase, boxShadow: T.shadow }}
       onClick={event => {

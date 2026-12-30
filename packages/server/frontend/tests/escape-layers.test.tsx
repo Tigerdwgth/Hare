@@ -10,6 +10,7 @@ import ContextMenu from '../src/ContextMenu.jsx';
 import type { ComposerDraft } from '../src/composer-draft';
 import { draftOf } from '../src/composer-draft';
 import { createDraftStore } from '../src/composer-drafts';
+import { ELSEWHERE, HalfPlace, HERE } from '../src/split/half-place';
 import { useEscape } from '../src/useDialogFocus';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { must } from './support/dom';
@@ -78,4 +79,30 @@ describe('Escape closes only the layer on top', () => {
     expect(newer).toHaveBeenCalledOnce();
     expect(older).not.toHaveBeenCalled();
   });
+});
+
+test('side by side, Escape closes the newest drawer of the half that has the keyboard', () => {
+  const left = { older: vi.fn(), newer: vi.fn() }, right = vi.fn();
+  const show = (active: 'left' | 'right', layers = 3) => render(<>
+    <HalfPlace.Provider value={active === 'left' ? HERE : ELSEWHERE}>
+      <Drawer onClose={left.older} />{layers > 1 && <Drawer onClose={left.newer} />}
+    </HalfPlace.Provider>
+    <HalfPlace.Provider value={active === 'right' ? HERE : ELSEWHERE}>{layers > 2 && <Drawer onClose={right} />}</HalfPlace.Provider>
+  </>);
+  const calls = () => [left.older, left.newer, right].map(close => close.mock.calls.length);
+  show('left', 1);
+  show('left', 2);
+  show('left', 3);
+  press(document.body);
+  expect(calls()).toEqual([0, 1, 0]);
+  show('right');
+  press(document.body);
+  expect(calls()).toEqual([0, 1, 1]);
+  // back again: which one was opened first has not changed
+  show('left');
+  press(document.body);
+  expect(calls()).toEqual([0, 2, 1]);
+  show('right', 2);
+  press(document.body);
+  expect(calls()).toEqual([0, 2, 1]);
 });

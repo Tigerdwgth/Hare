@@ -34,6 +34,7 @@ import { useTerminalSession } from './useTerminalSession';
 import ComposerAttachments from './ComposerAttachments';
 import PendingInputNotice from './PendingInputNotice';
 import { matchSessionShortcut } from './session-shortcuts';
+import { forgetHeld, onceReleased } from './split/divider-hold';
 import { Icon } from './icons/Icon';
 import { ICON_BUTTON_BOX } from './icons/icon-button';
 import { useTheme, xtermTheme } from './theme';
@@ -54,7 +55,7 @@ function TerminalTab({ visible = true, ...props }) {
   return <MountWhenShown visible={visible}><TerminalPanel {...props} visible={visible} /></MountWhenShown>;
 }
 
-function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, supportsModel = false, asking = false, folderId = undefined, directUrls = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, style }) {
+function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, supportsModel = false, asking = false, folderId = undefined, directUrls = undefined, visible = true, active = true, covered = false, side = undefined, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notifyUpload(message, true));
@@ -66,6 +67,9 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // 换了强调色：已经建好的 xterm 换光标与选区色（建的时候用的是当时的主题）
   useEffect(() => { if (termRef.current) termRef.current.options.theme = xtermTheme(T); }, [T]);
   const fitRef = useRef(null);
+  // 左右分屏时两个终端一起露面，只有当前那一半的来拿焦点
+  const takesFocus = useRef(active);
+  useEffect(() => { takesFocus.current = active; }, [active]);
   // 打开 / 尺寸 / 输入 / 上传 / 直连的接线，与手机版共用
   const session = useTerminalSession({
     machineId, sessionId, ws, directUrls, command, cwd, folderId, connected, ended, machineOffline, containerRef, termRef, fitRef,
@@ -335,18 +339,19 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     // 尺寸连续变化（侧边栏折叠的宽度动画、拖侧边栏边缘、拖窗口）时不逐帧 fit：
     // 每次 fit 都会重排 xterm，每次发出去的 resize 都让 程序重新绘制终端再推回一大段输出。
     // 停下 RESIZE_SETTLE_MS 后只做一次（VS Code / Wave / Tabby 都是这么做的）。
+    // 按着分隔条停一停不算停下，松手才算（split/divider-hold.ts）。
     let _resizeTimer = 0;
+    function refit() {
+      const size = measureSize();
+      if (!size) return;
+      // 连上那一刻面板太矮、量不出能用的尺寸就没开；现在够了，补开
+      if (!isOpened()) { sendOpenTerminal(size); return; }
+      // 只在 cols/rows 实际变化时发送
+      if (!isSizeSent(size)) sendResize(size);
+    }
     const ro = new ResizeObserver(() => {
       clearTimeout(_resizeTimer);
-      _resizeTimer = setTimeout(() => {
-        _resizeTimer = 0;
-        const size = measureSize();
-        if (!size) return;
-        // 连上那一刻面板太矮、量不出能用的尺寸就没开；现在够了，补开
-        if (!isOpened()) { sendOpenTerminal(size); return; }
-        // 只在 cols/rows 实际变化时发送
-        if (!isSizeSent(size)) sendResize(size);
-      }, RESIZE_SETTLE_MS);
+      _resizeTimer = setTimeout(() => { _resizeTimer = 0; onceReleased(refit); }, RESIZE_SETTLE_MS);
     });
     if (containerRef.current) ro.observe(containerRef.current);
 
@@ -436,6 +441,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
     return () => {
       clearTimeout(_resizeTimer);
+      forgetHeld(refit);
       clearTimeout(strayDiagTimer);
       ro.disconnect();
       disposeFontRefit();
@@ -521,7 +527,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         return;
       }
       // 手机端不自动 focus —— 防止弹出输入法。焦点在上方的标签上（正用键盘走标签）时也不抢
-      if (!isTouchOnlyDevice() && !movedOn() && !document.activeElement.closest('[data-session-tabs] [role=tab]')) termRef.current?.focus();
+      if (takesFocus.current && !isTouchOnlyDevice() && !movedOn() && !document.activeElement.closest('[data-session-tabs] [role=tab]')) termRef.current?.focus();
     };
     timer = setTimeout(settle, 100);
     // 切走（或卸载）时撤销尺寸声明：隐藏的面板量不到尺寸，留着旧值只会当天花板。
@@ -533,12 +539,14 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     };
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 文档面板把路径放进这个会话的输入之后，把键盘焦点交回终端（手机端不抢：会弹出输入法）
+  // 文档面板把路径放进这个会话的输入、换到左右分屏的这一半：把键盘焦点交给终端。
+  // 触屏不抢（会弹出输入法），除非正在另一个输入框里打字（typing）：键盘已经开着，接着打的字要进这个会话
   useEffect(() => {
     if (!visible) return undefined;
     const onFocusRequest = (e) => {
       if (e.detail?.machineId !== machineId || e.detail?.sessionId !== sessionId) return;
       if (!isTouchOnlyDevice()) termRef.current?.focus();
+      else if (e.detail.typing) composerRef.current.focus();
     };
     window.addEventListener(FOCUS_TERMINAL_EVENT, onFocusRequest);
     return () => window.removeEventListener(FOCUS_TERMINAL_EVENT, onFocusRequest);
@@ -575,13 +583,13 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   }
 
   return (
-    <div style={{
-      flex: 1, height: '100%',
+    // inert：看不见的终端拿不到焦点，打的字、Tab 都到不了它（被左右分屏里的文档盖住时也算）
+    <div data-side={side} inert={covered || !visible} role={side && 'group'} aria-labelledby={side && `split-title-${side}`} style={{
+      flex: 1, height: '100%', minWidth: 0,
       background: '#0d1117', overflow: 'hidden',
       isolation: 'isolate',   // 输入框的 zIndex 只在面板里比：不能盖到展开的文档、项目页上去
       display: visible ? 'flex' : 'none',
       flexDirection: 'column',
-      ...style,
     }}>
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative', contain: 'strict', transform: 'translateZ(0)' }}>
         <div

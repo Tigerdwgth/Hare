@@ -50,18 +50,21 @@ import MigrationBadge from './MigrationBadge';
 import SessionGitChip from './SessionGitChip';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
+import { Beside } from './split/beside';
+import { sessionDrag } from './split/session-drag';
+import { isTextField } from './split/side';
 
 const mouseOptions = { activationConstraint: MOUSE_DRAG_ACTIVATION };
 const touchOptions = { activationConstraint: TOUCH_DRAG_ACTIVATION };
 
-const itemStyle = (T, selected) => ({
+const itemStyle = (T, selected, beside = false) => ({
   padding: '0.35rem 0.6rem',
   cursor: 'pointer',
   borderRadius: T.radiusSm,
   fontSize: T.fontCaption,
   background: selected ? T.accentDim : 'transparent',
   color: selected ? T.accent : T.textSecondary,
-  borderLeft: `2px solid ${selected ? T.accent : 'transparent'}`,
+  borderLeft: `2px solid ${selected ? T.accent : beside ? T.borderHover : 'transparent'}`,
   transition: 'background-color 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s, box-shadow 0.12s',
   display: 'flex', alignItems: 'center', gap: '6px',
 });
@@ -155,6 +158,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
   });
   const dropId = `drop-${attention ? 'attention' : 's'}:${machineId}:${session.sessionId}`;
   const hinted = useDropHint(dropId);
+  const beside = useContext(Beside) === sessionKey(machineId, session.sessionId);
   const drop = useDroppable({ id: dropId, disabled: !filing || attention || !!pinned || !session.folderId, data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId, index } });
   const setRowRef = useCallback(el => {
     drag.setNodeRef(el);
@@ -173,7 +177,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
   const phase = effectiveSessionPhase(session);
   const git = getSessionGitLabel(session), harness = sessionHarness(session);
   const fullName = mark ? `${name} · ${mark}` : name;
-  const tooltip = [fullName, sessionAddress({ machineId, sessionId: session.sessionId }), harness && t(harness.labelKey), git?.title, detail];
+  const tooltip = [fullName, sessionAddress({ machineId, sessionId: session.sessionId }), harness && t(harness.labelKey), git?.title, detail, beside && t('split.otherSide')];
   const detailTitle = compact ? [detail, git?.title].filter(Boolean).join(' · ') : detail;
   const needsAnswer = phase === 'permission' || phase === 'question';
   // 占一行的行：按钮平时不占位置，指到这一行才盖在行尾（和文件夹行一样）。触屏上不放：「⋯」里有常用的，其余在文件夹里的那一行
@@ -205,8 +209,8 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
       onClick={() => { if (!editing) actions.current.onOpen(machineId, session.sessionId, getRunningSessionCommand(session), session.cwd); }}
       onContextMenu={(e) => { e.preventDefault(); openMenu(e, { type: 'session', session, machineId }); }}
       style={{
-        ...itemStyle(T, selected),
-        ...(isOpened && !selected ? { background: T.bgCard } : {}),
+        ...itemStyle(T, selected, beside),
+        ...(beside ? { background: T.bgHover } : isOpened && !selected ? { background: T.bgCard } : {}),
         flexDirection: 'column', alignItems: 'stretch', gap: '2px',
         padding: attention ? '0.1rem 0.6rem' : '0.4rem 0.6rem', paddingLeft: `${0.6 + depth * 0.85}rem`,
         opacity: drag.isDragging ? 0.4 : 1,
@@ -731,7 +735,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
 
 // 「会话」页签。从上到下：置顶组 → 项目文件夹 → （管理员看全部时按人）→ 未归类平铺。
 // projectFolders：这个人的文件夹树 [{ id, name, parentId }]；null = relay 不支持（旧版本），这一层与菜单里的文件夹项都不出现。
-function RunningTab({ token, isAdmin, machines, loading, query, onClearSearch, compact, onShare, onTransfer, activeSessions, awayMachines, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onTitleSource, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft = null, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, waiting, migrationActions }) {
+function RunningTab({ token, isAdmin, machines, loading, query, onClearSearch, compact, onShare, onTransfer, activeSessions, awayMachines, projectFolders = null, openTerminals = [], active, splitWith, selfUsername, onOpen, onStop, onClose, onRenameSession, onTitleSource, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft = null, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, waiting, migrationActions }) {
   // 触屏（没有悬停）：行上常驻停止按钮和「⋯」（SessionItem）
   const touchUi = useMediaQuery('(hover: none)');
   const T = useTheme();
@@ -753,6 +757,13 @@ function RunningTab({ token, isAdmin, machines, loading, query, onClearSearch, c
   );
   // 正在拖的东西（drag 的 data）。只用来决定要不要露出「移出文件夹」的放置区
   const [dragging, setDragging] = useState(null);
+  useEffect(() => {
+    if (!dragging) return undefined;
+    // 拖着的时候 Esc 是放弃这次拖动（dnd-kit 自己接），不去关右边的文档
+    const onEscape = event => { if (event.key === 'Escape') event.preventDefault(); };
+    window.addEventListener('keydown', onEscape, true);
+    return () => window.removeEventListener('keydown', onEscape, true);
+  }, [dragging]);
   // 已打开会话的集合：来自浏览器 openTerminals，用于在会话列表里标记“已打开”。
   // 键带 machineId：两台机器上同名会话不能互相标成已打开（见 session-key.js）
   const openSessionKeys = useMemo(() => new Set(openTerminals.map(term => sessionKey(term.machineId, term.sessionId))), [openTerminals]);
@@ -800,7 +811,8 @@ function RunningTab({ token, isAdmin, machines, loading, query, onClearSearch, c
   }, []);
   // 碰撞检测里不能 setState（它在 dnd-kit 的渲染流程里跑）：移动之后再按它记下的落点更新提示，没变就不重渲染
   const updateHint = (event) => {
-    const placement = event.over && dropHint(event.active.data.current, event.over.data.current, folders, dropPlacement.current);
+    // 会话也可以拖出侧栏，放到终端区的左半、右半（split/session-drag.ts）
+    const placement = !sessionDrag.over() && event.over && dropHint(event.active.data.current, event.over.data.current, folders, dropPlacement.current);
     const next = placement ? { id: event.over.id, placement } : null;
     setHint(prev => (prev?.id === next?.id && prev?.placement === next?.placement ? prev : next));
   };
@@ -808,6 +820,7 @@ function RunningTab({ token, isAdmin, machines, loading, query, onClearSearch, c
     stopTracking();
     setDragging(null);
     setHint(null);
+    if (sessionDrag.drop()) return;
     const action = resolveDrop(event.active.data.current, event.over?.data.current, folders, dropPlacement.current);
     if (action?.type === 'move_session') onMoveSession(action.machineId, action.sessionId, action.folderId, ...(action.position === undefined ? [] : [action.position]));
     else if (action?.type === 'pin_folder') onPinFolder(action.folderId, true, action.position);
@@ -825,7 +838,7 @@ function RunningTab({ token, isAdmin, machines, loading, query, onClearSearch, c
     marks: useMemo(() => sameNameMarks(activeSessions), [activeSessions]),
     folders: projectFolders,
     folderPaths: useMemo(() => projectFolders ? flattenFolderPaths(projectFolders) : null, [projectFolders]),
-    waiting, ...migrationActions,
+    waiting, splitWith, ...migrationActions,
   };
 
   if (query.trim()) {
@@ -852,11 +865,17 @@ function RunningTab({ token, isAdmin, machines, loading, query, onClearSearch, c
       <DndContext
         sensors={sensors}
         collisionDetection={detectCollision}
-        onDragStart={(event) => { startTracking(); setDragging(event.active.data.current); }}
+        autoScroll={{ canScroll: () => !sessionDrag.over() }}
+        onDragStart={(event) => {
+          startTracking();
+          const { kind, machineId, id: sessionId } = event.active.data.current;
+          setDragging(event.active.data.current);
+          if (kind === 'session') sessionDrag.start({ machineId, sessionId }, getRunningSessionTitle(activeSessions.find(s => isSameSession(s, machineId, sessionId))));
+        }}
         onDragMove={updateHint}
         onDragOver={updateHint}
         onDragEnd={handleDragEnd}
-        onDragCancel={() => { stopTracking(); setDragging(null); setHint(null); }}
+        onDragCancel={() => { stopTracking(); setDragging(null); setHint(null); sessionDrag.cancel(); }}
       >
         <RevealContext.Provider value={revealed}><DropHintContext.Provider value={hint}>
           <NeedsYou count={attention.rows.length}>
@@ -900,7 +919,7 @@ function EmptyState({ text }) {
 }
 
 // ── 主组件 ────────────────────────────────────────────────────
-export default function SessionTabs({ compact = false, tab = 'running', onTabChange, token, isAdmin, selfUsername, activeSessions, awayMachines = [], projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), openTerminals, active, onOpen, onClose, onStop, onRenameSession, onTitleSource, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, waiting, ws, machines, loading = false, onLaunch, onPreviewMd, migrationActions }) {
+export default function SessionTabs({ compact = false, tab = 'running', onTabChange, token, isAdmin, selfUsername, activeSessions, awayMachines = [], projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), openTerminals, active, splitWith = undefined, onOpen, onClose, onStop, onRenameSession, onTitleSource, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, waiting, ws, machines, loading = false, onLaunch, onPreviewMd, migrationActions }) {
   const T = useTheme();
   const t = useT();
   const [sharingSession, setSharingSession] = useState(null);
@@ -913,7 +932,11 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
   ];
 
   return (
-    <div data-session-sidebar onKeyDown={e => handleSearchKey(e.nativeEvent, e.currentTarget)}
+    <div data-session-sidebar onKeyDown={e => {
+      // 在侧栏的输入框里按 Esc 是这个输入框的事，不去关右边的文档
+      if (e.key === 'Escape' && isTextField(e.target) && e.currentTarget.contains(e.target)) e.stopPropagation();
+      handleSearchKey(e.nativeEvent, e.currentTarget);
+    }}
       style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <style>{`.tab-btn:hover { color: ${T.textPrimary} !important; }`}</style>
       <div style={{
@@ -956,7 +979,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
       {/* 窄窗口里侧栏带 transform：留在里面的 position: fixed 会被关在 280px 的抽屉里，所以挂到 body 上 */}
       {sharingSession && createPortal(<LazyDialog dialog={SessionSharing} token={token} session={sharingSession} onClose={() => setSharingSession(null)} />, document.body)}
       {transferSession && createPortal(<LazyDialog dialog={SessionTransfer} token={token} session={transferSession} onClose={() => setTransferSession(null)} />, document.body)}
-      {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} machines={machines} loading={loading} query={query} onClearSearch={() => setQuery('')} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} awayMachines={awayMachines} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onTitleSource={onTitleSource} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} waiting={waiting} migrationActions={migrationActions} />}
+      {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} machines={machines} loading={loading} query={query} onClearSearch={() => setQuery('')} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} awayMachines={awayMachines} projectFolders={projectFolders} openTerminals={openTerminals} active={active} splitWith={splitWith} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onTitleSource={onTitleSource} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} waiting={waiting} migrationActions={migrationActions} />}
       {tab === 'files'   && <LazyPanel onClose={() => onTabChange('running')}><FileBrowser ws={ws} machines={machines} activeSessions={activeSessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} /></LazyPanel>}
     </div>
   );

@@ -18,6 +18,7 @@ import migrate from './migrate';
 import machines from './machines';
 import usage from './usage';
 import quota from './quota';
+import split from './split';
 import docs from './docs';
 import notify from './notify';
 import mobile from './mobile';
@@ -42,6 +43,7 @@ const en: CatalogShape<typeof zhCN> = {
   machines,
   usage,
   quota,
+  split,
   docs,
   notify,
   mobile,

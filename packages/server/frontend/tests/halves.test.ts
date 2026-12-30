@@ -1,8 +1,10 @@
 // 左右分屏的规则（src/split/halves.ts）：每个操作之后左边是谁、右边是谁、键盘在哪一半。
-import { describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
 import {
-  activate, activeHalf, beside, close, cover, drop, LEFT, leave, open, rename, restore, RIGHT, split, swap, whole, type Halves,
+  activate, activeHalf, beside, clampShare, close, cover, drop, foremost, LEFT, leave, MIN_SIDE_PX, open, rename, restore, RIGHT, split, swap, whole, withoutPages,
+  type Halves,
 } from '../src/split/halves';
+import { loadHalves, saveHalves } from '../src/split/stored-halves';
 
 const ref = (sessionId: string, machineId = 'workbox') => ({ machineId, sessionId });
 /** 「左|右」，键盘所在的那一半加星号，被文档盖住的加括号，空着的是下划线 */
@@ -75,6 +77,18 @@ describe('分着屏', () => {
     expect(swap(swap(both))).toEqual(both);
   });
 
+  test('换边时每一半还是它自己：焦点还在页面上原来那个终端里，按它认出来的那一半要对', () => {
+    const idOf = (halves: Halves, sessionId: string) => halves.shown.find(half => half.session?.sessionId === sessionId)!.id;
+    for (const next of [swap(both), drop(both, ref('b'), LEFT), drop(activate(both, 'a'), ref('b'), LEFT), drop(both, ref('a'), RIGHT)]) {
+      expect([idOf(next, 'a'), idOf(next, 'b')]).toEqual([idOf(both, 'a'), idOf(both, 'b')]);
+    }
+  });
+
+  test('拖到放着页面、盖着文档的那一半：那一页跟着换到对面', () => {
+    expect(read(drop(cover(split(alone), 'b', true), ref('a'), RIGHT))).toBe('(_)|a*');
+    expect(read(drop(cover(both, 'a', true), ref('b'), LEFT))).toBe('b*|(a)');
+  });
+
   test('打开会话是要看它的终端：盖着的文档收起来，另一半的不动', () => {
     const covered = cover(cover(both, 'a', true), 'b', true);
     expect(read(covered)).toBe('(a)|(b)*');
@@ -88,6 +102,36 @@ describe('分着屏', () => {
     expect(read(open(activate(page, 'a'), ref('c')))).toBe('c*|(_)');
     expect(read(open(page, ref('c')))).toBe('a|c*');
   });
+
+  test('当前那一半空着、放着文档时，分屏打开也不动当前这一半里的东西', () => {
+    expect(read(beside(split(alone), ref('c')))).toBe('a|c*');
+    expect(read(beside(cover(split(alone), 'b', true), ref('c')))).toBe('c*|(_)');
+  });
+});
+
+describe('窗口窄到放不下两半', () => {
+  const front = (halves: Halves) => read({ shown: [foremost(halves)], active: halves.active });
+
+  test('画当前那一半：会话、盖着的文档、一页都一样', () => {
+    expect(front(both)).toBe('b*');
+    expect(front(cover(both, 'b', true))).toBe('(b)*');
+    expect(front(cover(split(alone), 'b', true))).toBe('(_)*');
+    expect(front(alone)).toBe('a*');
+  });
+
+  test('当前那一半还空着等人挑：画另一半；没有另一半就是空页', () => {
+    expect(front(split(alone))).toBe('a');
+    expect(front(cover(split(alone), 'a', true))).toBe('(a)');
+    expect(front(whole(null))).toBe('_*');
+  });
+});
+
+test('没有会话的一半里最后一页也关了：又空着等人挑；会话盖着的文档不归它管', () => {
+  const page = cover(split(alone), 'b', true);
+  expect(read(withoutPages(page))).toBe('a|_*');
+  expect(read(open(withoutPages(page), ref('c')))).toBe('a|c*');
+  expect(read(withoutPages(close(page, 'a')))).toBe('_*');
+  for (const same of [both, cover(both, 'a', true), split(alone)]) expect(withoutPages(same)).toBe(same);
 });
 
 describe('结束分屏', () => {
@@ -124,8 +168,16 @@ test('改名跟着换，哪一半都一样；没有它、没变时原样返回�
   expect(read(rename(both, 'workbox', 'a', 'n'))).toBe('n|b*');
   expect(read(rename(both, 'workbox', 'b', 'n'))).toBe('a|n*');
   expect(rename(both, 'laptop-a', 'a', 'n')).toBe(both);
+  // 另一半是个结束了的会话，正好叫这个新名字：只留活着的这一个
+  expect(read(rename(both, 'workbox', 'a', 'b'))).toBe('b*');
   expect(activate(both, 'b')).toBe(both);
   expect(cover(both, 'b', null)).toBe(both);
+});
+
+test('分界：两边都留够最小宽度', () => {
+  expect(clampShare(0.5, 1000)).toBe(0.5);
+  expect(clampShare(0.1, 1000)).toBe(MIN_SIDE_PX / 1000);
+  expect(clampShare(0.9, 1000)).toBe(1 - MIN_SIDE_PX / 1000);
 });
 
 describe('刷新之后', () => {
@@ -148,9 +200,42 @@ describe('刷新之后', () => {
     expect(restore(undefined, [ref('a')])).toBeUndefined();
   });
 
-  test('只剩放着文档的一半：文档页在不分屏时另有位置，不算盖着', () => {
-    const page = cover(both, 'b', true);
-    expect(reload(page, ref('b'))).toBe('b*');
-    expect(activeHalf(restore(page, [ref('b')])!).docs).toBeNull();
+  test('只剩一个盖着文档的会话：文档页在不分屏时另有位置，不算盖着；没有会话的一页还占满', () => {
+    const covered = cover(both, 'b', true), page = cover(split(alone), 'b', true);
+    expect(reload(covered, ref('b'))).toBe('b*');
+    expect(activeHalf(restore(covered, [ref('b')])!).docs).toBeNull();
+    expect(reload(page, ref('a'))).toBe('a|(_)*');
+    expect(reload(page)).toBe('(_)*');
+    expect(reload(close(page, 'a'))).toBe('(_)*');
+  });
+
+  describe('存在 sessionStorage', () => {
+    beforeEach(() => sessionStorage.clear());
+    const tabs = [ref('a'), ref('b'), ref('c')];
+
+    test('两半、一页占满时整个摆法回来；没分屏时只记眼前的会话', () => {
+      for (const [halves, back] of [[both, 'a|b*'], [cover(split(alone), 'b', true), 'a|(_)*'], [close(cover(split(alone), 'b', true), 'a'), '(_)*'], [alone, 'a*'], [whole(null), '_*']] as const) {
+        saveHalves(halves);
+        expect(read(loadHalves(tabs, false))).toBe(back);
+      }
+      expect(sessionStorage.getItem('splitHalves')).toBeNull();
+    });
+
+    test('地址里点名了会话：两半先回来，它再打开到其中一半；没分屏时只听地址的', () => {
+      saveHalves(both);
+      expect(read(loadHalves(tabs, true))).toBe('a|b*');
+      saveHalves(alone);
+      expect(read(loadHalves(tabs, true))).toBe('_*');
+      saveHalves(close(cover(split(alone), 'b', true), 'a'));
+      expect(read(loadHalves(tabs, true))).toBe('_*');
+    });
+
+    test('中间用过不会分屏的旧版页面，它换过会话：听眼前会话的，旧的两半不要', () => {
+      saveHalves(both);
+      const old = sessionStorage.getItem('splitHalves')!;
+      saveHalves(whole(ref('c')));
+      sessionStorage.setItem('splitHalves', old);
+      expect(read(loadHalves(tabs, false))).toBe('c*');
+    });
   });
 });

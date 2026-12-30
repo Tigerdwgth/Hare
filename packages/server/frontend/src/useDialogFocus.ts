@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useBackLayer } from './back-stack';
+import { useKeysHere } from './split/half-place';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
 const dialogStack: HTMLElement[] = [];
@@ -34,28 +35,30 @@ export function useOverlayClose(onClose: () => void) {
   };
 }
 
-const escapeStack: object[] = [];
+const escapeStack: ReturnType<typeof useKeysHere>[] = [];
 
-/** Escape closes a drawer or page that does not hold the focus. The newest one goes first; undefined = not listening. */
+/**
+ * Escape closes a drawer or page that does not hold the focus. The newest one goes first; undefined = not listening.
+ * With two halves side by side (docs/split-view.md) it is the newest one of the half that has the keyboard.
+ */
 export function useEscape(onEscape: (() => void) | undefined) {
-  const run = useRef(onEscape);
+  const run = useRef(onEscape), here = useKeysHere();
   useLayoutEffect(() => { run.current = onEscape; });
   const active = onEscape !== undefined;
   useEffect(() => {
     if (!active) return undefined;
-    const layer = {};
-    escapeStack.push(layer);
+    escapeStack.push(here);
     function handle(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || escapeStack.at(-1) !== layer || ignoreKey(event)) return;
+      if (event.key !== 'Escape' || escapeStack.findLast(layer => layer.current) !== here || ignoreKey(event)) return;
       event.preventDefault();
       run.current!();
     }
     window.addEventListener('keydown', handle);
     return () => {
-      escapeStack.splice(escapeStack.indexOf(layer), 1);
+      escapeStack.splice(escapeStack.indexOf(here), 1);
       window.removeEventListener('keydown', handle);
     };
-  }, [active]);
+  }, [active, here]);
 }
 
 /** Keep keyboard interaction in the top modal and return focus to its opener on dismissal. */

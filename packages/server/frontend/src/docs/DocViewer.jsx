@@ -200,7 +200,7 @@ function Document({
         )}
         {!sessionToolbar && <button type="button" onClick={() => { setOwnReload(n => n + 1); refreshAnnotations?.(); }} title={t('docs.reloadTitle')} style={headerBtn(T, touch)}>{t('common.refresh')}</button>}
         {/\.(md|markdown)$/i.test(path) && <FeishuToolbar visible={visible} machineId={machineId} path={path} canonicalPath={doc?.realPath} root={root} assetCwd={assetCwd} client={client} />}
-        {!annotated && !sessionToolbar && <AddToFolder machineId={machineId} path={path} />}
+        {!annotated && !sessionToolbar && <AddToFolder machineId={machineId} path={path} style={headerBtn(T, touch)} />}
   </>;
   return (
     <div data-doc-viewer={path} onKeyDown={e => {

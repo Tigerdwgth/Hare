@@ -6,7 +6,7 @@ import type { Terminal } from '@xterm/xterm';
 const QUIET_MS = 150;
 /** 程序一直在输出也不再等 */
 const LONGEST_MS = 1500;
-/** 人自己动了终端就不再替他滚。按键只算按在终端里的：打字要看着末尾，Shift+PageUp 是自己在翻 */
+/** 人自己动了这个终端就不再替他滚（左右分屏时动的可能是另一个）。按键只算按在终端里的：打字要看着末尾，Shift+PageUp 是自己在翻 */
 const TAKES_OVER = ['wheel', 'pointerdown', 'touchstart', 'keydown'];
 
 export function createPlaceKeeper() {
@@ -27,7 +27,9 @@ export function createPlaceKeeper() {
         clearTimeout(quiet);
         quiet = setTimeout(goBack, QUIET_MS);
       });
-      const forget = (event: Event) => { if (event.type !== 'keydown' || event.target === term.textarea) stop(); };
+      const forget = (event: Event) => {
+        if (event.type === 'keydown' ? event.target === term.textarea : term.element?.contains(event.target as Node)) stop();
+      };
       for (const event of TAKES_OVER) window.addEventListener(event, forget, true);
       stop = () => {
         stop = () => {};

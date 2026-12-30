@@ -290,8 +290,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   // 终端直连（direct-terminal.ts）：relay 会签票时才试；开发机开没开看 machine_list 里的 direct
   const directEnabled = relayHas(DIRECT_FEATURE);
   const sessionShow = useSessionShow({ client: docClient, docTabs, enabled: relayHas('show/1'),
-    username, sessions: activeSessions, mobile: true, current: readingTerminal ? activeSession : null,
-    viewing: docsSession || (readingTerminal ? activeSession : null),
+    username, sessions: activeSessions, covers: () => true, current: readingTerminal && activeSession ? [activeSession] : [],
+    viewing: docsSession ? [docsSession] : undefined,
     onOpen: ref => {
       const session = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
       setDocsSession({ ...ref, cwd: session?.git?.root || session?.cwd || '' });

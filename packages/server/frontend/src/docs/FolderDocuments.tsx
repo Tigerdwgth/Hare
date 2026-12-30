@@ -1,6 +1,6 @@
 import { FolderDocumentHeader } from './FolderDocumentHeader';
 import { Icon } from '../icons';
-import { lazy, Suspense, useContext, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useContext, useState, type CSSProperties, type ReactNode } from 'react';
 import { Docs, type FolderDocsContext } from './FolderDocsProvider';
 import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
@@ -88,7 +88,7 @@ function LocalForm({ context, folderId }: { context: FolderDocsContext; folderId
     </details>
   );
 }
-export function AddToFolder({ machineId, path, showItem, sessionId }: { machineId: string; path: string; showItem?: ShowItem; sessionId?: string }) {
+export function AddToFolder({ machineId, path, showItem, sessionId, style }: { machineId: string; path: string; showItem?: ShowItem; sessionId?: string; style?: CSSProperties }) {
   const ctx = useContext(Docs),
     t = useT();
   const [open, setOpen] = useState(false),
@@ -108,7 +108,7 @@ export function AddToFolder({ machineId, path, showItem, sessionId }: { machineI
   const label = showItem && saved ? t('docs.showFiled') : t('project.addToFolder');
   return (
     <span>
-      <button disabled={busy || (!!defaultFolder && saved)} onClick={() => defaultFolder ? void save(defaultFolder.id) : setOpen(!open)}
+      <button disabled={busy || (!!defaultFolder && saved)} onClick={() => defaultFolder ? void save(defaultFolder.id) : setOpen(!open)} style={style}
         aria-label={label} title={label}>{showItem ? <Icon name={saved ? 'check' : 'folder-plus'} size={16}/> : label}</button>
       {open && (
         <select

@@ -1,5 +1,4 @@
 import AccountQuotaBar from './AccountQuota';
-import { useReadSessionCompletion } from './useReadSessionCompletion';
 import { hasSavedTabs, useOpenTerminals } from './useOpenTerminals';
 import ErrorText from './ErrorText';
 import ReconnectBanner from './ReconnectBanner';
@@ -15,12 +14,11 @@ import monoFont from './assets/fonts/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKw
 import { launchSession } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
 import { useDocumentTitle } from './useDocumentTitle';
-import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './feishu';
+import { FeishuEnabled, forgetLinkedProject, returningProject, useLinkedProject } from './feishu';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { composerSession, useTerminalLink } from './composer-session';
 import { createDraftStore } from './composer-drafts';
 import NoticeStack from './NoticeStack';
-import { TerminalHeading } from './TerminalHeading';
 import { canMigrate, isOpenMigration } from './migrations';
 import useBuildWatch from './useBuildWatch';
 // 点小人打开会话时要拼启动命令（与侧栏点会话走同一套规则）
@@ -33,8 +31,17 @@ import useResizable from './useResizable';
 import { useQuotaHidden } from './quota-hidden';
 import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
-import { loadActiveSession, loadTabsPosition, saveActiveSession, OPEN_TERMINALS_KEY } from './machine-prefs';
+import { loadTabsPosition, OPEN_TERMINALS_KEY } from './machine-prefs';
 import * as split from './split/halves';
+import { useDesktopSplit } from './split/useDesktopSplit';
+import { useHalfActivation } from './split/useHalfActivation';
+import { useKeyboardPlace } from './split/useKeyboardPlace';
+import { ELSEWHERE, HalfPlace, HERE } from './split/half-place';
+import HalfHeading from './split/HalfHeading';
+import EmptyHalf from './split/EmptyHalf';
+import LazySplitTools from './split/LazySplitTools';
+import { Beside } from './split/beside';
+import './split/split.css';
 import { compareMachineId } from './machine-name';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { mergeTownSessions } from './session-merge';
@@ -47,10 +54,10 @@ import { createLastViewed } from './last-viewed';
 import { lazyPanel, loadFolderLaunch, loadSessionDocuments, prefetchChunk } from './lazy-chunk';
 import { LazyDialog, LazyPanel } from './LazyPanel';
 import { useDocClient } from './docs/doc-client';
-import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, panelWidthCss } from './docs/useDocsPanelLayout';
+import useDocsPanelLayout from './docs/useDocsPanelLayout';
 import { insertPathIntoSession } from './docs/insert-path';
 import { useSessionShow } from './docs/useSessionShow';
-import { NO_SESSION, useDocTabs } from './docs/doc-tabs';
+import { focusDocument, inFront, NO_SESSION, useDocTabs } from './docs/doc-tabs';
 import { SessionShowProvider, ShowBanner } from './docs/ShowIndicators';
 import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-input';
 import { useProjectPage } from './project/page-source';
@@ -99,6 +106,9 @@ if (loadTabsPosition() === 'top') prefetchChunk(loadTabStrip, true);
 
 // 侧栏窄于这个宽度换紧凑排版（拖动侧栏时跨过它要立刻换，见 useResizable 的 breakpoints）
 const COMPACT_SIDEBAR_WIDTH = 240;
+const refOf = ({ machineId, sessionId }) => ({ machineId, sessionId });
+/** 把键盘焦点交给一个看得见的终端。typing：触屏上正在别处打字，键盘开着 */
+const focusTerminal = (ref, typing = false) => window.dispatchEvent(new CustomEvent(FOCUS_TERMINAL_EVENT, { detail: { ...refOf(ref), typing } }));
 
 export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
   preload(monoFont, { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
@@ -110,7 +120,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [sidebarTab, setSidebarTab] = useState('running');
   const docTabs = useDocTabs();   // 右侧面板里开着的标签，每个会话一组
   const [drafts] = useState(createDraftStore);
-  const { panelHistories, projectId, initialDocumentId, initialUrl } = useFeishuProjectSelection();
+  const linkedProject = useLinkedProject();
   const [showAddUser, setShowAddUser]       = useState(false);
   const [showMachines, setShowMachines]     = useState(() => new URLSearchParams(location.search).get('panel') === 'machines');   // 开发机台账（仅管理员）
   const [showSettings, setShowSettings]     = useState(() => new URLSearchParams(location.search).has('feishu') && !returningProject());   // 设置面板（开发机负载）
@@ -118,12 +128,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 应用内确认框：{ title, message, confirmLabel, onConfirm }；里面的组件用 useConfirm() 打开它
   const [confirming, setConfirming] = useState(null);
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_TERMINALS_KEY);
-  // 刷新后回到刚才的会话；地址里点名了会话（深链接）就听它的
-  const [reopened] = useState(() => (parseOpenTarget(location.search, location.hash) ? null : loadActiveSession(openTerminals) ?? null));
-  // 屏幕上的一半或两半（split/halves.ts）；active 是当前那一半里的会话
-  const [halves, setHalves] = useState(() => split.whole(reopened && { machineId: reopened.machineId, sessionId: reopened.sessionId }));
-  const active = split.activeHalf(halves).session;
-  useEffect(() => { saveActiveSession(active); }, [active]);
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
+  const looseTabs = !!docTabs.groups[NO_SESSION]?.tabs.length;
+  const { halves, setHalves, row, attachRow, rowWidth, roomToSplit, splitShown, onScreen, front, fraction, resizeHalves } = useDesktopSplit({
+    terminals: openTerminals, linked: () => !!parseOpenTarget(location.search, location.hash), narrow: isMobile, pages: looseTabs,
+  });
+  const { session: active, terminal: activeTerminal } = front;
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
   const openTerminalsRef = useRef([]);
@@ -132,23 +142,28 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [lastViewed] = useState(createLastViewed);
   useEffect(() => { if (active) lastViewed.see(sessionKey(active.machineId, active.sessionId)); }, [active, lastViewed]);
 
-  // 关闭一个 tab（不杀进程）。连续关几个时每个都要接着上一个的结果来，读的是 ref 而不是 state。
+  // 关闭几个 tab（不杀进程）。relay 也会来关，拿到的是旧闭包：读的是 ref 而不是 state。
   // 一律按 machineId + sessionId 认会话：两台机器上同名会话 很常见（见 session-key.js）。
-  function closeTerminal(machineId, sessionId) {
-    launchFolders.current.delete(sessionKey(machineId, sessionId));
-    drafts.drop(machineId, sessionId);
-    const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
+  // keep：眼前的也关掉时换成哪个；没指明就回到上次看的。
+  function closeTerminals(terms, keep) {
+    for (const { machineId, sessionId } of terms) {
+      launchFolders.current.delete(sessionKey(machineId, sessionId));
+      drafts.drop(machineId, sessionId);
+    }
+    const remaining = openTerminalsRef.current.filter(t => !terms.some(term => isSameSession(t, term.machineId, term.sessionId)));
     openTerminalsRef.current = remaining;
     setOpenTerminals(remaining);
     // 已经不在的会话（上次留下的标签）不切过去：那里只有一片空终端
-    const next = lastViewed.latest(remaining.filter(t => activeSessionsRef.current.some(s => isSameSession(s, t.machineId, t.sessionId))));
-    setHalves(cur => split.leave(cur, [{ machineId, sessionId }], next ? { machineId: next.machineId, sessionId: next.sessionId } : null));
+    const next = keep ?? lastViewed.latest(remaining.filter(t => activeSessionsRef.current.some(s => isSameSession(s, t.machineId, t.sessionId))));
+    setHalves(cur => split.leave(cur, terms, next ? refOf(next) : null));
   }
+  const closeTerminal = (machineId, sessionId) => closeTerminals([{ machineId, sessionId }]);
 
   // 改名成功，开着的标签必须跟着换（与手机版同一份规则，见 session-key.js）
   function followRename(machineId, oldSessionId, newSessionId) {
     setOpenTerminals(prev => renameOpenTerminals(prev, machineId, oldSessionId, newSessionId));
     docTabs.move(sessionKey(machineId, oldSessionId), sessionKey(machineId, newSessionId));
+    docsPanel.moveOpen(docsScope({ machineId, sessionId: oldSessionId }), docsScope({ machineId, sessionId: newSessionId }));
     drafts.rename(machineId, oldSessionId, newSessionId);
     lastViewed.rename(machineId, oldSessionId, newSessionId);
     setHalves(cur => split.rename(cur, machineId, oldSessionId, newSessionId));
@@ -177,7 +192,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     onOpen: (s) => openTerminal(s.machineId, s.sessionId, getRunningSessionCommand(s), s.cwd),
     notify, dismiss,
   });
-  const [isMobile, setIsMobile]             = useState(() => window.innerWidth < 768);
   const tabsOnTop = tabsPosition === 'top' && !isMobile;
   const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -198,26 +212,17 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     // 与会话分组同一顺序（machineId），不随 machine_list 的连接先后变（见 machine-name.js）
     .sort((a, b) => compareMachineId(a.machineId, b.machineId)), [onlineMachines]);
 
-  const activeTerminal = useMemo(() => {
-    if (!active) return null;
-    return openTerminals.find(term =>
-      term.sessionId === active.sessionId && term.machineId === active.machineId
-    ) || null;
-  }, [active, openTerminals]);
-
-  const listedSession = useMemo(() => {
-    if (!activeTerminal) return null;
-    return shownSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
-  }, [activeTerminal, shownSessions]);
-  // 刷新期间已经结束的会话不留一片空终端：它的机器第一次报来的清单里没有它，就回到空页
-  const awaitingReport = useRef(active);
+  const listed = ref => ref ? shownSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId)) : undefined;
+  const listedSession = listed(activeTerminal);
+  // 刷新期间已经结束的会话不留一片空终端：它的机器第一次报来的清单里没有它，就回到空页（分着屏时收起那一半）
+  const awaitingReport = useRef(halves.shown.flatMap(half => half.session ?? []));
   useEffect(() => {
-    if (!awaitingReport.current || !reportedMachines.has(awaitingReport.current.machineId)) return;
-    if (active === awaitingReport.current && !listedSession) setHalves(cur => split.leave(cur, [active], null));
-    awaitingReport.current = null;
-  }, [active, listedSession, reportedMachines]);
-  const currentMigration = listedSession && migrations.forSession(listedSession.machineId, listedSession.sessionId);
-  const openMigration = isOpenMigration(currentMigration) ? currentMigration : null;
+    const due = awaitingReport.current.filter(ref => reportedMachines.has(ref.machineId));
+    if (!due.length) return;
+    awaitingReport.current = awaitingReport.current.filter(ref => !due.includes(ref));
+    const ended = due.filter(ref => !shownSessions.some(s => isSameSession(s, ref.machineId, ref.sessionId)));
+    if (ended.length) setHalves(cur => split.leave(cur, ended, null));
+  }, [shownSessions, reportedMachines, setHalves]);
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 768px)');
@@ -226,13 +231,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     return () => mq.removeEventListener('change', handler);
   }, []);
 
-  function openTerminal(machineId, sessionId, command, cwd, folderId) {
-    // 点的就是眼前这个会话：没什么可切的，把键盘焦点交回它的终端
-    if (viewMode === 'terminal' && isSameSession(activeTerminal, machineId, sessionId)) {
-      window.dispatchEvent(new CustomEvent(FOCUS_TERMINAL_EVENT, { detail: { machineId, sessionId } }));
-      if (isMobile) setMobileMenuOpen(false);
-      return;
-    }
+  /** place：放在屏幕的哪里（split/halves.ts 里的一种摆法），默认换掉当前那一半 */
+  function openTerminal(machineId, sessionId, command, cwd, folderId, place = split.open) {
+    const ref = { machineId, sessionId };
     const exists = openTerminals.some(t => isSameSession(t, machineId, sessionId));
     const launchCommand = getLaunchCommand(command);
     if (!exists) {
@@ -240,8 +241,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       setOpenTerminals(prev => [...prev, { machineId, sessionId, cwd, command: launchCommand }]);
       // open_terminal 由 TerminalPanel useEffect 在注册 listener 后发送（保证时序）
     }
-    setHalves(cur => split.open(cur, { machineId, sessionId }));
+    setHalves(cur => place(cur, ref));
     setViewMode('terminal');
+    askKeyboard();
     if (isMobile) setMobileMenuOpen(false);
   }
 
@@ -291,12 +293,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // ── 终端上方的标签（SessionTabStrip.tsx）──────────────────
   function selectTab(term) {
     // 切过去之后文档会铺满、盖住终端：回到并排。看的是要去的那个会话：每个会话各记开没开
-    if (docsPanel.expanded && docsPanel.isOpen(docsScope(term))) docsPanel.toggleExpanded();
+    if (!split.isSplit(halves) && docsPanel.expanded && docsPanel.isOpen(docsScope(term))) docsPanel.toggleExpanded();
     openTerminal(term.machineId, term.sessionId, term.command, term.cwd);
-  }
-  function closeTabs(terms, keep) {
-    if (keep && terms.includes(activeTerminal)) setHalves(cur => split.open(cur, { machineId: keep.machineId, sessionId: keep.sessionId }));
-    for (const term of terms) closeTerminal(term.machineId, term.sessionId);
   }
 
   async function launchInDir(cwd, command, mid, folderId) {
@@ -317,25 +315,55 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const directEnabled = Array.isArray(relayFeatures) && relayFeatures.includes(DIRECT_FEATURE);
   const panelScope = activeTerminal ? sessionKey(activeTerminal.machineId, activeTerminal.sessionId) : NO_SESSION;
   const docsScope = term => showEnabled ? JSON.stringify([username, term.machineId, term.sessionId]) : '';
-  const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout(activeTerminal ? docsScope(activeTerminal) : NO_SESSION);
-  const docsAvailable = !!activeTerminal || !!docTabs.groups[NO_SESSION]?.tabs.length;
+  const docsPanel = useDocsPanelLayout(activeTerminal ? docsScope(activeTerminal) : NO_SESSION, rowWidth);
+
+  // ── 左右分屏（docs/split-view.md）────────────────────────────
+  /** 左边（左半，或者文档面板左边的终端）占几分之几。画在哪由那一行的 --split 定，窗口变宽变窄时不等它 */
+  const leftShare = rowWidth ? split.clampShare(splitShown ? fraction : 1 - docsPanel.width / rowWidth, rowWidth) : 0.5;
+  const otherTerminal = onScreen.find(half => !half.active)?.terminal;
+  const halfAt = side => onScreen.find(half => half.side === side);
+  /** 收起一半。收起的是一页：它的标签归剩下的那个会话，但不摆到眼前 */
+  function closeHalf(half) {
+    const left = onScreen.find(({ id }) => id !== half.id);
+    if (!half.terminal && left.terminal) docTabs.move(NO_SESSION, left.scope, false);
+    setHalves(cur => split.close(cur, half.id));
+  }
+  const activation = useHalfActivation(splitShown, {
+    activate: side => setHalves(cur => split.activate(cur, halfAt(side)?.id)), takeKeyboard: giveKeyboard,
+  });
+  function swapHalves() {
+    setHalves(split.swap);
+    askKeyboard();
+  }
+  /** 菜单里的「分屏打开」；它已经在屏幕上时是「左右对调」 */
+  const splitWith = !roomToSplit || viewMode !== 'terminal' || !(splitShown || activeTerminal) ? undefined : {
+    onScreen: ref => onScreen.some(half => isSameSession(half.terminal, ref.machineId, ref.sessionId)),
+    swap: splitShown ? swapHalves : undefined,
+    open: session => openTerminal(session.machineId, session.sessionId, getRunningSessionCommand(session), session.cwd, undefined, split.beside),
+  };
+
+  const docsAvailable = !!activeTerminal || looseTabs;
+  /** 当前这一半的文档开着没有：分着屏时盖着终端，不分屏时在旁边 */
+  const docsOpen = docsAvailable && (front.covered || (!split.isSplit(halves) && docsPanel.open));
   // 只在终端视图里显示；窄屏放不下并排，直接铺满
-  const docsShown = docsPanel.open && viewMode === 'terminal' && docsAvailable;
-  const docsExpanded = docsPanel.expanded || isMobile;
+  const docsShown = !splitShown && docsOpen && viewMode === 'terminal';
+  const docsExpanded = docsPanel.expanded || front.covered || isMobile;
+  /** 正显示着的面板：不分屏时至多一个，分着屏时每半各一个 */
+  const shownPanels = splitShown ? (viewMode === 'terminal' ? onScreen.filter(half => half.covered) : []) : docsShown ? onScreen : [];
   // 看过的面板一直挂着：切会话、收起面板、去看别的视图再回来，里面的看板和文档都不重新加载
   const [keptPanels, setKeptPanels] = useState([]);
+  const shownScopes = shownPanels.map(half => half.scope).join('\n'), loose = halves.shown.some(half => !half.session);
   useEffect(() => {
     setKeptPanels(prev => {
       const live = new Set(openTerminals.map(term => sessionKey(term.machineId, term.sessionId)));
-      const next = prev.filter(scope => live.has(scope) || (scope === NO_SESSION && !activeTerminal));
-      if (docsShown && !next.includes(panelScope)) next.push(panelScope);
+      const next = prev.filter(scope => live.has(scope) || (scope === NO_SESSION && loose));
+      for (const scope of shownScopes.split('\n')) if (scope && !next.includes(scope)) next.push(scope);
       return next.length === prev.length && next.every((scope, i) => scope === prev[i]) ? prev : next;
     });
-  }, [docsShown, panelScope, openTerminals, activeTerminal]);
-  const activeScopes = docsShown && !keptPanels.includes(panelScope) ? [...keptPanels, panelScope] : keptPanels;
-  const panels = activeScopes.flatMap(scope => {
+  }, [shownScopes, openTerminals, loose]);
+  const panels = [...new Set([...keptPanels, ...shownPanels.map(half => half.scope)])].flatMap(scope => {
     const terminal = openTerminals.find(term => sessionKey(term.machineId, term.sessionId) === scope);
-    return terminal || (scope === NO_SESSION && !activeTerminal) ? [{ scope, terminal }] : [];
+    return terminal || (scope === NO_SESSION && loose) ? [{ scope, terminal, half: shownPanels.find(half => half.scope === scope) }] : [];
   });
   /** 会话所在 git 工作区的顶层优先（会话在里面 cd 来 cd 去，清单不跟着重置）；开发机还会按它再算一遍项目根。 */
   function docsCwdOf(terminal) {
@@ -346,62 +374,97 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const docsCover = docsShown && docsExpanded;
   const link = useTerminalLink(activeTerminal, activeSessions, machineSnapshot, connection, reportedMachines);
   const offlineBar = link.offline && <ReconnectBanner {...link.offline} />;
-  const readingTerminal = viewMode === 'terminal' && !docsCover
-    && !(isMobile && mobileMenuOpen) && !migrateTarget && !launchFolder && !newSession
+  /** 终端那一行就在眼前，没被对话框、别的视图盖住 */
+  const terminalsInView = viewMode === 'terminal' && !(isMobile && mobileMenuOpen) && !migrateTarget && !launchFolder && !newSession
     && !showSettings && !(isAdmin && showMachines) && !showAddUser && !showPasswordModal;
-  useReadSessionCompletion(listedSession, readingTerminal && link.connected, send);
 
+  /** 键盘交给当前那一半：它的终端；文档盖着终端时是那份文档 */
+  function giveKeyboard(typing) {
+    const at = front.side ? `[data-side=${front.side}]` : '';
+    if (front.covered || docsCover) focusDocument(row.current.querySelector(`.docs-panel:not([inert])${at}`));
+    else if (activeTerminal) focusTerminal(activeTerminal, typing);
+  }
+  const askKeyboard = useKeyboardPlace(row, viewMode === 'terminal'
+    ? { side: front.side, key: [front.id, front.side, front.scope, front.covered || docsCover, docsShown].join() } : null, giveKeyboard);
+
+  /** 打开或收起一半里的文档：分着屏时盖在它的终端上，不分屏时在旁边。会话各记各的，另一半收起之后还是那样 */
+  function showDocs(half, open) {
+    docsPanel.setOpenOf(half.terminal ? docsScope(half.terminal) : NO_SESSION, open);
+    setHalves(cur => split.cover(cur, half.id, open && split.isSplit(cur) ? true : null));
+  }
   function toggleDocsPanel() {
     // 在别的视图（像素 / 用量 / 看板）里点「文档」：回到终端视图并把面板打开，而不是把看不见的面板关掉
-    if (viewMode !== 'terminal') {
-      setViewMode('terminal');
-      if (!docsPanel.open) docsPanel.toggleOpen();
-      return;
-    }
-    docsPanel.toggleOpen();
+    setViewMode('terminal');
+    if (viewMode !== 'terminal' && docsOpen) return;
+    showDocs(front, !docsOpen);
+    if (front.covered || docsCover) askKeyboard();   // 终端又露出来了
+  }
+  /** 「并排 / 展开」。没有会话的一页占满着：放回空白旁边 */
+  function toggleDocsExpanded() {
+    if (front.covered) showDocs(front, true);
+    if (!front.covered || docsPanel.expanded) docsPanel.toggleExpanded();
   }
 
-  /** 侧栏里点开的东西（项目文件夹、「目录」里的文件）：在右侧开一个标签。 */
+  /** 侧栏里点开的东西（项目文件夹、「目录」里的文件）：在右侧开一个标签。分着屏时放在没有会话的那一半，两半都是会话就盖在当前那一半上 */
   function presentFromSidebar(openTab) {
-    openTab(panelScope);
+    const page = halves.shown.find(half => !half.session), half = page ? { id: page.id, scope: NO_SESSION } : front;
+    openTab(half.scope);
     setViewMode('terminal');
     setMobileMenuOpen(false);
-    docsPanel.present();
+    if (!split.isSplit(halves)) { docsPanel.present(); return; }
+    showDocs(half, true);
+    setHalves(cur => split.activate(cur, half.id));
   }
   const openProject = (folderId) => presentFromSidebar(scope => docTabs.openProject(scope, folderId));
   const previewMd = (path, machineId) => presentFromSidebar(scope => docTabs.openFile(scope, machineId, path));
-  // 刷新页面、从飞书授权回来：接着看刚才的项目文档
-  const restoreProject = useCommittedCallback(() => { if (projectId) openProject(projectId); });
-  useEffect(() => { restoreProject(); }, [restoreProject]);
-  // 没有会话时打开的标签，跟进接着打开的第一个会话；面板铺满时不盖住刚打开的终端
-  const looseTabsShown = useRef(false);
+  // 链接里点名的、从飞书授权回来的项目文档。刷新不靠这里：标签自己记得开着哪一份。就在眼前的不用再开
+  const toOpen = useRef(linkedProject);
+  const openLinkedProject = useCommittedCallback(() => {
+    // 等 relay 说了它会什么：在那之前面板不按会话分，这一开就成了每个会话的面板都开着
+    if (!toOpen.current || !Array.isArray(relayFeatures)) return;
+    const { folderId, visit } = toOpen.current;
+    toOpen.current = null;
+    forgetLinkedProject();
+    if (shownPanels.some(({ scope }) => inFront(docTabs.groups[scope], folderId, visit))) return;
+    presentFromSidebar(scope => docTabs.openProject(scope, folderId, visit && { visits: [visit], index: 0 }));
+  });
+  useEffect(() => { openLinkedProject(); }, [openLinkedProject, relayFeatures]);
+  // 没有会话时打开的标签，跟进接着打开的第一个会话；面板铺满时不盖住刚打开的终端。刷新之前就收起了的（null）不摆到眼前
+  const looseTabsShown = useRef(null);
   useEffect(() => { if (panelScope === NO_SESSION) looseTabsShown.current = docsShown; }, [panelScope, docsShown]);
   const adoptTabs = useCommittedCallback(() => {
-    if (panelScope === NO_SESSION || !docTabs.groups[NO_SESSION]) return;
-    docTabs.move(NO_SESSION, panelScope);
+    if (loose || !docTabs.groups[NO_SESSION]) return;
+    docTabs.move(NO_SESSION, panelScope, looseTabsShown.current !== null);
     if (looseTabsShown.current && !docsExpanded) docsPanel.present();
   });
-  useEffect(() => { adoptTabs(); }, [adoptTabs, panelScope]);
+  useEffect(() => { adoptTabs(); }, [adoptTabs, panelScope, loose]);
   // 从项目页去一个会话：终端打开，这一页留在它旁边；窄窗口放不下两样，只看终端
   const { page, waiting } = useProjectPage(relayFeatures, {
     username, reported: reportedMachines, openFolder: openProject,
     openSession: (ref, folderId) => {
+      if (split.isSplit(halves)) {
+        // 这一页盖着当前那一半：会话放到另一半去。要看的就是这一页下面那个：收起这一页
+        const under = isSameSession(activeTerminal, ref.machineId, ref.sessionId);
+        openListed(ref, undefined, (cur, to) => split.open(cur, to, under ? front.id : cur.shown.find(half => half.id !== front.id).id));
+        return;
+      }
       docTabs.openProject(sessionKey(ref.machineId, ref.sessionId), folderId);
       docsPanel.setOpenOf(docsScope(ref), !isMobile);
       if (docsPanel.expanded) docsPanel.toggleExpanded();
       openListed(ref);
     },
   }, activeSessions, projectFolders.folders);
-  const renderProject = (folderId, visible, onClose) => {
+  const renderProject = (folderId, tab) => {
     const folder = folderId === UNFILED ? page && UNFILED_FOLDER : projectFolders.folders?.find(f => f.id === folderId && f.panel);
-    return folder && <FolderProjectPanel page={page} panelHistories={panelHistories} visible={visible} folder={folder} token={token} onLaunch={setLaunchFolder} onClose={onClose}
-      initialDocumentId={folderId === projectId ? initialDocumentId : undefined} initialUrl={folderId === projectId ? initialUrl : undefined} />;
+    return folder && <FolderProjectPanel {...tab} page={page} folder={folder} token={token} onLaunch={setLaunchFolder} />;
   };
 
-  // 「把路径给 agent」：路径进当前会话的终端输入（不回车），焦点交回终端，接着就能打字
-  function insertDocPath(path) {
-    if (!insertPathIntoSession(send, activeTerminal, path)) { notConnected(); return false; }
-    window.dispatchEvent(new CustomEvent(FOCUS_TERMINAL_EVENT, { detail: { machineId: activeTerminal.machineId, sessionId: activeTerminal.sessionId } }));
+  // 「把路径给 agent」：路径进这份文档所属会话的终端输入（不回车），焦点交回终端，接着就能打字。文档盖着终端时先让开
+  function insertDocPath(half, path) {
+    if (!insertPathIntoSession(send, half.terminal, path)) { notConnected(); return false; }
+    if (half.covered || isMobile) showDocs(half, false);
+    else if (docsPanel.expanded) docsPanel.toggleExpanded();
+    askKeyboard();
     return true;
   }
 
@@ -411,9 +474,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     enabled: showEnabled,
     username,
     sessions: activeSessions,
-    current: viewMode === 'terminal' && !migrateTarget && !showSettings && !launchFolder && !newSession && !(isMobile && mobileMenuOpen) && !(isAdmin && showMachines) && !showPasswordModal && !showAddUser ? listedSession : null,
-    mobile: isMobile,
-    onOpen: docsPanel.present,
+    // 键盘在的那一半排最后（useSessionShow.ts 的 viewing）
+    current: terminalsInView ? [...onScreen].sort((a, b) => Number(a.active) - Number(b.active)).flatMap(half => listed(half.terminal) ?? []) : [],
+    covers: ref => isMobile || (split.isSplit(halves) && !onScreen.find(half => isSameSession(half.terminal, ref.machineId, ref.sessionId))?.covered),
+    onOpen: ref => {
+      if (split.isSplit(halves)) showDocs(onScreen.find(half => isSameSession(half.terminal, ref.machineId, ref.sessionId)), true);
+      else docsPanel.present();
+    },
     onError: (message) => notify(message, 'error'),
   });
 
@@ -432,10 +499,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }
 
   // 项目页、迁移对话框里点会话名 = 打开那个会话的终端（与侧栏点会话同一套启动命令规则）
-  const openListed = useCommittedCallback((ref) => {
+  const openListed = useCommittedCallback((ref, folderId, place) => {
     const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
     if (!found) { notify(t('dashboard.sessionGone'), 'error'); return; }
-    openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
+    openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd, folderId, place);
   });
   // ── 跨机迁移 ──────────────────────────────────────────────
   // 会话行与右键菜单里的迁移入口（relay 不支持迁移时整组不给）
@@ -463,13 +530,27 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }
 
   // 标题栏的 Opus / Fable。切换前要先 Ctrl+C：正在干活、或停着等你回答时会把它打断，先问一句
-  function switchModel(model) {
-    const busy = ['working', 'permission', 'question'].includes(effectiveSessionPhase(listedSession));
-    if (!busy) { sendModelCommand(activeTerminal, model); return; }
+  function switchModel(terminal, model) {
+    const busy = ['working', 'permission', 'question'].includes(effectiveSessionPhase(listed(terminal)));
+    if (!busy) { sendModelCommand(terminal, model); return; }
     setConfirming({
       title: t('dashboard.modelInterruptTitle'), message: t('dashboard.modelInterrupt', { model }),
-      confirmLabel: t('dashboard.modelInterruptButton'), onConfirm: () => sendModelCommand(activeTerminal, model),
+      confirmLabel: t('dashboard.modelInterruptButton'), onConfirm: () => sendModelCommand(terminal, model),
     });
+  }
+  /** 断线由哪一半的标题行来说（「立即重连」只放一个）：当前那一半，它没有会话时是另一半 */
+  const speaker = onScreen.find(half => half.active && half.terminal) ?? onScreen.find(half => half.terminal);
+  function headingOf(half) {
+    const { id, terminal, side, active: focused, covered } = half;
+    const session = listed(terminal), migration = session && migrations.forSession(session.machineId, session.sessionId);
+    const migrating = isOpenMigration(migration) ? migration : null;
+    return <HalfHeading key={id} terminal={terminal} session={session} side={side} active={focused} quiet={id !== speaker.id}
+      sessions={activeSessions} machines={machineSnapshot} connection={connection} reported={reportedMachines}
+      readable={terminalsInView && !docsCover && !covered} send={send}
+      onModel={model => switchModel(terminal, model)} onStop={() => askToStop(terminal.machineId, terminal.sessionId)}
+      onMigrate={migrations.available && (migrating || canMigrate(session)) ? () => setMigrateTarget({ ...refOf(terminal), migrationId: migrating?.id }) : undefined}
+      onSplit={!side && roomToSplit ? () => setHalves(cur => split.split(cur)) : undefined} onCloseHalf={side && (() => closeHalf(half))}
+    />;
   }
 
   // 向这个终端发送 /model <model>，快速切换模型省 token。
@@ -519,7 +600,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       { key: 'pixel', icon: 'gamepad', name: t('dashboard.viewPixel') },
       { key: 'usage', icon: 'chart', name: t('dashboard.viewUsage') },
     ],
-    docs: { shown: docsShown, enabled: docsAvailable, onToggle: toggleDocsPanel },
+    docs: { shown: docsOpen && viewMode === 'terminal', enabled: docsAvailable, onToggle: toggleDocsPanel },
   };
 
   const tabStrip = tabsOnTop && openTerminals.length > 0;
@@ -528,7 +609,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const rowActions = {
     token, isAdmin, selfUsername: username, projectFolders: projectFolders.folders, migrationActions,
     onRenameSession: renameSession, onTitleSource: setTitleSource, onPinSession: pinSession, onNeedsYouHidden: setNeedsYouHidden,
-    onMoveSession: projectFolders.moveSession, onPinInFolder: projectFolders.pinInFolder,
+    onMoveSession: projectFolders.moveSession, onPinInFolder: projectFolders.pinInFolder, splitWith,
   };
 
   return (
@@ -546,7 +627,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         .view-pill:not(:disabled):hover { background: ${T.bgHover} !important; }
         .sidebar-btn:not(:disabled):active, .view-pill:not(:disabled):active { background: ${T.border} !important; }
         .sidebar-btn:focus-visible, .view-pill:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 1px; }
-        @container (max-width: 560px) { .terminal-title:has(.terminal-reconnect) + .terminal-actions { display: none !important; } }
+        @container (max-width: 560px) { .terminal-title:has(.terminal-reconnect) + .terminal-tools > .terminal-actions { display: none !important; } }
         @media (max-width: 768px) {
           button:not(:where(.sidebar-compact *)), [role="button"]:not(:where(.sidebar-compact *)), a:not(:where(.sidebar-compact *)) { min-height: 44px; min-width: 44px; }
           .sess-item button { min-width: 0; min-height: 0; }
@@ -640,7 +721,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   title={t('dashboard.settings')} aria-label={t('dashboard.settings')} style={toolbarButton}
                 ><Icon name="settings" /></button>
               </div>
-              <SessionTabs {...rowActions} compact={compact}
+              <Beside.Provider value={otherTerminal ? sessionKey(otherTerminal.machineId, otherTerminal.sessionId) : null}><SessionTabs {...rowActions} compact={compact}
                 tab={sidebarTab} onTabChange={setSidebarTab}
                 activeSessions={shownSessions}
                 awayMachines={awayMachines}
@@ -665,7 +746,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 loading={machineSnapshot === null}
                 onLaunch={(cwd, command, machineId) => setNewSession({ sourceDirectory: { cwd, machineId }, initialCommand: command })}
                 onPreviewMd={previewMd}
-              />
+              /></Beside.Provider>
             </>
           ) : (
             // 折叠成窄条：页签 + 设置，图标带名字；点页签 = 展开侧栏并直接进那个页签
@@ -705,7 +786,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
         {/* ── 右侧主区域 ── */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          {!(viewMode === 'terminal' && activeTerminal) && !docsCover && offlineBar}
+          {!(viewMode === 'terminal' && speaker) && !docsCover && offlineBar}
           {tabError && <ErrorText>{tabError}</ErrorText>}
           {profileError && <ErrorText>{t('common.profileLoadFailed', { error: profileError })}</ErrorText>}
           {topBar && <div className="dashboard-topbar" style={{
@@ -724,24 +805,23 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           {/* 会话标签放在顶部：壳定高，标签条的分块晚到也不会让终端再变一次高 */}
           {tabStrip && <div style={{ display: 'flex', height: 'calc(var(--hare-control-size) + 10px)', flexShrink: 0, background: T.bgBase, borderBottom: `1px solid ${T.border}` }}>
             <LazyPanel><SessionTabStrip {...rowActions}
-              terminals={openTerminals} sessions={shownSessions} active={activeTerminal} shown={viewMode === 'terminal'}
+              terminals={openTerminals} sessions={shownSessions} active={activeTerminal} beside={otherTerminal} shown={viewMode === 'terminal'}
               connection={{ machines: machineSnapshot, ready: wsReady, reported: reportedMachines }}
-              onSelect={selectTab} onClose={closeTabs} onReorder={setOpenTerminals}
+              onSelect={selectTab} onClose={closeTerminals} onReorder={setOpenTerminals}
               onNewSession={() => setNewSession({})} onMoveToSidebar={() => chooseTabsPosition('left')}
             /></LazyPanel>
           </div>}
           {/* 内容区：终端始终挂载，避免切视图时 xterm 实例被销毁 */}
-          <div ref={attachDocsRow} style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
+          <div ref={attachRow} {...activation} className={splitShown && viewMode === 'terminal' ? 'split-row' : undefined}
+            style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative',
+              '--split': `min(calc(100% - ${split.MIN_SIDE_PX}px), max(${split.MIN_SIDE_PX}px, ${splitShown ? `${fraction * 100}%` : `calc(100% - ${docsPanel.width}px)`}))` }}>
             {/* 终端层（始终挂载，仅在非终端视图时隐藏）。minWidth:0：文档面板并排时终端要能让出宽度 */}
-            <div {...(tabStrip && activeTerminal && { role: 'tabpanel', 'aria-labelledby': 'session-tab-current' })}
-              style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden' }}>
-              {activeTerminal && <TerminalHeading terminal={activeTerminal} session={listedSession} link={link}
-                onModel={switchModel} onStop={() => askToStop(activeTerminal.machineId, activeTerminal.sessionId)}
-                onMigrate={migrations.available && (openMigration || canMigrate(listedSession))
-                  ? () => setMigrateTarget({ ...active, migrationId: openMigration?.id }) : undefined}
-              />}
-              <LazyPanel>{terminalPanels.map(term => (
-                <TerminalPanel
+            <div className="terminal-layer" inert={docsCover} {...(tabStrip && activeTerminal && { role: 'tabpanel', 'aria-labelledby': `session-tab-current${otherTerminal ? ' session-tab-beside' : ''}` })}
+              style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'grid' : 'none', overflow: 'hidden' }}>
+              {onScreen.filter(half => half.terminal).map(headingOf)}
+              <LazyPanel>{terminalPanels.map(term => {
+                const half = onScreen.find(({ terminal }) => terminal === term);
+                return <TerminalPanel
                   {...composerSession(term, activeSessions, machineSnapshot, wsReady, reportedMachines)}
                   key={sessionKey(term.machineId, term.sessionId)}
                   machineId={term.machineId}
@@ -752,81 +832,56 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   cwd={term.cwd}
                   directUrls={directEnabled ? directUrlsOf(machineSnapshot, term.machineId) : undefined}
                   ws={openWs}
-                  visible={viewMode === 'terminal' && isSameSession(active, term.machineId, term.sessionId)}
-                />
-              ))}</LazyPanel>
-              {!active && (
-                <div style={{
-                  flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  flexDirection: 'column', gap: '0.75rem',
-                  color: T.textMuted,
-                }}>
-                  <div style={{
-                    width: '56px', height: '56px', borderRadius: '14px',
-                    background: T.bgCard, border: `1px solid ${T.border}`,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    marginBottom: '0.25rem',
-                  }}><Icon name="terminal" size={26} /></div>
-                  <div style={{ fontSize: '0.9rem', color: T.textSecondary, fontWeight: 500 }}>
-                    {t('dashboard.emptyTitle')}
-                  </div>
-                  <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>
-                    {t(tabStrip ? 'dashboard.emptyHintTabs' : 'dashboard.emptyHint')}
-                    <button onClick={() => setNewSession({})} style={{ display: 'block', margin: '12px auto', color: T.accent, background: T.bgCard, border: `1px solid ${T.border}`, padding: '8px 16px', borderRadius: T.radiusSm }}>{t('mobile.newSessionButton')}</button>
-                  </div>
-                </div>
-              )}
+                  visible={viewMode === 'terminal' && !!half} active={half?.active} covered={half?.covered} side={half?.side}
+                />;
+              })}</LazyPanel>
+              {onScreen.filter(half => !half.terminal && !half.covered).map(half => <EmptyHalf key={half.id} side={half.side} active={half.active} tabsOnTop={tabStrip}
+                onNewSession={() => setNewSession({})} onClose={half.side && (() => closeHalf(half))} />)}
+              {!isMobile && onScreen.map(({ id, terminal, side, covered }) => !covered && <ShowBanner key={id} current={terminal} side={side} />)}
             </div>
+            {viewMode === 'terminal' && <LazySplitTools
+              divider={splitShown ? { share: leftShare, width: rowWidth, onResize: resizeHalves, onClose: side => closeHalf(onScreen[side]) }
+                // 文档面板拖到右边收起，拖到左边铺满
+                : docsShown && !docsExpanded ? { share: leftShare, width: rowWidth, onResize: share => docsPanel.setWidth(rowWidth * (1 - share)),
+                  onClose: side => { if (side === split.LEFT) docsPanel.toggleExpanded(); else showDocs(front, false); } } : undefined}
+              drop={roomToSplit ? { middle: splitShown ? leftShare : 0.5, onDrop: (ref, side) => {
+                const place = (cur, to) => split.drop(cur, to, side), tab = openTerminals.find(term => isSameSession(term, ref.machineId, ref.sessionId));
+                if (tab) openTerminal(tab.machineId, tab.sessionId, tab.command, tab.cwd, undefined, place); else openListed(ref, undefined, place);
+              } } : undefined} />}
 
             {/* 右侧面板：并排时是这一行里定宽的一列（终端照常可用）；展开时盖住整行，终端在下面原样不动；收起时不占位置、看不见，
-                但里面开着的标签都还挂着。外壳定宽，所以分块加载中的「加载中…」不会挤到终端（见下面消息抽屉的说明） */}
+                但里面开着的标签都还挂着。外壳定宽，所以分块加载中的「加载中…」不会挤到终端 */}
             {panels.length > 0 && (
               <div
-                data-docs-shell={docsShown ? (docsExpanded ? 'expanded' : 'side') : undefined}
+                data-docs-shell={splitShown ? 'halves' : docsShown ? (docsExpanded ? 'expanded' : 'side') : undefined}
                 style={docsCover
                   ? { position: 'absolute', inset: 0, zIndex: 20, display: 'flex', flexDirection: 'column', background: T.bgBase }
                   : {
                     display: 'flex',
-                    width: panelWidthCss(docsPanel.width), minWidth: `${MIN_PANEL_WIDTH}px`,
+                    width: 'calc(100% - var(--split))',
                     ...(docsShown ? { position: 'relative', flexShrink: 0, borderLeft: `1px solid ${T.border}` }
                       : { position: 'absolute', top: 0, right: 0, bottom: 0, visibility: 'hidden' }),
                   }}
               >
-                {docsShown && !docsExpanded && (
-                  <div
-                    role="separator" aria-orientation="vertical" tabIndex={0}
-                    aria-label={t('dashboard.docsPanelResize')}
-                    aria-valuenow={Math.min(docsPanel.width, docsPanel.maxWidth)} aria-valuemin={MIN_PANEL_WIDTH} aria-valuemax={docsPanel.maxWidth}
-                    onKeyDown={e => { const delta = resizeKeyDelta(e, 'ArrowLeft'); if (delta) { e.preventDefault(); docsPanel.nudge(delta); } }}
-                    onPointerDown={docsPanel.onResizeStart}
-                    onDoubleClick={docsPanel.halve}
-                    title={t('dashboard.docsResize')}
-                    style={{
-                      position: 'absolute', left: '-4px', top: 0, bottom: 0, zIndex: 2,
-                      width: isTouchDevice ? '18px' : '8px', cursor: 'col-resize', touchAction: 'none',
-                      background: docsPanel.dragging ? T.accentFill : 'transparent', opacity: 0.5,
-                    }}
-                  />
-                )}
                 {docsCover && offlineBar}
-                <div style={{ position: 'relative', flex: 1, minWidth: 0, minHeight: 0, display: 'flex' }}><LazyPanel>
-                  {panels.map(({ scope, terminal }) => {
-                    const shown = docsShown && scope === panelScope;
-                    return <div key={scope} className="docs-panel" data-active={shown}>
-                      <SessionDocuments
-                        session={terminal ?? null} client={docClient} cwd={terminal ? docsCwdOf(terminal) : ''} visible={shown}
-                        expanded={docsExpanded} wide={docsExpanded || docsPanel.width >= WIDE_PANEL_WIDTH}
-                        onToggleExpand={isMobile ? undefined : docsPanel.toggleExpanded} onClose={docsPanel.close}
-                        onInsertPath={insertDocPath} renderProject={renderProject}
-                      />
-                    </div>;
-                  })}
-                </LazyPanel></div>
+                <div className="docs-panels" style={{ position: 'relative', flex: 1, minWidth: 0, minHeight: 0, display: 'flex' }}>
+                  {panels.map(({ scope, terminal, half }) => (
+                    <div key={scope} className="docs-panel" data-active={!!half} data-side={half?.side} data-loose={!terminal} data-current={splitShown && half?.active}
+                      inert={!half} {...half?.side && { role: 'group', ...(terminal ? { 'aria-labelledby': `split-title-${half.side}` } : { 'aria-label': t('dashboard.docs') }) }}>
+                      <HalfPlace.Provider value={!half || half.active ? HERE : ELSEWHERE}><LazyPanel>
+                        <SessionDocuments
+                          session={terminal ?? null} client={docClient} cwd={terminal ? docsCwdOf(terminal) : ''} visible={!!half}
+                          {...splitShown ? { half: true, onClose: () => { if (terminal) { showDocs(half, false); askKeyboard(); } else closeHalf(half); } }
+                            : { expanded: docsExpanded, onToggleExpand: isMobile || split.isSplit(halves) ? undefined : toggleDocsExpanded, onClose: () => showDocs(front, false) }}
+                          onInsertPath={path => insertDocPath(half, path)} renderProject={renderProject}
+                        />
+                      </LazyPanel></HalfPlace.Provider>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
-            {/* 拖动面板宽度时盖一层透明罩子：指针划过终端、HTML 文档的 iframe 时事件不会被它们吞掉 */}
             {isMobile && <ShowBanner current={activeTerminal} />}
-            {docsPanel.dragging && <div style={{ position: 'fixed', inset: 0, zIndex: 2000, cursor: 'col-resize' }} />}
 
             {/* 像素视图层 */}
             {viewMode === 'pixel' && (

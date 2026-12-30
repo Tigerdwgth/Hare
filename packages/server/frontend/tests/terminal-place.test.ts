@@ -64,13 +64,20 @@ test('等输出停下来；程序一直在写，最多等 1.5 秒', async () => 
   expect(Date.now() - started).toBeLessThan(2500);
 });
 
-test('这时人自己滚了、点了，或者要到末尾去：不再替他滚', async () => {
-  for (const act of [() => window.dispatchEvent(new Event('wheel')), () => window.dispatchEvent(new Event('touchstart')), () => window.dispatchEvent(new Event('pointerdown')), () => place.forget()]) {
+test('这时人自己滚了、点了，或者要到末尾去：不再替他滚；动的是旁边那个终端不算', async () => {
+  const [own, beside] = [0, 1].map(() => document.body.appendChild(document.createElement('div')));
+  Object.defineProperty(term, 'element', { value: own });   // 没画出来的 xterm 没有它
+  const on = (el: HTMLElement, type: string) => () => { el.dispatchEvent(new Event(type, { bubbles: true })); };
+  for (const [act, left] of [
+    [on(own, 'wheel'), 0], [on(own, 'touchstart'), 0], [on(own, 'pointerdown'), 0], [() => place.forget(), 0],
+    [on(beside, 'wheel'), 30], [on(beside, 'pointerdown'), 30],
+  ] as const) {
+    term.scrollToBottom();
     term.scrollLines(-30);
     await replay();
     act();
     await sleep(250);
-    expect(above()).toBe(0);
+    expect(above()).toBe(left);
   }
 });
 
