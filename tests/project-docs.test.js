@@ -362,7 +362,7 @@ test('真实仓库：干净 / 改过没提交 / 新文件 / 已暂存的新文�
 });
 
 test('标题：Markdown 正文开头的第一个标题、HTML 的 <title>；改了重读，没改不重读', async () => {
-  const { firstHeading, pageTitle } = require('../lib/doc-titles.mts');
+  const { firstHeading, pageTitle } = require('../lib/doc-heading.mts');
   for (const [text, title] of [
     ['# 大纲\n', '大纲'], ['\uFEFF前言。\r\n\r\n## 第二稿 ##\r\n', '第二稿'],
     ['---\ntitle: x\n# 注释\n---\n# 正文', '正文'], ['```sh\n# 不是标题\n```\n# 用 `hare` **看** [文档](a.md)', '用 hare 看 文档'],
