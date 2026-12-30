@@ -34,6 +34,7 @@ import { useQuotaHidden } from './quota-hidden';
 import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { loadActiveSession, loadTabsPosition, saveActiveSession, OPEN_TERMINALS_KEY } from './machine-prefs';
+import * as split from './split/halves';
 import { compareMachineId } from './machine-name';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { mergeTownSessions } from './session-merge';
@@ -119,7 +120,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_TERMINALS_KEY);
   // 刷新后回到刚才的会话；地址里点名了会话（深链接）就听它的
   const [reopened] = useState(() => (parseOpenTarget(location.search, location.hash) ? null : loadActiveSession(openTerminals) ?? null));
-  const [active, setActive] = useState(reopened);
+  // 屏幕上的一半或两半（split/halves.ts）；active 是当前那一半里的会话
+  const [halves, setHalves] = useState(() => split.whole(reopened && { machineId: reopened.machineId, sessionId: reopened.sessionId }));
+  const active = split.activeHalf(halves).session;
   useEffect(() => { saveActiveSession(active); }, [active]);
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
@@ -139,8 +142,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     setOpenTerminals(remaining);
     // 已经不在的会话（上次留下的标签）不切过去：那里只有一片空终端
     const next = lastViewed.latest(remaining.filter(t => activeSessionsRef.current.some(s => isSameSession(s, t.machineId, t.sessionId))));
-    setActive(cur => !isSameSession(cur, machineId, sessionId) ? cur
-      : (next ? { machineId: next.machineId, sessionId: next.sessionId } : null));
+    setHalves(cur => split.leave(cur, [{ machineId, sessionId }], next ? { machineId: next.machineId, sessionId: next.sessionId } : null));
   }
 
   // 改名成功，开着的标签必须跟着换（与手机版同一份规则，见 session-key.js）
@@ -149,7 +151,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     docTabs.move(sessionKey(machineId, oldSessionId), sessionKey(machineId, newSessionId));
     drafts.rename(machineId, oldSessionId, newSessionId);
     lastViewed.rename(machineId, oldSessionId, newSessionId);
-    setActive(cur => (isSameSession(cur, machineId, oldSessionId) ? { machineId, sessionId: newSessionId } : cur));
+    setHalves(cur => split.rename(cur, machineId, oldSessionId, newSessionId));
   }
 
   const [openWs, setOpenWs] = useState(null);   // 已经连上的那条连接：断线时留着旧的，重连上了才换
@@ -208,10 +210,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     return shownSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
   }, [activeTerminal, shownSessions]);
   // 刷新期间已经结束的会话不留一片空终端：它的机器第一次报来的清单里没有它，就回到空页
-  const awaitingReport = useRef(reopened);
+  const awaitingReport = useRef(active);
   useEffect(() => {
     if (!awaitingReport.current || !reportedMachines.has(awaitingReport.current.machineId)) return;
-    if (active === awaitingReport.current && !listedSession) setActive(null);
+    if (active === awaitingReport.current && !listedSession) setHalves(cur => split.leave(cur, [active], null));
     awaitingReport.current = null;
   }, [active, listedSession, reportedMachines]);
   const currentMigration = listedSession && migrations.forSession(listedSession.machineId, listedSession.sessionId);
@@ -238,7 +240,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       setOpenTerminals(prev => [...prev, { machineId, sessionId, cwd, command: launchCommand }]);
       // open_terminal 由 TerminalPanel useEffect 在注册 listener 后发送（保证时序）
     }
-    setActive({ machineId, sessionId });
+    setHalves(cur => split.open(cur, { machineId, sessionId }));
     setViewMode('terminal');
     if (isMobile) setMobileMenuOpen(false);
   }
@@ -293,7 +295,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     openTerminal(term.machineId, term.sessionId, term.command, term.cwd);
   }
   function closeTabs(terms, keep) {
-    if (keep && terms.includes(activeTerminal)) setActive({ machineId: keep.machineId, sessionId: keep.sessionId });
+    if (keep && terms.includes(activeTerminal)) setHalves(cur => split.open(cur, { machineId: keep.machineId, sessionId: keep.sessionId }));
     for (const term of terms) closeTerminal(term.machineId, term.sessionId);
   }
 
