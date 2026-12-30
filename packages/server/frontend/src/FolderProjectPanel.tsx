@@ -80,7 +80,7 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
     {selected?.kind === 'local' ? (<div style={{ display: handing ? 'none' : 'contents' }}>
       <FolderDocumentViewer key={JSON.stringify(visit)} visible={visible && !handing} entries={page && [
         { label: p('workFrom'), start: path => setHanding(fileToWorkFrom(selected.machineId, path)) },
-        ...(folder.id === UNFILED ? [] : [{ feature: PROJECT_MAIN, label: p('makeMain'), start: (path: string) => void pageActions.current!.makeMain(fileToWorkFrom(selected.machineId, path)).then(done => { if (done) backToList(); }) }]),
+        ...(folder.id === UNFILED ? [] : [{ feature: PROJECT_MAIN, label: p('makeMain'), start: (path: string) => void pageActions.current!.makeMain(fileToWorkFrom(selected.machineId, path)).then(backToList) }]),
       ]} visit={visit} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} seq={visit.hash ? navigation.index : 0} initialSearch={visit.search} onLocalLink={(path, hash, search) => follow({path, hash, search})} folderId={opened ? null : folder.id} sessionId={opened?.from?.sessionId} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     </div>) : selected ? (
       selected.kind === 'web' && !/(^|\.)(feishu\.cn|larksuite\.com)$/.test(new URL(selected.url).hostname)

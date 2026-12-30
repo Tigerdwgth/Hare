@@ -12,15 +12,15 @@ type Kept = DocumentText & { at: number };
 export class FeishuTexts {
   sync: FeishuSync;
   kept = new Map<string, Kept>();
-  reading = new Map<string, { account: AbortSignal; text: Promise<Kept> }>();
+  reading = new Map<string, Promise<Kept>>();
   constructor(sync: FeishuSync) { this.sync = sync; }
 
   prune(): void {
     for (const [key, { at }] of this.kept) if (at < Date.now() - KEEP_MS) this.kept.delete(key);
   }
-  /** Signed out and in again it may be another Feishu account: nothing of the one before is used. */
+  /** Signed out, or in again, it may be another Feishu account: nothing of the one before is used, nor what is still on its way. */
   forget(username: string): void {
-    for (const key of this.kept.keys()) if (JSON.parse(key)[0] === username) this.kept.delete(key);
+    for (const texts of [this.kept, this.reading]) for (const key of texts.keys()) if (JSON.parse(key)[0] === username) texts.delete(key);
   }
 
   /** Whether the address is one of a document that can be read. */
@@ -37,13 +37,13 @@ export class FeishuTexts {
     const known = this.kept.get(key);
     if (known && known.at > now - FRESH_MS) return known;
     const running = this.reading.get(key);
-    if (running && running.account === account) return running.text;
+    if (running) return running;
     const text = this.sync.documents.send<DocumentText | null>(username, account, { kind: 'text', link, known: known ?? null }).then(newer => {
       const kept = { ...(newer ?? known!), at: Date.now() };
-      if (!account.aborted) this.kept.set(key, kept);
+      if (this.reading.get(key) === text) this.kept.set(key, kept);
       return kept;
-    }).finally(() => { if (this.reading.get(key)?.text === text) this.reading.delete(key); });
-    this.reading.set(key, { account, text });
+    }).finally(() => { if (this.reading.get(key) === text) this.reading.delete(key); });
+    this.reading.set(key, text);
     return text;
   }
 }

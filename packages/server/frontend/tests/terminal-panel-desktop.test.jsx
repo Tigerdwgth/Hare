@@ -10,6 +10,7 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import TerminalPanel from '../src/TerminalPanel.jsx';
+import { EMPTY_BOX } from '../src/agent-line';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -498,7 +499,7 @@ describe('斜杠命令', () => {
     act(() => { byText('/clear').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
     await act(async () => { await new Promise(r => setTimeout(r, 120)); });
     act(() => { byText('继续').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
-    expect(inputs().map(m => m.data)).toEqual([b64('\x1b'), b64('\x15\x1b[200~/clear\x1b[201~\r'), b64('\x1b[200~继续\x1b[201~\r')]);
+    expect(inputs().map(m => m.data)).toEqual([b64('\x1b'), b64(EMPTY_BOX + '\x1b[200~/clear\x1b[201~\r'), b64('\x1b[200~继续\x1b[201~\r')]);
   });
 
   test('/compact 同理', async () => {

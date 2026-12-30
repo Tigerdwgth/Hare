@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import ModelPicker from '../src/ModelPicker';
-import { hasModelKey } from '../src/agent-model';
+import { effortInput, hasModelKey, modelInput } from '../src/agent-model';
+import { EMPTY_BOX } from '../src/agent-line';
 import { $$ } from './support/dom';
 import { FakeWebSocket } from './support/dashboard-harness.js';
 
@@ -42,7 +43,7 @@ describe('「模型」面板', () => {
     reply({ models, model: 'opus', name: 'Opus 5.6', effort: 'high' });
     expect(pressed()).toEqual(['Opus', 'high']);
     press('Haiku');
-    expect(sent).toEqual(['\x15/model haiku\r']);
+    expect(sent).toEqual([EMPTY_BOX + '/model haiku\r']);
     expect(pressed()).toEqual(['Opus', 'high']);
   });
 
@@ -61,7 +62,7 @@ describe('「模型」面板', () => {
     reply({ models });
     expect(pressed()).toEqual([]);
     press('max');
-    expect(sent).toEqual(['\x15/effort max\r']);
+    expect(sent).toEqual([EMPTY_BOX + '/effort max\r']);
   });
 
   test('读不到就说读不到', () => {
@@ -72,8 +73,11 @@ describe('「模型」面板', () => {
 
   test('在等人回答时没有能点的键', () => {
     show('claude', true);
-    reply({ models, model: 'opus', effort: 'high' });
     expect($$(host, 'button')).toEqual([]);
+    expect(asked()).toEqual([]);   // 没得选，就不让开发机白读一次
+    show();
+    reply({ models, model: 'opus', effort: 'high' });
+    expect(pressed()).toEqual(['Opus', 'high']);
   });
 
   test('面板开着时终端里冒出了选择框：点了不发', () => {
@@ -91,6 +95,11 @@ describe('「模型」面板', () => {
     press('换下一档思考强度');
     expect(sent).toEqual(['\x18m', '\x14']);
   });
+});
+
+test('发给 Claude 的命令连同清空框的按键不超过 64 个字符：再长它就当成粘贴', () => {
+  const longest = [...models.map(m => modelInput('claude', m.id, { models })), ...models.flatMap(m => m.efforts).map(e => effortInput('claude', e))];
+  expect(Math.max(...longest.map(text => text.length))).toBeLessThanOrEqual(64);
 });
 
 test('哪些会话有「模型」键：开发机够新的 Claude、Codex，以及 OpenCode、agy', () => {

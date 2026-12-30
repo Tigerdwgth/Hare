@@ -74,6 +74,20 @@ test('the page gets the chosen document and no other; only the owner, and only s
   assert.deepEqual([(await newer).body.revision, (await newer).body.content], [4, '## 现状\n\n印好了。\n']);
 });
 
+test('what was on its way for the Feishu account before is not kept for the next one', async () => {
+  later();
+  const before = read(), asked = await sync.documents.next();
+  const state = { username: 'alice', redirect: '', returnPath: '/', expires: Date.now() + 60_000, tv: (await import('../auth.js')).tokenVersionOf('alice')!, nonce: 'n', exchanging: true };
+  sync.states.set('s', state);
+  sync.finishAuthorization('s', state, { access: 'b', refresh: 'q', expiresAt: Date.now() + 3600000, refreshExpiresAt: Date.now() + 7200000 });
+  assert.ok(asked.kind === 'text');
+  asked.accept(null);
+  await before;
+  const after = read();
+  await answer(URL_1, null, { revision: 4, markdown: '## 现状\n\n印好了。\n' });
+  assert.equal((await after).body.revision, 4, 'asked again, and not on top of the text of the other account');
+});
+
 test('a session is told the same text, unless several people share its account; other pages only have an address', async () => {
   for (const [machineId, id, owner] of [['workbox', '设计', 'alice'], ['laptop-a', '前端', 'alice'], ['laptop-a', '借来的', 'bob']]) h.owners.setOwner(machineId, id, owner);
   for (const [machineId, id] of [['workbox', '设计'], ['laptop-a', '前端']]) folders.assignSession('alice', machineId, id, site);

@@ -5,7 +5,9 @@ import { formatTextBlock, pasteBlock } from './terminal-io';
 import { INTERRUPT_DELAY_MS, sendSlashCommand } from './slash-commands';
 
 const ESC = '\x1b';
-const CTRL_U = '\x15';
+/** 清空 agent 自己的输入框。一次 Ctrl+U 只清光标所在的一行，框里有几行草稿时，剩下的会跟着后面的命令一起发出去；多按的几次没有作用。
+ * 不能再多：一次收到超过 64 个字符，Claude Code 就当成粘贴，按键和命令都不认了（2.1.358 实测）。 */
+export const EMPTY_BOX = '\x15'.repeat(30);
 
 // 「继续」按钮发出去的话，电脑和手机同一句
 const CONTINUE_PROMPT = '继续'; // i18n-allow: 发给 agent 的续跑指令（按钮文字另走词条），不随界面语言变
@@ -20,5 +22,5 @@ export const continueLine = (harness: string | undefined) => `${agentLine(CONTIN
 export function sendAgentCommand(sendText: (text: string) => void, command: string, harness: string | undefined) {
   if (harness !== 'codex') { sendSlashCommand(sendText, command); return; }
   sendText(ESC);
-  setTimeout(() => sendText(`${CTRL_U}${pasteBlock(command)}\r`), INTERRUPT_DELAY_MS);
+  setTimeout(() => sendText(`${EMPTY_BOX}${pasteBlock(command)}\r`), INTERRUPT_DELAY_MS);
 }

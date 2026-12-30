@@ -21,7 +21,7 @@ const en: DomainShape<typeof zh> = {
   model: 'Model',
   modelTitle: 'Switch the model and the thinking effort',
   effort: 'Thinking effort',
-  effortFixed: 'The Claude settings on this machine fix {name}, so it cannot be changed here. Remove that line to change it.',
+  effortFixed: 'The Claude settings on this machine fix {name}, so it cannot be changed here. Remove that line and restart the session to change it.',
   effortOpen: 'Open the effort bar',
   effortNext: 'Next effort level',
   modelOpenList: 'Open the model list',

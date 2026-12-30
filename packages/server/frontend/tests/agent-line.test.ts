@@ -1,7 +1,7 @@
 // What Codex accepts was found out with the real program (0.179, full screen and --no-alt-screen): letters that come
 // fast count as a paste, and Enter right after them only starts a new line; Ctrl+C ends it when it is idle.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { agentLine, continueLine, sendAgentCommand } from '../src/agent-line';
+import { agentLine, continueLine, EMPTY_BOX, sendAgentCommand } from '../src/agent-line';
 import { INTERRUPT_DELAY_MS } from '../src/slash-commands';
 
 const pasted = (text: string) => `\x1b[200~${text}\x1b[201~`;
@@ -40,7 +40,7 @@ describe('a command for an agent', () => {
   };
 
   test('Codex never gets Ctrl+C: Esc, then its unsent words go, then the command', () => {
-    expect(sentTo('codex')).toEqual({ first: ['\x1b'], sent: ['\x1b', `\x15${pasted('/clear')}\r`] });
+    expect(sentTo('codex')).toEqual({ first: ['\x1b'], sent: ['\x1b', `${EMPTY_BOX}${pasted('/clear')}\r`] });
   });
 
   test('Claude Code gets Ctrl+C and the command', () => {

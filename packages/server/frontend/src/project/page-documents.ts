@@ -16,6 +16,9 @@ export function usePageDocuments(folderId: string, token: string, visible: boole
   const { client: { ws }, features, sessions } = useContext(Docs)!;
   const supported = folderId !== UNFILED && !!features?.includes(PROJECT_DOCS);
   const [kept, setKept] = useState<KeptPage | null>(null), [error, setError] = useState('');
+  /** Why the last change was not kept. Reading again does not take that back; it goes with the page. */
+  const [refused, setRefused] = useState('');
+  useEffect(() => (visible ? () => setRefused('') : undefined), [visible]);
   const newest = useRef(0), ticket = useRef(token);
   useEffect(() => { ticket.current = token; }, [token]);
   /** Resolves to what went wrong, or null. */
@@ -47,9 +50,9 @@ export function usePageDocuments(folderId: string, token: string, visible: boole
   }, [supported, visible, ws, live, folderId, call]);
   const edit = useCallback(async (change: object) => {
     const problem = await call(change);
-    setError(problem ?? '');
+    setRefused(problem ?? '');
     return problem === null;
   }, [call]);
-  return useMemo(() => ({ supported, kept, error, edit }), [supported, kept, error, edit]);
+  return useMemo(() => ({ supported, kept, error: refused || error, edit }), [supported, kept, refused, error, edit]);
 }
 export type PageDocuments = ReturnType<typeof usePageDocuments>;

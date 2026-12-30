@@ -23,7 +23,7 @@ export function readPermissionOptions(term: Terminal): string[] {
 }
 
 /** The line under a list the agent has open: Claude Code, Codex and agy all name Enter and Esc there. */
-const listFooter = /^\s*(?:.{0,60}[·:]\s.*)?(?:press )?enter (?:to )?(?:confirm|select)\b.*\besc\b/iu;
+const listFooter = /^\s*(?:.{0,60}[·:]\s.*)?(?:press )?enter (?:to )?(?:confirm|select|save|use)\b.*\besc\b/iu;
 
 /**
  * The agent has a list open and takes keys for it. No hook tells of these lists, Claude's question about a new model among them.
@@ -31,7 +31,18 @@ const listFooter = /^\s*(?:.{0,60}[·:]\s.*)?(?:press )?enter (?:to )?(?:confirm
  */
 export function listOpen(term: Terminal): boolean {
   const buffer = term.buffer.active;
-  for (let i = buffer.baseY; i < buffer.length; i++) if (listFooter.test(buffer.getLine(i)!.translateToString(true))) return true;
+  const row = (i: number) => buffer.getLine(i)?.translateToString(true) ?? '';
+  for (let i = buffer.baseY; i < buffer.length; i++) {
+    let text = row(i);
+    if (listFooter.test(text)) return true;
+    // On a phone the footer takes two or three rows. The agents break it between words themselves, some columns before the margin
+    for (let next = i + 1; next <= i + 2 && row(next).trim(); next++) {
+      const [word] = row(next).trim().split(' ', 1);
+      if (row(next - 1).length + 1 + word!.length <= term.cols - 3) break;
+      text += ' ' + row(next).trim();
+      if (listFooter.test(text)) return true;
+    }
+  }
   return false;
 }
 

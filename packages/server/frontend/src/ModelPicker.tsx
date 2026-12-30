@@ -21,8 +21,8 @@ export default function ModelPicker({ context, onSend, asking, listOpen, disable
   const t = useT();
   const T = useTheme();
   const id = useId();
-  const reply = useAgentModels(context);
   const [listed] = useState(listOpen);
+  const reply = useAgentModels(context, asking || listed);
   const send = (text: string) => { if (!listOpen()) onSend(text); };
   const harness = context.harness!;
   const colors = {

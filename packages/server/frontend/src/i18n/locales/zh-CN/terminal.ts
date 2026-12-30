@@ -23,7 +23,7 @@ export default {
   model: '模型',
   modelTitle: '切换模型和思考强度',
   effort: '思考强度',
-  effortFixed: '这台机器的 Claude 设置里写死了 {name}，在这里改不了。删掉那一行就能改。',
+  effortFixed: '这台机器的 Claude 设置里写死了 {name}，在这里改不了。删掉那一行，再重开会话就能改。',
   effortOpen: '打开强度条',
   effortNext: '换下一档思考强度',
   modelOpenList: '打开模型列表',

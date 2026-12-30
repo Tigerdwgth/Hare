@@ -21,6 +21,7 @@ const MODELS = {
 const SWITCH_BOX = ['\x1b[2J\x1b[H✢ Proofing… (8s · ↓ 57 tokens)', '─'.repeat(30), '  Switch model?', '  Your next response will be slower and use more tokens',
   '  ❯ 1. Yes, switch to Haiku 5.5', '    2. No, go back', '  enter to confirm · esc to cancel', '─'.repeat(30), '❯ ', '─'.repeat(30), '  [Sonnet 5.6] │ shop'].join('\r\n');
 const FOUR_LINES = 'one\ntwo\nthree\nfour';
+const EMPTY_BOX = '\x15'.repeat(30);
 const SEND = '.mobile-send', LATEST = '.mobile-key-scroll > [title="Jump to the latest output"]', MORE = '.mobile-terminal-keys > [title="More"]', PANEL = '.mobile-more-panel';
 const COMPOSER = '[data-terminal-composer]', UP = '.mobile-arrow-keys > :nth-child(3)';
 
@@ -171,18 +172,18 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
       assert.deepEqual(await claude.page.evaluate(`[...document.querySelectorAll('.model-picker button')].filter(b => b.scrollWidth > b.clientWidth).map(b => b.innerText)`), []);
       await claude.tap(key);
       await claude.wait(async () => assert.equal((await state(claude)).length, 0));
-      assert.equal(await pick(claude, key, 'Sonnet'), '\x15/model sonnet\r');
-      assert.equal(await pick(claude, key, 'low'), '\x15/effort low\r');
+      assert.equal(await pick(claude, key, 'Sonnet'), EMPTY_BOX + '/model sonnet\r');
+      assert.equal(await pick(claude, key, 'low'), EMPTY_BOX + '/effort low\r');
       await claude.page.close();
 
       const codex = await open(t, 'codex', { width });
-      assert.equal(await pick(codex, key, 'GPT-B'), '\x15\x1b[200~/model gpt-b --reasoning=xhigh\x1b[201~\r');
-      assert.equal(await pick(codex, key, 'GPT-C'), '\x15\x1b[200~/model gpt-c\x1b[201~\r');   // it has no xhigh
-      assert.equal(await pick(codex, key, 'persistent'), '\x15\x1b[200~/model --reasoning=persistent\x1b[201~\r');
+      assert.equal(await pick(codex, key, 'GPT-B'), EMPTY_BOX + '\x1b[200~/model gpt-b --reasoning=xhigh\x1b[201~\r');
+      assert.equal(await pick(codex, key, 'GPT-C'), EMPTY_BOX + '\x1b[200~/model gpt-c\x1b[201~\r');   // it has no xhigh
+      assert.equal(await pick(codex, key, 'persistent'), EMPTY_BOX + '\x1b[200~/model --reasoning=persistent\x1b[201~\r');
       await codex.page.close();
 
       const agy = await open(t, 'agy', { width });
-      assert.equal(await pick(agy, key, 'Open the model list'), '\x15/model\r');
+      assert.equal(await pick(agy, key, 'Open the model list'), EMPTY_BOX + '/model\r');
       await agy.page.close();
 
       const asks = await open(t, 'asks', { width });
@@ -193,7 +194,7 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
 
       // Claude asks about the new model in the terminal, and no hook tells: the next command's Enter would answer it
       const box = await open(t, 'notes', { width });
-      assert.equal(await pick(box, key, 'Haiku'), '\x15/model haiku\r');
+      assert.equal(await pick(box, key, 'Haiku'), EMPTY_BOX + '/model haiku\r');
       machine.send(JSON.stringify({ type: 'pty_data', ...viewer, data: Buffer.from(SWITCH_BOX).toString('base64') }));
       await box.wait(async () => assert.match(await box.page.evaluate(`document.querySelector('.xterm-rows').textContent`), /Yes, switch/));
       await show(box, key);

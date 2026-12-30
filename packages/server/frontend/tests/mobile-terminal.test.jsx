@@ -12,6 +12,7 @@ import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
 import { closeTop, depth } from '../src/back-stack';
 import { draftOf } from '../src/composer-draft';
 import { createDraftStore } from '../src/composer-drafts';
+import { EMPTY_BOX } from '../src/agent-line';
 import { installDashboardHost } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -896,6 +897,6 @@ describe('斜杠命令', () => {
     click('/clear');
     await act(async () => { await new Promise(r => setTimeout(r, 120)); });
     click('继续');
-    expect(inputs().map(m => decode(m.data))).toEqual(['\x1b', '\x15\x1b[200~/clear\x1b[201~\r', '\x1b[200~继续\x1b[201~\r']);
+    expect(inputs().map(m => decode(m.data))).toEqual(['\x1b', EMPTY_BOX + '\x1b[200~/clear\x1b[201~\r', '\x1b[200~继续\x1b[201~\r']);
   });
 });

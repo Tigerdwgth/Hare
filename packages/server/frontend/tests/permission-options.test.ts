@@ -33,17 +33,25 @@ test('preserves each selected menu label verbatim', () => {
 });
 
 test('a list the agent has open is seen by its footer, also with the box of the agent below it; text about one is not', async () => {
-  const opened = async (...rows: string[]) => {
-    const term = new Terminal({ cols: 118, rows: 12 });
+  const openedAt = async (cols: number, ...rows: string[]) => {
+    const term = new Terminal({ cols, rows: 12 });
     try {
       await new Promise<void>(resolve => term.write(rows.join('\r\n'), resolve));
       return listOpen(term);
     } finally { term.dispose(); }
   };
+  const opened = (...rows: string[]) => openedAt(118, ...rows);
   // As drawn by Claude Code 2.1.358 (asked in the middle of a turn), Codex 0.179.0 and agy 1.6.5
   expect(await opened('  Switch model?', '  ❯ 1. Yes, switch to Opus 5.6', '    2. No, go back', '  enter to confirm · esc to cancel', '─'.repeat(40), '❯ ', '  [Sonnet 5.6] │ shop')).toBe(true);
   expect(await opened('› 1. gpt-a (current)', '  2. gpt-b', '  enter select · esc back')).toBe(true);
   expect(await opened('> Gemini Helium     (current)', 'Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back')).toBe(true);
+  // Claude's own /model and /effort
+  expect(await opened('  ❯ 5.  Haiku 5.5 ✔', '  s to use this session only · enter to save · esc to cancel')).toBe(true);
+  expect(await opened('  ←/→ to adjust · enter to use this session only · esc to cancel')).toBe(true);
+  // On a phone the footer is broken between words
+  expect(await openedAt(44, '  ◐ Medium effort (default) ←/→ to adjust', '  s to use this session only · enter to', '  save · esc to cancel')).toBe(true);
+  expect(await openedAt(34, '    2. No, go back', '  enter to confirm · esc to', '  cancel')).toBe(true);
+  expect(await openedAt(26, '  s to use this session', '  only · enter to save ·', '  esc to cancel')).toBe(true);
   // Scrolled away: the question was answered long ago
   expect(await opened('  enter to confirm · esc to cancel', ...Array.from({ length: 20 }, (_, i) => `line ${i}`))).toBe(false);
   expect(await opened('❯ ', '  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt')).toBe(false);

@@ -384,7 +384,16 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await on.click(`${body} a`, '样稿');
     await on.reads('.folder-doc-viewer .md-body', /第三章的样子/);
 
-    // From the document being read: this one instead, and the page is back
+    // From the document being read: this one instead, and the page is back. When that could not be saved the page says so
+    await on.page.evaluate("window.realFetch = window.fetch; window.fetch = (url, init) => init?.method === 'POST' ? Promise.reject(new TypeError('Failed to fetch')) : window.realFetch(url, init); true");
+    await on.click('.folder-document-more', null);
+    await on.click('.folder-document-options button', '设为项目文档');
+    await t.waitFor(async () => assert.equal(await on.page.evaluate("document.querySelector('.pp-error')?.checkVisibility({ visibilityProperty: true }) ?? false"), true), { timeout: 10_000 });
+    await new Promise(resolve => setTimeout(resolve, 700));   // the page has read what is kept again meanwhile
+    assert.match(await on.page.evaluate("document.querySelector('.pp-error').innerText"), /Failed to fetch/);
+    await on.page.evaluate('window.fetch = window.realFetch; true');
+    await on.click(`${body} a`, '样稿');
+    await on.reads('.folder-doc-viewer .md-body', /第三章的样子/);
     await on.click('.folder-document-more', null);
     await on.click('.folder-document-options button', '设为项目文档');
     await on.reads(body, /第三章的样子/);
