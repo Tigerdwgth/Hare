@@ -72,10 +72,11 @@ export default function ProjectPage({ folder, source, items, feishu, token, mobi
         {value.pageDocuments.error && <p className="pp-error" role="alert">{value.pageDocuments.error}</p>}
         {empty && <p className="pp-note pp-empty">{p(unfiled ? 'emptyUnfiled' : mobile ? 'emptyPhone' : 'empty')}</p>}
         <WaitingBlock />
+        {/* The project first, then who works on it */}
         <ProjectOverview />
-        {work.work.length > 0 && <Block title={p('work')}><WorkRows rows={work.work} /></Block>}
-        <TodoBlock items={items} all={folder.panel.todos} />
         <DocumentBlock items={items} feishu={feishu} />
+        <TodoBlock items={items} all={folder.panel.todos} />
+        {work.work.length > 0 && <Block title={p('work')}><WorkRows rows={work.work} /></Block>}
         <ChildBlock />
         <FoldedBlocks items={items} />
       </div>

@@ -18,6 +18,7 @@ import { DocError, DocProgress } from './DocFeedback';
 
 const CHECK_INTERVAL_MS = 3000;     // 隔多久问一次「变了没有」（与 markdown 正文的刷新同一节奏）
 const RENEW_BEFORE_MS = 60_000;     // 凭据还剩这么久就换新的
+const SETTLE_MS = 60;
 const SWAP_LIMIT_MS = 5000;         // 新的一页最多等这么久就换上（有的页面一直有请求挂着，不会触发 load）
 
 interface Props {
@@ -203,7 +204,8 @@ function SiteFrame({ annotated, client, machineId, path, hash = '', search = '',
           src={address}
           sandbox={SITE_SANDBOX}
           referrerPolicy="no-referrer"
-          onLoad={() => { setLoaded(seq); show(seq); }}
+          // 换上之前先让它滚回正在看的地方（AnnotationPanel）
+          onLoad={() => { setLoaded(seq); setTimeout(() => show(seq), SETTLE_MS); }}
           aria-hidden={i > 0 || undefined}
           // 没写背景色的 HTML 默认是白底黑字，夜间主题下也得给它白底，否则黑字落在深色面板上看不见
           style={{ position: 'absolute', inset: 0, zIndex: -i, width: '100%', height: '100%', border: 'none', background: '#fff' }}

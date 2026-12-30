@@ -19,16 +19,16 @@ English | [简体中文](README.zh-CN.md)
 [![Node.js >= 22.18](https://img.shields.io/badge/node-%3E%3D22.18-2fa35c.svg)](package.json)
 [![GitHub: Tigerdwgth/Hare](https://img.shields.io/badge/GitHub-Tigerdwgth%2FHare-1d1b16.svg?logo=github)](https://github.com/Tigerdwgth/Hare)
 
-Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard: one web console for the Claude Code, Codex and OpenCode sessions running on all your dev machines (in zmx). Watch their status, open them as terminals, hand out tasks. MIT licensed.
+Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard: one web console for the Claude Code, Codex and OpenCode sessions running on all your dev machines (in zmx). Read how your projects stand and their documents, watch the sessions, open them as terminals. MIT licensed.
 
 **The next-generation ADE (Agentic Development Environment).** Your Claude Code, Codex and OpenCode sessions are scattered across terminal sessions on several dev machines. Hare gathers them into one place:
 
 - **Feishu document sync** — bind project Markdown to your own Feishu/Lark docx documents, with revision-based syncing and conflict review. [Setup and current format limits](docs/feishu-doc-sync.md).
-- **One page per project**: click a folder to see what waits for you, who does what and the latest message between sessions that the relay still holds, with the project's to-dos and documents. Add a whole directory and its documents stay listed and up to date. Answer, approve, send back or hand a to-do to a session right there, on desktop and phone. [Details](docs/project-page.md).
+- **One page per project**: agents keep a long context in mind, people do not, so Hare sorts it by project for people to read. Click a folder to see what waits for you, how far the project is and which documents changed last; to-dos and sessions follow below. Add a whole directory and its documents stay listed and up to date. On the desktop and on the phone. [Details](docs/project-page.md).
 - Open local Markdown and HTML in a project folder, highlight text, and discuss it with people and agent sessions on desktop or mobile.
 - **Web Dashboard**: a desktop page and a mobile page at `/m`. See the status of every session and open any of them as a full terminal.
 - **Notifications**: a macOS menu bar status light, system notifications on your phone and a Feishu group bot tell you which session is waiting for you, without opening the page.
-- **Collaboration between agents**: sessions can message each other and hand out tasks, and a conversation can be migrated to another machine and continue there.
+- **Between sessions**: an agent can send another session a message or start a new one, and a conversation can be migrated to another machine and continue there.
 
 > The dashboard interface is available in English and Simplified Chinese: you choose one the first time you open it and can switch at any time in Settings; the choice is stored with your account. The documents under `docs/` are written in Chinese, and so is the output of the command-line setup wizard and the daemon. Command names, MCP tool names and configuration keys are in English.
 
@@ -38,7 +38,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
  dev machine A ─┐  terminal sessions (zmx): claude / codex / opencode / shell
  dev machine B ─┼─ daemon ──WebSocket──▶ relay (central server) ◀── browser: desktop / and mobile /m
  dev machine C ─┘   ├ hooks/status.js    agent status events      ◀── macOS menu bar light
-                    ├ MCP server + CLI    messages / tasks / migration ──▶ Web Push / Feishu group bot
+                    ├ MCP server + CLI    messages / migration ────────▶ Web Push / Feishu group bot
                     └ load reports, conversation bindings, uploads
 ```
 
@@ -63,7 +63,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Pins | Folders at any depth and sessions on different machines can be pinned to the top of the list. Pinned folders carry their subtrees and appear before pinned sessions; their order is adjustable. Pins are stored per user on the relay, so desktop and mobile show the same set |
 | Git badges | A session row shows the repository, branch and worktree it is in ([docs/git-worktree-display.md](docs/git-worktree-display.md)) |
 | Project docs | Read the Markdown / HTML documents of the session's project inside the Dashboard, refreshed automatically when a file changes. On desktop it is the "Docs" button at the top of the sidebar; on mobile it is in the session's ⋯ menu. Each session also keeps a list of session documents at the top of the panel; agents attach and detach them with `hare_docs` / `hare docs` ([docs/project-docs.md](docs/project-docs.md)). On a [project page](docs/project-page.md) one Markdown or HTML file can be made the project document: the page shows its status section, and agents look it up with `hare_project` / `hare project` before they start |
-| HTML dashboards | HTML dashboards and reports that agents generate open like a real static site, in the docs panel or in a new tab: relative scripts and styles, `fetch` of data files, ES modules, CSS images and fonts, links between pages and anchors all work. Clicking a `.html` file in the file browser opens it the same way. The page reloads when any file it loaded changes. Pages run in a sandbox with an opaque origin and cannot reach the Dashboard's login or APIs. With an older relay or daemon the panel falls back to the single-file view and says why ([docs/project-docs.md](docs/project-docs.md) section 11) |
+| HTML dashboards | HTML dashboards and reports that agents generate open like a real static site, in the docs panel or in a new tab: relative scripts and styles, `fetch` of data files, ES modules, CSS images and fonts, links between pages and anchors all work. Clicking a `.html` file in the file browser opens it the same way. They have a table of contents, and when any file a page loaded changes it reloads and stays where you were reading. Pages run in a sandbox with an opaque origin and cannot reach the Dashboard's login or APIs. With an older relay or daemon the panel falls back to the single-file view and says why ([docs/project-docs.md](docs/project-docs.md) section 11) |
 | Mobile `/m` | A separate interface built for phones. Settings → Phone on the desktop shows its QR code; scan it with the phone's camera to open the page. The send key sits inside the input box; below it are Esc, ^C, Tab, the arrow keys (hold one to repeat), a jump to the latest output, and "More" with the other desktop shortcuts (`/clear`, `/compact`, paste, Shift+← and others). A tablet, half of its screen too, has room for `/clear`, `/compact` and "Model" in the row itself. "Model" shows the model and the thinking effort of the session and switches them without interrupting it |
 | Disconnects and reconnecting | Before the page has connected, the session list says "Connecting…" instead of claiming there is no dev machine. When the connection has been gone for two seconds, the title line of the terminal counts down to the next retry and offers to reconnect at once (without a terminal, a banner at the top does); meanwhile the terminal keeps its size and its place, and the selected text until it has reconnected. After a restart of the relay the session list stays as it was until the machines are back; the sessions of a machine that has not reported them for five seconds leave the list, and the title line and the end of the list say whether it is offline or still connecting; those of a machine that an admin has removed leave at once. When you return to the page after the phone slept or changed networks, the page first checks that its connection still works and replaces it at once if it does not. Keystrokes typed into the terminal while disconnected (or while the dev machine is offline) are kept, up to 4 KB, and sent in order once the terminal has reopened, but not for a session that has ended; the input box at the bottom of the terminal can still be typed in, and Enter sends once you are back online. If the connection ends before a line you just sent was confirmed, or the dev machine had just gone, the line goes back into the box with a note, and you decide whether to send it again. If you had scrolled up, the terminal goes back to the same distance from the end after reconnecting. Text you have not sent, and a line that was not confirmed yet, are still there after a reload, or after the phone's system dropped the page (without attachments; one day on the phone, gone when you sign out). In the "Files" tab an offline dev machine is reported at once and a listing with no answer after 15 seconds says so; both offer "Retry" |
 | Stop and rename | Stopping a session and signing out ask in an in-page dialog. After you confirm a stop the row shows "Stopping…" and its button is disabled, so it is not sent twice; no answer within 20 seconds is reported. A renamed session shows its new name right away (spaces, dots and colons become hyphens, as on the dev machine) and goes back to the old name if the rename fails or the connection drops |
@@ -199,7 +199,7 @@ hare --install-messaging      # --remove-messaging to uninstall
 
 # collaboration (inside an agent session or a terminal; add --json for machine-readable output)
 hare msg whoami|ls|send|read|reply|spawn           # session messaging; spawn starts a session with something to do
-hare project                              # the project this session is in: project document, to-dos, who does what
+hare project                              # the project this session is in: project document, to-dos, sessions
 hare docs [ls] | attach <target> [--title <title>] | detach <target>   # documents attached to this session: list, attach (no popup), detach
 hare machines                                  # machine load
 hare agents restore [--dry-run] [--session <session name>]   # manually resume in an existing idle pane
@@ -386,7 +386,7 @@ The documents below are written in Chinese.
 | Document | Contents |
 |---|---|
 | [docs/session-folders.md](docs/session-folders.md) | Renaming sessions, session titles, cross-machine project folders, pins |
-| [docs/project-page.md](docs/project-page.md) | The page of a project: what waits for you, who does what, to-dos and documents |
+| [docs/project-page.md](docs/project-page.md) | The page of a project: what waits for you, how it stands, documents, to-dos and sessions |
 | [docs/git-worktree-display.md](docs/git-worktree-display.md) | Git repository / branch / worktree badges on session rows |
 | [docs/project-docs.md](docs/project-docs.md) | The project docs panel |
 | [docs/notifications.md](docs/notifications.md) | Phone system notifications (Web Push) and the Feishu group bot |

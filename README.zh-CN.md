@@ -20,16 +20,16 @@
 [![Node.js >= 22.18](https://img.shields.io/badge/node-%3E%3D22.18-2fa35c.svg)](package.json)
 [![GitHub: Tigerdwgth/Hare](https://img.shields.io/badge/GitHub-Tigerdwgth%2FHare-1d1b16.svg?logo=github)](https://github.com/Tigerdwgth/Hare)
 
-Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制台（dashboard）：把分散在多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一个网页里，看状态、开终端、派任务。MIT 协议。
+Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制台（dashboard）：把分散在多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一个网页里，看项目进展和文档、看状态、开终端。MIT 协议。
 
 **下一代 ADE（Agentic Development Environment，面向 agent 的开发环境）。** 你的 Claude Code、Codex、OpenCode 会话分散在多台开发机的终端会话里，Hare 把它们汇到一处：
 
 - **飞书文档同步**：项目 Markdown 绑定个人飞书 / Lark docx，按修订号同步并处理冲突。[配置与当前格式限制](docs/feishu-doc-sync.md)。
-- **每个项目一页**：点文件夹就能看到什么在等你、谁在做什么、会话之间还没清掉的最近一条消息，还有这个项目的待办和文档。整个目录也能加进来，里面的文档一改就跟着变。在页面上直接回答、通过、退回，或把待办交给会话，桌面和手机都行。[详情](docs/project-page.md)。
+- **每个项目一页**：agent 记得住很长的上下文，人记不住，所以 Hare 按项目把它们整理给人看。点文件夹先看到什么在等你、项目做到哪了、最近改过的文档，再往下是待办和会话。整个目录也能加进来，里面的文档一改就跟着变。桌面和手机都行。[详情](docs/project-page.md)。
 - 项目文件夹可直接打开本地 Markdown 和 HTML，选中文字即可批注。人和 agent 都能回复，桌面和手机实时同步。
 - **Web Dashboard**：有桌面版和手机版 `/m`。在这里看所有会话的状态、打开完整终端。
 - **提醒**：macOS 菜单栏状态灯、手机系统通知、飞书群机器人，不开网页也能知道哪个会话在等你。
-- **agent 之间的协作**：会话之间可以互相发消息、派任务，也能把一个对话迁到另一台机器上接着跑。
+- **会话之间**：agent 可以给别的会话发消息、新开一个会话，也能把一个对话迁到另一台机器上接着跑。
 
 ## 架构
 
@@ -37,7 +37,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
  开发机 A ─┐  终端会话（zmx）：claude / codex / opencode / shell
  开发机 B ─┼─ daemon ──WebSocket──▶ relay（中央服务器）◀── 浏览器：桌面版 / 手机版 /m
  开发机 C ─┘   ├ hooks/status.js      agent 状态事件      ◀── macOS 菜单栏状态灯
-               ├ MCP 服务 + 命令行     消息 / 任务 / 迁移   ──▶ Web Push / 飞书群机器人
+               ├ MCP 服务 + 命令行     消息 / 迁移          ──▶ Web Push / 飞书群机器人
                └ 负载上报、对话绑定台账、上传落盘
 ```
 
@@ -62,7 +62,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | 置顶 | 任意层级的文件夹和不同机器上的会话都可以置顶到列表最上面。文件夹带完整子树，排在置顶会话前面，可调整置顶顺序。置顶按用户记在 relay 上，所以桌面版和手机版看到的是同一份 |
 | git 标记 | 会话行上显示它所在的仓库、分支和工作树（[docs/git-worktree-display.md](docs/git-worktree-display.md)） |
 | 项目文档 | 在 Dashboard 里看会话所在项目的 markdown / HTML 文档，文件变了自动刷新。桌面版在侧栏顶部的「文档」，手机版在会话的 ⋯ 里。每个会话还有一份「会话文档」清单，列在面板顶部，agent 用 `hare_docs` / `hare docs` 挂上或取下（[docs/project-docs.md](docs/project-docs.md)）。在[项目页](docs/project-page.md)上可以把一份 Markdown 或 HTML 设为项目文档：页面显示里面的「现状」，agent 开工前用 `hare_project` / `hare project` 查它 |
-| HTML 看板 | agent 生成的 HTML 看板 / 报告像真正的静态网站一样直接浏览，在文档面板里或新标签页打开：相对的脚本和样式、`fetch` 取数据文件、ES 模块、CSS 里的图片和字体、页间跳转、锚点都能用。「目录」Tab 里点 `.html` 也这样打开。页面取过的任何文件变了就重新载入。页面跑在不透明源的沙箱里，碰不到 Dashboard 的登录态和接口。relay 或 daemon 是旧版本时面板退回单文件方式并写明原因（[docs/project-docs.md](docs/project-docs.md) 第 11 节） |
+| HTML 看板 | agent 生成的 HTML 看板 / 报告像真正的静态网站一样直接浏览，在文档面板里或新标签页打开：相对的脚本和样式、`fetch` 取数据文件、ES 模块、CSS 里的图片和字体、页间跳转、锚点都能用。「目录」Tab 里点 `.html` 也这样打开。有目录；页面取过的任何文件变了就重新载入，停在正在看的地方。页面跑在不透明源的沙箱里，碰不到 Dashboard 的登录态和接口。relay 或 daemon 是旧版本时面板退回单文件方式并写明原因（[docs/project-docs.md](docs/project-docs.md) 第 11 节） |
 | 手机版 `/m` | 单独为手机做的界面。桌面版「设置 → 手机」有它的二维码，相机一扫就能在手机上打开。发送键在输入框里；下面一排是 Esc、^C、Tab、方向键（按住连发）、回到最新输出，「更多」里是桌面版的其他快捷键（`/clear`、`/compact`、粘贴、Shift+← 等）。平板上（半屏也算）`/clear`、`/compact` 和「模型」直接排在这一排里。「模型」显示这个会话用的模型和思考强度，切换时不打断它 |
 | 断线与重连 | 打开页面还没连上时，会话列表显示「连接中…」，不会误报没有开发机。连接断开两秒还没连回来，终端的标题行里倒数下一次重试，点一下马上重连（没开着终端时是顶部横幅）；这期间终端的大小、位置都不变，选中的字留到重新连上为止。relay 重启后，会话列表照原样留着等开发机回来；等了五秒还没报来会话的开发机，会话才从列表里去掉，标题行和列表末尾会说它不在线还是正在连；管理员移除了的开发机，会话当场去掉。手机锁屏、换网之后回到页面，会先确认原来的连接还通不通，不通就马上换一条。断线期间（或开发机掉线时）在终端里敲的字先存着，最多 4 KB，连上并重新打开终端后按原顺序发出，会话已经结束的不再存；终端底部的输入框照样能打字，连上后再按一次回车发出。刚发出去的一句如果连接先断了、没得到确认，或者开发机刚好不在了，会放回输入框并提示，由你决定要不要再发。正往回翻历史时断线重连，画面重放后回到离末尾同样远的地方。没发出的字、还没得到确认的一句，在刷新页面、手机系统收掉页面之后还在（不含附件；手机上保留一天，退出登录就删）。「目录」里开发机不在线时当场报错，15 秒没有回应也提示，都能点「重试」 |
 | 停止与改名 | 停止会话、退出登录用页面里的确认框。确认停止后行上显示「停止中…」，按钮变灰，不会重复发送，20 秒没回应会提示。改名后行上立即显示新名字（空格、点、冒号按开发机的规则换成连字符），失败或断线时恢复原名 |
@@ -198,7 +198,7 @@ hare --install-messaging      # --remove-messaging 卸载
 
 # 协作（在 agent 会话里或终端里用；加 --json 输出机器可读结果）
 hare msg whoami|ls|send|read|reply|spawn           # 会话间消息；spawn 新开一个会话并交代要做的事
-hare project                              # 本会话所在的项目：项目文档、待办、谁在做什么
+hare project                              # 本会话所在的项目：项目文档、待办、会话
 hare docs [ls] | attach <target> [--title <title>] | detach <target>   # 本会话的会话文档：列出、挂上（不弹出）、取下
 hare machines                                  # 机器负载
 hare agents restore [--dry-run] [--session <会话名>]   # 手动在已有的空闲窗格里接回对话
@@ -390,7 +390,7 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 | 文档 | 内容 |
 |---|---|
 | [docs/session-folders.md](docs/session-folders.md) | 会话重命名、会话标题、跨开发机的项目文件夹、置顶 |
-| [docs/project-page.md](docs/project-page.md) | 项目页：什么在等你、谁在做什么、待办和文档 |
+| [docs/project-page.md](docs/project-page.md) | 项目页：什么在等你、做到哪了、文档、待办和会话 |
 | [docs/git-worktree-display.md](docs/git-worktree-display.md) | 会话行上的 git 仓库 / 分支 / 工作树标记 |
 | [docs/project-docs.md](docs/project-docs.md) | 项目文档面板 |
 | [docs/notifications.md](docs/notifications.md) | 手机系统通知（Web Push）与飞书群机器人 |

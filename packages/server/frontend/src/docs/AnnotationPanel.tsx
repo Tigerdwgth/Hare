@@ -9,6 +9,7 @@ import { distinctSessionTitles, sessionAddress } from '../session-list-utils';
 import { parseWsMessage } from '../ws-message';
 import { quoteOf, quoteRanges, type TextQuote } from '../../../annotation-dom.mts';
 import type { DocSession } from './FolderDocsProvider';
+import { FramePage, outlineFrom, placeFrom, type PageOutline, type PagePlace } from './frame-page';
 import './annotations.css';
 
 interface Comment {
@@ -200,7 +201,7 @@ export function AnnotationPanel({
   path: string;
   folderId: string | null;
   sessions: DocSession[];
-  /** 一条批注都没有时不留批注栏 */
+  /** 一条批注都没有时不留批注栏：选中文字才出现「批注」 */
   quiet?: boolean;
   children: ReactNode;
 }) {
@@ -320,6 +321,9 @@ export function AnnotationPanel({
     }
   }
   const framePort = useRef<MessagePort | null>(null);
+  // 页面自己报的标题、目录和看到的位置：文件变了重新载入时回到原处
+  const [page, setPage] = useState<PageOutline | null>(null), place = useRef<PagePlace | null>(null);
+  const framePage = useMemo(() => ({ page, goTo: (heading: number) => framePort.current?.postMessage({ type: 'heading', index: heading }) }), [page]);
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
   const postFrame = (fields: object) => framePort.current?.postMessage(fields);
@@ -374,6 +378,8 @@ export function AnnotationPanel({
         if (!d || typeof d !== 'object') return;
         if (d.type === 'located' && Array.isArray(d.missing))
           updateMissing(d.missing.filter((id: unknown): id is string => typeof id === 'string'));
+        if (d.type === 'page') setPage(outlineFrom(d));
+        if (d.type === 'scroll') place.current = placeFrom(d) ?? place.current;
         if (d.type === 'focus' && typeof d.id === 'string') focusThread(d.id);
         if (d.type === 'selection') {
           const q = d.quote;
@@ -390,6 +396,7 @@ export function AnnotationPanel({
         }
       };
       sendAnchors();
+      if (place.current) postFrame({ type: 'restore', place: place.current });
     }
     function selection() {
       const body = container.querySelector('.md-body');
@@ -450,7 +457,7 @@ export function AnnotationPanel({
     >
       <div className="annotation-body" ref={view}>
         <AnnotationRefresh.Provider value={subscriptionError ? () => setSubscribeAttempt(n => n + 1) : null}>
-          {children}
+          <FramePage.Provider value={framePage}>{children}</FramePage.Provider>
         </AnnotationRefresh.Provider>
       </div>
       {quote && !composing && !(closed && subscriptionError) && (

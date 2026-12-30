@@ -154,6 +154,7 @@ export function FolderDocumentViewer({
     theme = useTheme();
   const [location, navigate] = useState({ path: initialPath, hash: initialHash, search: initialSearch, seq: 0 });
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  const [title, setTitle] = useState<string | null>(null);
   const machine = ctx.machines.find((m) => m.machineId === machineId);
   // 打开过就一直挂着：daemon 或 relay 重启的那几秒，正在写的批注和看到的位置都得留着
   const [seen, setSeen] = useState<string | null>(null);
@@ -181,6 +182,7 @@ export function FolderDocumentViewer({
         touch={mobile}
         sitePreview={siteSupport(ctx.features, machine)}
         folderToolbar={toolbar}
+        onTitle={setTitle}
         entries={entries}
         annotated={annotated}
         onDocumentLink={onDocumentLink}
@@ -200,12 +202,13 @@ export function FolderDocumentViewer({
         color: theme.textPrimary,
       }}
     >
-      {onBack && <FolderDocumentHeader historyControls={historyControls} onBack={onBack} name={location.path.split('/').pop()!} url={'/?' + params} externalLabel={t('docs.newTab')} actions={actions}>
+      {onBack && <FolderDocumentHeader historyControls={historyControls} onBack={onBack} name={location.path.split('/').pop()!} title={title} url={'/?' + params} externalLabel={t('docs.newTab')} actions={actions}>
         <div ref={setToolbar} />
       </FolderDocumentHeader>}
       {!machine && <p role="status">{t('errors.annotation_offline')}</p>}
       {seen !== machineId ? null : annotated ? (
         <AnnotationPanel
+          quiet
           key={machineId + '\n' + location.path}
           ws={ctx.client.ws}
           machineId={machineId}

@@ -220,10 +220,9 @@ function Row({ row, present, change, busy }: {
   </div>;
 }
 
-/** Markdown 可以写批注（和从项目里打开时是同一份）。没有批注时不占地方，选中文字才出现「批注」。 */
-function Annotated({ on, machineId, sessionId, path, client, children }: { on: boolean; machineId: string; sessionId: string; path: string; client: Client; children: ReactNode }) {
+/** 本机的文档可以写批注（和从项目里打开时是同一份）。没有批注时不占地方，选中文字才出现「批注」。 */
+function Annotated({ machineId, sessionId, path, client, children }: { machineId: string; sessionId: string; path: string; client: Client; children: ReactNode }) {
   const { machines, sessions } = useContext(Docs)!;
-  if (!on) return children;
   return <AnnotationPanel quiet ws={client.ws} machineId={machineId} path={path} sessions={sessions}
     online={!!machines.find(m => m.machineId === machineId)?.capabilities?.includes('local-docs/1')}
     folderId={sessions.find(s => s.machineId === machineId && s.sessionId === sessionId)?.folderId ?? null}>{children}</AnnotationPanel>;
@@ -263,7 +262,7 @@ function ShownDocument({ session: { machineId, sessionId }, scope, tab, visible,
     {error && <ErrorText><span className="show-error">{error}<Tool label={t('common.close')} icon="close" click={() => setError('')} /></span></ErrorText>}
     {/* 本机文档的「刷新」由查看器自己重读，不重新挂：滚动位置还在，也不闪 */}
     <div className="show-body" key={JSON.stringify([item.target, local ? 0 : reload])} data-show-content={item.kind}>
-      {local && <Annotated on={item.kind === 'md'} machineId={machineId} sessionId={sessionId} path={item.target} client={client}><DocViewer client={client} machineId={machineId} path={item.target} sessionId={sessionId}
+      {local && <Annotated machineId={machineId} sessionId={sessionId} path={item.target} client={client}><DocViewer annotated={item.kind === 'html'} client={client} machineId={machineId} path={item.target} sessionId={sessionId}
         hash={visit.hash} seq={visit.seq} search={visit.search} assetCwd={item.target.slice(0, item.target.lastIndexOf('/')) || '/'}
         includeProjectRoot visible={visible} touch={mobile} sitePreview={sitePreview} visit={visit} reload={reload} busy={pending !== null}
         sessionToolbar={toolbar} onSiteUrl={saveSiteUrl}

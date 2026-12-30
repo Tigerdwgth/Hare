@@ -112,7 +112,7 @@ export function DocumentBlock({ items, feishu }: { items: PanelItems; feishu: Re
       ]} />}
     </article>}</FirstOf>
   </>;
-  return mobile ? <Fold label={count ? `${p('documents')} ${count}` : p('documents')}>{list}</Fold> : <Block title={p('documents')} count={count || undefined}>{list}</Block>;
+  return mobile ? <Fold open label={count ? `${p('documents')} ${count}` : p('documents')}>{list}</Fold> : <Block title={p('documents')} count={count || undefined}>{list}</Block>;
 }
 /** A page has an address, so it can be opened in a new tab or copied like any link; a file opens here. */
 function DocumentLink({ name, target, open }: { name: string; target: string; open: () => void }) {

@@ -80,7 +80,7 @@ describe('a project page with everything on it', { skip: !existsSync(chrome) && 
   test('desktop, light colours', async t => {
     const on = await open(t, false, true);
     await on.openPage();
-    await on.reads('section[aria-label="谁在做什么"]', /前端/);
+    await on.reads('section[aria-label="会话"]', /前端/);
     await on.shot('crowded-light');
     await on.click('button', '展开');
     await on.shot('crowded-wide');
@@ -90,14 +90,13 @@ describe('a project page with everything on it', { skip: !existsSync(chrome) && 
   for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: back from a document, the page stands where it was with the same blocks open`, async t => {
     const on = await open(t, phone), { page } = on;
     await on.openPage();
-    // On the phone the documents are folded as well
-    const folds = phone ? ['文档 1', '放着的会话 30'] : ['放着的会话 30'];
+    const folds = ['放着的会话 30'];
     for (const fold of folds) await on.click('.pp-fold > button', fold);
-    await on.click('.pp-doc', '改版大纲');
+    await page.evaluate(`document.querySelector('.project-page > .pp-scroll').scrollTop = 150; [...document.querySelectorAll('.pp-doc')].find(el => el.innerText === '改版大纲').click()`);
     await page.waitForEl('.folder-document-header');
     const state = () => page.evaluate(`[document.querySelector('.project-page > .pp-scroll').scrollTop, [...document.querySelectorAll('.pp-fold > button[aria-expanded=true]')].map(b => b.textContent)]`);
     const before = await state();
-    assert.ok(before[0] > 100 && before[1].length === folds.length, JSON.stringify(before));
+    assert.ok(before[0] > 100 && before[1].length === folds.length + (phone ? 1 : 0), JSON.stringify(before));
     assert.equal(await page.evaluate(`document.querySelector('.project-page').checkVisibility({ visibilityProperty: true })`), false, 'the page is out of sight');
     await on.click('.folder-document-header button[aria-label="返回列表"]', null);
     await on.reads('.project-page', /改版大纲/);
@@ -113,11 +112,11 @@ describe('a project page with everything on it', { skip: !existsSync(chrome) && 
     assert.ok(arrow[0] >= 44 && arrow[1] >= 44 && arrow[2] === 'true', `the arrow folds: ${arrow}`);
     assert.ok(name[1] >= 44, `the name opens: ${name}`);
     await on.openPage();
-    await on.reads('section[aria-label="谁在做什么"]', /前端/);
+    await on.reads('section[aria-label="会话"]', /前端/);
     await on.shot('crowded-phone');
-    const inFirstScreen = await page.evaluate(`(el => el.getBoundingClientRect().top < innerHeight - 60)([...document.querySelectorAll('.pp-title')].find(el => el.innerText === '前端'))`);
-    assert.equal(inFirstScreen, true, 'who does what begins on the first screen');
-    for (const fold of ['待办 3', '文档 1', '放着的会话 30']) await on.click('.pp-fold > button', fold);
+    const inFirstScreen = await page.evaluate(`(el => el.getBoundingClientRect().top < innerHeight - 60)([...document.querySelectorAll('.pp-title')].find(el => el.innerText === '改版大纲'))`);
+    assert.equal(inFirstScreen, true, 'the documents begin on the first screen');
+    for (const fold of ['待办 3', '放着的会话 30']) await on.click('.pp-fold > button', fold);
     assert.deepEqual(await on.small(), []);
     assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.project-page *')].filter(el => el.checkVisibility() && el.getBoundingClientRect().right > innerWidth + 1).map(el => el.className)`), [], 'nothing is wider than the phone');
     await scroll(page, 800);

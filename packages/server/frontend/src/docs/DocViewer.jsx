@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { FolderDocumentTools } from './FolderDocumentHeader';
 import { AddToFolder } from './FolderDocuments';
 import { Docs } from './FolderDocsProvider';
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AnnotationRefresh } from './AnnotationPanel';
 import { useTheme } from '../theme';
 import { copyTextToClipboard } from '../clipboard';
@@ -18,6 +18,8 @@ import useDocContent from './useDocContent';
 import useDocScroll from './doc-scroll';
 import { useDocChanges } from './doc-seen';
 import { prefetchDoc } from './doc-store';
+import { firstHeading, pageTitle } from '../../../../../lib/doc-heading.mts';
+import { FramePage } from './frame-page';
 import { DocProgress, DocError } from './DocFeedback';
 
 // 一篇文档的查看器：读正文、渲染（markdown / HTML）、目录、盯着文件变化自动刷新、把路径交给 agent。
@@ -48,6 +50,7 @@ const headerBtn = (T, touch, active = false) => ({
  * @param {HTMLElement | null} [props.folderToolbar]
  * @param {HTMLElement | null} [props.sessionToolbar]
  * @param {{ feature?: string, label: string, start: (path: string) => void }[]} [props.entries]  项目页能拿这份文档做的事（按这份做、设为项目文档）；要 relay 认得的带 feature，它不认得就不显示
+ * @param {(title: string | null) => void} [props.onTitle]  文档自己的标题，给外面的标题栏
  * @param {(url: string) => void} [props.onSiteUrl]
  * @param {boolean} [props.annotated]
  * @param {import('./doc-store').DocClient} props.client      文档客户端（doc-client.js）
@@ -80,7 +83,7 @@ export default function DocViewer(props) {
 function Document({
   client, machineId, path, annotated = false, hash = '', search = '', seq = 0, visit, reload = 0, busy: opening = false, root: sessionRoot,
   includeProjectRoot = false, assetCwd, visible,
-  onOpenDoc, onDocumentLink, onBack, onInsertPath, entries, actions, folderToolbar, sessionToolbar, onSiteUrl, touch = false,
+  onOpenDoc, onDocumentLink, onBack, onInsertPath, entries, actions, folderToolbar, sessionToolbar, onSiteUrl, onTitle, touch = false,
   sitePreview = /** @type {import('./site-preview').SiteSupport} */ ({ mode: 'legacy', reason: null }), sessionId,
 }) {
   const T = useTheme();
@@ -103,8 +106,17 @@ function Document({
     client, machineId, path, sessionId, assetCwd, includeProjectRoot, skip: direct, visible, reloadSeq,
   });
   const root = sessionRoot ?? doc?.projectRoot;
+  // 直接浏览的页面自己报标题和目录（annotation-bridge.mts）
+  const frame = useContext(FramePage), page = frame?.page;
+  const title = useMemo(() => (doc ? (kind === 'html' ? pageTitle(doc.content) : firstHeading(doc.content)) : page?.title) || null, [doc, kind, page]);
+  useEffect(() => { onTitle?.(title); }, [title, onTitle]);
   const [flash, setFlash] = useState(null);
-  const [toc, setToc] = useState([]);
+  const [mdToc, setToc] = useState([]);
+  const toc = useMemo(() => {
+    const entries = kind === 'html' ? (page?.headings ?? []).map((heading, i) => ({ ...heading, id: `${i}` })) : mdToc;
+    const top = Math.min(...entries.map(entry => entry.level));
+    return entries.map(entry => ({ ...entry, depth: entry.level - top }));
+  }, [kind, page, mdToc]);
   // 手机上目录是盖在正文上的一层：每次进来都先收着，点了一项就收起；桌面上开关状态按浏览器记住
   const [tocOpen, setTocOpen] = useState(() => !touch && loadTocOpen());
   const [skipped, setSkipped] = useState([]);
@@ -165,13 +177,13 @@ function Document({
   };
 
   const shown = displayPath(path, root);
+  const tocButton = toc.length > 0 && (
+    <button type="button" onClick={toggleToc} aria-pressed={tocOpen} title={t('docs.tocTitle')} style={headerBtn(T, touch, tocOpen)}>{t('docs.toc')}</button>
+  );
   const tools = <>
         {updated && <span role="status" style={{ color: T.success, background: T.successDim, borderRadius: T.radiusPill, padding: '1px 8px', fontSize: T.fontCaption, flexShrink: 0 }}>{t('docs.updated')}</span>}
         {direct && !online && !annotated && <span role="status" style={{ color: T.warning, fontSize: T.fontCaption, flexShrink: 0 }}>{t('errors.annotation_offline')}</span>}
         {refreshError && <span role="alert" title={refreshError} style={{ color: T.warning, fontSize: T.fontCaption, flexShrink: 0 }}>{t('docs.refreshFailed', { error: refreshError })}</span>}
-        {kind === 'md' && toc.length > 0 && (
-          <button type="button" onClick={toggleToc} aria-pressed={tocOpen} title={t('docs.tocTitle')} style={headerBtn(T, touch, tocOpen)}>{t('docs.toc')}</button>
-        )}
         {entries?.map(({ feature, label, start }) => (!feature || features?.includes(feature)) && <button key={label} type="button" onClick={() => start(path)} style={headerBtn(T, touch)}>{label}</button>)}
         {onInsertPath && (
           <button
@@ -196,7 +208,7 @@ function Document({
       setTocOpen(false);
       scrollRef.current?.focus({ preventScroll: true });
     }} style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: T.bgBase }}>
-      {folderToolbar || sessionToolbar ? createPortal(<FolderDocumentTools>{tools}</FolderDocumentTools>, folderToolbar || sessionToolbar) : <div style={{
+      {folderToolbar || sessionToolbar ? createPortal(<FolderDocumentTools first={tocButton}>{tools}</FolderDocumentTools>, folderToolbar || sessionToolbar) : <div style={{
         display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap',
         padding: '6px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgPanel, flexShrink: 0,
       }}>
@@ -205,6 +217,7 @@ function Document({
           flex: '1 1 120px', minWidth: 0, fontFamily: T.fontMono, fontSize: T.fontCaption, color: T.textSecondary,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{shown}</span>
+        {tocButton}
         {tools}
         {actions}
       </div>}
@@ -231,7 +244,7 @@ function Document({
       )}
 
       {/* 正文 */}
-      <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
+      <div className="doc-reading"><div>
         <DocProgress busy={opening || reading} />
         {error && <DocError onRetry={() => setOwnReload(n => n + 1)}>{t('docs.readFailed', { error })}</DocError>}
         {!error && !ready && (
@@ -249,39 +262,35 @@ function Document({
         )}
         {!error && ready && kind !== 'html' && (
           <div ref={scrollRef} data-doc-scroll tabIndex={0} style={{
-            flex: 1, minHeight: 0, overflow: 'auto', WebkitOverflowScrolling: 'touch', padding: folderToolbar ? '0 12px' : touch ? '1rem' : '1.2rem 1.6rem',
+            flex: 1, minWidth: 0, minHeight: 0, overflow: 'auto', WebkitOverflowScrolling: 'touch', padding: folderToolbar ? '0 12px' : touch ? '1rem' : '1.2rem 1.6rem',
             color: T.textPrimary, fontFamily: T.fontSans, fontSize: '0.9rem', lineHeight: 1.7,
           }}>
             <MarkdownDoc onDocumentLink={onDocumentLink} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} onGrow={settle} onPrefetch={prefetch} onDrawn={drawn} />
           </div>
         )}
 
-        {tocOpen && ready && kind === 'md' && toc.length > 0 && (
-          <nav aria-label={t('docs.tocLabel')} style={{
-            position: 'absolute', top: '8px', right: '14px', zIndex: 5,
-            width: 'min(260px, 80%)', maxHeight: '70%', overflowY: 'auto',
-            background: T.bgPanel, border: `1px solid ${T.border}`, borderRadius: T.radiusMd,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.3)', padding: '6px 0',
-          }}>
+        {tocOpen && ready && toc.length > 0 && (
+          <nav aria-label={t('docs.tocLabel')} className="doc-toc">
             {toc.map(item => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  scrollToAnchor(item.id.slice(HEADING_ID_PREFIX.length));
+                  if (kind === 'html') frame.goTo(Number(item.id)); else scrollToAnchor(item.id.slice(HEADING_ID_PREFIX.length));
                   if (touch) setTocOpen(false);
                 }}
                 style={{
                   display: 'block', width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer',
-                  padding: `3px 12px 3px ${12 + (item.level - 1) * 12}px`,
+                  padding: `3px 12px 3px ${12 + item.depth * 12}px`,
                   minHeight: touch ? '40px' : undefined,
-                  color: item.level === 1 ? T.textPrimary : T.textSecondary, fontSize: touch ? '0.86rem' : T.fontCaption, fontFamily: T.fontSans,
+                  color: item.depth === 0 ? T.textPrimary : T.textSecondary, fontSize: touch ? '0.86rem' : T.fontCaption, fontFamily: T.fontSans,
                   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                 }}
               >{item.text}</button>
             ))}
           </nav>
         )}
+        </div>
 
         {changes > 0 && (
           <div role="status" className="doc-changes" data-touch={touch}>

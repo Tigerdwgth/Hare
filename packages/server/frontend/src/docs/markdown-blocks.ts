@@ -3,6 +3,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSlug from 'rehype-slug';
 import rehypeHighlight from 'rehype-highlight';
+import { documentHtml } from './markdown-html';
 import { splitMarkdown, type MarkdownParts } from './markdown-split';
 
 // 长文的分段渲染：每段（markdown-split.ts）各自解析、各自 memo。
@@ -27,9 +28,10 @@ export interface Item { key: number; block: Block; ids: string[] }
 interface View { parts: MarkdownParts; blocks: Block[]; items: Item[]; complete: boolean }
 export interface TocEntry { id: string; text: string; level: number }
 
-/** hast 节点里的全部文字；raw：连同原样显示出来的 HTML。 */
+/** hast 节点里的全部文字；raw：连同原样显示出来的标签（markdown-html.ts）。 */
 export function hastText(node: HastNode, raw = true): string {
-  if (node.type === 'text' || (raw && node.type === 'raw')) return node.value!;
+  if (node.type === 'text') return node.value!;
+  if (!raw && node.properties?.dataRaw !== undefined) return '';
   return (node.children ?? []).map(child => hastText(child, raw)).join('');
 }
 
@@ -38,14 +40,16 @@ function collectHeadings(node: HastNode, headings: BlockHeading[]) {
   if (level) {
     const id = node.properties!.id as string | undefined;   // 脚注那一节的标题自带 id
     if (!id) node.properties!.dataHeading = headings.length;
-    headings.push({ id, slugText: hastText(node, false), text: hastText(node), level: Number(level) });
+    // A heading written as HTML often has its words on lines of their own
+    const words = (raw: boolean) => hastText(node, raw).replace(/^\s*\n\s*|\s*\n\s*$/g, '').replace(/\s*\n\s*/g, ' ');
+    headings.push({ id, slugText: words(false), text: words(true).trim(), level: Number(level) });
   }
   for (const child of node.children ?? []) collectHeadings(child, headings);
 }
 
 /** Text of a node, with where its links and pictures lead. `own`: without the lists inside, whose items count for themselves. */
 function contentOf(node: HastNode, own: boolean): string {
-  if (node.type === 'text' || node.type === 'raw') return node.value!;
+  if (node.type === 'text') return node.value!;
   if (own && (node.tagName === 'ul' || node.tagName === 'ol')) return '';
   const { href, src, checked } = node.properties ?? {};
   return [href, src, checked].filter(Boolean).join() + (node.children ?? []).map(child => contentOf(child, own)).join('');
@@ -70,6 +74,23 @@ function stampUnits(node: HastNode) {
       (child.properties ??= {}).dataP = hash(child.tagName + contentOf(child, item).trim());
       if (item) child.children!.filter(inner => inner.tagName === 'ul' || inner.tagName === 'ol').forEach(list => stampUnits(list));
     }
+  }
+}
+
+/** A column of a table takes at least this many ems of its longest text, so that Chinese does not break after every character. */
+const COLUMN_EMS = 7;
+/** Columns share the width there is and break their lines; only a table with too many of them is scrolled sideways. */
+function sizeColumns(node: HastNode) {
+  for (const child of node.children ?? []) {
+    if (child.tagName !== 'table') { sizeColumns(child); continue; }
+    const widths: number[] = [], rows: HastNode[] = [];
+    const collect = (part: HastNode) => { for (const row of part.children ?? []) if (row.tagName === 'tr') rows.push(row); else collect(row); };
+    collect(child);
+    const cells = (row: HastNode) => row.children!.filter(cell => cell.type === 'element');
+    // i18n-allow: which characters are as wide as they are high
+    const ems = (text: string) => [...text.trim()].reduce((sum, c) => sum + (/[\u2e80-\u9fff\uac00-\ud7af\uff00-\uff60]/.test(c) ? 1 : 0.6), 0);
+    for (const row of rows) cells(row).forEach((cell, i) => { widths[i] = Math.max(widths[i] ?? 0, Math.min(COLUMN_EMS, ems(hastText(cell)))); });
+    if (rows[0]) cells(rows[0]).forEach((cell, i) => { (cell.properties ??= {}).style = `min-width:${widths[i].toFixed(1)}em`; });
   }
 }
 
@@ -111,11 +132,11 @@ function parseBlock(definitions: string, source: string, components: Components)
   if (block) parsed.delete(key);
   else {
     const headings: BlockHeading[] = [];
-    const collect = () => (tree: HastNode) => { stampUnits(tree); collectHeadings(tree, headings); };
+    const collect = () => (tree: HastNode) => { stampUnits(tree); collectHeadings(tree, headings); sizeColumns(tree); };
     // react-markdown 的默认导出是同步的纯函数（没有 hook），直接调用就得到元素
     const element = Markdown({
       children: definitions ? `${definitions}\n\n${source}` : source,
-      remarkPlugins: REMARK_PLUGINS, rehypePlugins: [() => highlight as never, collect as never],
+      remarkPlugins: REMARK_PLUGINS, rehypePlugins: [documentHtml, () => highlight as never, collect as never],
       components: { ...HEADINGS, ...components },
     });
     block = { source, element, headings, height: estimateHeight(source) };

@@ -243,12 +243,42 @@ describe('frontmatter 与表格', () => {
   });
 });
 
+describe('文档里写的 HTML', () => {
+  test('居中的图标按主题挑，折叠块、按键照画，标题进目录；注释不显示', async () => {
+    await render('<!-- note -->\n<h1 align="center">\n  <picture><source media="(prefers-color-scheme: dark)" srcset="img/arch.png 1x"><img src="logo.svg" width="90" alt="logo"></picture>\n  My tool\n</h1>\n\n<details>\n<summary>More</summary>\n\n## Inside **it**\n\nPress <kbd>Esc</kbd>.\n\n</details>\n\n## After');
+    await waitFor(() => host.querySelector('img'), 'picture');
+    expect(host.querySelector('img').dataset.docSrc).toBe(project.abs('docs/img/arch.png'));
+    expect(host.querySelector('img').getAttribute('width')).toBe('90');
+    expect(host.querySelector('details h2').textContent).toBe('Inside it');
+    expect(host.querySelector('details').textContent).not.toContain('After');
+    expect(host.querySelector('kbd').textContent).toBe('Esc');
+    expect(host.querySelector('.md-body').textContent).not.toContain('note');
+    expect(tocs.at(-1).map(entry => [entry.text.trim(), entry.level, entry.id])).toEqual([['My tool', 1, 'doc-my-tool'], ['Inside it', 2, 'doc-inside-it'], ['After', 2, 'doc-after']]);
+  });
+  test('句子里的 Promise<Row> 不丢字，也不进锚点；代码高亮、任务列表、脚注在有 HTML 的段里照旧', async () => {
+    await render('## Map<Row> of <b>x</b>\n\nReturns Promise<Row> here<br>next[^1].\n\n- [x] done\n\n```js\nconst a = 1;\n```\n\n[^1]: Note');
+    expect(host.querySelector('h2').textContent).toBe('Map<Row> of x');
+    expect(host.querySelector('h2').id).toBe('doc-map-of-x');
+    expect(host.querySelector('p').textContent).toContain('Returns Promise<Row> here');
+    expect(host.querySelector('input[type=checkbox]').checked).toBe(true);
+    expect(host.querySelector('.hljs-keyword').textContent).toBe('const');
+    const reference = host.querySelector('[data-footnote-ref]');
+    expect(host.querySelector(`[id="${reference.getAttribute('href').slice(1)}"]`).textContent).toContain('Note');
+  });
+});
+
 describe('安全', () => {
-  test('文档里的原始 HTML 按文字显示：不生成 script / iframe / 带事件的元素', async () => {
+  test('文档里的 HTML 只画允许的：脚本、框架、事件、样式都不进页面', async () => {
     await render('<script>window.__pwned = 1</script>\n\n<img src=x onerror="window.__pwned=2">\n\n<iframe src="https://evil.example"></iframe>\n\n正文 <b onclick="window.__pwned=3">粗</b>');
-    expect(host.querySelector('script, iframe, img, b')).toBeNull();
+    expect(host.querySelector('script, iframe, [onclick], [onerror]')).toBeNull();
+    expect(host.querySelector('b').textContent).toBe('粗');
     expect(window.__pwned).toBeUndefined();
     expect(host.textContent).toContain('window.__pwned = 1');
+    await render('<div style="position:fixed" class="x" id="root" onclick="x()"><a href="javascript:alert(1)">a</a><form action="/x"><input name="p"></form></div>\n\n<a name="top"></a>\n\n<svg onload=x()><b>y</b></svg>');
+    const div = host.querySelector('.md-body div[id]');
+    expect([div.id, div.getAttributeNames().sort()]).toEqual(['doc-root', ['data-p', 'id']]);   // never an id of the page around it
+    expect(host.querySelector('.md-body form, .md-body input, .md-body svg')).toBeNull();
+    expect([...host.querySelectorAll('.md-body a')].map(a => [a.id, a.getAttribute('href')])).toEqual([['', null], ['doc-top', null]]);
   });
 });
 

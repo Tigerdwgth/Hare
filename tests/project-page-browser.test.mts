@@ -240,7 +240,6 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await phone.press('.pp-layer', null, '把「notes」加进来');
     await until(() => listed().length === 1, 'the directory is stored');
     assert.deepEqual(listed(), [path.join(fs.realpathSync(rig.home), 'notes')]);
-    await phone.click('.pp-fold > button', '文档 4');
     await phone.reads('section[aria-label="notes"]', /想法\.md/);
     await phone.shot('phone-documents');
     assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
@@ -296,7 +295,6 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
 
     const phone = await driver(true);
     await phone.openPage();
-    await phone.click('.pp-fold > button', '文档 1');
     await phone.reads('article[aria-label="旧稿"]', /有会话在这里干过活/);
     await phone.shot('phone-by-themselves');
     assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
@@ -324,7 +322,6 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
       const layer = '.pp-layer [data-doc-list]', rows = () => on.page.evaluate(`document.querySelectorAll('${layer} [data-doc-path]').length`);
       const started = performance.now(), lap = (what: string) => t.diagnostic(`${phone ? 'phone' : 'desktop'}: ${what} after ${Math.round(performance.now() - started)} ms`);
       await on.openPage();
-      if (phone) await on.click('.pp-fold > button', '文档 1');
       await on.reads('section[aria-label="资料库"]', /第 0 份看板[^]*第 4 份看板[^]*全部 1000 篇/);
       lap('newest');
       await on.click('section[aria-label="资料库"] .pp-all', '全部 1000 篇');
@@ -409,7 +406,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await on.click('.folder-doc-viewer button[aria-label="返回列表"]', null);
 
     fs.rmSync(report);
-    await on.reads(block, /看板\.html[^]*文件不存在[^]*印刷厂已经排期/);
+    await on.reads(block, /进度看板[^]*文件不存在[^]*印刷厂已经排期/);
 
     // A session keeps it current: what it is told can be read and changed first
     await on.click(`${block} .pp-more`, null);
@@ -524,7 +521,6 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     // Phone: from the menu of its row
     const phone = await open(t, true);
     await phone.openPage();
-    await phone.page.clickEl('.pp-fold[aria-label^="文档"] > button');
     await phone.menu('拍摄方案.md', '按这份做…');
     await phone.reads('.pp-layer', /发给谁/);
     assert.equal(await phone.page.evaluate("document.activeElement.matches('textarea')"), false, 'the keyboard stays down');

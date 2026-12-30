@@ -204,6 +204,57 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
     } finally { fs.rmSync(end, { force: true }); fs.rmSync(short, { force: true }); }
   });
 
+  it('an HTML report has a table of contents, and stays where the reader is when the agent rewrites it', async t => {
+    const report = path.join(demo.project, 'report.html');
+    // It tells the test where it stands: a page in a sandbox cannot be asked from outside
+    const html = (above: string, tall = 60) => `<!doctype html><title>Weekly report</title><meta charset="utf-8"><h1>Numbers</h1>${above}`
+      + Array.from({ length: 12 }, (_, i) => `<h2>Week ${i + 1}</h2><div style="height:600px">Text</div>`).join('')
+      + `<div id="late"></div><script>
+        setTimeout(() => { document.querySelector('h1').style.height = '${tall}px'; }, 700);
+        setInterval(() => parent.postMessage({ probe: [...document.querySelectorAll('h2')].map(h => h.getBoundingClientRect().top), above: document.body.innerText.includes('Added') }, '*'), 50);
+      </script>`;
+    fs.writeFileSync(report, html(''));
+    t.after(() => fs.rmSync(report, { force: true }));
+    for (const from of ['session', 'project']) {   // once shown in a session of the project, it is on its page
+      fs.writeFileSync(report, html(''));
+      let page: Page, panel: string;
+      if (from === 'session') {
+        page = await open(t, 'next.md');
+        panel = active('').replace(/ '\)$/, "')");
+        await page.evaluate("[...document.querySelectorAll('.docs-panel[data-active=true] [role=tab]')].find(el => el.textContent.trim() === '清单').click()");
+        await page.clickEl('[data-doc-path="report.html"]');
+      } else {
+        const on = await pageDriver(t, browser, { origin, token: demo.h.jwts.alice, phone: false, folder: 'Release notes' });
+        page = on.page; t.after(() => page.close());
+        // At a double pixel ratio Chrome's emulation does not reach a page in a sandbox
+        await page.s('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+        await on.openPage();
+        await on.click('.pp-doc', 'report.html');
+        panel = "document.querySelector('.folder-doc-viewer')";
+      }
+      await page.evaluate("addEventListener('message', e => { if (e.data?.probe) window.probe = e.data; })");
+      const top = (week: number) => page.evaluate(`window.probe?.probe[${week - 1}]`) as Promise<number>;
+      const button = `[...(${panel}?.querySelectorAll('button') ?? [])].find(b => b.textContent === '目录')`;
+      await until(page, button);
+      if (from === 'project') await until(page, `${panel}.querySelector('strong').textContent === 'Weekly report report.html'`);
+      await page.evaluate(`${button}.click()`);
+      await until(page, `${panel}.querySelectorAll('.doc-toc button').length === 13`);
+      await page.evaluate(`[...${panel}.querySelectorAll('.doc-toc button')].find(b => b.textContent === 'Week 7').click()`);
+      await until(page, 'Math.abs(window.probe?.probe[6]) < 3');
+      await page.evaluate(`${button}.click()`);
+      const box = await page.evaluate(`(r => [r.left + r.width / 5, r.top + r.height / 5])(${panel}.querySelector('iframe').getBoundingClientRect())`);
+      await page.s('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box[0], y: box[1], deltaX: 0, deltaY: 200 });
+      await until(page, 'window.probe.probe[6] < -150');
+      await cdp.sleep(600);
+      const before = await top(7);
+      fs.writeFileSync(report, html('<p style="height:900px">Added</p>', 400));   // more above it, and the page grows once more after it has loaded
+      await until(page, 'window.probe.above');
+      await cdp.sleep(1200);
+      assert.ok(Math.abs(await top(7) - before) < 3, `${from}: Week 7 moved from ${before} to ${await top(7)}`);
+      if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `html-report-${from}.png`));
+    }
+  });
+
   it('takes comments on a document opened from its session; the column is there only when there is something in it', async t => {
     const page = await open(t, 'review.md');
     await until(page, `${active('.md-body')}?.textContent.includes('before Friday')`);
@@ -255,7 +306,6 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
     for (const phone of [false, true]) {
       const on = await pageDriver(t, browser, { origin, token: demo.h.jwts.alice, phone, folder: 'Release notes' });
       await on.openPage();
-      if (phone) await on.page.clickEl('.pp-fold[aria-label^="文档"] > button');   // folded there
       const row = `[...document.querySelectorAll('section[aria-label^="文档"] button')].find(el => el.textContent.includes('review.md'))`;
       await until(on.page, row);
       await on.page.evaluate(`${row}.click()`);
@@ -295,7 +345,7 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
     assert.deepEqual(await small(), []);
 
     await page.goto(origin + '/?' + new URLSearchParams({ machine: 'workbox', document: path.join(demo.project, 'notes.md') }), 0);
-    await until(page, `document.querySelector('.annotation-list') && document.querySelector('.md-body h1')`);
+    await until(page, `document.querySelector('.md-body h1')`);
     for (const n of [1, 2, 3, 4]) {
       const select = `(() => {
         const node = [...document.querySelectorAll('.md-body p')].find(p => p.textContent.includes('number ${n} ')).firstChild;

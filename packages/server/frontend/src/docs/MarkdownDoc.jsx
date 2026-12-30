@@ -10,7 +10,7 @@ import { useT } from '../i18n/react';
 // markdown 文档的正文渲染（文档面板、「目录」Tab 的预览、手机版共用这一份）：
 //   分段解析、代码高亮、标题锚点（markdown-blocks.ts）、mermaid 图、frontmatter 元数据块、
 //   文档间的相对链接在面板里打开、相对路径的图片经开发机读回来、宽表格 / 长代码横向滚动。
-// 不开 rehype-raw：文档来自开发机，里面的原始 HTML 一律按文字显示，不能借它往 Dashboard 页面里注入脚本。
+// 文档里写的 HTML（居中的图标、<details>）只画 GitHub 允许的那些标签和属性（markdown-html.ts）：文档来自开发机，不能借它往 Dashboard 页面里注入脚本。
 
 // 当前文档的上下文：链接、图片组件靠它知道自己在哪篇文档里、点了之后交给谁
 const DocContext = createContext(null);
@@ -50,12 +50,15 @@ function markdownCss(T) {
     .md-body li { margin: 0.2em 0; }
     .md-body .contains-task-list { list-style: none; padding-left: 0.4em; }
     .md-body .md-table-wrap { overflow-x: auto; margin: 1em 0; }
-    .md-body table { border-collapse: collapse; width: max-content; min-width: 100%; }
+    .md-body table { border-collapse: collapse; min-width: 100%; }
     .md-body th, .md-body td { border: 1px solid ${T.border}; padding: 0.4em 0.8em; text-align: left; }
     .md-body th { background: ${T.bgPanel}; font-weight: 600; }
     .md-body tr:nth-child(even) { background: ${T.bgCard}; }
     .md-body hr { border: none; border-top: 1px solid ${T.border}; margin: 1.5em 0; }
     .md-body img { max-width: 100%; border-radius: 4px; }
+    .md-body details { margin: 0.6em 0; padding: 0.3em 1em; border: 1px solid ${T.border}; border-radius: 6px; }
+    .md-body summary { margin: 0 -0.4em; font-weight: 600; cursor: pointer; }
+    .md-body kbd { padding: 0.1em 0.45em; border: 1px solid ${T.border}; border-bottom-width: 2px; border-radius: 4px; background: ${T.bgCard}; font-family: ${T.fontMono}; font-size: ${T.fontCaption}; }
     .md-body .md-img-note { display: inline-block; color: ${T.textMuted}; font-size: ${T.fontCaption}; border: 1px dashed ${T.border}; border-radius: 4px; padding: 0.2em 0.6em; }
     .md-body .md-img-missing { color: ${T.warning}; border-color: ${T.warning}; }
     .md-body .md-frontmatter { display: grid; grid-template-columns: max-content 1fr; gap: 0.25em 1em; margin: 0 0 1.2em; padding: 0.7em 1em; background: ${T.bgCard}; border: 1px solid ${T.border}; border-radius: 6px; font-size: 0.84em; }
@@ -145,6 +148,17 @@ function DocImage(props) {
   return <span className="md-img-note" data-doc-src={localPath}>{t('docs.imageLoading')}</span>;
 }
 
+/** 明暗各一张的图：按界面的主题挑，不按系统的。 */
+function DocPicture({ node }) {
+  const { mode } = useTheme();
+  const parts = node.children.filter(child => child.type === 'element');
+  const img = parts.find(child => child.tagName === 'img');
+  if (!img) return null;
+  const themed = parts.find(child => child.tagName === 'source' && String(child.properties.media ?? '').replace(/\s/g, '').includes(`prefers-color-scheme:${mode}`));
+  const file = themed && String(themed.properties.srcSet ?? '').trim().split(/[\s,]/)[0];
+  return <DocImage {...img.properties} src={file || img.properties.src} />;
+}
+
 /** 代码块：mermaid 画成图，其余照常（高亮的 span 已由 rehype-highlight 加好）。 */
 function CodeBlock(props) {
   const code = props.node?.children?.[0];
@@ -159,7 +173,7 @@ function ScrollTable(props) {
   return <div className="md-table-wrap"><table {...domProps(props)} /></div>;
 }
 
-const COMPONENTS = { a: DocLink, img: DocImage, pre: CodeBlock, table: ScrollTable };
+const COMPONENTS = { a: DocLink, img: DocImage, picture: DocPicture, pre: CodeBlock, table: ScrollTable };
 
 function Frontmatter({ entries }) {
   return (

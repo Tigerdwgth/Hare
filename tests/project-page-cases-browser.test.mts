@@ -120,6 +120,7 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     lost.answer('cut');
     // Chrome sends such a request again by itself: the session still gets it once
     await t.waitFor(async () => assert.equal(await on.page.evaluate("!!document.querySelector('.pp-layer')"), false), { timeout: 10_000 });
+    await waitFor(() => sent('先发内测版').length, 'the message is with the session');
     assert.equal(sent('先发内测版').length, 1);
 
     // Offline it is not known whether it went. The words stay, and the same press later sends them once
@@ -276,7 +277,7 @@ describe('a project page when something is missing or goes wrong', { skip: !fs.e
     await laptop.sessions([S('远端', { mtime: NOW, cwd: path.join(repo, 'docs') })]);
     await phone.press('.pp-foot', null, '选目录…');
     await phone.choose('docs');
-    await phone.click('.pp-fold > button', '文档 11');   // with the directory just added
+    await phone.reads('.pp-fold > button', /文档 11/);   // with the directory just added
     await phone.reads('section[aria-label="docs"]', /看板\.md/);
     await phone.finish();
   });

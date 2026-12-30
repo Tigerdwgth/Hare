@@ -6,9 +6,10 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { documentHtml } from '../src/docs/markdown-html';
 import { splitMarkdown } from '../src/docs/markdown-split';
 
-const html = (source) => renderToStaticMarkup(createElement(Markdown, { remarkPlugins: [remarkGfm] }, source)).replace(/<link rel="preload"[^>]*>/g, '').replace(/[\r\n]+/g, '\n').trim();
+const html = (source) => renderToStaticMarkup(createElement(Markdown, { remarkPlugins: [remarkGfm], rehypePlugins: [documentHtml] }, source)).replace(/<link rel="preload"[^>]*>/g, '').replace(/[\r\n]+/g, '\n').trim();
 function same(source) {
   const { parts, definitions } = splitMarkdown(source);
   expect(parts.join('')).toBe(source.replace(/\r\n?/g, '\n'));
@@ -45,6 +46,10 @@ test.each([
   ['脚注', '# A\n\nnote[^1]\n\n# B\n\n[^1]: text\n\n# C\n\nagain[^1]\n'],
   ['缩进代码、下划线式标题', '# A\n\n    # code\n\n    # more\n\nTitle\n===\n\n# B\n'],
   ['停止切分之后才出现的定义', '# A\n\n[x]\n\n# B\n\n- a\n\n  ```\n  x\n\n# C\n\n[x]: /u\n'],
+  ['details 里有标题', '# A\n\n<details>\n<summary>more</summary>\n\n# inside\n\ntext\n\n</details>\n\n# B\n'],
+  ['居中的一段、行内标签、图', '<p align="center">\n  <img src="a.png"\n  width="3">\n</p>\n\n# A\n\na <kbd>b</kbd> `<div>` c<br>\n\n# B\n'],
+  ['没合上的 div、多出来的结束标签', '</div>\n\n# A\n\n<div>\n\n# B\n\n# C\n'],
+  ['标签写了一半', '# A\n\n<div\n\n# B\n\n>\n\n# C\n'],
   ['CRLF', '# A\r\n\r\n```\r\n\r\n# x\r\n```\r\n\r\n# B\r\n'],
   ['空文档', ''],
 ])('%s', (_, source) => { same(source); });
@@ -56,7 +61,7 @@ test('很长又没有标题的正文也会切开，有序列表不会被切断',
 
 test('随机拼接的片段分段与整篇一致', () => {
   const lines = ['# H', '## H2', '', '', '', '```', '```js', '~~~', '   ```', '  ```', '    ```', '- item', '- ```', '1. one', '  indented', '    code', '> quote', '> ```',
-    '<div>', '</div>', '<!-- open', '-->', '  <!-- x', '<pre>', '</pre>', '[x]: /u', '  [y]: /v', '[x] and [y]', 'text', 'Text `a', '===', '---', '| a | b |', '|---|---|', '#not', '"title"', '<?php', '?>'];
+    '<div>', '</div>', '<details>', '</details>', '<b>x', 'x</b>', '`<div>`', 'List<Row> x', '<p align="center">', '</p>', '<!-- open', '-->', '  <!-- x', '<pre>', '</pre>', '[x]: /u', '  [y]: /v', '[x] and [y]', 'text', 'Text `a', '===', '---', '| a | b |', '|---|---|', '#not', '"title"', '<?php', '?>'];
   let seed = 42;
   const random = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
   for (let i = 0; i < 6000; i++) same(Array.from({ length: 3 + random(16) }, () => lines[random(lines.length)]).join('\n'));

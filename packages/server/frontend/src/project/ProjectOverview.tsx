@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { firstHeading, pageTitle } from '../../../../../lib/doc-heading.mts';
 import { Docs } from '../docs/FolderDocsProvider';
 import { docKindOf } from '../docs/doc-paths';
 import { peekList } from '../docs/doc-store';
@@ -58,6 +59,7 @@ function FileStatus({ main }: { main: LocalFile }) {
   const [attempt, setAttempt] = useState(0);
   const { doc, error, refreshError, loadAsset } = useDocContent({ client, machineId, path, assetCwd: parentOf(path), includeProjectRoot: true, skip: !online, visible: visible && online, reloadSeq: attempt });
   const excerpt = useMemo(() => doc && excerptOf(doc.content, kind), [doc, kind]);
+  const title = useMemo(() => doc && (kind === 'md' ? firstHeading(doc.content) : pageTitle(doc.content)), [doc, kind]);
   // Just asked for, it is written in a moment
   useEffect(() => {
     if (!error || !visible || !online) return undefined;
@@ -66,7 +68,7 @@ function FileStatus({ main }: { main: LocalFile }) {
   }, [error, visible, online, attempt]);
   const open = (file = path) => openDocument(directoryDocumentId(machineId, file));
   const problem = !online ? p('mainOffline', { machine: shortMachineId(machineId) }) : error ?? refreshError;
-  return <Status name={main.name} place={`${shortMachineId(machineId)}: ${path}`} time={doc && formatRelativeTime(doc.mtime, { now })} excerpt={excerpt} problem={problem}
+  return <Status name={title ?? main.name} place={`${shortMachineId(machineId)}: ${path}`} time={doc && formatRelativeTime(doc.mtime, { now })} excerpt={excerpt} problem={problem}
     onOpen={() => open()} request={p('askUpdateText', { path, machine: machineId })}>
     {text => <MarkdownDoc content={text} docPath={path} root={doc!.projectRoot} loadAsset={loadAsset}
       onNavigate={(target: { type: string; path?: string; kind?: string | null }) => open(target.type === 'file' && target.kind ? target.path : undefined)} />}
@@ -102,12 +104,41 @@ function FeishuStatus({ main }: { main: { url: string; name: string } }) {
   </Status>;
 }
 
+/** By document, for as long as this page of the browser lives. */
+const heights = new Map<string, number>();
+/**
+ * As high as the text, up to the limit of the style sheet. Decided once while the page is open and remembered for the next
+ * time, so that what stands below does not move when the text arrives or changes.
+ */
+function useStatusHeight(place: string, ready: boolean) {
+  const text = useRef<HTMLDivElement>(null), fixed = useRef(false), [height, setHeight] = useState<number | null>(() => heights.get(place) ?? null), [more, setMore] = useState(false);
+  useEffect(() => {
+    if (!ready) return undefined;
+    const box = text.current!, inner = box.firstElementChild as HTMLElement;
+    const measure = () => {
+      const needed = inner.scrollHeight;
+      if (!needed) return;   // out of sight, or the Markdown is still on its way
+      if (!fixed.current && inner.querySelector('.md-body, p:not([role])')) {
+        fixed.current = true;
+        setHeight(needed);
+        heights.set(place, needed);
+      }
+      setMore(needed > box.clientHeight + 1);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(inner); observer.observe(box);
+    return () => observer.disconnect();
+  }, [ready, place]);
+  return { text, height, more };
+}
+
 /** Where the project stands: the name of its document, when it was changed, and the section that says so. */
 function Status({ name, place, time, excerpt, problem, request, onOpen, children }: {
   name: string; place: string; time?: string | number | null; excerpt: Excerpt | null | undefined; problem: string | null | undefined; request: string; onOpen: () => void;
   children: (markdown: string) => ReactNode;
 }) {
   const { p, show } = usePage(), { choose } = useMain();
+  const { text, height, more } = useStatusHeight(place, !!excerpt);
   const note = excerpt && (problem ?? (excerpt.section ? null : p('noStatusSection')));
   return <Block title={p('status')}>
     <div className="pp-status">
@@ -119,13 +150,13 @@ function Status({ name, place, time, excerpt, problem, request, onOpen, children
         { label: p('dropMain'), icon: 'close', onClick: () => void choose(null) },
       ]} />
     </div>
-    <div className="pp-status-text" data-kind={excerpt?.kind}>
+    <div className="pp-status-text" data-kind={excerpt?.kind} ref={text} data-more={more} style={{ height: height ?? undefined }}><div>
       {problem && !excerpt ? <p className="pp-note">{problem}</p>
         : !excerpt ? <p className="pp-note" role="status">{p('loading')}</p>
           : !excerpt.text ? <p className="pp-note">{p('statusEmpty')}</p>
             : excerpt.kind === 'text' ? <p>{excerpt.text}</p>
               : <LazyPanel frame={notice => notice}>{children(excerpt.text)}</LazyPanel>}
-    </div>
+    </div></div>
   </Block>;
 }
 

@@ -243,7 +243,7 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
     let page: Page;
     try {
       page = await openDocument(t, 'review.md');
-      await until(page, "document.querySelector('[data-doc-viewer] [role=alert]') && document.querySelector('.annotation-list [role=alert]')");
+      await until(page, "document.querySelector('[data-doc-viewer] [role=alert]')");
     } finally { fs.writeFileSync(demo.md, original); }
     await refresh(page);
     await until(page, "!!document.querySelector('.md-body h1')");
