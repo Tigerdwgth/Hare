@@ -126,7 +126,7 @@ describe('keys below the phone terminal', { skip: !existsSync(chrome) && 'Chrome
     const inPanel = () => p.page.evaluate(`[...document.querySelectorAll('${PANEL} button')].filter(b => b.checkVisibility()).map(b => b.innerText)`) as Promise<string[]>;
     let p: Awaited<ReturnType<typeof open>>;
     // With the keyboard open, half a tablet is wider than high
-    for (const [width, height] of [[492, 900], [500, 900], [540, 900], [560, 900], [600, 900], [640, 500], [570, 400], [800, 1280], [960, 600], [1280, 800]]) {
+    for (const [width, height] of [[466, 900], [474, 640], [500, 900], [540, 900], [560, 900], [600, 900], [640, 500], [570, 400], [800, 1280], [960, 600], [1280, 800]]) {
       p = await open(t, 'notes', { width, height, bottom: 0 });
       const at = `${width}x${height}`;
       const keys = await p.boxes(inRow), row = await p.box('.mobile-key-scroll');

@@ -4,7 +4,7 @@ import type { TestContext } from 'node:test';
 import { middle, splitDriver, splitRig, type Point, type Rect } from './split-page.mts';
 
 export type SideName = 'left' | 'right';
-export const WIDTH = 1280, HEIGHT = 800, GAP = 12, HALF = (WIDTH - GAP) / 2;
+export const WIDTH = 960, HEIGHT = 640, GAP = 12, HALF = (WIDTH - GAP) / 2;
 
 /** The page is not opened yet */
 export async function tabletPage(t: TestContext, names: string[]) {

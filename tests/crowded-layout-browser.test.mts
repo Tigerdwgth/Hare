@@ -116,27 +116,35 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     }
   });
 
-  test('tablet in split view: the quota bar keeps to one half, and no button lies under it or under the border', async t => {
-    const WIDTH = 1280, HALF = 634, refs = [['workbox', 'shop-api'], [LONG_MACHINE, LONG_NAME]].map(([machineId, sessionId]) => ({ machineId, sessionId }));
+  test('tablet in split view: the quota bar keeps to one half, no button lies under it or under the border, and /clear and /compact stay in sight', async t => {
+    const refs = [['workbox', 'shop-api'], [LONG_MACHINE, LONG_NAME]].map(([machineId, sessionId]) => ({ machineId, sessionId }));
     const split = {
       mobileOpenTerminals: JSON.stringify(refs), mobileActiveMachine: 'workbox', mobileActiveSession: 'shop-api',
       splitHalves: JSON.stringify({ shown: refs.map((session, i) => ({ id: 'ab'[i], session, docs: null })), active: 'a' }),
     };
-    for (const hidden of [false, true]) {
-      const page = await open('/m', 800, WIDTH, t.signal, { ...split, ...hidden && { accountQuotaHidden: JSON.stringify({ bar: true, accounts: [] }) } });
+    // the small one is a real 8.8" tablet: 1680 x 2520 pixels at 420 dpi
+    for (const [WIDTH, HEIGHT] of [[1280, 800], [960, 640]]) for (const hidden of [false, true]) {
+      const HALF = (WIDTH - 12) / 2;
+      const page = await open('/m', HEIGHT, WIDTH, t.signal, { ...split, ...hidden && { accountQuotaHidden: JSON.stringify({ bar: true, accounts: [] }) } });
       /** windowHeight: what the keyboard on the screen leaves of it */
-      const sideways = (windowHeight: number) => page.s('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: windowHeight, screenWidth: WIDTH, screenHeight: 800,
+      const sideways = (windowHeight: number) => page.s('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: windowHeight, screenWidth: WIDTH, screenHeight: HEIGHT,
         deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } });
-      await sideways(800);
+      await sideways(HEIGHT);
       await page.waitForEl('.tablet-divider');
-      const shot = async (name: string) => { if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `crowded-${name}${hidden ? '-hidden' : ''}.png`)); };
+      const shot = async (name: string) => { if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `crowded-${name}-${WIDTH}${hidden ? '-hidden' : ''}.png`)); };
       const bar = ['.quota-strip'], heads = ['left', 'right'].flatMap(side => ['More', 'Close this side', 'Sessions'].map(name => `.mobile-header[data-side=${side}] ${button(name)}`));
       const inHalf = async (side: 'left' | 'right', selector: string) => {
         const { left, right } = await rect(page, selector);
         assert.ok(side === 'left' ? left >= 0 && right <= HALF : left >= WIDTH - HALF && right <= WIDTH, `${selector} on the ${side}: ${left} to ${right}`);
       };
+      /** The keys with a word on them that are in the row of each half with nothing cut off */
+      const slashInSight = () => eventually(t, async () => assert.deepEqual(await page.evaluate(`['left', 'right'].map(side => {
+        const row = document.querySelector('.mobile-terminal[data-side=' + side + '] .mobile-key-scroll'), { right } = row.getBoundingClientRect();
+        return [...row.querySelectorAll(':scope > .mobile-key-wide')].filter(key => key.getBoundingClientRect().right <= right + .5).map(key => key.innerText);
+      })`), [['/clear', '/compact'], ['/clear', '/compact']], `keys at ${WIDTH}px`));
       await reachable(t, page, [...bar, ...heads], 'both halves');
       await inHalf('left', '.quota-strip');
+      await slashInSight();
       await shot('tablet-1');
       if (!hidden) {
         await page.clickEl('.quota-strip');
@@ -180,8 +188,9 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
       }
 
       // with the keyboard on the screen both bars are one line high
-      await sideways(420);
+      await sideways(HEIGHT - 300);
       await reachable(t, page, [...bar, ...['left', 'right'].map(side => `.mobile-header[data-side=${side}] .mobile-landscape-heading`)], 'folded');
+      await slashInSight();
       assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.mobile-header')].map(bar => bar.offsetHeight < 30)"), [true, true]);
       await shot('tablet-4-folded');
       await page.close();
