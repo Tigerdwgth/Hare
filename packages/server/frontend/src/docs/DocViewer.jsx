@@ -53,6 +53,7 @@ const headerBtn = (T, touch, active = false) => ({
  * @param {(title: string | null) => void} [props.onTitle]  文档自己的标题，给外面的标题栏
  * @param {(url: string) => void} [props.onSiteUrl]
  * @param {boolean} [props.annotated]
+ * @param {boolean} [props.bridged]  从会话、「目录」打开的 HTML：有目录、能写批注，页间跳转照旧留在 iframe 里
  * @param {import('./doc-store').DocClient} props.client      文档客户端（doc-client.js）
  * @param {string} props.machineId
  * @param {string} props.path        文档在开发机上的绝对路径
@@ -81,7 +82,7 @@ export default function DocViewer(props) {
 }
 
 function Document({
-  client, machineId, path, annotated = false, hash = '', search = '', seq = 0, visit, reload = 0, busy: opening = false, root: sessionRoot,
+  client, machineId, path, annotated = false, bridged = false, hash = '', search = '', seq = 0, visit, reload = 0, busy: opening = false, root: sessionRoot,
   includeProjectRoot = false, assetCwd, visible,
   onOpenDoc, onDocumentLink, onBack, onInsertPath, entries, actions, folderToolbar, sessionToolbar, onSiteUrl, onTitle, touch = false,
   sitePreview = /** @type {import('./site-preview').SiteSupport} */ ({ mode: 'legacy', reason: null }), sessionId,
@@ -252,7 +253,7 @@ function Document({
         )}
         {!error && direct && (
           <SiteFrame
-            annotated={annotated} client={client} machineId={machineId} path={path} hash={hash} search={search} cwd={assetCwd} sessionId={sessionId}
+            annotated={annotated} bridged={bridged} client={client} machineId={machineId} path={path} hash={hash} search={search} cwd={assetCwd} sessionId={sessionId}
             visible={visible} online={online} reloadSeq={reloadSeq} onOpenDoc={onOpenDoc} onUpdated={markUpdated}
             onRefreshError={setRefreshError} onUrl={setSiteUrl}
           />

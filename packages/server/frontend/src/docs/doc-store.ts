@@ -17,7 +17,7 @@ interface ReadOptions {
   /** 正开着的那份：太大、没留在 docs 里的也只问变没变 */
   held?: ReadDoc | null;
 }
-interface GrantOptions { path: string; cwd?: string; sessionId?: string; annotated?: boolean }
+interface GrantOptions { path: string; cwd?: string; sessionId?: string; annotated?: boolean; /** Every page reports to the panel (annotation-bridge.mts); links between pages stay in the frame */ bridged?: boolean }
 export interface Grant { token: string; url: string; base: string; root: string; rel: string; expiresAt: number }
 
 /** 按总字符数封顶，超了先丢最久没用的。 */
@@ -126,8 +126,8 @@ export function readAsset(client: DocClient, machineId: string, cwd: string, pat
  * 直接浏览：为开发机上的一个 html（或目录）申请预览凭据。开发机按 cwd（会话所在目录）定项目根，文件不在那个项目里就按文件所在目录定。
  * 失败时 Error 带 code（offline / machine_outdated / forbidden / not_found …）。
  */
-const requestGrant = (client: DocClient, machineId: string, { path, cwd, sessionId, annotated }: GrantOptions): Promise<Grant> => client.request({
-  type: 'site_grant', ...(annotated && { annotated }), machineId, path, ...(cwd && { cwd }), ...(sessionId && { sessionId }),
+const requestGrant = (client: DocClient, machineId: string, { path, cwd, sessionId, annotated, bridged }: GrantOptions): Promise<Grant> => client.request({
+  type: 'site_grant', ...(annotated && { annotated }), ...(bridged && { bridged }), machineId, path, ...(cwd && { cwd }), ...(sessionId && { sessionId }),
 });
 /** 这张预览凭据取过的文件里哪些变了（报过的不再报）。凭据过期 / 作废时回执带 code（expired / revoked / invalid）。 */
 export const siteChanges = (client: DocClient, machineId: string, token: string): Promise<{ changed?: string[]; page?: string | null; tracked?: number; code?: string }> =>
@@ -136,7 +136,7 @@ export const siteChanges = (client: DocClient, machineId: string, token: string)
 /** 点下去就先申请，等页面真要用时已经在手里或在路上。每张只交出去一次。 */
 const early = new WeakMap<object, Map<string, Promise<Grant>>>();
 const EARLY_GRANT_MS = 15_000;
-const grantKey = (machineId: string, options: GrantOptions) => JSON.stringify([machineId, options.path, options.cwd, options.sessionId, !!options.annotated]);
+const grantKey = (machineId: string, options: GrantOptions) => JSON.stringify([machineId, options.path, options.cwd, options.sessionId, !!options.annotated, !!options.bridged]);
 export function grantEarly(client: DocClient, machineId: string, options: GrantOptions) {
   let grants = early.get(client);
   if (!grants) early.set(client, grants = new Map());

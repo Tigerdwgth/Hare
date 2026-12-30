@@ -40,7 +40,7 @@
 .pp-who[data-state] > span:first-child, .pp-who strong { color: var(--hare-primary); font-weight: 500; }
 .pp-who[data-state="idle"] > span:first-child { color: var(--hare-muted); }
 
-/* 现状：和正文一样高，最多三分之一屏；第一次之后高度一开始就定下（ProjectOverview.tsx），下面的行不会挪动 */
+/* 现状：和正文一样高，最多三分之一屏；按上次的高度一开始就定下（ProjectOverview.tsx），下面的行不会挪动 */
 .pp-status { display: flex; align-items: center; gap: 9px; }
 .pp-status > .pp-who { flex: 1; min-width: 0; }
 .pp-status-text { overflow: hidden; height: 8em; max-height: max(8em, 34vh); margin-top: 4px; overflow-wrap: anywhere; }

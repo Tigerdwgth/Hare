@@ -437,6 +437,17 @@ test('annotated iframe validators and byte ranges describe the injected HTML', {
   assert.equal(part.headers['content-range'], `bytes ${from}-${html.body.length - 1}/${html.body.length}`);
 });
 
+test('a bridged grant puts the script into every page and leaves links between pages alone', { skip }, async () => {
+  const { url, base } = await grant(admin, { path: path.join(REPO, 'board/index.html'), cwd: REPO, bridged: true });
+  write('board/second.html', '<h1>Second</h1>');
+  for (const page of [url, base + 'board/second.html']) {
+    const framed = (await get(page, { 'Sec-Fetch-Dest': 'iframe' })).body.toString();
+    assert.match(framed, /annotation-bridge/);
+    assert.doesNotMatch(framed, /open-html/);
+    assert.doesNotMatch((await get(page)).body.toString(), /annotation-bridge/, 'the file itself is untouched');
+  }
+});
+
 test('same-size publication with preserved mtime returns the new representation', { skip }, async () => {
   const file = write('board/published.html', 'version A');
   const timestamp = new Date(1700000000000);

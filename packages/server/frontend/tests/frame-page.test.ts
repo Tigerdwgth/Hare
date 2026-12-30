@@ -6,8 +6,8 @@ test('a page in a frame is believed only as far as what it says has the right fo
   expect(outlineFrom({ title: ' Report ', headings: [{ ...heading, extra: 1 }] })).toEqual({ title: 'Report', headings: [heading] });
   for (const wrong of [{}, { title: 1, headings: [] }, { title: 'a', headings: 'b' }, { title: 'a', headings: [null] }, { title: 'a', headings: [{ text: 'x'.repeat(201), level: 1 }] },
     { title: 'a', headings: [{ text: 'x', level: 9 }] }, { title: 'a', headings: Array(301).fill(heading) }]) expect(outlineFrom(wrong)).toBeNull();
-  const place = { y: 40, path: [0, 2], heading: { text: 'Results', offset: -12 } };
+  const place = { y: 40, path: [0, 2], heading: { text: 'Results', nth: 4, offset: -12 } };
   expect(placeFrom(place)).toEqual(place);
-  expect(placeFrom({ ...place, heading: { text: 1 } })).toEqual({ ...place, heading: null });
+  expect(placeFrom({ ...place, heading: { ...place.heading, nth: -1 } })).toEqual({ ...place, heading: null });
   for (const wrong of [{}, { ...place, y: NaN }, { ...place, path: ['0'] }, { ...place, path: Array(101).fill(0) }]) expect(placeFrom(wrong)).toBeNull();
 });

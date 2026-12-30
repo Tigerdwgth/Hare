@@ -23,6 +23,7 @@ const SWAP_LIMIT_MS = 5000;         // 新的一页最多等这么久就换上�
 
 interface Props {
   annotated?: boolean;
+  bridged?: boolean;       // 每一页都报目录和位置；页间跳转照旧留在 iframe 里
   client: DocClient;
   machineId: string;
   path: string;            // html 在开发机上的绝对路径
@@ -39,7 +40,7 @@ interface Props {
   onUrl: (url: string | null) => void;
 }
 
-function SiteFrame({ annotated, client, machineId, path, hash = '', search = '', cwd, sessionId, visible, online, reloadSeq, onOpenDoc, onUpdated, onRefreshError, onUrl }: Props) {
+function SiteFrame({ annotated, bridged, client, machineId, path, hash = '', search = '', cwd, sessionId, visible, online, reloadSeq, onOpenDoc, onUpdated, onRefreshError, onUrl }: Props) {
   const T = useTheme();
   const t = useT();
   const [grant, setGrant] = useState<Grant | null>(null);
@@ -48,7 +49,7 @@ function SiteFrame({ annotated, client, machineId, path, hash = '', search = '',
   // 每次加一就重新挂一个 iframe（= 重新载入）。page 是要载入的那一页（null = 入口页 + 锚点）
   const [load, setLoad] = useState<{ seq: number, page: string | null }>({ seq: 0, page: null });
   // 摆着的 iframe：平时一个；重新载入时旧的盖在上面，新的加载好就撤掉旧的
-  const [frames, setFrames] = useState<{ seq: number, src: string }[]>([]);
+  const [frames, setFrames] = useState<{ seq: number, src: string, entry: string }[]>([]);
   const frameRefs = useRef(new Map<number, HTMLIFrameElement>());
   const grantRef = useRef<Grant | null>(null);
   const pageRef = useRef<string | null>(null);   // relay 报的、iframe 里最近在看的那一页
@@ -69,7 +70,7 @@ function SiteFrame({ annotated, client, machineId, path, hash = '', search = '',
     if (online && !wasOnline.current && waiting.current) setGrantAttempt(n => n + 1);
     wasOnline.current = online;
   }, [online]);
-  const request = useCallback(() => grantSite(clientRef.current, machineId, { path, cwd, sessionId, annotated }), [machineId, path, cwd, sessionId, annotated]);
+  const request = useCallback(() => grantSite(clientRef.current, machineId, { path, cwd, sessionId, annotated, bridged }), [machineId, path, cwd, sessionId, annotated, bridged]);
 
   /** 换一张新凭据并重新载入（页面停在哪一页就载入哪一页）。失败时旧页面留着，标题栏提示。 */
   const renew = useCallback(async () => {
@@ -163,9 +164,10 @@ function SiteFrame({ annotated, client, machineId, path, hash = '', search = '',
     return () => window.removeEventListener('message', onMessage);
   }, [onOpenDoc, annotated]);
 
-  let src: string | null = null;
+  let src: string | null = null, page = '';
   if (grant) {
     const entry = new URL(grant.url, window.location.href);
+    page = entry.pathname;
     entry.search = search;
     entry.hash = hash ? encodeURIComponent(hash) : '';
     src = load.page && !annotated ? pageUrl(grant.base, load.page) : entry.pathname + entry.search + entry.hash;
@@ -173,7 +175,7 @@ function SiteFrame({ annotated, client, machineId, path, hash = '', search = '',
   const newest = frames.at(-1);
   if (src && (newest?.seq !== load.seq || newest.src !== src)) {
     // 只换了锚点或查询串：同一个 iframe 里跳过去；重新载入：在后面加一个，还没载好就又变了的那个直接换掉
-    setFrames(newest?.seq === load.seq ? [...frames.slice(0, -1), { ...newest, src }] : [...frames.slice(0, 1), { seq: load.seq, src }]);
+    setFrames(newest?.seq === load.seq ? [...frames.slice(0, -1), { ...newest, src }] : [...frames.slice(0, 1), { seq: load.seq, src, entry: page }]);
   }
   const [loaded, setLoaded] = useState<number | null>(null);
   const show = useCallback((seq: number) => setFrames(all => (all.length > 1 && all.at(-1)!.seq === seq ? all.slice(-1) : all)), []);
@@ -195,11 +197,12 @@ function SiteFrame({ annotated, client, machineId, path, hash = '', search = '',
   return (
     <div style={{ position: 'relative', isolation: 'isolate', flex: 1, minHeight: 0 }}>
       <DocProgress busy={loaded !== newest!.seq} />
-      {frames.map(({ seq, src: address }, i) => (
+      {frames.map(({ seq, src: address, entry }, i) => (
         <iframe
           key={seq}
           ref={el => { if (el) frameRefs.current.set(seq, el); else frameRefs.current.delete(seq); }}
           data-site-frame={i === frames.length - 1 ? '' : undefined}
+          data-entry={entry}
           title={path}
           src={address}
           sandbox={SITE_SANDBOX}

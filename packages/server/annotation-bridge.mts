@@ -10,6 +10,7 @@ function connectFrame(anchors: ReturnType<typeof createTextAnchors>) {
   const ranges = new Map<string, Range>();
   let threads: { id: string; quote: TextQuote }[] = [];
   function paint() {
+    if (!threads.length && !ranges.size) return;   // a page that draws all the time has nothing to look for
     const missing: string[] = [];
     ranges.clear();
     anchors.quoteRanges(document.body, threads.map((thread) => thread.quote)).forEach((range, i) => {
@@ -64,21 +65,24 @@ function connectFrame(anchors: ReturnType<typeof createTextAnchors>) {
       path.unshift([...el.parentElement.children].indexOf(el));
     }
     const above = whole ? headings.filter((h) => h.isConnected && h.getBoundingClientRect().top <= 1).at(-1) : undefined;
-    port.postMessage({ type: 'scroll', y: whole ? window.scrollY : scrolled.scrollTop, path, heading: above ? { text: textOf(above), offset: above.getBoundingClientRect().top } : null });
+    port.postMessage({ type: 'scroll', y: whole ? window.scrollY : scrolled.scrollTop, path, heading: above ? { text: textOf(above), nth: headings.filter((h) => textOf(h) === textOf(above)).indexOf(above), offset: above.getBoundingClientRect().top } : null });
   }
   document.addEventListener('scroll', (e) => {
     scrolled = e.target instanceof Element ? e.target : document.documentElement;
     scrolling ??= setTimeout(report, 150);
   }, { capture: true, passive: true });
-  function restore({ y, path, heading }: { y: number; path: number[]; heading: { text: string; offset: number } | null }) {
+  function restore({ y, path, heading }: { y: number; path: number[]; heading: { text: string; nth: number; offset: number } | null }) {
     release?.();
     const apply = () => {
       let box: Element | undefined = document.body;
       for (const i of path) box = box?.children[i];
       if (path.length) { if (box) box.scrollTop = y; return; }
       describe();
-      const same = heading && headings.find((h) => textOf(h) === heading.text);
-      window.scrollTo({ top: same ? window.scrollY + same.getBoundingClientRect().top - heading.offset : y, behavior: 'instant' });
+      // "Results" may stand in every part of a report. One of them gone: the one nearest to where it was
+      const alike = heading ? headings.filter((h) => textOf(h) === heading.text) : [];
+      const away = (h: Element) => Math.abs(window.scrollY + h.getBoundingClientRect().top - heading!.offset - y);
+      const same = alike[heading?.nth ?? 0] ?? alike.sort((a, b) => away(a) - away(b))[0];
+      window.scrollTo({ top: same ? window.scrollY + same.getBoundingClientRect().top - heading!.offset : y, behavior: 'instant' });
     };
     // Pictures and charts come later and push the place away: hold it for a moment, until the reader does something
     const observer = new ResizeObserver(apply), inputs = ['wheel', 'touchstart', 'pointerdown', 'keydown'];

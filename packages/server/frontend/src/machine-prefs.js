@@ -17,6 +17,8 @@ export const MOBILE_ACTIVE_MACHINE_KEY = 'mobileActiveMachine';
 /** 这台设备连不上的直连地址，读写在 direct-terminal.ts */
 /** 看过的文档（docs/doc-seen.ts）：后面接 `机器\0路径`。 */
 export const SEEN_PREFIX = 'docSeen:';
+/** 项目页「现状」那一块上次有多高（project/ProjectOverview.tsx）：{ 哪份文档: 像素 }，最多记 50 份。 */
+const STATUS_HEIGHTS_KEY = 'statusHeights';
 export const DIRECT_FAILED_KEY = 'directFailed';
 
 // 桌面版眼前的会话，存 sessionStorage：刷新后还在原来的会话，新开的窗口仍从空页开始
@@ -89,7 +91,7 @@ export function saveActiveSession(session) {
 export function clearSignedInState() {
   const s = store();
   if (!s) return;
-  for (const k of [OPEN_TERMINALS_KEY, MOBILE_OPEN_KEY, MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY, DIRECT_FAILED_KEY]) s.removeItem(k);
+  for (const k of [OPEN_TERMINALS_KEY, MOBILE_OPEN_KEY, MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY, DIRECT_FAILED_KEY, STATUS_HEIGHTS_KEY]) s.removeItem(k);
   saveActiveSession(null);
   const dirKeys = [];   // 看过的目录、看过的文档
   for (let i = 0; i < s.length; i++) {
@@ -97,4 +99,19 @@ export function clearSignedInState() {
     if (k && (k.startsWith(DIR_KEY) || k.startsWith(SEEN_PREFIX))) dirKeys.push(k);
   }
   for (const k of dirKeys) s.removeItem(k);
+}
+
+/** @returns {Record<string, number>} */
+function statusHeights() {
+  try { return JSON.parse(store()?.getItem(STATUS_HEIGHTS_KEY) || '{}'); } catch { return {}; }
+}
+/** @param {string} document @returns {number | null} */
+export const loadStatusHeight = (document) => statusHeights()[document] ?? null;
+/** @param {string} document @param {number} height */
+export function saveStatusHeight(document, height) {
+  const kept = statusHeights();
+  if (kept[document] === height) return;
+  delete kept[document];
+  const entries = [...Object.entries(kept).slice(-49), [document, height]];
+  try { store()?.setItem(STATUS_HEIGHTS_KEY, JSON.stringify(Object.fromEntries(entries))); } catch { /* 存满了：下次按默认高度 */ }
 }

@@ -45,7 +45,7 @@ export default function useOpenDocument({ machineId, sessionId }: ShowSession, {
       return;
     }
     if (local && MARKDOWN.test(target)) prefetchDoc(client, machineId, target, { sessionId, includeProjectRoot: true });
-    if (local && HTML.test(target) && direct) grantEarly(client, machineId, { path: target, cwd: parentDir(target), sessionId, annotated: false });
+    if (local && HTML.test(target) && direct) grantEarly(client, machineId, { path: target, cwd: parentDir(target), sessionId, bridged: true });
     setPending(target);
     shown.then(visit => { if (current()) { setPending(null); deliver.current(visit); } },
       (err: Error) => { if (current()) { setPending(null); failed(err); } });

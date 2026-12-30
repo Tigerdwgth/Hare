@@ -376,6 +376,13 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     fs.writeFileSync(plan, fs.readFileSync(plan, 'utf8').replace(/照片收齐了[^]*乙管文字/, '全部印完了。'));
     await on.reads(body, /^全部印完了。$/);
     assert.equal(await height(), before);
+    // The next time it is as high as that text from the first moment on, before the text is there
+    await on.page.goto(rig.relay.httpBase + '/', 0);
+    await on.page.evaluate(`window.heights = []; (function look() { const box = document.querySelector('${body}'); if (box) heights.push(box.offsetHeight); requestAnimationFrame(look); })()`);
+    await on.openPage();
+    await on.reads(body, /^全部印完了。$/);
+    const seen = await on.page.evaluate('[...new Set(heights)]') as number[];
+    assert.ok(seen.length === 1 && seen[0] > 10 && seen[0] < before, JSON.stringify({ seen, before }));
     fs.writeFileSync(plan, '# 纪念册计划\n\n见 [样稿](docs/样稿.md)。\n');
     await on.reads(block, /里面没有「现状」一节，这是开头几行[^]*见 样稿/);
     await on.click(`${body} a`, '样稿');

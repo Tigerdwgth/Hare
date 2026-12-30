@@ -53,7 +53,8 @@ export const DEFAULT_OPTIONS: Readonly<PreviewOptions> = Object.freeze({
 
 /** 凭据里签进去的内容。 */
 export interface PreviewClaims {
-  annotated?: string;
+  annotated?: string;   // 只有这一页带小脚本，点到别的页由面板另开
+  bridged?: true;       // 每一页都带小脚本，页间照常跳转
   u: string;    // 用户名
   tv: number;   // 签发时的 token_version：改密码（撤销登录）后不再等于当前值，凭据作废
   m: string;    // 开发机
@@ -298,7 +299,7 @@ export class SitePreview {
     const ttlMs = this.opts.tokenTtlMinutes * 60_000;
     const exp = Date.now() + ttlMs;
     const n = crypto.randomBytes(12).toString('base64url');
-    const token = signPreviewToken({ u: browser.user.username, tv, m: machineId, r: r.root, ...(msg.annotated === true ? { annotated:r.rel } : {}), exp, n,
+    const token = signPreviewToken({ u: browser.user.username, tv, m: machineId, r: r.root, ...(msg.annotated === true ? { annotated: r.rel } : msg.bridged === true ? { bridged: true as const } : {}), exp, n,
       ...(typeof sessionId === 'string' ? { s: sessionId } : {}) });
     reply({ token, url: `/preview/${token}/${encodeRelPath(r.rel)}`, base: `/preview/${token}/`, root: r.root, rel: r.rel, expiresAt: exp, ttlMs });
   }
@@ -431,7 +432,7 @@ export class SitePreview {
       const offset = range && 'start' in range && !req.headers['if-range'] ? range.start : 0;
       const sent = this.relay._toMachine(claims.m, {
         type: 'site_open', streamId, root: claims.r, path: parsed.rel, offset, preload,
-        known: claims.annotated && frameNav ? [] : parseEtagList(req.headers['if-none-match'] as string | undefined),
+        known: (claims.annotated || claims.bridged) && frameNav ? [] : parseEtagList(req.headers['if-none-match'] as string | undefined),
       });
       if (!sent) throw new HttpError(503, `开发机 ${claims.m} 不在线`);
       requested = true;
@@ -449,9 +450,9 @@ export class SitePreview {
       const { size, mtime, etag: fileEtag, mime } = meta as { size: number, mtime: number, etag: string, mime: string };
       this._track(claims, meta.served, fileEtag, frameNav && mime.startsWith('text/html') ? parsed.rel + parsed.query : null);
       let suffix = Buffer.alloc(0);
-      if (claims.annotated && frameNav && mime.startsWith('text/html')) {
+      if ((claims.annotated || claims.bridged) && frameNav && mime.startsWith('text/html')) {
         const page = JSON.stringify({source:'hare-site-preview', type:'open-html', path:meta.served}).replaceAll('<', '\\u003c');
-        suffix = Buffer.from(claims.annotated === parsed.rel ? bridgeScript :
+        suffix = Buffer.from(claims.bridged || claims.annotated === parsed.rel ? bridgeScript :
           `<script>parent.postMessage(Object.assign(${page},{search:location.search,hash:location.hash.slice(1)}),'*')</script>`);
       }
       const length = size + suffix.length;

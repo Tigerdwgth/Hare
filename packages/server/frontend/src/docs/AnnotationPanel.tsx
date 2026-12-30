@@ -322,7 +322,9 @@ export function AnnotationPanel({
   }
   const framePort = useRef<MessagePort | null>(null);
   // 页面自己报的标题、目录和看到的位置：文件变了重新载入时回到原处
-  const [page, setPage] = useState<PageOutline | null>(null), place = useRef<PagePlace | null>(null);
+  const [page, setPage] = useState<PageOutline | null>(null), place = useRef<{ of: string; place: PagePlace } | null>(null);
+  /** iframe 里正开着这篇文档，不是从它点进去的别的页：批注只对这一篇 */
+  const ownPage = useRef(true);
   const framePage = useMemo(() => ({ page, goTo: (heading: number) => framePort.current?.postMessage({ type: 'heading', index: heading }) }), [page]);
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
@@ -345,6 +347,7 @@ export function AnnotationPanel({
     highlight(pending, [...found.values()]);
   }, [updateMissing]);
   const sendAnchors = useCallback(() => {
+    if (!ownPage.current) return;
     postFrame({ type: 'threads', threads: threadsRef.current.map(({ id, quote }) => ({ id, quote })) });
   }, []);
   useEffect(() => {
@@ -369,8 +372,12 @@ export function AnnotationPanel({
         !e.ports[0]
       )
         return;
-      const expected = iframe.hasAttribute('srcdoc') ? iframe.dataset.annotationId : new URL(iframe.src).pathname;
-      if (!expected || e.data.document !== expected) return;
+      const { document: shown } = e.data, single = iframe.hasAttribute('srcdoc');
+      const own = shown === (single ? iframe.dataset.annotationId : iframe.dataset.entry);
+      if (typeof shown !== 'string' || (single && !own)) return;
+      ownPage.current = own;
+      setQuote(null);
+      const of = shown.replace(/^\/preview\/[^/]+\//, '');   // the same page after its grant was renewed
       framePort.current?.close();
       const port = e.ports[0];
       framePort.current = port;
@@ -379,7 +386,8 @@ export function AnnotationPanel({
         if (d.type === 'located' && Array.isArray(d.missing))
           updateMissing(d.missing.filter((id: unknown): id is string => typeof id === 'string'));
         if (d.type === 'page') setPage(outlineFrom(d));
-        if (d.type === 'scroll') place.current = placeFrom(d) ?? place.current;
+        if (d.type === 'scroll') { const at = placeFrom(d); if (at) place.current = { of, place: at }; }
+        if (!own) return;
         if (d.type === 'focus' && typeof d.id === 'string') focusThread(d.id);
         if (d.type === 'selection') {
           const q = d.quote;
@@ -396,7 +404,7 @@ export function AnnotationPanel({
         }
       };
       sendAnchors();
-      if (place.current) postFrame({ type: 'restore', place: place.current });
+      if (place.current?.of === of) postFrame({ type: 'restore', place: place.current.place });
     }
     function selection() {
       const body = container.querySelector('.md-body');

@@ -205,16 +205,17 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
   });
 
   it('an HTML report has a table of contents, and stays where the reader is when the agent rewrites it', async t => {
-    const report = path.join(demo.project, 'report.html');
+    const report = path.join(demo.project, 'report.html'), more = path.join(demo.project, 'more.html');
     // It tells the test where it stands: a page in a sandbox cannot be asked from outside
     const html = (above: string, tall = 60) => `<!doctype html><title>Weekly report</title><meta charset="utf-8"><h1>Numbers</h1>${above}`
-      + Array.from({ length: 12 }, (_, i) => `<h2>Week ${i + 1}</h2><div style="height:600px">Text</div>`).join('')
-      + `<div id="late"></div><script>
+      + Array.from({ length: 12 }, (_, i) => `<h2>Week ${i + 1}</h2><h3>Results</h3><div style="height:600px">Text</div>`).join('')
+      + `<a id="more" href="more.html?tab=2#end">More</a><script>
+        addEventListener('keydown', () => document.querySelector('#more').click());
         setTimeout(() => { document.querySelector('h1').style.height = '${tall}px'; }, 700);
         setInterval(() => parent.postMessage({ probe: [...document.querySelectorAll('h2')].map(h => h.getBoundingClientRect().top), above: document.body.innerText.includes('Added') }, '*'), 50);
       </script>`;
     fs.writeFileSync(report, html(''));
-    t.after(() => fs.rmSync(report, { force: true }));
+    t.after(() => { for (const file of [report, more]) fs.rmSync(file, { force: true }); });
     for (const from of ['session', 'project']) {   // once shown in a session of the project, it is on its page
       fs.writeFileSync(report, html(''));
       let page: Page, panel: string;
@@ -238,13 +239,17 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
       await until(page, button);
       if (from === 'project') await until(page, `${panel}.querySelector('strong').textContent === 'Weekly report report.html'`);
       await page.evaluate(`${button}.click()`);
-      await until(page, `${panel}.querySelectorAll('.doc-toc button').length === 13`);
+      await until(page, `${panel}.querySelectorAll('.doc-toc button').length === 25`);
       await page.evaluate(`[...${panel}.querySelectorAll('.doc-toc button')].find(b => b.textContent === 'Week 7').click()`);
       await until(page, 'Math.abs(window.probe?.probe[6]) < 3');
       await page.evaluate(`${button}.click()`);
       const box = await page.evaluate(`(r => [r.left + r.width / 5, r.top + r.height / 5])(${panel}.querySelector('iframe').getBoundingClientRect())`);
-      await page.s('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box[0], y: box[1], deltaX: 0, deltaY: 200 });
-      await until(page, 'window.probe.probe[6] < -150');
+      // Chrome drops a wheel over a frame it has just laid out
+      await t.waitFor(async () => {
+        await page.s('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box[0], y: box[1], deltaX: 0, deltaY: 200 });
+        await cdp.sleep(400);
+        assert.ok(await top(7) < -150);
+      }, { timeout: 15_000 });
       await cdp.sleep(600);
       const before = await top(7);
       fs.writeFileSync(report, html('<p style="height:900px">Added</p>', 400));   // more above it, and the page grows once more after it has loaded
@@ -252,6 +257,22 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
       await cdp.sleep(1200);
       assert.ok(Math.abs(await top(7) - before) < 3, `${from}: Week 7 moved from ${before} to ${await top(7)}`);
       if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `html-report-${from}.png`));
+      if (from === 'project') continue;
+      // Another page of the report opens in the same frame, with its own contents; a change there leaves it open
+      const second = (text: string) => `<!doctype html><title>More</title><h1>Details</h1><h2 id="end">${text}</h2><script>parent.postMessage({ probe: [], at: location.search + location.hash, text: document.body.innerText }, '*')</script>`;
+      fs.writeFileSync(more, second('Second'));
+      const shown = await page.evaluate("document.querySelectorAll('[role=tab]').length");
+      await page.s('Input.dispatchMouseEvent', { type: 'mousePressed', x: box[0], y: box[1], button: 'left', clickCount: 1 });
+      await page.s('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box[0], y: box[1], button: 'left', clickCount: 1 });
+      for (const type of ['keyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key: 'a', code: 'KeyA', text: type === 'keyDown' ? 'a' : undefined });
+      await until(page, "window.probe.at === '?tab=2#end'");
+      await page.evaluate(`${button}.click()`);
+      await until(page, `[...${panel}.querySelectorAll('.doc-toc button')].map(b => b.textContent).join() === 'Details,Second'`);
+      await cdp.sleep(3500);   // the relay is asked which page is open every three seconds
+      fs.writeFileSync(more, second('Third'));
+      await until(page, "window.probe.text?.includes('Third')");
+      await until(page, `[...${panel}.querySelectorAll('.doc-toc button')].map(b => b.textContent).join() === 'Details,Third'`);
+      assert.equal(await page.evaluate("document.querySelectorAll('[role=tab]').length"), shown);
     }
   });
 

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { parentDir } from './path-utils';
+import Annotated from './docs/Annotated';
 import DocViewer from './docs/DocViewer';
 import useDocNavigation from './docs/useDocNavigation';
 
@@ -28,7 +29,8 @@ function MachinePreview({ client, machineId, path, selectionSeq, visible, onInse
   if (!current) return null;
 
   return (
-    <DocViewer
+    <Annotated client={client} machineId={machineId} path={current.path}><DocViewer
+      bridged
       client={client}
       machineId={machineId}
       path={current.path}
@@ -42,6 +44,6 @@ function MachinePreview({ client, machineId, path, selectionSeq, visible, onInse
       onBack={canGoBack ? back : undefined}
       onInsertPath={onInsertPath}
       sitePreview={sitePreview}
-    />
+    /></Annotated>
   );
 }

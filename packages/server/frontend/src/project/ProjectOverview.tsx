@@ -14,6 +14,7 @@ import { Icon } from '../icons';
 import { lazyPanel } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
 import { shortMachineId } from '../machine-name';
+import { loadStatusHeight, saveStatusHeight } from '../machine-prefs';
 import { basename } from '../path-utils';
 import { readSessionToken } from '../session-ticket';
 import { documentIdOf, savedDocument } from './document-work';
@@ -104,28 +105,23 @@ function FeishuStatus({ main }: { main: { url: string; name: string } }) {
   </Status>;
 }
 
-/** By document, for as long as this page of the browser lives. */
-const heights = new Map<string, number>();
 /**
- * As high as the text, up to the limit of the style sheet. Decided once while the page is open and remembered for the next
- * time, so that what stands below does not move when the text arrives or changes.
+ * As high as the text was last time, up to the limit of the style sheet. What stands below never moves while the page can
+ * be seen, not when the text arrives and not when it changes: a new height is for the next time the page is opened.
  */
 function useStatusHeight(place: string, ready: boolean) {
-  const text = useRef<HTMLDivElement>(null), fixed = useRef(false), [height, setHeight] = useState<number | null>(() => heights.get(place) ?? null), [more, setMore] = useState(false);
+  const { visible } = usePage(), text = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(() => loadStatusHeight(place)), [more, setMore] = useState(false), [shown, setShown] = useState(visible);
+  if (shown !== visible) { setShown(visible); if (visible) setHeight(loadStatusHeight(place)); }
   useEffect(() => {
     if (!ready) return undefined;
     const box = text.current!, inner = box.firstElementChild as HTMLElement;
-    const measure = () => {
+    const observer = new ResizeObserver(() => {
       const needed = inner.scrollHeight;
-      if (!needed) return;   // out of sight, or the Markdown is still on its way
-      if (!fixed.current && inner.querySelector('.md-body, p:not([role])')) {
-        fixed.current = true;
-        setHeight(needed);
-        heights.set(place, needed);
-      }
+      if (!needed) return;   // out of sight
+      if (inner.querySelector('.md-body, p:not([role])')) saveStatusHeight(place, needed);
       setMore(needed > box.clientHeight + 1);
-    };
-    const observer = new ResizeObserver(measure);
+    });
     observer.observe(inner); observer.observe(box);
     return () => observer.disconnect();
   }, [ready, place]);
