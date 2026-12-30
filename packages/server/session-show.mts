@@ -34,7 +34,8 @@ export class SessionShows {
   relay: any;
   file?: string;
   states = new Map<string, State>();
-  views = new Map<Browser, string>();
+  /** The sessions on the screen of each browser: two while it shows two side by side. */
+  views = new Map<Browser, Set<string>>();
   receipts = new Map<string, Receipt>();
   lookups = new Map<string, Lookup>();
   constructor(relay: any) { this.relay = relay; }
@@ -91,7 +92,7 @@ export class SessionShows {
   present(caller: Session, msg: any) {
     if (!validItem(msg.item)) throw new identity.AgentError('invalid_message_field', 'Invalid presentation item', undefined, { params: { field: 'item' } });
     const state = this.remember(caller, msg.item, true);
-    const viewers = new Set([...this.views].filter(([b, k]) => k === key(caller)
+    const viewers = new Set([...this.views].filter(([b, shown]) => shown.has(key(caller))
       && this.relay._canAccess(b, caller.machineId, caller.sessionId)).map(([b]) => b));
     if (!viewers.size) return { displayed: false, item: msg.item };
     const id = state.presentationId!;
@@ -130,9 +131,14 @@ export class SessionShows {
     return { detached: msg.target, ...listed(next) };
   }
 
-  leave(browser: Browser) {
-    this.views.delete(browser);
-    for (const r of this.receipts.values()) if (r.viewers.delete(browser) && !r.viewers.size) r.finish(false);
+  /** One session left the screen of this browser; without a key, all of them did. Nobody there will confirm its presentations any more. */
+  leave(browser: Browser, gone?: string) {
+    const shown = this.views.get(browser);
+    if (!shown || (gone !== undefined && !shown.delete(gone))) return;
+    if (gone === undefined || !shown.size) this.views.delete(browser);
+    for (const r of this.receipts.values()) {
+      if ((gone === undefined || key(r.session) === gone) && r.viewers.delete(browser) && !r.viewers.size) r.finish(false);
+    }
   }
 
   sendInitial(browser: Browser) {
@@ -149,10 +155,8 @@ export class SessionShows {
     const reply = (fields: object) => this.reply(browser, session, msg.requestId, fields);
     if (msg.type === 'show_view') {
       if (typeof msg.active !== 'boolean') return;
-      if (msg.active) {
-        if (this.views.get(browser) !== k) this.leave(browser);
-        this.views.set(browser, k);
-      } else if (this.views.get(browser) === k) this.leave(browser);
+      if (msg.active) this.views.set(browser, (this.views.get(browser) ?? new Set()).add(k));
+      else this.leave(browser, k);
       return;
     }
     if (msg.type === 'show_seen') {

@@ -65,6 +65,42 @@ test('session presentations are acknowledged by foreground browsers, scoped, ret
   assert.deepEqual(empty.entries, []);
 });
 
+test('a browser may have two sessions on its screen, and each is confirmed on its own', async () => {
+  const left = { machineId: 'workbox', sessionId: 'left' }, right = { machineId: 'workbox', sessionId: 'right' };
+  for (const { sessionId } of [left, right]) h.owners.claimOwner('workbox', sessionId, 'alice');
+  const machine = await h.machine('workbox', [helper.S('left'), helper.S('right')], { capabilities: ['show/1'] });
+  const alice = await h.browser('alice');
+  const item = { kind: 'html', target: '/work/left/index.html', title: 'Board' };
+  const watch = async (session: typeof left, active: boolean) => {
+    alice.send(JSON.stringify({ type: 'show_view', ...session, active }));
+    await alice.req('show_history', left, ['show_state']);
+  };
+  /** Presents in a session and returns the answer the agent is waiting for, with the presentation that the browser received. */
+  const present = async ({ sessionId }: typeof left) => {
+    const from = alice.msgs.length;
+    const answer = machine.call(sessionId, 'agent_show', { item });
+    const shown = await helper.waitFor(() => alice.msgs.slice(from).find(m => m.type === 'show_state' && m.sessionId === sessionId && !m.requestId), 'presentation');
+    return { answer, presentationId: shown.presentationId };
+  };
+  await watch(left, true);
+  await watch(right, true);
+
+  const first = await present(left), second = await present(right);
+  await alice.req('show_seen', { ...left, presentationId: first.presentationId, displayed: true }, ['show_result']);
+  assert.equal((await first.answer).result.displayed, true, 'the session that was announced first still counts as on the screen');
+
+  await watch(left, false);
+  await alice.req('show_seen', { ...right, presentationId: second.presentationId, displayed: true }, ['show_result']);
+  assert.equal((await second.answer).result.displayed, true, 'the other one left the screen while this one was waiting');
+  assert.equal((await (await present(left)).answer).result.displayed, false);
+
+  machine.send(JSON.stringify({ type: 'session_renamed', oldSessionId: 'right', newSessionId: 'moved' }));
+  await machine.sessions([helper.S('left'), helper.S('moved')]);
+  const from = alice.msgs.length;
+  await watch(right, false);
+  assert.deepEqual(alice.msgs.slice(from).filter(m => m.type === 'pty_error'), [], 'a name that is gone can still be taken off the screen');
+});
+
 test('agents attach documents to their own session without presenting them', async () => {
   const session = { machineId: 'workbox', sessionId: 'docs' };
   h.owners.claimOwner('workbox', 'docs', 'alice');

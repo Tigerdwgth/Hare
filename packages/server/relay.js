@@ -1901,7 +1901,8 @@ class RelayServer {
       const key = owners.key(msg.machineId, msg.sessionId);
       if (browser.pendingOpens.delete(key) && !browser.watching.has(key)) return;
     }
-    if (!this._authorize(browser, msg)) return;
+    // 不再看着一个会话：只清这条连接自己的记录。会话可能刚改名、刚停掉，这时按归属去判只会回一条没头没脑的报错
+    if (!(msg.type === 'show_view' && msg.active === false) && !this._authorize(browser, msg)) return;
     if (msg.type.startsWith('show_')) {
       this.shows.browser(browser, msg);
       return;
