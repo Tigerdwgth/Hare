@@ -1,0 +1,31 @@
+/* 平板左右分屏时浮在两半上面的东西（TabletSplit.tsx）。这一层自己不接触摸。盖住每一半的整页（60），在用量、设置这些整页的下面 */
+.tablet-split { position: fixed; top: 0; left: 0; right: 0; height: var(--app-height); z-index: 61; pointer-events: none; }
+/* 两半之间空着的那一条里，看得见的是正中一条线和一小段把手；线的颜色在深底、白底上都看得见（split-tools.css 也用它）。
+   手指按得中的宽一些：一直到两边各 8px，把手那里 12px。再宽就挡住贴着边的按钮了（发送、列表里的箭头和 ⋯）。配成一对时整条变亮 */
+.tablet-divider {
+  --line: color-mix(in srgb, #8b93a1 45%, transparent);
+  position: absolute; top: 0; bottom: 0; left: 50%; width: 28px; min-width: 0; margin-left: -14px; padding: 0; border: 0; background: none;
+  pointer-events: auto; touch-action: none; cursor: col-resize; -webkit-tap-highlight-color: transparent;
+  transform: translateX(var(--moved)); transition: transform 260ms var(--hare-ease-out);
+}
+.tablet-divider::before, .tablet-divider::after, .tablet-divider > span { content: ''; position: absolute; left: 50%; transform: translateX(-50%); transition: background .2s, width .2s; }
+.tablet-divider::before { top: 0; bottom: 0; width: 1px; background: var(--line); }
+.tablet-divider::after { top: 50%; height: 72px; width: 36px; margin-top: -36px; }
+.tablet-divider > span { top: 50%; height: 44px; width: 5px; margin-top: -22px; border-radius: 3px; background: var(--hare-muted); }
+.tablet-divider[data-paired=true] { --line: var(--hare-accent); }
+.tablet-divider[data-paired=true]::before { width: 3px; }
+.tablet-divider[data-paired=true] > span { background: var(--hare-accent); }
+.tablet-divider[data-dragging=true] { --line: var(--hare-accent); transition: none; }
+.tablet-divider:focus-visible { outline: none !important; }
+.tablet-divider:focus-visible::before { width: 3px; background: var(--hare-accent); }
+
+.tablet-held {
+  position: absolute; top: 0; left: 0; z-index: 31; max-width: 260px; padding: 8px 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 1px solid var(--hare-accent); border-radius: 999px; background: var(--hare-panel); color: var(--hare-primary);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .5); font-size: var(--hare-caption); font-weight: 600;
+}
+
+/* 文档页的标签条只占标签那么宽，右边空着的也是顶栏，能拿来拖 */
+[data-split] .doc-tabs-list { flex: 0 1 auto; }
+/* 顶栏可以拖（header-drag.ts）：手指横着划它不当成滚动，按住不放也不是在选字 */
+:root:has(.tablet-split) :is(.mobile-header, .mobile-half[data-side] .page-header) { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }

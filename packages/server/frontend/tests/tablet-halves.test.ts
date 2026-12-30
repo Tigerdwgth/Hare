@@ -1,0 +1,222 @@
+// 平板的左右两半（src/mobile/tablet-halves.ts）：文档页放在哪、关掉之后剩什么、什么时候放得下两半、刷新后记得什么。
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { bringBehind, DRAWER, leaveTerminal, renameDocs, uncover, useRoomForHalves, useTabletHalves, viewDocs, type Cover, type DocsPage } from '../src/mobile/tablet-halves';
+import { saveDocument, savedDocument } from '../src/feishu';
+import { activate, activeHalf, beside, close, cover, drop, open, RIGHT, split, swap, whole, type Halves } from '../src/split/halves';
+import { resetScreen, setScreen } from './support/device-screen';
+
+const ref = (sessionId: string) => ({ machineId: 'workbox', sessionId });
+const docs = (sessionId: string): DocsPage => ({ ...ref(sessionId), cwd: '/srv' });
+/** 「左|右」：键盘所在的加星号；盖着的写成 (会话)文档的会话，抽屉是 (会话)≡ */
+const read = (halves: Halves<Cover>) => halves.shown.map(half =>
+  (half.docs ? `(${half.session?.sessionId ?? '_'})${half.docs === DRAWER ? '≡' : half.docs.sessionId}` : half.session?.sessionId ?? '_') + (half.id === halves.active ? '*' : '')).join('|');
+const alone = whole<Cover>(ref('a')), both = beside(alone, ref('b'));
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+/** 把钩子挂在一个真的组件里 */
+function renderHook<T>(hook: () => T) {
+  const root = createRoot(document.createElement('div')), result = {} as { current: T };
+  function Host() { result.current = hook(); return null; }
+  act(() => root.render(createElement(Host)));
+  return { result, unmount: () => act(() => root.unmount()) };
+}
+
+beforeEach(() => localStorage.clear());
+
+describe('文档页', () => {
+  test('横着、没分屏：放在会话右边；关掉就占满', () => {
+    const page = viewDocs(alone, 'a', docs('a'), true);
+    expect(read(page)).toBe('a|(_)a*');
+    expect(read(uncover(page, 'b'))).toBe('a*');
+  });
+
+  test('分着屏：盖住自己那一半；关掉露出终端', () => {
+    const covered = viewDocs(both, 'a', docs('a'), true);
+    expect(read(covered)).toBe('(a)a*|b');
+    expect(read(uncover(covered, 'a'))).toBe('a*|b');
+  });
+
+  test('从空着的那一半的列表里打开：关掉回到列表，那一半不收起', () => {
+    const page = viewDocs(split(alone), 'b', docs('c'), true);
+    expect(read(page)).toBe('a|(_)c*');
+    expect(read(uncover(page, 'b'))).toBe('a|_*');
+  });
+
+  test('竖着、手机上：盖住终端；没有会话时也是盖住', () => {
+    expect(read(viewDocs(alone, 'a', docs('a'), false))).toBe('(a)a*');
+    expect(read(uncover(viewDocs(alone, 'a', docs('a'), false), 'a'))).toBe('a*');
+    const home = viewDocs(whole<Cover>(null), 'a', docs('c'), true);
+    expect(read(home)).toBe('(_)c*');
+    expect(read(uncover(home, 'a'))).toBe('_*');
+  });
+
+  test('一个会话的文档只有一份：已经开着就换到那一半，从哪儿打开的都一样', () => {
+    const page = viewDocs(alone, 'a', docs('a'), true), again = viewDocs(activate(page, 'a'), 'a', { ...docs('a'), recent: true }, true);
+    expect(read(again)).toBe('a|(_)a*');
+    expect(again.shown[1].docs).toMatchObject({ recent: true, own: true });
+    expect(read(viewDocs(page, 'a', docs('c'), true))).toBe('(a)c*|(_)a');
+  });
+
+  test('拖到对面：文档页跟着换边', () => {
+    expect(read(drop(viewDocs(alone, 'a', docs('a'), true), ref('a'), RIGHT))).toBe('(_)a|a*');
+  });
+
+  test('往会话里敲了路径：它的终端在屏幕上，文档页留着', () => {
+    expect(read(bringBehind(viewDocs(alone, 'a', docs('a'), true), 'b', ref('a'), true))).toBe('a|(_)a*');
+    expect(read(bringBehind(viewDocs(alone, 'a', docs('c'), true), 'b', ref('c'), true))).toBe('c|(_)c*');
+    expect(read(bringBehind(viewDocs(split(alone), 'b', docs('c'), true), 'b', ref('c'), true))).toBe('a|(c)c*');
+    expect(read(bringBehind(viewDocs(alone, 'a', docs('c'), false), 'a', ref('c'), false))).toBe('(c)c*');
+  });
+
+  test('竖着时往没画出来的那一半的会话里敲路径：它换到文档页下面来，终端才会打开', () => {
+    const covered = viewDocs(activate(both, 'a'), 'a', docs('b'), false);
+    expect(read(covered)).toBe('(a)b*|b');
+    expect(read(bringBehind(covered, 'a', ref('b'), true))).toBe('(a)b*|b');
+    expect(read(bringBehind(covered, 'a', ref('b'), false))).toBe('(b)b*|a');
+    const own = viewDocs(alone, 'a', docs('a'), true);
+    expect(read(bringBehind(own, 'b', ref('a'), false))).toBe('(a)a*');
+    expect(read(bringBehind(own, 'b', ref('c'), false))).toBe('a|(c)a*');
+  });
+
+  test('会话改名，它的文档页跟着换', () => {
+    const page = viewDocs(alone, 'a', docs('a'), true);
+    expect(read(renameDocs(page, 'workbox', 'a', 'n'))).toBe('a|(_)n*');
+    expect(renameDocs(page, 'laptop-a', 'a', 'n')).toBe(page);
+  });
+});
+
+describe('会话列表的抽屉', () => {
+  const drawer = (halves: Halves<Cover>, id: 'a' | 'b') => cover<Cover>(halves, id, DRAWER);
+
+  test('打开会话时它让开，另一半的不动；对调时跟着走，那一半收起就没了', () => {
+    const two = drawer(drawer(both, 'a'), 'b');
+    expect(read(open(two, ref('c'), 'b'))).toBe('(a)≡|c*');
+    expect(read(open(two, ref('a'), 'a'))).toBe('a*|(b)≡');
+    expect(read(swap(two))).toBe('(b)≡*|(a)≡');
+    expect(read(split(close(two, 'b')))).toBe('a|_*');
+  });
+
+  test('从它里面打开文档：文档页在它的位置上；文档已经开在另一半就换过去，抽屉收起', () => {
+    expect(read(viewDocs(drawer(both, 'a'), 'a', docs('a'), true))).toBe('(a)a*|b');
+    expect(read(viewDocs(drawer(viewDocs(both, 'b', docs('c'), true), 'a'), 'a', docs('c'), true))).toBe('a|(b)c*');
+    expect(read(uncover(drawer(both, 'a'), 'a'))).toBe('a|b*');
+  });
+});
+
+describe('会话的标签关了', () => {
+  test('什么都没盖着：那一半收起，没分屏时换成下一个', () => {
+    expect(read(leaveTerminal(both, ref('b'), ref('c'), true))).toBe('a*');
+    expect(read(leaveTerminal(alone, ref('a'), ref('c'), true))).toBe('c*');
+    expect(leaveTerminal(both, ref('x'), ref('c'), true)).toBe(both);
+  });
+
+  test('没分屏时盖着的列表、文档页留着，只换下面的会话', () => {
+    expect(read(leaveTerminal(viewDocs(alone, 'a', docs('d'), false), ref('a'), ref('c'), false))).toBe('(c)d*');
+    expect(read(leaveTerminal(cover<Cover>(alone, 'a', DRAWER), ref('a'), ref('c'), false))).toBe('(c)≡*');
+    expect(read(leaveTerminal(viewDocs(alone, 'a', docs('a'), false), ref('a'), null, false))).toBe('(_)a*');
+  });
+
+  test('分着屏时正看着的列表、文档页也留着；关掉文档页，空出来的那一半才收起', () => {
+    expect(read(leaveTerminal(cover<Cover>(both, 'b', DRAWER), ref('b'), ref('c'), true))).toBe('a|_*');
+    const page = leaveTerminal(viewDocs(both, 'b', docs('d'), true), ref('b'), ref('c'), true);
+    expect(read(page)).toBe('a|(_)d*');
+    expect(read(uncover(page, 'b'))).toBe('a*');
+  });
+
+  test('竖着时只画着当前这一半：盖着它的留着，另一半的会话换到下面来；没画出来的那一半不影响眼前', () => {
+    const drawer = cover<Cover>(activate(both, 'a'), 'a', DRAWER);
+    expect(read(leaveTerminal(drawer, ref('a'), ref('c'), false))).toBe('(b)≡*');
+    expect(read(leaveTerminal(viewDocs(activate(both, 'a'), 'a', docs('d'), false), ref('a'), ref('c'), false))).toBe('(b)d*');
+    expect(read(leaveTerminal(drawer, ref('b'), ref('c'), false))).toBe('(a)≡*');
+    expect(read(leaveTerminal(activate(cover<Cover>(both, 'b', DRAWER), 'a'), ref('b'), ref('c'), false))).toBe('a*|_');
+  });
+});
+
+describe('放得下两半吗', () => {
+  afterEach(resetScreen);
+  const room = () => renderHook(() => useRoomForHalves()).result.current;
+
+  test('平板横着可以，竖着不行；手机横着也不行', () => {
+    setScreen(1280, 800, 1280, 'landscape-primary');
+    expect(room()).toBe(true);
+    setScreen(800, 1280, 800, 'portrait-primary');
+    expect(room()).toBe(false);
+    setScreen(915, 412, 915, 'landscape-primary');
+    expect(room()).toBe(false);
+  });
+
+  test('iPad 的 screen.width 横竖都是短边；系统分屏后窗口窄了就不行', () => {
+    setScreen(820, 1180, 1180, 'landscape-primary');
+    expect(room()).toBe(true);
+    setScreen(820, 1180, 590, 'landscape-primary');
+    expect(room()).toBe(false);
+  });
+
+  test('安卓 app 第一次排版之前 innerWidth 是 980，手机不会因此分成两半；不知道横竖就当不行', () => {
+    setScreen(412, 915, 980, 'portrait-primary');
+    expect(room()).toBe(false);
+    setScreen(1280, 800, 1280);
+    expect(room()).toBe(false);
+  });
+
+  test('转过来就跟着变', () => {
+    setScreen(800, 1280, 800, 'portrait-primary');
+    const { result } = renderHook(() => useRoomForHalves());
+    act(() => {
+      setScreen(1280, 800, 1280, 'landscape-primary');
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(result.current).toBe(true);
+  });
+});
+
+describe('记住', () => {
+  const tabs = [ref('a'), ref('b')];
+
+  test('刷新后两半都在，文档页不回来；为文档页开的那一半收起', () => {
+    const first = renderHook(() => useTabletHalves(tabs));
+    act(() => first.result.current[1](viewDocs(activate(both, 'a'), 'b', docs('b'), true)));
+    first.unmount();
+    expect(read(renderHook(() => useTabletHalves(tabs)).result.current[0])).toBe('a|b*');
+    const page = renderHook(() => useTabletHalves(tabs));
+    act(() => page.result.current[1](viewDocs(alone, 'a', docs('a'), true)));
+    page.unmount();
+    expect(read(renderHook(() => useTabletHalves(tabs)).result.current[0])).toBe('a*');
+  });
+
+  test('刷新前开着的项目文档：在它原来那一半的抽屉里；那一半没能留下来，就换到当前这一半，以后新分出来的不会捡到它', () => {
+    const opened = (half: string) => {
+      saveDocument({ folderId: 'site', visit: { documentId: 'plan' }, half });
+      const halves = renderHook(() => useTabletHalves(tabs)).result.current[0];
+      return [read(halves), savedDocument(activeHalf(halves).id)?.folderId];
+    };
+    localStorage.setItem('mobileActiveSession', 'a');
+    expect(opened('a')).toEqual(['(a)≡*', 'site']);
+    expect(opened('b')).toEqual(['(a)≡*', 'site']);
+    expect(savedDocument('b')).toBeNull();
+    const first = renderHook(() => useTabletHalves(tabs));
+    act(() => first.result.current[1](both));
+    first.unmount();
+    expect(opened('b')).toEqual(['a|(b)≡*', 'site']);
+    saveDocument(null);
+    expect(read(renderHook(() => useTabletHalves(tabs)).result.current[0])).toBe('a|b*');
+  });
+
+  test('中间用过不会分屏的旧版页面，它换过会话：听当前会话的，旧的两半不要', () => {
+    const first = renderHook(() => useTabletHalves([...tabs, ref('c')]));
+    act(() => first.result.current[1](both));
+    first.unmount();
+    localStorage.setItem('mobileActiveSession', 'c');
+    expect(read(renderHook(() => useTabletHalves([...tabs, ref('c')])).result.current[0])).toBe('c*');
+  });
+
+  test('旧版只记了当前会话：接着看它；它的标签没了就看第一个', () => {
+    localStorage.setItem('mobileActiveSession', 'b');
+    expect(read(renderHook(() => useTabletHalves(tabs)).result.current[0])).toBe('b*');
+    localStorage.setItem('mobileActiveSession', 'x');
+    expect(read(renderHook(() => useTabletHalves(tabs)).result.current[0])).toBe('a*');
+    expect(read(renderHook(() => useTabletHalves([])).result.current[0])).toBe('_*');
+  });
+});

@@ -4,27 +4,38 @@ import { LEFT, RIGHT, type Ref, type Side } from './halves';
 // 把会话拖到终端区的左半、右半。侧栏和上方的标签各有自己的一套 dnd-kit，终端区不在它们里面：
 // 两边都在这里说拿起、放下了哪个会话，终端区（DropZones.tsx）只看这里。
 
-export interface Held { ref: Ref; title: string; /** 指针在哪一半上面；null：还没拖到终端区 */ side: Side | null }
-interface Area { el: HTMLElement; /** 左右两半的分界，占整宽的几分之几 */ middle: number; onDrop: (ref: Ref, side: Side) => void }
+/** ref 为 null：没有会话的一半（平板上的列表、文档页），拖过去是两边对调 */
+export interface Held { ref: Ref | null; title: string; /** 指针在哪一半上面；null：还没拖到终端区 */ side: Side | null }
+export type OnDrop = (ref: Ref | null, side: Side) => void;
+interface Area { el: HTMLElement; /** 左右两半的分界，占整宽的几分之几 */ middle: number; onDrop: OnDrop }
 /** 刚过终端区上边还不算：在标签条上左右拖着换位，手会往下漏一点 */
 const GRACE_PX = 24;
 
 let held: Held | null = null;
 let area: Area | null = null;
+interface Point { x: number; y: number }
 /** 指针在哪 */
-let at = { x: 0, y: 0 };
+let at: Point = { x: 0, y: 0 };
+/** 指针在这儿松手会放在哪一半；null：哪一半都不放 */
+type Aim = (at: Point) => Side | null;
+let aimed: Aim = overTerminals;
 const listeners = new Set<() => void>();
 function change(next: Held | null) {
   held = next;
   for (const listener of [...listeners]) listener();
 }
 
-/** 拖着的时候：指针在哪一半上面 */
-function aim() {
-  if (!held || !area) return;
+/** 在终端区哪一半上面 */
+function overTerminals({ x, y }: Point) {
+  if (!area) return null;
   const rect = area.el.getBoundingClientRect();
-  const inside = at.x >= rect.left && at.x <= rect.right && at.y >= rect.top + GRACE_PX && at.y <= rect.bottom;
-  const side = !inside ? null : at.x < rect.left + rect.width * area.middle ? LEFT : RIGHT;
+  if (x < rect.left || x > rect.right || y < rect.top + GRACE_PX || y > rect.bottom) return null;
+  return x < rect.left + rect.width * area.middle ? LEFT : RIGHT;
+}
+
+function aim() {
+  if (!held) return;
+  const side = aimed(at);
   if (side !== held.side) change({ ...held, side });
 }
 
@@ -39,15 +50,15 @@ for (const type of ['pointerdown', 'pointermove'] as const) window.addEventListe
 export function setDropArea(next: Area | null) { area = next; aim(); }
 
 export const sessionDrag = {
-  start(ref: Ref, title: string) { change({ ref, title, side: null }); },
+  start(ref: Ref | null, title: string, by: Aim = overTerminals) { aimed = by; change({ ref, title, side: null }); },
   /** 正悬在终端区上面 */
   over: () => held !== null && held.side !== null,
   /** 松手。放在了哪一半上返回 true */
   drop(): boolean {
     const last = held;
     change(null);
-    if (!last || last.side === null) return false;
-    area!.onDrop(last.ref, last.side);
+    if (!last || last.side === null || !area) return false;   // 平板上手快的话，落点那一块还没来得及画出来
+    area.onDrop(last.ref, last.side);
     return true;
   },
   cancel() { change(null); },

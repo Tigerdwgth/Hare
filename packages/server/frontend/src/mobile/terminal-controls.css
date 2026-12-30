@@ -126,15 +126,16 @@ fieldset:where(.mobile-terminal-dock *, .mobile-more-panel *) { min-width: 0; ma
   pointer-events: none;
 }
 
-/* 「更多」：透明的一层从屏幕顶到底部面板（高度由 TerminalMoreKeys 量），面板贴着它的底；一格一个键，四格一行 */
+/* 「更多」：透明的一层从屏幕顶到底部面板，面板贴着它的底；一格一个键，四格一行。
+ * 层的高度、底部面板右边空着多少（--dock-right）、有多宽（--dock-width）由 TerminalMoreKeys 量：平板左右分屏时面板开在自己那一半里 */
 .mobile-more-layer { inset: 0 0 auto; width: 100vw; max-width: none; max-height: none; margin: 0; border: 0; padding: 0; overflow: visible; background: none; }
 .mobile-more-panel {
   position: absolute;
-  right: calc(8px + var(--safe-right));
+  right: calc(8px + var(--safe-right) + var(--dock-right, 0px));
   bottom: 8px;
   display: grid;
   gap: 12px;
-  width: min(100vw - 16px - var(--safe-left) - var(--safe-right), 480px);
+  width: min(var(--dock-width, 100vw) - 16px - var(--safe-left) - var(--safe-right), 480px);
   max-height: calc(100% - 16px - var(--safe-top));
   padding: 12px;
   overflow-y: auto;
@@ -198,16 +199,17 @@ fieldset:where(.mobile-terminal-dock *, .mobile-more-panel *) { min-width: 0; ma
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* 输入框和按键并排：手机横过来（矮），或者宽得两边都放得下。平板半屏弹出键盘时也是宽大于高，但仍是上下两行，不然写着字的键就没地方了 */
+/* 输入框和按键并排：手机横过来（矮），或者宽得两边都放得下。平板半屏弹出键盘时也是宽大于高，但仍是上下两行，不然写着字的键就没地方了。
+ * 左右分屏时窗口虽宽，每一半只有一台手机那么宽：也是上下两行 */
 @media (orientation: landscape) and (max-height: 360px), (min-aspect-ratio: 7/4) and (max-height: 430px), (orientation: landscape) and (min-width: 960px) {
-  .terminal-permission-answers.numbered { max-height: calc(var(--app-height) * .42); }
-  .mobile-terminal-dock {
+  :where(:root:not([data-split])) .terminal-permission-answers.numbered { max-height: calc(var(--app-height) * .42); }
+  :where(:root:not([data-split])) .mobile-terminal-dock {
     --key-foot: 0px;
     grid-template: "permission permission" auto "composer keys" auto / minmax(8em, 1fr) minmax(0, 1.4fr);
     padding-bottom: var(--safe-bottom);
   }
-  .mobile-terminal-composer { padding: 4px 4px 4px calc(8px + var(--safe-left)); }
-  .mobile-terminal-keys { --key-height: 44px; --key-pad: 4px 2px; padding-left: 0; }
+  :where(:root:not([data-split])) .mobile-terminal-composer { padding: 4px 4px 4px calc(8px + var(--safe-left)); }
+  :where(:root:not([data-split])) .mobile-terminal-keys { --key-height: 44px; --key-pad: 4px 2px; padding-left: 0; }
   /* 横屏矮：两组并排，不用滚 */
-  .mobile-more-panel { grid-template-columns: 1fr 1fr; width: min(100vw - 16px - var(--safe-left) - var(--safe-right), 680px); }
+  :where(:root:not([data-split])) .mobile-more-panel { grid-template-columns: 1fr 1fr; width: min(100vw - 16px - var(--safe-left) - var(--safe-right), 680px); }
 }

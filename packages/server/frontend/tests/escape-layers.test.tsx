@@ -11,7 +11,7 @@ import type { ComposerDraft } from '../src/composer-draft';
 import { draftOf } from '../src/composer-draft';
 import { createDraftStore } from '../src/composer-drafts';
 import { ELSEWHERE, HalfPlace, HERE } from '../src/split/half-place';
-import { useEscape } from '../src/useDialogFocus';
+import { useDialogFocus, useEscape } from '../src/useDialogFocus';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { must } from './support/dom';
 
@@ -105,4 +105,36 @@ test('side by side, Escape closes the newest drawer of the half that has the key
   show('right', 2);
   press(document.body);
   expect(calls()).toEqual([0, 2, 1]);
+});
+
+test('a sheet keeps to its half of a tablet: neither Escape nor Tab of the other half is for it, and closing it leaves the keyboard there', () => {
+  function Sheet({ onClose }: { onClose: () => void }) { return <div ref={useDialogFocus(onClose)} role="dialog"><button type="button">first</button><button type="button">last</button></div>; }
+  // jsdom has no layout: without a box nothing can take the focus
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+  const onClose = vi.fn();
+  const show = (active: 'left' | 'right', open: boolean) => render(<>
+    <input aria-label="left field" /><input aria-label="right field" />
+    <HalfPlace.Provider value={active === 'left' ? HERE : ELSEWHERE}>{open && <Sheet onClose={onClose} />}</HalfPlace.Provider>
+  </>);
+  const field = (side: string) => must(host.querySelector<HTMLInputElement>(`[aria-label="${side} field"]`), 'field');
+  show('left', false);
+  field('left').focus();
+  show('left', true);
+  expect(document.activeElement?.textContent).toBe('first');
+  show('right', true);
+  field('right').focus();
+  press(field('right'));
+  press(field('right'), { key: 'Tab' });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(field('right'));
+  show('right', false);
+  expect(document.activeElement).toBe(field('right'));
+  // in its own half it closes on Escape and gives the focus back
+  field('left').focus();
+  show('left', true);
+  press(must(document.activeElement, 'button'));
+  expect(onClose).toHaveBeenCalledOnce();
+  show('left', false);
+  expect(document.activeElement).toBe(field('left'));
+  vi.restoreAllMocks();
 });

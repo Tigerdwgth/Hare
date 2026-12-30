@@ -17,6 +17,11 @@ const en: DomainShape<typeof zh> = {
   releaseToClose: 'Release to close this side',
   dropLeft: 'Open on the left: {title}',
   dropRight: 'Open on the right: {title}',
+  tabletDivider: 'Border between the two sides: drag it to an edge to close that side',
+  pairTitle: 'Pair the two: opening either one opens both',
+  unpairTitle: 'Undo the pair',
+  paired: 'Paired: opening either one opens both',
+  unpaired: 'No longer paired',
 };
 
 export default en;

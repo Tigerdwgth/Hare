@@ -131,7 +131,7 @@ describe('Feishu secure context in Chromium', { skip: !existsSync(chrome) && 'Ch
       assert.match(setupMessage, /HARE_FEISHU_APP_ID/);
       assert.ok(requests.includes(httpsOrigin + '/api/feishu/embed'));
       assert.equal(await page.evaluate(`document.querySelector('[data-feishu-embed] header a').href`), followedUrl);
-      assert.deepEqual(await page.evaluate('history.state.folderDocument'), visit);
+      assert.deepEqual(await page.evaluate('(({ folderId, visit }) => ({ folderId, visit }))(history.state.folderDocument)'), visit);
     });
   }
 

@@ -16,4 +16,9 @@ export default {
   releaseToClose: '松手收起这一边',
   dropLeft: '放在左边：{title}',
   dropRight: '放在右边：{title}',
+  tabletDivider: '左右两半的分界：拖到边上收起那一边',
+  pairTitle: '配成一对：以后打开其中一个，两个一起打开',
+  unpairTitle: '拆开这一对',
+  paired: '已配成一对：以后打开其中一个，两个一起打开',
+  unpaired: '已拆开',
 } as const satisfies Domain;

@@ -50,7 +50,7 @@ export default function SplitDivider({ share, width: rowWidth, onResize, onClose
         if (event.button !== 0) return;
         event.preventDefault();
         const bar = event.currentTarget, row = bar.parentElement!, { left, width } = row.getBoundingClientRect();
-        // 它抓得到的范围比那条线宽，两边不一样多（split.css）：线在哪，由它自己的左外边距说
+        // 它抓得到的范围比那条线宽，两边不一样多（split-tools.css）：线在哪，由它自己的左外边距说
         const line = bar.getBoundingClientRect().left - parseFloat(getComputedStyle(bar).marginLeft);
         start.current = { x: event.clientX, share: (line - left) / width, width, place: row.style.getPropertyValue('--split') };
         bar.setPointerCapture(event.pointerId);   // 划过终端、网页的 iframe 时事件也还是它的

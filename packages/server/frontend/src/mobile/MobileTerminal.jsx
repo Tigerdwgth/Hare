@@ -7,7 +7,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { openTerminal } from '../open-terminal';
 import {
-  subscribePtyOutput, installWebFontRefit, formatTextBlock, RESIZE_SETTLE_MS,
+  subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT, RESIZE_SETTLE_MS,
 } from '../terminal-io';
 import { attachTerminalTouchScroll } from '../terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
@@ -33,6 +33,7 @@ import { t as tNow } from '../i18n';
 import { describeServerMessage } from '../i18n/server-errors';
 import { useTheme, xtermTheme } from '../theme';
 import PendingInputNotice from '../PendingInputNotice';
+import InHalf from '../split/InHalf';
 
 // 手机版终端。协议部分（open/resize/release、写入合批、字节编码）与桌面版共用
 // src/terminal-io.js；手势部分复用 terminal-touch-scroll / terminal-mouse-click；
@@ -73,7 +74,7 @@ function MobileTerminalTab(props) {
   return <MountWhenShown visible={props.visible}><MobileTerminal {...props} /></MountWhenShown>;
 }
 
-function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: listedHarness = undefined, supportsSkills = false, supportsModel = false, asking = false, folderId = undefined, directUrls = undefined, visible, permissionPending: listedPermission, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, onClose }) {
+function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: listedHarness = undefined, supportsSkills = false, supportsModel = false, asking = false, folderId = undefined, directUrls = undefined, visible, side = undefined, permissionPending: listedPermission, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, onClose }) {
   const t = useT();
   // 开发机不在线时会话不在列表里：照最后知道的画，按键行和输入框就不会收起一块又长回来
   const harness = useLastKnown(listedHarness), permissionPending = useLastKnown(ended ? false : listedPermission);
@@ -304,7 +305,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
       const rect = containerRef.current.getBoundingClientRect();
       const { w, h } = cellSize();
       const screen = term.element.querySelector('.xterm-screen').getBoundingClientRect();
-      documents.tap(term, Math.floor((ct.clientX - screen.left) / w) + 1, Math.floor((ct.clientY - screen.top) / h) + 1, () => moveCursor(ct, rect, w, h));
+      // 最后一行下面还有一点不够一行的空，点在那里算最后一行
+      documents.tap(term, Math.floor((ct.clientX - screen.left) / w) + 1, Math.min(Math.floor((ct.clientY - screen.top) / h) + 1, term.rows), () => moveCursor(ct, rect, w, h));
     };
     const moveCursor = (ct, rect, w, h) => {
       if (mouseActive()) {
@@ -484,6 +486,15 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     }
   }, [directKeyboard]);
 
+  // 平板左右分屏：正在另一半打着字时点到这一半，键盘不收，接着打的字进这个会话（MobileShell）
+  const takeKeyboard = useCommittedCallback(() => { if (directKeyboard) termRef.current.focus(); else composerRef.current.focus(); });
+  useEffect(() => {
+    if (!visible) return undefined;
+    const onFocusRequest = ({ detail }) => { if (detail.machineId === machineId && detail.sessionId === sessionId) takeKeyboard(); };
+    window.addEventListener(FOCUS_TERMINAL_EVENT, onFocusRequest);
+    return () => window.removeEventListener(FOCUS_TERMINAL_EVENT, onFocusRequest);
+  }, [visible, machineId, sessionId, takeKeyboard]);
+
   // 断线时选项留着（按不动）：连回来时终端先清空再重放，那一下读不到选项，过一会儿还是没有才收起，终端就不会跟着变高变矮
   useEffect(() => {
     if (!permissionPending || !visible) {
@@ -506,7 +517,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
 
   return (
     // As high as its parts need, so that a question above it gives way first (MobileShell); then the answers scroll
-    <div className="mobile-terminal" style={{
+    <div className="mobile-terminal" data-side={side} style={{
       flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none',
       flexDirection: 'column', background: T.termBase, overflow: 'hidden',
     }}>
@@ -537,9 +548,9 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
           }}>{t('mobile.dropToUpload')}</div>
         )}
         {/* 切走的终端还挂着：面板跟着收起，不然它在 display:none 里仍占着返回键和 Esc */}
-        {visible && copyFallback !== null && <CopySheet text={copyFallback} onClose={() => setCopyFallback(null)} />}
-        {visible && pasteFallback !== null && <PasteSheet value={pasteFallback} error={notice?.error ? notice.text : undefined}
-          onChange={setPasteFallback} onSend={() => sendPasted(pasteFallback)} onClose={() => setPasteFallback(null)} />}
+        {visible && copyFallback !== null && <InHalf><CopySheet text={copyFallback} onClose={() => setCopyFallback(null)} /></InHalf>}
+        {visible && pasteFallback !== null && <InHalf><PasteSheet value={pasteFallback} error={notice?.error ? notice.text : undefined}
+          onChange={setPasteFallback} onSend={() => sendPasted(pasteFallback)} onClose={() => setPasteFallback(null)} /></InHalf>}
         {notice && pasteFallback === null && (
           <div style={{
             position: 'absolute', bottom: 8, left: 8, right: 8, zIndex: 20,

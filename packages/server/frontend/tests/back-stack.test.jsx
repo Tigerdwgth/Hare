@@ -9,6 +9,7 @@ import { closeTop, depth, subscribe } from '../src/back-stack';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { MOBILE_OPEN_KEY } from '../src/machine-prefs.js';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { resetScreen, setScreen } from './support/device-screen';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -186,6 +187,46 @@ describe('一层里面还有一层', () => {
     await back();
     expect(q('[data-project-page]')).toBeNull();
     expect(depth()).toBe(0);
+  });
+});
+
+describe('平板横着、左右分屏', () => {
+  beforeEach(() => {
+    setScreen(1280, 800, 1280, 'landscape-primary');
+    const half = (id, sessionId) => ({ id, session: { machineId: 'workbox', sessionId }, docs: null });
+    localStorage.setItem('splitHalves', JSON.stringify({ shown: [half('a', 'cc-one'), half('b', 'cc-two')], active: 'a' }));
+    localStorage.setItem('mobileActiveSession', 'cc-one');
+    localStorage.setItem('mobileActiveMachine', 'workbox');
+  });
+  afterEach(resetScreen);
+  const on = side => `[data-side="${side}"]`;
+  const both = () => boot({ tabs: ['cc-one', 'cc-two'].map(sessionId => ({ machineId: 'workbox', sessionId })) });
+  const press2 = (side, label) => press(button(label, q(`.mobile-header${on(side)}`)));
+
+  test('两半各开着一层：先退当前这一半里的，不管哪个后打开', async () => {
+    await both();
+    expect(q('.mobile-header[data-side="right"]')).not.toBeNull();
+    await press2('left', '会话列表');
+    await press2('right', '更多');
+    const list = () => q(`.mobile-side${on('left')} .mobile-session-list`), menu = () => q(`.mobile-half${on('right')} [role="dialog"]`);
+    expect([!!list(), !!menu(), depth()]).toEqual([true, true, 2]);
+    await back();
+    expect([!!list(), !!menu()]).toEqual([false, true]);
+    await back();
+    expect([!!menu(), depth()]).toEqual([false, 0]);
+  });
+
+  test('盖住两半的整页最先退', async () => {
+    await both();
+    await press2('left', '会话列表');
+    await press2('right', '更多');
+    await press(button('设置', q('[role="dialog"]')));
+    await until(() => q('[role="dialog"][aria-label="设置"]'));
+    await back();
+    expect(q('[role="dialog"][aria-label="设置"]')).toBeNull();
+    expect(q('.mobile-session-list')).not.toBeNull();
+    await back();
+    expect(q('.mobile-session-list')).toBeNull();
   });
 });
 

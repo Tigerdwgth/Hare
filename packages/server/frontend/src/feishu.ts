@@ -23,11 +23,32 @@ export function returningProject(): FeishuProject | null {
   const saved = sessionStorage.getItem(returnKey);
   return saved === null ? null : JSON.parse(saved);
 }
-/** The project to open with: the one a link names (feishu-link.ts), or the one Feishu was connected from. */
-export function useLinkedProject() {
-  const [linked] = useState<{ folderId: string; visit?: DocumentVisit } | null>(() => {
+/** half: on a tablet each half of the screen has a session list of its own (docs/split-view.md); this one's project page it is. */
+type LinkedProject = { folderId: string; visit?: DocumentVisit; half?: string };
+/** The document that is open on a project page of the phone or tablet, kept in the history entry so that a reload comes back to it. */
+export function savedDocument(half?: string): LinkedProject | null {
+  const saved = history.state?.folderDocument;
+  return saved && (saved.half ?? half) === half ? saved : null;
+}
+export const saveDocument = (folderDocument: LinkedProject | null) => history.replaceState({ ...history.state, folderDocument }, '');
+/**
+ * The half whose session list opens with a project page (useLinkedProject), of those the page starts with. A document that was open in
+ * a half that is not there any more moves to the active one: else it is lost, and comes up in the next half that gets the same name.
+ */
+export function linkedHalf<Id extends string>(halves: Id[], active: Id): Id | undefined {
+  if (returningProject()) return active;
+  const saved = history.state?.folderDocument as LinkedProject | undefined;
+  if (!saved) return undefined;
+  const at = halves.find(id => id === (saved.half ?? id));
+  if (!at) saveDocument({ ...saved, half: active });
+  return at ?? active;
+}
+
+/** The project to open with: the one a link names (feishu-link.ts), the one Feishu was connected from, or the one before a reload. */
+export function useLinkedProject(half?: string) {
+  const [linked] = useState<LinkedProject | null>(() => {
     const back = returningProject();
-    return back ? { folderId: back.folderId, visit: { documentId: back.documentId, url: back.url } } : history.state?.folderDocument ?? null;
+    return back ? { folderId: back.folderId, visit: { documentId: back.documentId, url: back.url } } : savedDocument(half);
   });
   useEffect(() => {
     const url = new URL(location.href);
@@ -40,16 +61,15 @@ export function useLinkedProject() {
   }, []);
   return linked;
 }
-export const forgetLinkedProject = () => history.replaceState({ ...history.state, folderDocument: null }, '');
 
 /** The project page of the phone's session list. returnTo: the project to open with, when no document is being returned to. */
-export function useFeishuProjectSelection(returnTo?: string | null) {
+export function useFeishuProjectSelection(returnTo?: string | null, half?: string) {
   const [panelHistories] = useState(() => new Map<string, DocumentNavigation>());
-  const linked = useLinkedProject();
+  const linked = useLinkedProject(half);
   const [selection, setSelection] = useState(linked ?? (returnTo ? { folderId: returnTo } : null));
   const setProjectId = useCallback((folderId: string | null) => {
-    forgetLinkedProject();
+    if (savedDocument(half)) saveDocument(null);
     setSelection(folderId ? { folderId } : null);
-  }, []);
+  }, [half]);
   return { panelHistories, setProjectId, projectId: selection?.folderId, initialVisit: selection?.visit };
 }

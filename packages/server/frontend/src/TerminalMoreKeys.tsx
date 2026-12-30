@@ -40,7 +40,10 @@ export default function TerminalMoreKeys({ children, label, title, mobile = fals
   const place = () => {
     const menu = popup.current!;
     if (mobile) {
-      menu.style.height = Math.min(...dockParts().map(el => el.getBoundingClientRect().top)) + 'px';
+      const [dock, composer] = dockParts().map(el => el.getBoundingClientRect());
+      menu.style.height = Math.min(dock.top, composer.top) + 'px';
+      menu.style.setProperty('--dock-right', window.innerWidth - dock.right + 'px');
+      menu.style.setProperty('--dock-width', dock.width + 'px');
       return;
     }
     const rect = button.current!.getBoundingClientRect();

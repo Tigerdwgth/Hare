@@ -1,10 +1,11 @@
 import { FolderDocumentViewer } from './docs/FolderDocuments';
-import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useContext, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Icon } from './icons';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { useBackLayer } from './back-stack';
-import { PROJECT_FRONT, type DocumentVisit, type DocumentNavigation } from './feishu';
+import { PROJECT_FRONT, savedDocument, saveDocument, type DocumentVisit, type DocumentNavigation } from './feishu';
+import { HalfPlace } from './split/half-place';
 import { useFeishu } from './feishu-client';
 import FeishuEmbed from './FeishuEmbed';
 import ExternalPage from './docs/ExternalPage';
@@ -35,7 +36,7 @@ interface Props {
 }
 const button: CSSProperties = { border: 'none', borderRadius: 'var(--hare-radius-sm)', padding: '4px 8px', background: 'var(--hare-hover)', color: 'inherit', cursor: 'pointer', font: 'inherit', flexShrink: 0 };
 function FolderProjectPanel({ navigation: inTab, onNavigate, panelHistories, initialVisit, folder, token, mobile = false, visible = true, onClose, onLaunch, page }: Props) {
-  const T = useTheme(), t = useT(), feishu = useFeishu(token, visible);
+  const T = useTheme(), t = useT(), feishu = useFeishu(token, visible), half = useContext(HalfPlace)?.id;
   const items = usePanelItems(folder.id, token);
   const [own, setOwn] = useState<DocumentNavigation>(() => panelHistories?.get(folder.id) ?? (initialVisit ? { visits: [initialVisit], index: 0 } : PROJECT_FRONT));
   const navigation = onNavigate ? inTab ?? PROJECT_FRONT : own, setNavigation = onNavigate ?? setOwn;
@@ -47,10 +48,9 @@ function FolderProjectPanel({ navigation: inTab, onNavigate, panelHistories, ini
   // 手机上刷新页面回到正在看的文档：只记看得见的那个面板，切走时清掉
   useEffect(() => {
     if (onNavigate || !visible || !selected) return;
-    const remember = (folderDocument: object | null) => history.replaceState({ ...history.state, folderDocument }, '');
-    remember({ folderId: folder.id, visit });
-    return () => remember(null);
-  }, [onNavigate, visible, visit, folder.id, selected?.id]);
+    saveDocument({ folderId: folder.id, visit, half });
+    return () => { if (savedDocument(half)) saveDocument(null); };
+  }, [onNavigate, visible, visit, folder.id, selected?.id, half]);
   const [handing, setHanding] = useState<DocumentPlace | null>(null), p = usePageText(), pageActions = useRef<PageActions>(null);
   function openRow(documentId: string) {
     setNavigation(() => ({ visits: [{ documentId }], index: 0 }));

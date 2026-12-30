@@ -9,6 +9,7 @@ import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileShell from '../src/mobile/MobileShell.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
+import { resetScreen, setScreen } from './support/device-screen';
 
 // 渲染计数：给两个真组件套一层计数，照原样调用真实现（「高频消息不连带终端与会话行重渲染」用）
 const renders = vi.hoisted(() => ({ keyBar: 0, badge: 0 }));
@@ -535,6 +536,38 @@ describe('新建会话', () => {
     expect(saved[0].cwd).toBe('/work');
     expect(saved[0].sessionId).toMatch(/^new-bash-\d+$/);
     expect(localStorage.getItem('lastDir:workbox')).toBe('/work');
+  });
+
+  test('平板分着屏：从右边的列表新建，等它起来时人去用左边了：新会话放进右边，左边的键盘和菜单不动', async () => {
+    setScreen(1280, 800, 1280, 'landscape-primary');
+    onTestFinished(resetScreen);
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    await act(() => vi.dynamicImportSettled());
+    click(byLabel('分屏'));
+    const headers = () => Array.from(host.querySelectorAll('.mobile-header')).map(header => `${header.dataset.side}: ${header.querySelector('strong').textContent}`);
+    const active = () => { const { shown, active: id } = JSON.parse(localStorage.getItem('splitHalves')); return shown.findIndex(half => half.id === id); };
+    expect(headers()).toEqual(['left: alpha', 'right: Hare']);
+    expect(active()).toBe(1);
+    click(byText('新建'));
+    click(byText('bash'));
+    click(byText('在这里启动'));
+
+    const left = host.querySelector('.mobile-header[data-side="left"]');
+    act(() => { left.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', isPrimary: true })); });
+    expect(active()).toBe(0);
+    click(left.querySelector('[aria-label="更多"]'));
+    await act(() => vi.dynamicImportSettled());
+    const menu = () => host.querySelector('[data-side="left"] [role="dialog"]');
+    expect(menu()).not.toBeNull();
+    const requested = ws().sent.find(m => m.create);
+    await act(async () => ws().emit({ type: 'active_sessions', machineId: requested.machineId, sessions: [...SESSIONS, { sessionId: requested.sessionId, cwd: requested.cwd }] }));
+
+    expect(headers()).toEqual(['left: alpha', 'right: work']);
+    expect(active()).toBe(0);
+    expect(menu()).not.toBeNull();
+    expect(terminalPanels().map(panel => panel.style.display)).toEqual(['flex', 'flex']);
   });
 });
 

@@ -194,7 +194,7 @@ describe('the phone page keeps its place', { skip: !existsSync(chrome) && 'Chrom
       await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('.hare-sheet-up')`), false));
       await p.drawer();
     }
-    const notices = `[...document.querySelector('.mobile-header').parentElement.children].find(e => e.offsetHeight === 0 && e.querySelector('[role=status]')).children`;
+    const notices = `[...document.querySelectorAll('.mobile-heads ~ div')].find(e => e.offsetHeight === 0 && e.querySelector('[role=status]')).children`;
     await p.eventually(async () => assert.equal(await p.page.evaluate(`${notices}.length`), 2));
     const [header, first, second] = await p.page.evaluate(`[document.querySelector('.mobile-header'), ...${notices}].map(e => { const { top, bottom, left, right } = e.getBoundingClientRect(); return { top, bottom, left, right }; })`) as { top: number; bottom: number; left: number; right: number }[];
     assert.equal(first.top, header.bottom + 8);

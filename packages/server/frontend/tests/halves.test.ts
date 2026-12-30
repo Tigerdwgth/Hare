@@ -1,7 +1,7 @@
 // 左右分屏的规则（src/split/halves.ts）：每个操作之后左边是谁、右边是谁、键盘在哪一半。
 import { beforeEach, describe, expect, test } from 'vitest';
 import {
-  activate, activeHalf, beside, clampShare, close, cover, drop, foremost, LEFT, leave, MIN_SIDE_PX, open, rename, restore, RIGHT, split, swap, whole, withoutPages,
+  activate, activeHalf, beside, clampShare, close, cover, drop, foremost, LEFT, leave, MIN_SIDE_PX, open, openLater, rename, restore, RIGHT, split, swap, whole, withoutPages,
   type Halves,
 } from '../src/split/halves';
 import { loadHalves, saveHalves } from '../src/split/stored-halves';
@@ -49,6 +49,13 @@ describe('开始分屏', () => {
 });
 
 describe('分着屏', () => {
+  test('新建的会话过一会儿才来：放进当初那一半，键盘留在人正用着的这一半；那一半已经收起就放在当前这里', () => {
+    const waiting = split(whole(ref('a')));
+    expect(read(openLater(activate(waiting, 'a'), ref('n'), 'b'))).toBe('a*|n');
+    expect(read(openLater(waiting, ref('n'), 'b'))).toBe('a|n*');
+    expect(read(openLater(whole(ref('a')), ref('n'), 'b'))).toBe('n*');
+  });
+
   test('打开别的会话换掉当前那一半；已经在另一半就只换过去', () => {
     expect(read(open(both, ref('c')))).toBe('a|c*');
     expect(read(open(activate(both, 'a'), ref('c')))).toBe('c*|b');

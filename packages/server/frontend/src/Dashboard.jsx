@@ -14,7 +14,7 @@ import monoFont from './assets/fonts/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKw
 import { launchSession } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
 import { useDocumentTitle } from './useDocumentTitle';
-import { FeishuEnabled, forgetLinkedProject, returningProject, useLinkedProject } from './feishu';
+import { FeishuEnabled, returningProject, saveDocument, useLinkedProject } from './feishu';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { composerSession, useTerminalLink } from './composer-session';
 import { createDraftStore } from './composer-drafts';
@@ -424,7 +424,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (!toOpen.current || !Array.isArray(relayFeatures)) return;
     const { folderId, visit } = toOpen.current;
     toOpen.current = null;
-    forgetLinkedProject();
+    saveDocument(null);
     if (shownPanels.some(({ scope }) => inFront(docTabs.groups[scope], folderId, visit))) return;
     presentFromSidebar(scope => docTabs.openProject(scope, folderId, visit && { visits: [visit], index: 0 }));
   });

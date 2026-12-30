@@ -53,3 +53,19 @@ test('宽度后来才变对（分屏的那一半）：按最后收到的重算',
   window.dispatchEvent(new Event('resize'));
   expect(set()).toEqual({ ...safe, '--header-top': '0px', '--header-title': '180px', '--header-after': '220px', '--header-quota': '0px' });
 });
+
+test('平板左右分屏：摄像头在正中，左半从右边让开，右半从左边让开；在一半的中间时标题到它左边为止', () => {
+  const height = Object.getOwnPropertyDescriptor(window.screen, 'height');
+  Object.defineProperty(window.screen, 'height', { value: 800, configurable: true });
+  size(1280);
+  applyEdges({ ...phone, hole: { left: 620, right: 660 } });
+  const halves = () => Object.fromEntries(Object.entries(set()).filter(([name]) => name.includes('-of-')));
+  expect(halves()).toEqual({ '--header-right-of-left': '14px', '--header-left-of-right': '14px' });   // 中间本来就空着 12px
+  applyEdges({ ...phone, hole: { left: 940, right: 980 } });
+  expect(halves()).toEqual({ '--header-title-of-right': '286px', '--header-after-of-right': '342px', '--header-quota-of-right': '0px' });
+  expect([root.hasAttribute('data-camera-between-left'), root.hasAttribute('data-camera-between-right')]).toEqual([false, true]);
+  applyEdges(phone);
+  expect(halves()).toEqual({});
+  if (height) Object.defineProperty(window.screen, 'height', height);
+  else delete (window.screen as { height?: number }).height;
+});

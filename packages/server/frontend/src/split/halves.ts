@@ -53,6 +53,9 @@ export function open<D>(halves: Halves<D>, ref: Ref, into?: Half['id']): Halves<
   return { ...change(halves, target.id, { session: ref, docs: null }), active: target.id };
 }
 
+/** 等了一会儿才打开的（新建的会话）：放进当初那一半，键盘留在人现在用的这一半 */
+export const openLater = <D>(halves: Halves<D>, ref: Ref, into?: Half['id']): Halves<D> => activate(open(halves, ref, into), halves.active);
+
 /** 旁边多出一半，键盘在那一半里；原来那一半看的是终端 */
 function add<D>({ shown: [half] }: Halves<D>, session: Ref | null, side: Side): Halves<D> {
   const added: Half<D> = { id: half.id === 'a' ? 'b' : 'a', session, docs: null }, kept = { ...half, docs: null };

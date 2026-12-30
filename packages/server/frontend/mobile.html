@@ -60,7 +60,7 @@
       #root:has(> [role=alert]) { display: flex; flex-direction: column; }
       #root > [role=alert] { padding: calc(var(--safe-top) + 6px) 12px 6px; background: var(--hare-panel); color: var(--hare-danger); font: 13px/1.4 var(--hare-font); }
       #root > [role=alert] ~ :is(div, main) { flex: 1; min-height: 0; height: auto !important; }
-      #root > [role=alert] ~ div > .mobile-header { --header-top: 0px; }
+      #root > [role=alert] ~ div .mobile-header { --header-top: 0px; }
       /* 主界面和每个整页（项目、文档、个人信息、迁移）的顶栏是同一种：app 里和摄像头同一行，底色铺到屏幕两边。
          整页的外壳只让左右（layers.ts），底边由最后那一条或滚动区自己让。类名写两遍：盖过各页自己样式表里的内边距 */
       .mobile-header, .page-header.page-header {
@@ -74,6 +74,12 @@
       .mobile-terminal, [data-question-dock] { margin: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left)); }
       .mobile-session-list { margin: 0 calc(-1 * var(--list-right, var(--safe-right))) 0 calc(-1 * var(--safe-left)); }
       .mobile-session-list, .mobile-terminal { padding: 0 var(--list-right, var(--safe-right)) 0 var(--safe-left); }
+      /* 会话列表铺满，或者是从左边划出来的抽屉：那时它的右边是终端，不是屏幕边 */
+      .mobile-list { display: contents; }
+      .mobile-list[data-drawer=true] { position: absolute; inset: 0 auto 0 0; z-index: 46; width: min(86%, 360px); display: flex; flex-direction: column; --list-right: 0px; }
+      /* 抽屉后面那一层和用量页铺到屏幕两边：外壳的左右让出了摄像头 */
+      .mobile-scrim, .mobile-usage { position: absolute; inset: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left)); z-index: 45; }
+      .mobile-usage { z-index: 46; display: flex; flex-direction: column; padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); }
       /* 会话文档（src/docs/session-show.css 只管桌面）：标签条就是顶栏。摄像头在中间时返回在它左边，标签从它右边开始排 */
       .session-show[data-mobile] { padding: 0 var(--safe-right) 0 var(--safe-left); }
       .session-show[data-mobile] .doc-tabs { height: auto; }
@@ -92,18 +98,47 @@
       .mobile-sess-badges:has(button) ~ .mobile-sess-waits { min-width: 0; }
       .mobile-sess-waits { flex: 0 1000000000000 auto; min-width: 4.5em; margin-left: 8px; text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .mobile-landscape-heading, .mobile-landscape-state { display: none; }
+      /* 横屏时终端的顶栏收成一行。平板上并排的两条一起收、一起展开；有一条是列表的就都不收（MobileHeader.tsx 的 tall） */
       @media (orientation: landscape) and (max-height: 550px) {
         .mobile-header[data-terminal=true] .mobile-landscape-heading {
           display: flex; align-items: center; gap: 4px; justify-content: flex-start;
         }
-        .mobile-header[data-terminal=true][data-expanded=false] .mobile-landscape-heading { flex: 1; min-width: 0; }
-        .mobile-header[data-expanded=false] .mobile-landscape-state { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+        .mobile-header[data-terminal=true][data-expanded=false] .mobile-landscape-heading { flex: 1; min-width: 0; max-width: calc(var(--header-title, 100vw) - 4px); }
+        .mobile-header[data-terminal=true][data-expanded=false] .mobile-landscape-state { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
         /* 点得动的时候宽度固定：字短了让出来的地方是会话名，点上去会把顶栏展开 */
         .mobile-landscape-state:enabled { flex: 1; min-width: 0 !important; }
         .mobile-header[data-terminal=true][data-expanded=false] :is(.mobile-header-details, .mobile-header-more) { display: none !important; }
         .mobile-header[data-terminal=true][data-expanded=false] .mobile-question-count { min-height: 22px !important; }
         .mobile-header[data-terminal=true][data-expanded=true] .mobile-landscape-heading span { display: none; }
       }
+      /* 平板左右分屏（src/mobile/MobileShell.jsx，docs/split-view.md）。不分屏时这三层外壳都不成盒子，和没有它们一样。
+         分着屏时两半从屏幕一边排到另一边，中间空一条给分隔条；左半不管右边的摄像头，右半不管左边的 */
+      .mobile-heads, .mobile-side, .mobile-half { display: contents; }
+      .mobile-content { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+      [data-split] { --halves-gap: 12px; }   /* 和 tablet-halves.ts 的 HALVES_GAP 一样 */
+      [data-split] :is(.mobile-heads, .mobile-content) {
+        display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--halves-gap);
+        margin: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left));
+      }
+      [data-split] .mobile-heads { flex-shrink: 0; }
+      [data-split] [data-side=left] {
+        grid-area: 1 / 1 / 2 / 2; --safe-right: 0px;
+        --header-left: var(--header-left-of-left); --header-right: var(--header-right-of-left); --header-title: var(--header-title-of-left); --header-after: var(--header-after-of-left); --header-quota: var(--header-quota-of-left);
+      }
+      [data-split] [data-side=right] {
+        grid-area: 1 / 2 / 2 / 3; --safe-left: 0px;
+        --header-left: var(--header-left-of-right); --header-right: var(--header-right-of-right); --header-title: var(--header-title-of-right); --header-after: var(--header-after-of-right); --header-quota: var(--header-quota-of-right);
+      }
+      [data-split] :is(.mobile-heads > .mobile-header, .mobile-content > .mobile-terminal, .mobile-side .mobile-session-list) { margin: 0; }
+      [data-split] .mobile-side { position: relative; display: flex; flex-direction: column; min-width: 0; }
+      [data-split] .mobile-scrim { inset: 0; }
+      /* 两条顶栏各管各的，用量盖满整个窗口 */
+      [data-split] .mobile-usage { position: fixed; inset: 0; z-index: 90; padding-top: var(--safe-top); }
+      [data-split] .mobile-content > [data-show-banner] { align-self: start; z-index: 4; margin: 0; padding-inline: calc(12px + var(--safe-left)) calc(8px + var(--safe-right)); border-top: 0; border-bottom: 1px solid var(--hare-accent); }
+      /* 盖满一半的整页和底部面板都在这个框里。框自己不接触摸，下面的终端照常能用 */
+      [data-split] .mobile-half { display: block; position: fixed; top: 0; left: 0; width: calc(50% - var(--halves-gap) / 2); height: var(--app-height); z-index: 60; contain: layout; pointer-events: none; }
+      [data-split] .mobile-half[data-side=right] { left: calc(50% + var(--halves-gap) / 2); }
+      [data-split] .mobile-half > * { pointer-events: auto; }
       /* 手指点按不要有 300ms 双击缩放延迟，也不要蓝色高亮块 */
       button, [role="button"] { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
       /* 断线时的状态点在闪 */

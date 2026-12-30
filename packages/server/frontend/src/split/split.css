@@ -33,25 +33,3 @@
   border: 1px solid var(--hare-border); border-radius: var(--hare-radius-sm); background: var(--hare-panel); color: var(--hare-muted);
 }
 [data-terminal-heading][data-active=false] strong { color: var(--hare-muted); }
-
-/* 一条细线，抓得到的范围宽得多：用鼠标时都在线的右边，左边是那一半的滚动条。线在 --split 上，离左缘多远就是左外边距（SplitDivider.tsx 也按它算）。
-   两边可能都是深底的终端、也可能都是白底的网页，线的颜色在哪种底上都看得见 */
-.split-divider {
-  position: absolute; top: 0; bottom: 0; left: var(--split); z-index: 5; width: 10px; margin-left: -1px;
-  cursor: col-resize; touch-action: none;
-}
-.split-divider:focus-visible { outline: none !important; }
-.split-divider::before { content: ''; position: absolute; inset: 0 8px 0 1px; background: color-mix(in srgb, #8b93a1 45%, transparent); transition: background .12s, inset .12s; }
-.split-divider:hover::before, .split-divider:focus-visible::before, .split-divider[data-dragging=true]::before { inset: 0 7px 0 0; background: var(--hare-accent); }
-@media (hover: none) { .split-divider { width: 24px; margin-left: -12px; } .split-divider::before { inset: 0 11px 0 12px !important; } }
-
-.split-drop { position: absolute; inset: 0; z-index: 30; }
-.split-drop-zone {
-  position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; margin: 6px; padding: 12px; overflow: hidden;
-  border: 2px solid var(--hare-accent); border-radius: var(--hare-radius); background: color-mix(in srgb, var(--hare-accent) 18%, transparent);
-}
-.split-drop-zone > span {
-  max-width: 100%; padding: 6px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  border: 1px solid var(--hare-border); border-radius: var(--hare-radius-sm); background: var(--hare-panel); color: var(--hare-primary); font-size: var(--hare-caption);
-}
-.split-drop-zone[data-closing] { border-color: var(--hare-border); background: color-mix(in srgb, var(--hare-bg) 72%, transparent); }

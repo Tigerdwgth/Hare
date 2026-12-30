@@ -15,7 +15,7 @@ const SessionSharing = lazyPanel(() => import('../SessionSharing'));
 const SessionTransfer = lazyPanel(() => import('../SessionTransfer'));
 const ROOT_FOLDER_KEY = '__root__';
 /** 会话 ⋯ 里常用的几项排在最前面，不用往下翻；其余保持原来的先后 */
-const SESSION_MENU_FIRST = ['rename', 'move', 'docs', 'pin'];
+const SESSION_MENU_FIRST = ['split', 'rename', 'move', 'docs', 'pin'];
 
 // Shared ordering actions for the session, folder, and destination menus.
 function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolder, close, t }) {

@@ -74,7 +74,7 @@
       "isPartOf": { "@id": "https://tigerdwgth.github.io/Hare/#website" },
       "about": { "@id": "https://tigerdwgth.github.io/Hare/#software" },
       "primaryImageOfPage": "https://tigerdwgth.github.io/Hare/assets/img/og-image.png",
-      "dateModified": "2026-12-29"
+      "dateModified": "2026-12-30"
     },
     {
       "@type": "SoftwareApplication",
@@ -106,6 +106,7 @@
         "Web Push system notifications and Feishu group-bot notifications",
         "Git repository, branch and worktree badges on session rows",
         "Project docs panel (Markdown / HTML)",
+        "Split view: two sessions, or a session and a document, side by side",
         "Pixel town view",
         "macOS menu bar status light"
       ]
@@ -304,6 +305,7 @@
       <div class="cards">
         <article class="card"><h4>One list for all machines</h4><p>The sessions of every online dev machine appear in one list, including sessions you created by hand. File them into cross-machine project folders: one folder can hold sessions from any number of machines, folders nest, and each user's folder tree is stored on the relay. Renaming a session really renames it. Choose a dev machine in the new-session form, which remembers your last choice. Files has its own remembered machine selection. Folders appear directly after pins and before the unfiled list, each with its own collapse control and count. Create folders with the folder icon beside New at the top. </p></article>
         <article class="card"><h4>Full terminal</h4><p>The browser attaches straight to the session in zmx. Paste a screenshot or drop a file and it is uploaded to the machine the session runs on, with its path typed into the terminal. CJK input methods are supported.</p></article>
+        <article class="card"><h4>Split view</h4><p>Two sides next to each other, each with a session or a page (project page, document, web page). The two sessions can run on different machines. Use the split button above the terminal, or drag a session from the list or its tab onto a side. On a tablet held sideways the mobile page splits too, like two phones lying next to each other.</p><p class="src">docs/split-view.md</p></article>
         <article class="card"><h4>Mobile <code>/m</code></h4><p>A separate interface built for phones that can be added to the Home Screen as a PWA. Its key bar has <code>/clear</code>, <code>/compact</code>, paste, arrow keys and other common keys.</p></article>
         <article class="card"><h4>English and Chinese interface</h4><p>The desktop page, the mobile page and the sign-in page come in English and Simplified Chinese. You choose once on first use, pre-selected from your browser language, and can switch at any time in Settings; the choice is stored with your account, so it follows you to other devices.</p><p class="src">docs/i18n.md</p></article>
         <article class="card"><h4>Git repository, branch and worktree badges</h4><p>Each session row shows the repository and branch it is working in; sessions opened in a <code>git worktree</code> get an extra worktree badge.</p><p class="src">docs/git-worktree-display.md</p></article>
@@ -736,9 +738,10 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
     <div class="sec-head">
       <span class="sec-no">08 / Recent changes</span>
       <h2 id="log-title">Recent changes</h2>
-      <p>Current version: 4.3.0 (<code>package.json</code>). This page was last updated on <time datetime="2026-12-29">2026-12-29</time>.</p>
+      <p>Current version: 4.3.0 (<code>package.json</code>). This page was last updated on <time datetime="2026-12-30">2026-12-30</time>.</p>
     </div>
     <ol class="log">
+      <li><time datetime="2026-12-30">2026-12-30</time><p>Split view: two sessions side by side, or a session beside a document. On a tablet held sideways the mobile page splits too. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/split-view.md" rel="noopener">split-view.md</a></p></li>
       <li><time datetime="2026-12-29">2026-12-29</time><p>Project page: choose a Markdown, HTML or Feishu document as the project document, and agents read it with <code>hare_project</code>. The task board, the message view and <code>hare_ask</code> were removed.</p></li>
       <li><time datetime="2026-12-16">2026-12-16</time><p>Pair a new computer, send files with a one-time code, transfer session ownership as an admin and configure relay failover.</p></li>
       <li><time datetime="2026-12-02">2026-12-02</time><p>Hare now manages zmx sessions and resumes their recorded conversations after a reboot.</p></li>

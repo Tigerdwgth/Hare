@@ -116,6 +116,78 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     }
   });
 
+  test('tablet in split view: the quota bar keeps to one half, and no button lies under it or under the border', async t => {
+    const WIDTH = 1280, HALF = 634, refs = [['workbox', 'shop-api'], [LONG_MACHINE, LONG_NAME]].map(([machineId, sessionId]) => ({ machineId, sessionId }));
+    const split = {
+      mobileOpenTerminals: JSON.stringify(refs), mobileActiveMachine: 'workbox', mobileActiveSession: 'shop-api',
+      splitHalves: JSON.stringify({ shown: refs.map((session, i) => ({ id: 'ab'[i], session, docs: null })), active: 'a' }),
+    };
+    for (const hidden of [false, true]) {
+      const page = await open('/m', 800, WIDTH, t.signal, { ...split, ...hidden && { accountQuotaHidden: JSON.stringify({ bar: true, accounts: [] }) } });
+      /** windowHeight: what the keyboard on the screen leaves of it */
+      const sideways = (windowHeight: number) => page.s('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: windowHeight, screenWidth: WIDTH, screenHeight: 800,
+        deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } });
+      await sideways(800);
+      await page.waitForEl('.tablet-divider');
+      const shot = async (name: string) => { if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `crowded-${name}${hidden ? '-hidden' : ''}.png`)); };
+      const bar = ['.quota-strip'], heads = ['left', 'right'].flatMap(side => ['More', 'Close this side', 'Sessions'].map(name => `.mobile-header[data-side=${side}] ${button(name)}`));
+      const inHalf = async (side: 'left' | 'right', selector: string) => {
+        const { left, right } = await rect(page, selector);
+        assert.ok(side === 'left' ? left >= 0 && right <= HALF : left >= WIDTH - HALF && right <= WIDTH, `${selector} on the ${side}: ${left} to ${right}`);
+      };
+      await reachable(t, page, [...bar, ...heads], 'both halves');
+      await inHalf('left', '.quota-strip');
+      await shot('tablet-1');
+      if (!hidden) {
+        await page.clickEl('.quota-strip');
+        await inHalf('left', '.quota-panel');
+        await page.clickEl('.quota-strip');
+      }
+
+      // the whole height of the border takes touches a little beside its line, most of them in the middle: no button has its centre there
+      await page.clickEl(`.mobile-header[data-side=right] ${button('Close this side')}`);
+      await page.clickEl(button('Split view'));
+      await page.waitForEl('.mobile-side[data-side=right] .mobile-session-row');
+      const [from, to] = await page.evaluate(`(() => { const taken = Array.from({ length: innerWidth }, (_, x) => x).filter(x => document.elementFromPoint(x, innerHeight / 2)?.closest('.tablet-divider')); return [taken[0], taken.at(-1)]; })()`) as number[];
+      assert.ok(from < WIDTH / 2 && to > WIDTH / 2, `${from} to ${to}`);
+      const under = () => page.evaluate(`[...document.querySelectorAll('button, input, [data-terminal-composer], .mobile-session-row')].filter(el => el.checkVisibility() && !el.closest('.tablet-divider')).map(el => ({ el, r: el.getBoundingClientRect() }))
+        .filter(({ r }) => r.x + r.width / 2 >= ${from} && r.x + r.width / 2 <= ${to}).map(({ el }) => el.outerHTML.slice(0, 90))`);
+      assert.deepEqual(await under(), []);
+      await shot('tablet-2-list');
+
+      // a page over the left half: the bar goes to the right one, which has a session again
+      await page.clickEl('.mobile-side[data-side=right] .sess-name', 'nightly');
+      const list = '.mobile-side[data-side=left]', half = '.mobile-half[data-side=left]';
+      for (const [name, open, seen, back] of [
+        ['project', () => page.clickEl(`${list} [data-folder-id] button`, 'Checkout service'), `${half} .project-page`, `${half} .pp-title-side > button`],
+        ['docs', async () => {
+          await page.clickEl(`${list} .mobile-session-row[data-row$="nightly"] ${button('Session actions')}`);
+          await page.waitForEl(`${half} [role=dialog] button`);
+          await page.evaluate(`[...document.querySelectorAll('${half} [role=dialog] button')].find(b => b.innerText.startsWith('Project docs')).click()`);
+        }, `${half} .session-show`, `${half} .doc-tabs-back`],
+      ] as const) {
+        await page.clickEl(`.mobile-header[data-side=left] ${button('Sessions')}`);
+        await open();
+        await page.waitForEl(seen);
+        await reachable(t, page, [...bar, ...heads.slice(3), back], `${name} on the left`);
+        await inHalf('right', '.quota-strip');
+        assert.deepEqual(await under(), []);
+        await shot(`tablet-3-${name}`);
+        await page.clickEl(back);
+        // the drawer is under the project page; a document has closed it
+        if (name === 'project') await page.clickEl(`.mobile-header[data-side=left] ${button('Sessions')}`);
+        await inHalf('left', '.quota-strip');
+      }
+
+      // with the keyboard on the screen both bars are one line high
+      await sideways(420);
+      await reachable(t, page, [...bar, ...['left', 'right'].map(side => `.mobile-header[data-side=${side}] .mobile-landscape-heading`)], 'folded');
+      assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.mobile-header')].map(bar => bar.offsetHeight < 30)"), [true, true]);
+      await shot('tablet-4-folded');
+      await page.close();
+    }
+  });
+
   test('desktop: the quota bar has the top bar to itself, in a narrow window with the view buttons', async t => {
     for (const width of [600, 768, 900, 1024, 1300]) {
       const page = await open('/', width, 800, t.signal);

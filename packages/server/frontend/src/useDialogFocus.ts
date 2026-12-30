@@ -3,7 +3,8 @@ import { useBackLayer } from './back-stack';
 import { useKeysHere } from './split/half-place';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
-const dialogStack: HTMLElement[] = [];
+/** With two halves side by side (docs/split-view.md) a sheet belongs to its half: the keys of the other half are not for it. */
+const dialogStack: { here: ReturnType<typeof useKeysHere> }[] = [];
 const tabStops = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
 /**
@@ -63,7 +64,7 @@ export function useEscape(onEscape: (() => void) | undefined) {
 
 /** Keep keyboard interaction in the top modal and return focus to its opener on dismissal. */
 export function useDialogFocus<E extends HTMLElement = HTMLDivElement>(onClose: () => void) {
-  const ref = useRef<E>(null);
+  const ref = useRef<E>(null), here = useKeysHere();
   useBackLayer(true, onClose);
   const close = useRef(onClose);
   useLayoutEffect(() => { close.current = onClose; }, [onClose]);
@@ -72,10 +73,11 @@ export function useDialogFocus<E extends HTMLElement = HTMLDivElement>(onClose: 
     const opener = document.activeElement;
     if (dialog instanceof HTMLDialogElement) dialog.showModal();
     const items = () => [...dialog.querySelectorAll<HTMLElement>(tabStops)].filter(el => el.getClientRects().length);
-    dialogStack.push(dialog);
-    if (!dialog.contains(document.activeElement)) items()[0]?.focus({preventScroll:true});
+    const layer = { here };
+    dialogStack.push(layer);
+    if (here.current && !dialog.contains(document.activeElement)) items()[0]?.focus({preventScroll:true});
     function handle(event: KeyboardEvent) {
-      if (dialogStack.at(-1) !== dialog || ignoreKey(event)) return;
+      if (dialogStack.findLast(other => other.here.current) !== layer || ignoreKey(event)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -90,11 +92,11 @@ export function useDialogFocus<E extends HTMLElement = HTMLDivElement>(onClose: 
     }
     document.addEventListener('keydown', handle);
     return () => {
-      dialogStack.splice(dialogStack.indexOf(dialog),1);
+      dialogStack.splice(dialogStack.indexOf(layer),1);
       document.removeEventListener('keydown', handle);
       if (dialog instanceof HTMLDialogElement) dialog.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({preventScroll:true});
+      if (here.current && opener instanceof HTMLElement && opener.isConnected) opener.focus({preventScroll:true});
     };
-  }, []);
+  }, [here]);
   return ref;
 }

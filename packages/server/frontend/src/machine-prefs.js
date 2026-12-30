@@ -16,6 +16,8 @@ export const MOBILE_ACTIVE_KEY = 'mobileActiveSession';
 export const MOBILE_ACTIVE_MACHINE_KEY = 'mobileActiveMachine';
 /** 平板横屏时的左右两半（split/stored-halves.ts）。桌面版的在 sessionStorage 里，名字相同 */
 export const HALVES_KEY = 'splitHalves';
+/** 平板上配成一对的会话（split/pairs.ts） */
+export const PAIRS_KEY = 'splitPairs';
 /** 看过的文档（docs/doc-seen.ts）：后面接 `机器\0路径`。 */
 export const SEEN_PREFIX = 'docSeen:';
 /** 项目页「现状」那一块上次有多高（project/ProjectOverview.tsx）：{ 哪份文档: 像素 }，最多记 50 份。 */
@@ -96,7 +98,7 @@ export function saveActiveSession(session) {
 export function clearSignedInState() {
   const s = store();
   if (!s) return;
-  for (const k of [OPEN_TERMINALS_KEY, MOBILE_OPEN_KEY, MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY, HALVES_KEY, DIRECT_FAILED_KEY, STATUS_HEIGHTS_KEY]) s.removeItem(k);
+  for (const k of [OPEN_TERMINALS_KEY, MOBILE_OPEN_KEY, MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY, HALVES_KEY, PAIRS_KEY, DIRECT_FAILED_KEY, STATUS_HEIGHTS_KEY]) s.removeItem(k);
   saveActiveSession(null);
   sessionStorage.removeItem(HALVES_KEY);
   const dirKeys = [];   // 看过的目录、看过的文档

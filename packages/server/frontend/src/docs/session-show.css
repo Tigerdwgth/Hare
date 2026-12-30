@@ -109,6 +109,9 @@
   .show-open, .show-header, .show-history-row { gap: .15rem; padding-inline: .3rem; }
   .show-header > span > select { max-width: 90px; }
 }
+/* 平板左右分屏时一半就是一台手机那么宽，窗口本身不窄 */
+[data-split] :is(.show-open, .show-header, .show-history-row) { gap: .15rem; padding-inline: .3rem; }
+[data-split] .show-header > span > select { max-width: 90px; }
 @media (pointer: coarse) {
   .show-header > button, .show-header > a, .show-header > span > button, .show-header .folder-document-more,
   .show-open button, .show-history-row button, .show-error button { min-width: 44px; min-height: 44px; }

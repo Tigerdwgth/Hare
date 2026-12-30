@@ -5,7 +5,7 @@
 // 送进开发机的地方，⌨直连是唯一能逐键操作 TUI 的地方 —— 断一条就是功能消失，
 // 而且断了不报错。
 
-import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
@@ -486,6 +486,36 @@ describe('滚动手势必须被终端独占', () => {
 // 手机上复制只有两条入口：长按整行松手、工具条的「复制」。两条都走 execCommand
 // （HTTP 页面没有 navigator.clipboard），而浏览器随时可能拒绝。原来拒绝时一声不吭，
 // 用户看到的就是「点了没反应」—— 这里锁住「失败必须给出口」。
+describe('点终端里的网址', () => {
+  withLayout();
+  test('最后一行下面还有一点不够一行的空：点在那里算最后一行', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    onTestFinished(() => open.mockRestore());
+    mount();
+    const { rows } = await vi.waitFor(() => { const sent = ws.sent.find(m => m.type === 'open_terminal'); expect(sent).toBeTruthy(); return sent; });
+    await act(async () => {
+      ws.dispatchEvent(new window.MessageEvent('message', {
+        data: JSON.stringify({ type: 'pty_data', machineId: 'workbox', sessionId: 's-1', data: b64('\r\n'.repeat(rows - 1) + 'https://example.com/plan') }),
+      }));
+      await new Promise(r => setTimeout(r, 100));
+    });
+    const terminal = host.querySelector('.xterm').parentElement;
+    const tapAt = y => {
+      const touch = { clientX: 20, clientY: y }, list = (...touches) => Object.assign(touches, { item: i => touches[i] });
+      for (const type of ['touchstart', 'touchend']) {
+        const down = type === 'touchstart' ? list(touch) : list();
+        act(() => { terminal.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { touches: down, targetTouches: down, changedTouches: list(touch) })); });
+      }
+    };
+    const ROW = 18;   // jsdom 量不出一行多高，MobileTerminal 按 18 算
+    tapAt((rows - 1) * ROW + 5);
+    expect(open).toHaveBeenCalledTimes(1);
+    tapAt(rows * ROW + 5);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(open).toHaveBeenLastCalledWith('https://example.com/plan', '_blank', 'noopener,noreferrer');
+  });
+});
+
 describe('复制', () => {
   const SETTLE_MS = 800;
   const tick = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 10)));

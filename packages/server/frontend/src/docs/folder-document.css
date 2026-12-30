@@ -56,10 +56,13 @@
 @media (pointer: coarse) {
   .folder-document-header > :is(button, a), .folder-document-header .folder-document-more { width: 44px; height: 44px; }
 }
-/* Phone with the camera in the middle (native/edges.ts): the buttons stand on both sides of it, the name has the next line to itself. */
-[data-camera-between] .folder-document-header { flex-wrap: wrap; }
-[data-camera-between] .folder-document-header strong { order: 1; flex: 0 0 100%; padding: 0 8px 6px; }
-[data-camera-between] .folder-document-header strong + * { margin-left: auto; }
+/* Phone with the camera in the middle (native/edges.ts): the buttons stand on both sides of it, the name has the next line to itself.
+   In a tablet's split view the camera is in the middle of the window, or in the middle of one half. */
+:is([data-camera-between]:not([data-split]), [data-split][data-camera-between-left] [data-side=left], [data-split][data-camera-between-right] [data-side=right]) .folder-document-header {
+  flex-wrap: wrap;
+  & strong { order: 1; flex: 0 0 100%; padding: 0 8px 6px; }
+  & strong + * { margin-left: auto; }
+}
 /* Phone: the end of a document can be scrolled clear of the gesture bar. A page in a frame cannot do that itself, its white goes on below it. */
 [data-doc-scroll]::after { content: ''; display: block; height: var(--safe-bottom, 0px); }
 [data-folder-project-panel] iframe:not(.annotated-document iframe) { padding-bottom: var(--safe-bottom, 0px); }

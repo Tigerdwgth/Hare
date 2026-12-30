@@ -1,6 +1,6 @@
 # Hare
 
-Website by yijunliu · 2026-12-29
+Website by yijunliu · 2026-12-30
 
 Connect a new computer — Run hare pair host on a connected machine and leave it open. Run hare pair connect on the new computer, enter the temporary key and sign in with your existing account. Reconnect with hare pair open.
 

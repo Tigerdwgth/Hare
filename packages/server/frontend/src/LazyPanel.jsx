@@ -105,7 +105,7 @@ export function LazyDialog({ dialog, onClose, ...props }) {
  */
 export function LazyPage({ children, onBack, style }) {
   return (
-    <div style={{ ...OVERLAY, zIndex: 60, display: 'flex', flexDirection: 'column', ...style }}>
+    <div data-page style={{ ...OVERLAY, zIndex: 60, display: 'flex', flexDirection: 'column', ...style }}>
       <BackLayer onBack={onBack} />
       <LazyPanel onClose={onBack}>{children}</LazyPanel>
     </div>

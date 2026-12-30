@@ -16,7 +16,8 @@ const FRAME_LOOK_MS = 300;
  * takeKeyboard：鼠标点了这一半里拿不住焦点的地方（标题行），焦点被浏览器放掉了，接过来就能接着打字。
  */
 export function useHalfActivation(enabled: boolean, on: { activate: (side: SideName) => void; takeKeyboard?: () => void }) {
-  const activate = useCommittedCallback(on.activate), takeKeyboard = useCommittedCallback(() => on.takeKeyboard?.());
+  // 手指还按着，另一半就没了（会话在别处停了、平板转成了竖着）：松手时已经没有哪一半可换
+  const activate = useCommittedCallback((side: SideName) => { if (enabled) on.activate(side); }), takeKeyboard = useCommittedCallback(() => on.takeKeyboard?.());
   useEffect(() => {
     if (!enabled) return undefined;
     let frame: Element | null = null, timer: ReturnType<typeof setTimeout>;

@@ -39,6 +39,9 @@ import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { BackLayer } from '../back-stack';
 import { PAGE_LAYER, SIDE_INSETS } from '../layers';
+import { Beside } from '../split/beside';
+import { HalfPlace } from '../split/half-place';
+import InHalf from '../split/InHalf';
 import { SessionAge } from '../SessionAge';
 
 const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
@@ -108,7 +111,7 @@ const ROW_BUTTON = {
 // needsYou：「需要你」里的行只占一行，和桌面一样：灯、名字、有才出现的标记，再是等什么或者多久以前。其余在悬停提示和 ⋯ 里
 // mark：needsYou 的行与别的会话重名时跟在名字后面的灰字（sameNameMarks）。migrationBadge：迁移状态（只读，手机上不发起迁移）
 const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou, machineId, machineLabel, depth, inFolder = false, isOpen, isActive, onOpen, onCloseTab, onMenu, migrationBadge, T }) {
-  const t = useT();
+  const t = useT(), beside = useContext(Beside) === sessionKey(machineId, session.sessionId);
   const phase = effectiveSessionPhase(session);
   const detail = getRunningSessionDetail(session);
   const fullName = mark ? `${name} · ${mark}` : name;
@@ -127,8 +130,8 @@ const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou
       style={{
         minHeight: needsYou ? 48 : ROW_MIN_HEIGHT, padding: `${needsYou ? '1px 4px 2px' : '3px 4px 7px'} ${12 + depth * INDENT_PX}px`,
         borderBottom: `1px solid ${T.border}`,
-        background: isActive ? T.accentDim : (isOpen ? T.bgCard : 'transparent'),
-        borderLeft: `3px solid ${isActive ? T.accent : 'transparent'}`,
+        background: isActive ? T.accentDim : beside ? T.bgHover : (isOpen ? T.bgCard : 'transparent'),
+        borderLeft: `3px solid ${isActive ? T.accent : beside ? T.borderHover : 'transparent'}`,
         contentVisibility: 'auto', containIntrinsicBlockSize: `auto ${needsYou ? 44 : 59}px`,
       }}>
       <div style={{ display: 'flex', alignItems: 'center' }}>
@@ -213,6 +216,8 @@ export default function MobileSessionList({
   rebalance,
   // ⋯ 里的「项目文档」：打开这个会话所在项目的核心文档（docs/project-docs.md）
   onViewDocs, onRecentShow,
+  // 会话 ⋯ 里的「分屏打开」：平板横着、有会话可以并排时才给（split/beside.ts）
+  splitWith,
 }) {
   const T = useTheme();
   const t = useT();
@@ -226,7 +231,7 @@ export default function MobileSessionList({
   const [start] = useState(() => place.start(needed));
   const [query, setQuery] = useState(start.query);
   const searching = Boolean(query.trim());
-  const { panelHistories, projectId, initialVisit, setProjectId } = useFeishuProjectSelection(returnTo);
+  const { panelHistories, projectId, initialVisit, setProjectId } = useFeishuProjectSelection(returnTo, useContext(HalfPlace)?.id);
   const project = projectId === UNFILED ? page && UNFILED_FOLDER : folders && folders.find(f => f.id === projectId && f.panel);
   const projectPage = useMemo(() => page && { ...page, openFolder: setProjectId }, [page, setProjectId]);
   const [launchFolder, setLaunchFolder] = useState(null);
@@ -293,6 +298,7 @@ export default function MobileSessionList({
     onRename: () => setSheet({ kind: 'rename-session', session }),
     onShare: () => setSheet({ kind: 'share', session }),
     onTransfer: isAdmin ? () => setSheet({ kind: 'transfer', session }) : undefined,
+    splitWith,
   });
   const closeRowTab = useCommittedCallback(onCloseTab);
 
@@ -492,8 +498,9 @@ export default function MobileSessionList({
       </RevealContext.Provider>
       </div>
 
-      {/* 列表画在抽屉里时，抽屉自己是一层（z-index 46），里面的 z-index 再大也在额度条下面：整页的东西挂到 body 上 */}
-      {project && createPortal(<div data-project-page style={{
+      {/* 列表画在抽屉里时，抽屉自己是一层（z-index 46），里面的 z-index 再大也在额度条下面：整页的东西挂到外面。
+          平板左右分屏时项目页只盖住自己那一半，对话框仍是整页的 */}
+      {project && <InHalf otherwise={document.body}><div data-project-page data-page style={{
         color: T.textPrimary, fontFamily: T.fontSans,
         position: 'fixed', inset: 0, zIndex: PAGE_LAYER, display: 'flex', height: 'var(--app-height, 100dvh)',
         padding: SIDE_INSETS, background: T.bgBase,
@@ -502,7 +509,7 @@ export default function MobileSessionList({
         <LazyPanel onClose={() => setProjectId(null)}>
           <FolderProjectPanel key={project.id} page={projectPage} panelHistories={panelHistories} initialVisit={initialVisit} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
         </LazyPanel>
-      </div>, document.body)}
+      </div></InHalf>}
       {launchFolder && createPortal(<LazyDialog dialog={FolderLaunch} folderId={launchFolder} machines={machines} sessions={filed} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />, document.body)}
       {sheet && <LazyListSheet
         sheet={sheet} setSheet={setSheet} sharedItems={sheet.kind === 'session' && sharedItems(sheet.session)} token={token} folders={folders} sessions={filed}

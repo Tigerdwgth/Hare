@@ -10,7 +10,11 @@
 |---|---|
 | `main.jsx` | 入口：装 `--app-height` 校准 + 渲染；在 Hare app 里先和 app 握手 |
 | `MobileApp.jsx` | 登录 / 注册 / 主界面切换；登录态与主题沿用桌面版的 localStorage 键 |
-| `MobileShell.jsx` | 布局：顶栏 + 会话抽屉 + 终端；已打开会话的增删与切换 |
+| `MobileShell.jsx` | 布局：顶栏 + 会话抽屉 + 终端；已打开会话的增删与切换。平板横着时左右两半，每半各一份 |
+| `MobileHeader.tsx`、`MobileHalfHeader.tsx` | 一条顶栏；它显示的连接状态跟着哪个会话 |
+| `tablet-halves.ts`、`useTabletSplit.ts`、`pair-store.ts` | 平板左右分屏：放不放得下、两半各放什么、当前是哪一半、配对（[docs/split-view.md](../../../../../docs/split-view.md#7-平板)） |
+| `TabletSplit.tsx`、`header-drag.ts` | 正中的分隔条，拖着顶栏分屏、对调（横着拿才加载） |
+| `MobileSettings.jsx` | 设置和从它里面打开的对话框（懒加载） |
 | `MobileSessionList.jsx` | 机器胶囊、置顶组、项目文件夹（跨开发机，不跟机器胶囊切换）、选中机器上没归类的会话、新建会话面板 |
 | `MobileSheet.jsx` | 底部动作面板 / 输入面板（触屏上替代右键菜单） |
 | `ListSheet.jsx` | 会话列表里 ⋯ 的菜单和它打开的面板（改名、移动、分享、转让） |
@@ -44,13 +48,17 @@
 
 项目页、打开的文档、设置、会话文档、迁移页和主界面共用一种顶栏（`../../mobile.html` 里的 `.page-header`、`.page-title`）：在 app 里和摄像头同一行。
 整页的外壳只让左右（`../layers.ts` 的 `SIDE_INSETS`）；底边由最后那一条或滚动区用 `--safe-bottom` 自己让，底色铺到屏幕边。新加一页照这样做，不要在外壳上让四边。
-盖在主界面顶栏下面的页面（用量、消息）也铺到屏幕两边（`MobileShell.jsx` 的 `EDGE_TO_EDGE`），再用 `SIDE_INSETS` 让出摄像头；底部面板在 `MobileSheet.jsx` 里自己让。
+盖在主界面顶栏下面的用量页也铺到屏幕两边（`mobile.html` 的 `.mobile-usage`），再用内边距让出摄像头；底部面板在 `MobileSheet.jsx` 里自己让。
+
+平板左右分屏时，属于一个会话或一份列表的整页和底部面板只盖住自己那一半：渲染时包一层 `../split/InHalf.tsx`。`position: fixed`、`--app-height`、`--safe-*`
+在那一半里照常能用。设置、用量、迁移、确认框是整个屏幕的，不包。样式里不要用窗口的宽度判断终端有多宽（`@media (min-width)`），用容器查询。
 
 ## 返回键
 
 每个盖住下面内容的页面都要能被返回键 / 返回手势关掉（`../back-stack.ts`）：底部面板、确认框这类用
 `useDialogFocus` 的自动登记；`MobileShell.jsx` 里的整页用 `LazyPage` 的 `onBack`，或在内容前面放一个 `<BackLayer onBack>`；整页里的二级页用
 `useBackLayer(open, close)`。新加一层时别漏了登记。它不写浏览器历史，浏览器自己的返回键照旧离开页面；`closeTop()` 由 Hare app 发来的 `back` 事件调用。
+左右分屏时先退当前那一半里的，那里没有了再退另一半的；在哪一半由 `../split/half-place.ts` 自己认，登记时不用说。
 
 ## 终端下面的按键
 

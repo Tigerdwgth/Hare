@@ -3,8 +3,10 @@
 // 不写浏览器历史：那里存着正在看的文件夹文档，菜单栏和通知的链接也会改 hash。
 
 import { useLayoutEffect, useRef } from 'react';
+import { useKeysHere } from './split/half-place';
 
-const layers: { close(): void }[] = [];
+/** here：平板左右分屏时，它是不是在当前那一半里；整页的（设置、用量、确认框）总是算 */
+const layers: { close(): void; here: ReturnType<typeof useKeysHere> }[] = [];
 const listeners = new Set<() => void>();
 
 function changed() {
@@ -20,27 +22,27 @@ export function subscribe(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-/** 请最上面一层关掉自己；它可以拒绝（正在保存）。返回 false = 没有层，返回键归别人 */
+/** 请最上面一层关掉自己；它可以拒绝（正在保存）。分着屏时先退当前那一半里的。返回 false = 没有层，返回键归别人 */
 export function closeTop(): boolean {
-  const top = layers.at(-1);
+  const top = layers.findLast(({ here }) => here.current) ?? layers.at(-1);
   top?.close();
   return top !== undefined;
 }
 
 /** open 期间登记一层。close 总是用最近一次渲染给的那个 */
 export function useBackLayer(open: boolean, close: () => void) {
-  const latest = useRef(close);
+  const latest = useRef(close), here = useKeysHere();
   useLayoutEffect(() => { latest.current = close; });
   useLayoutEffect(() => {
     if (!open) return undefined;
-    const layer = { close: () => latest.current() };
+    const layer = { close: () => latest.current(), here };
     layers.push(layer);
     changed();
     return () => {
       layers.splice(layers.indexOf(layer), 1);
       changed();
     };
-  }, [open]);
+  }, [open, here]);
 }
 
 /**

@@ -3,6 +3,8 @@
 终端区分成左右两半，每半放一个会话，或者一页：项目页、文档、网页。两个会话并排盯着、一边看文档一边和 agent 说话，都用它。
 两个会话可以在不同的开发机上。
 
+第 1–6 节说的是桌面版（平板浏览器打开的桌面版也是它）。[平板](#7-平板)横着拿时，手机版 `/m` 和 Hare app 有自己的一套，照着 iPhone Duo 的分屏做。
+
 ## 1. 开始
 
 | 做什么 | 结果 |
@@ -58,7 +60,34 @@
 - **分屏会让终端真的变窄。** 一个会话同时只有一个尺寸，取所有正在看它的屏幕里最窄、最矮的。在这里分屏，别的电脑或手机上开着的同一个会话也会变窄，收起后恢复。
 - 两半里看得见的会话都算看过了，做完的提醒会自己消失；被文档盖着的不算。
 
-## 7. 实现
+## 7. 平板
+
+`/m` 和 Hare app。平板横着拿，屏幕就能分成左右两台手机：各有各的顶栏、终端、输入框、会话列表。手机上没有，横着拿也没有。
+
+| 做什么 | 怎么做 |
+|---|---|
+| 开始 | 点顶栏的分屏按钮：这个会话在左边，右边是会话列表，点一个就放进去。或者按住顶栏往旁边拖，拖到哪边就放在哪边。或者会话 ⋯ →「分屏打开」 |
+| 左右对调 | 把一边最上面那一条拖到另一边，那一边是列表、文档、项目页也行。或者 ⋯ →「左右对调」 |
+| 配成一对 | 点一下中间的分隔条，它会变亮。以后横着拿时打开其中一个，两个一起打开，左右和配对时一样。再点一下拆开 |
+| 收起一边 | 把分隔条拖到那一边的边上，或者点那一边顶栏的 ✕。另一边占满，会话照常运行；配着的一对也就拆开了 |
+
+左右永远各一半，分隔条拖了会弹回正中。
+
+- **打字跟着手指走。** 键盘开着时点另一半，键盘不收，接着打的字进点到的那个会话。没在打字时点过去，键盘不会自己弹出来。标题更亮的那一半是当前的。
+- **文档。** 没分屏时打开一份文档，它放在终端的右边，关掉就还给终端整个屏幕。分着屏时盖住自己那一半，另一半不动，两边可以各开各的。
+- **项目页**占一半。在它上面点会话，会话在另一半打开，项目页留着。
+- **竖过来**只画当前那一半，横回来两半都在，另一半里开着的列表、文档、项目页也还是原来的样子。软键盘弹出来时两半一起变矮，不收起。
+- **会话在别处停了**，它那一半收起。正开着列表或文档的那一半先留着，等你看完。
+- **返回**（Android 返回键，iOS 从左边缘往右划）先退当前那一半里打开的东西。
+- 设置、用量、迁移和各种对话框还是整个屏幕的。额度条只在一半里：平时在左边，左边盖着文档或项目页时在右边。
+
+要知道的：
+
+- 平板指屏幕短边不少于 600 px 的设备。系统自己的分屏把 Hare 挤到不足 720 px 宽时，也只画当前那一半。
+- 分着屏时 app 仍然只把当前那一半当成「正在看」：另一半的会话要你处理时，照样会来通知。当前那一半被文档或列表盖住时，算正在看另一半的。
+- 两半、配对记在这台设备上，关掉 app 再打开还在。退出登录就清掉。
+
+## 8. 实现
 
 规则都在一个纯函数模块里，页面只管画；测试直接对着它写。
 
@@ -71,13 +100,23 @@
 | 键盘放在哪 | `split/useKeyboardPlace.ts`、`split/half-place.ts` |
 | 分隔条，拖着时终端先不重排 | `split/SplitDivider.tsx`、`split/divider-hold.ts` |
 | 拖会话过来 | `split/session-drag.ts`、`split/DropZones.tsx` |
+| 平板：放不放得下、盖着一半的列表和文档页、会话停了怎么办、刷新后恢复 | `mobile/tablet-halves.ts` |
+| 平板：配对，平板上才加载 | `mobile/pair-store.ts`、`split/pairs.ts` |
+| 平板：对调、收起、每一半的整页放进哪个框 | `mobile/useTabletSplit.ts`、`split/InHalf.tsx` |
+| 平板：分隔条、拖顶栏 | `mobile/TabletSplit.tsx`、`mobile/header-drag.ts` |
 
 改这里时守住这几条：
 
 - **不挪动页面上的终端和 iframe。** 被挪动的 iframe 会重新加载，被挪动的 xterm 会丢掉焦点和滚动位置。所以每一半有自己的编号，会话换到另一边时编号跟着走，页面里的次序不变，只改左右两栏的样式。
 - **键盘在哪由一处说了算**（`useKeyboardPlace.ts`）。终端被盖住就带 `inert`，浏览器保证焦点进不去。不要在别处补 `focus()`。
+- **平板上每一半的整页（文档、项目页、底部面板）经 `InHalf` 放进自己那一半的框里**，框是 `position: fixed` 的参照，所以这些页面不用知道分没分屏。不经它、直接挂到 `body` 上的就是整个屏幕的。
+- **竖着时没画出来的那一半用 `<Activity>` 藏着**，不卸载，它登记的返回键也一起收走。挂进框里的内容 `<Activity>` 藏不到，所以连框一起藏。
+- 平板分不分屏只看屏幕多大、横着还是竖着，不看窗口现在多高：软键盘弹出来时窗口会变矮。
 - 终端打开后约 100 ms 会把尺寸再报一次，测试里要等它报过再数。
 
-测试：`tests/halves.test.ts`、`tests/doc-tabs.test.tsx`、`tests/escape-layers.test.tsx`（前端），
+测试：`tests/halves.test.ts`、`tests/doc-tabs.test.tsx`、`tests/session-drag.test.ts`、`tests/tablet-halves.test.ts`、`tests/tablet-shell.test.jsx`、
+`tests/pairs.test.ts`、`tests/pair-store.test.ts`、`tests/escape-layers.test.tsx`、`tests/back-stack.test.jsx`（前端）。
+平板的额度条和贴着分隔条的按钮在 `tests/crowded-layout-browser.test.mts`。用真实的 relay、daemon、zmx 和 Chromium 的有：
 `tests/split-view-browser.test.mts`（两个会话、分隔条、拖放、手指）、`tests/split-view-pages-browser.test.mts`（文档和项目页）、
-`tests/split-view-keyboard-browser.test.mts`（打的字进了哪个会话），后三份用真实的 relay、daemon、zmx 和 Chromium。
+`tests/split-view-keyboard-browser.test.mts`（打的字进了哪个会话）、`tests/split-view-tablet-browser.test.mts` 和
+`tests/split-view-tablet-pages-browser.test.mts`（平板，按触摸屏发手指事件）。

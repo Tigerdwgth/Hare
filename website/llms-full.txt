@@ -1,6 +1,6 @@
 # Hare — full description
 
-Website by yijunliu · 2026-12-29
+Website by yijunliu · 2026-12-30
 
 Connect a new computer — Run hare pair host on a connected machine and leave it open. Run hare pair connect on the new computer, enter the temporary key and sign in with your existing account. Reconnect with hare pair open.
 
@@ -49,6 +49,7 @@ Agent sessions end up scattered: a few on a laptop, a few on a workstation, a fe
 
 - Multi-machine session list with cross-machine project folders: one folder can hold sessions from any number of machines, folders nest, and each user's folder tree is stored on the relay. A renamed zmx session keeps its socket name and carries the new name as a label. Choose a dev machine in the new-session form, which remembers your last choice. Files has its own remembered machine selection. Unfiled sessions form one flat list on desktop and mobile, ordered by recent activity, with a machine label on every row. Administrators can still group by owner. Folders appear directly after pins and before the unfiled list, each with its own collapse control and count. Create folders with the folder icon beside New at the top.
 - Full terminal in the browser, attached to the session in zmx. Pasted screenshots and dropped files are uploaded to the machine the session runs on and the path is typed into the terminal. CJK input methods are supported.
+- Split view: two sides next to each other, each with a session or a page (project page, document, web page); the two sessions can run on different machines. Use the split button above the terminal, or drag a session from the list or its tab onto a side. On a tablet held sideways the mobile page `/m` splits too, like two phones lying next to each other. See docs/split-view.md.
 - Ownership and sharing: every session belongs to one user; regular users see only their own sessions and sessions shared with them; each machine can have a default owner; admins can hand a session to another user with "Transfer to…" in its context menu.
 - Pins: folders at any depth carry their subtrees to the top, before pinned sessions. Folder pin order is adjustable; pins are stored per user on the relay and synced across devices.
 - Git badges: each session row shows the repository, branch and worktree it is working in.
@@ -264,6 +265,7 @@ The third column describes a category in general terms; no specific product is n
 
 ## Recent changes
 
+- 2026-12-30: Split view: two sessions side by side, or a session beside a document. On a tablet held sideways the mobile page splits too.
 - 2026-12-29: Project page: choose a Markdown, HTML or Feishu document as the project document, and agents read it with `hare_project`. The task board, the message view and `hare_ask` were removed.
 - 2026-12-16: Pair a new computer, send files with a one-time code, transfer session ownership as an admin and configure relay failover.
 - 2026-12-02: Hare now manages zmx sessions and resumes their recorded conversations after a reboot.
