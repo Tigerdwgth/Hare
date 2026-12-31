@@ -116,6 +116,7 @@ describe('签发邀请码', () => {
   const INVITE = { code: 'vai_ABC123', expiresAt: Date.now() + 1_800_000, machineId: null, install: 'curl -fsSL https://example.com/install.sh | sh -s --' };
   const RELAY = 'http://relay.example.com:3000';
   const JOIN = `--server ${RELAY} --code vai_ABC123`;
+  const REJOIN = `hare join --join-only ${JOIN} && hare --daemon stop && hare setup`;
   const commands = () => Array.from(host.querySelectorAll('pre'), pre => pre.textContent);
   const home = location.href;
   beforeEach(() => jsdom.reconfigure({ url: `${RELAY}/` }));
@@ -134,17 +135,17 @@ describe('签发邀请码', () => {
     await issue('添加开发机', INVITE);
     expect(calls[1].body).toEqual({ machineId: null, label: null });
     expect(host.textContent).toContain('vai_ABC123');
-    // 占位的 <…> 照抄进 shell 会被当成重定向，命令里不能有。那台上的 Hare 可能是旧的，它的 hare join 不重启 daemon，所以多一行
-    expect(commands()).toEqual([`${INVITE.install} ${JOIN}`, `hare join ${JOIN}\nhare service install`]);
+    // 占位的 <…> 照抄进 shell 会被当成重定向，命令里不能有
+    expect(commands()).toEqual([`${INVITE.install} ${JOIN}`, REJOIN]);
     expect(host.textContent).toContain('在邀请码后面加上 --machine-id 和名字');
     expect(host.textContent).toMatch(/只显示这一次/);
-    expect(host.textContent).not.toContain('本机地址');
+    expect(host.textContent).not.toMatch(/本机地址|hare pair/);
   });
 
   test('从开发机自己的入口打开：命令里写 relay 的地址，不写这一页的网址', async () => {
     jsdom.reconfigure({ url: 'http://workbox.example.com:7383/' });
     await issue('添加开发机', { ...INVITE, server: RELAY });
-    expect(commands()).toEqual([`${INVITE.install} ${JOIN}`, `hare join ${JOIN}\nhare service install`]);
+    expect(commands()).toEqual([`${INVITE.install} ${JOIN}`, REJOIN]);
     expect(host.textContent).not.toContain('本机地址');
   });
 
@@ -152,7 +153,16 @@ describe('签发邀请码', () => {
     jsdom.reconfigure({ url: 'http://127.0.0.1:7383/' });
     await issue('添加开发机', { ...INVITE, server: 'http://127.0.0.1:3000' });
     expect(host.textContent).toContain('这一页是用本机地址（127.0.0.1）打开的，别的电脑连不上它');
+    expect(host.textContent).toContain('用 hare pair 连过来的话，在它上面执行 hare pair join');
     expect(commands()[0]).toContain('--server http://127.0.0.1:7383 ');
+  });
+
+  test('用本机地址打开、relay 说了自己的地址：命令别的电脑也能用；用 hare pair 连过来的这一台走 hare pair join', async () => {
+    jsdom.reconfigure({ url: 'http://127.0.0.1:7383/' });
+    await issue('添加开发机', { ...INVITE, server: RELAY });
+    expect(host.textContent).not.toContain('别的电脑连不上它');
+    expect(host.textContent).toContain('hare pair join');
+    expect(commands()).toEqual([`${INVITE.install} ${JOIN}`, REJOIN]);
   });
 
   test('备注填了就带上去（列表里靠它认人）', async () => {
@@ -176,8 +186,8 @@ describe('签发邀请码', () => {
   test('给已有机器「换 token」时带上 machineId —— 这是唯一能顶掉已登记机器的途径', async () => {
     await issue('换 token', { ...INVITE, machineId: 'workbox' });
     expect(calls[1].body).toEqual({ machineId: 'workbox', label: null });
-    // 旧的 hare join 见地址没变就不换，--join-only 一定换；重装过系统的用安装命令。名字已经定了
-    expect(commands()).toEqual([`hare join --join-only ${JOIN}\nhare service install`, `${INVITE.install} ${JOIN}`]);
+    // 多半什么都装着，那一条在前；重装过系统的用安装命令。名字已经定了
+    expect(commands()).toEqual([REJOIN, `${INVITE.install} ${JOIN}`]);
     expect(host.textContent).not.toContain('--machine-id');
     expect(host.textContent).toContain('仅限 workbox');
   });
@@ -185,7 +195,7 @@ describe('签发邀请码', () => {
   test('集群里几台 relay 版本不一样，当主的那台还不给安装命令：只列 hare join', async () => {
     const { install, ...old } = INVITE;
     await issue('添加开发机', old);
-    expect(commands()).toEqual([`hare join ${JOIN}\nhare service install`]);
+    expect(commands()).toEqual([REJOIN]);
   });
 
   test('签发失败只提示，不显示一个假码', async () => {

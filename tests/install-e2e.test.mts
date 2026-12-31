@@ -6,7 +6,8 @@
 //   - 会话建在私有 zmx socket 目录里（helpers/isolated-zmx.mts），daemon 只按 pid 文件里的 PID 停。
 // 这台「机器」PATH 里的 node 够新、zmx 已装：走「用现成的」分支（私有 Node / zmx 的下载分支在 install-script.test.mts）。
 //   1. 装好：启动器、current 链接、daemon 连上 relay 并报出这份包的提交号；状态 hook 用的是安装目录里固定的 Node；
-//   2. 建一个会话；hare upgrade 到新包：daemon 换了进程、报新提交号，会话还活着、还能用；
+//   2. 建一个会话；hare upgrade 到新包：daemon 换了进程、报新提交号，会话还活着、还能用。Linux 上还留着一份用不上的托管单元
+//      （容器里没有用户级 systemd），照样按 PID 停掉旧的、起新的；
 //   3. 升级到一个「起来但连不上 relay」的坏包：限定时间内没确认就自动回滚，旧版本重新连上，会话还活着；
 //   4. 已是最新时不动；hare doctor 没有 ❌。
 import { test, before, after } from 'node:test';
@@ -61,6 +62,7 @@ before(async () => {
   fs.mkdirSync(bin);
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   fs.symlinkSync(zmxIso.real, path.join(bin, 'zmx'));
+  fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\necho "Failed to connect to bus: No medium found" >&2\nexit 1\n', { mode: 0o755 });
   fs.mkdirSync(path.join(rig.home, '.claude'));
   prefix = path.join(rig.home, '.local', 'share', 'hare');
   const releases = path.join(rig.data, 'releases');
@@ -116,6 +118,11 @@ test('升级到新版本：daemon 换了进程、报新提交号；升级前建�
   assert.equal(await ask('keep', 'echo "v[$((6*7))]"', /v\[(\d+)\]/), '42');
   const before = daemonPid();
 
+  if (process.platform === 'linux') {
+    const unit = path.join(rig.home, '.config', 'systemd', 'user', 'hare-daemon.service');
+    fs.mkdirSync(path.dirname(unit), { recursive: true });
+    fs.writeFileSync(unit, '[Service]\nExecStart=/bin/false\n');
+  }
   const r = await hare('upgrade', '--bundle-url', `${files.url}/b/hare.tar.gz`, '--timeout', '30');
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /✅ 升级完成/);

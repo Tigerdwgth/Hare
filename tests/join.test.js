@@ -16,6 +16,7 @@ let config;
 
 before(() => {
   process.env.HARE_HOME = TMP;
+  delete process.env.HARE_MACHINE_ID;
   joinLib = require('../lib/join');
   config = require('../lib/config');
 });
@@ -147,6 +148,47 @@ test('老版本服务端（没有这个接口）回 200 但没有 token —— �
   const fetchImpl = fakeFetch([{ body: { ok: true } }]);
   await assert.rejects(joinLib.join({ server: 'dash:3000', code: 'c', machineId: 'm', fetchImpl }), /升级/);
   assert.strictEqual(fs.existsSync(path.join(TMP, 'config.json')), false);
+});
+
+// ── 已经加入过的机器 ──────────────────────────────────────────
+
+/** 已经加入 ws://dash:3000/ws 的配置。 */
+function joinedConfig(centralServer = {}, rest = {}) {
+  fs.writeFileSync(path.join(TMP, 'config.json'), JSON.stringify({
+    ...rest, centralServer: { enabled: true, url: 'ws://dash:3000/ws', machineToken: 'vamt_old', ...centralServer },
+  }));
+}
+
+test('换令牌：不写名字就报 daemon 用的那个，并要求不改名；写了就照写的', async () => {
+  for (const [centralServer, rest, machineId, sent] of [
+    [{}, { machineId: 'workbox' }, undefined, { machineId: 'workbox', keepName: true }],
+    [{ machineId: 'workbox' }, { machineId: 'old-name' }, undefined, { machineId: 'workbox', keepName: true }],
+    [{}, {}, undefined, { machineId: os.hostname(), keepName: true }],   // 配置里没有名字的旧机器报的是完整主机名
+    [{ machineId: 'workbox' }, {}, 'laptop-a', { machineId: 'laptop-a' }],
+  ]) {
+    joinedConfig(centralServer, rest);
+    const fetchImpl = fakeFetch([{ body: { machineToken: 'vamt_new', machineId: sent.machineId } }]);
+    await joinLib.join({ server: 'http://dash:3000', code: 'c', machineId, fetchImpl });
+    assert.deepStrictEqual(fetchImpl.calls[0].body, { code: 'c', ...sent, label: null });
+    assert.deepStrictEqual(config.readRawConfig(), {
+      machineId: sent.machineId, centralServer: { enabled: true, url: 'ws://dash:3000/ws', machineToken: 'vamt_new' },
+    }, 'centralServer.machineId 会盖过换来的名字，不留');
+  }
+});
+
+test('还是同一个 relay：证书规则和隧道照旧；换到另一个：不带过去，名字按新机器算。别的设置都留着', async () => {
+  const socks5Proxy = 'socks5://127.0.0.1:1055';
+  const relayOnly = { caFile: '/etc/relay-ca.pem', insecureSkipTlsVerify: true, tailcatAddress: 'tc1' };
+  for (const [server, kept, keepName] of [['http://dash:3000/', relayOnly, true], ['http://other:3000', {}, undefined]]) {
+    joinedConfig({ ...relayOnly, socks5Proxy }, { machineId: 'workbox', defaultWorkDir: '/srv/work' });
+    const fetchImpl = fakeFetch([{ body: { machineToken: 'vamt_new', machineId: 'workbox' } }]);
+    const { wsUrl } = await joinLib.join({ server, code: 'c', fetchImpl });
+    assert.strictEqual(fetchImpl.calls[0].body.keepName, keepName);
+    assert.deepStrictEqual(config.readRawConfig(), {
+      machineId: 'workbox', defaultWorkDir: '/srv/work',
+      centralServer: { enabled: true, url: wsUrl, machineToken: 'vamt_new', socks5Proxy, ...kept },
+    });
+  }
 });
 
 // ── requestInvite ─────────────────────────────────────────────

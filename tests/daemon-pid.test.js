@@ -14,6 +14,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-daemon-pid-'));
 let daemon;
@@ -71,7 +73,6 @@ test('PID 活着但不是 daemon（被复用 / 被别的进程占住）→ 不�
 
 test('真 daemon 的命令行形态会被认出来', () => {
   // 起一个长命的 node，命令行里带 cli.js 和 --daemon（不真跑 daemon 逻辑）
-  const { spawn } = require('node:child_process');
   const fakeCli = path.join(TMP, 'cli.js');
   fs.writeFileSync(fakeCli, 'setTimeout(() => {}, 60000);', 'utf-8');
   const child = spawn(process.execPath, [fakeCli, '--daemon', 'start', '--foreground'], { stdio: 'ignore' });
@@ -140,8 +141,6 @@ test('没有日志文件时转存是无害的空操作（新机器第一次启�
 // stop 也要先核对 PID：daemon 崩溃时 pid 文件留在原地，PID 被复用后直接 SIGTERM 会杀掉不相干的进程。
 // 两条都用真子进程：一个普通的 sleep 当「复用了 PID 的别人」，一个命令行带 cli.js --daemon 的当 daemon。
 const http = require('node:http');
-const { once } = require('node:events');
-const { spawn } = require('node:child_process');
 const { createIsolatedZmx, zmxSkipReason } = require('./helpers/isolated-zmx.mts');
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
@@ -201,5 +200,23 @@ test('旧 daemon 卡住、退得慢：stop 之后新 daemon 已经写了自己�
     assert.strictEqual(daemon.readPidFile()?.pid, process.pid);
   } finally {
     old.kill('SIGKILL');
+  }
+});
+
+test('停掉 daemon 等到它退出为止：没人回收的僵尸（容器的 1 号进程是 sleep 时）不算还在跑', async () => {
+  const { stopDaemonAndWait } = require('../lib/daemon-pid.mts');
+  const script = path.join(TMP, 'cli.js');
+  fs.writeFileSync(script, 'setInterval(() => {}, 1000)');
+  // sh 起了它就换成 sleep，sleep 不回收子进程
+  const parent = spawn('/bin/sh', ['-c', '"$0" "$1" --daemon start & echo $!; exec sleep 60', process.execPath, script], { stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    const pid = Number(String((await once(parent.stdout, 'data'))[0]));
+    writePidFile(String(pid));
+    const started = Date.now();
+    assert.strictEqual(await stopDaemonAndWait(), pid);
+    assert.ok(Date.now() - started < 5000, '没有等满 10 秒');
+    assert.doesNotThrow(() => process.kill(pid, 0), 'PID 还占着');
+  } finally {
+    parent.kill();
   }
 });

@@ -259,14 +259,20 @@ async function checkRelay(daemonRunning: boolean): Promise<Check[]> {
   return out;
 }
 
-function checkDaemonAndService(unit: InstalledUnit | null): Check[] {
+/** @param stray 装着却不起作用的单元：这台机器上用不了用户级 systemd */
+function checkDaemonAndService(unit: InstalledUnit | null, stray: InstalledUnit | null): Check[] {
   const g = '托管';
   const daemon = require('./daemon.js') as { isRunning(): boolean; readPidFile(): { pid: number } | null };
   const running = daemon.isRunning();
-  const out: Check[] = [running ? ok(g, 'daemon', `daemon 在跑（PID ${daemon.readPidFile()?.pid}）`)
-    : bad('fail', g, 'daemon', 'daemon 没在跑', unit ? `托管已装：看 ${paths.getLogPath()} 里为什么退出` : 'hare service install（或 hare --daemon start）')];
   const platform = service.detectPlatform();
+  const out: Check[] = [running ? ok(g, 'daemon', `daemon 在跑（PID ${daemon.readPidFile()?.pid}）`)
+    : bad('fail', g, 'daemon', 'daemon 没在跑', unit ? `托管已装：看 ${paths.getLogPath()} 里为什么退出` : 'hare setup（或 hare --daemon start）')];
   if (!platform) return out;
+  if (stray) {
+    out.push(bad('warn', g, 'service', `这台机器上用不了用户级 systemd（常见于容器），托管单元 ${stray.file} 不起作用：开机不会自动起 daemon、崩了不会拉起`,
+      'hare service uninstall 删掉它，用你自己的进程监管'));
+    return out;
+  }
   if (!unit) {
     out.push(bad('warn', g, 'service', '没有托管（开机不会自动起 daemon、崩了不会拉起）', 'hare service install；没有用户级 systemd 的容器里用你自己的进程监管'));
     return out;
@@ -356,7 +362,10 @@ function checkDisk(): Check[] {
 }
 
 export async function runDoctor({ home = os.homedir() }: { home?: string } = {}): Promise<DoctorResult> {
-  const unit = readInstalledUnit();
+  const installed = readInstalledUnit();
+  // 容器里装到一半留下的单元不起作用，daemon 用的 Node 和 PATH 也不是它里面写的那些
+  const stray = installed?.platform === 'systemd-user' && !service.userSystemdUsable() ? installed : null;
+  const unit = stray ? null : installed;
   const agents = checkAgents(home);
   const daemon = require('./daemon.js') as { isRunning(): boolean };
   // 配置坏了的话，读配置的检查项只会抛一串堆栈：跳过它们，由「配置」那一项说清楚
@@ -368,7 +377,7 @@ export async function runDoctor({ home = os.homedir() }: { home?: string } = {})
     ...(problem ? [] : checkTerminal(unit)),
     ...checkConfig(problem),
     ...(problem ? [] : await checkRelay(daemon.isRunning())),
-    ...checkDaemonAndService(unit),
+    ...checkDaemonAndService(unit, stray),
     ...agents.checks,
     ...checkDisk(),
   ];

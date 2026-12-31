@@ -105,6 +105,7 @@ export async function stopDaemonAndWait(): Promise<number | null> {
   if (!isRunning()) return null;
   const pid = (readPidFile() as PidEntry).pid;   // stopDaemon 会删掉 pid 文件
   stopDaemon();
-  for (let i = 0; i < 100 && alive(pid); i += 1) await new Promise((r) => { setTimeout(r, 100); });
+  // 退出了却没人回收的也占着 PID（容器的 1 号进程是 sleep 之类时），那时命令行已经不是 daemon 了
+  for (let i = 0; i < 100 && alive(pid) && processLooksLikeDaemon(pid); i += 1) await new Promise((r) => { setTimeout(r, 100); });
   return pid;
 }

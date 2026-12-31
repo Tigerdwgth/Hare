@@ -9,7 +9,7 @@ import { Icon } from './icons';
 import { useDialogFocus, useOverlayClose } from './useDialogFocus';
 import { DIALOG_LAYER } from './layers';
 import { useConfirm } from './useConfirm';
-import { onlyOnThisComputer } from './this-computer';
+import { joinCommands, onlyOnThisComputer } from '../../../../lib/join-commands.mts';
 
 // 开发机管理（仅管理员）：看台账 + 发一次性邀请码 + 撤销 + 「信任共用账号」开关。
 //
@@ -159,18 +159,7 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
     });
   }
 
-  // 从开发机自己的入口打开时，这一页的网址是那台开发机；relay 会说出自己的地址（invite.server）
-  const server = invite?.server && !onlyOnThisComputer(invite.server) ? invite.server : location.origin;
-  // 不写 --machine-id：占位的 <…> 照抄进 shell 会被当成重定向，没指名时新开发机用自己的主机名
-  const joinArgs = `--server ${server} --code ${invite?.code}`;
-  // 旧 relay 不给 install
-  const install = invite?.install && { id: 'install', title: t('machines.runWhereMissing'), text: `${invite.install} ${joinArgs}` };
-  // 那台上的 Hare 可能比 relay 旧：旧的 hare join 见地址没变、旧 token 还有效就不换，换了也不重启 daemon
-  const join = invite && {
-    id: 'join', title: t('machines.runWhereInstalled'), text: `hare join ${invite.machineId ? '--join-only ' : ''}${joinArgs}\nhare service install`,
-  };
-  // 换 token 的开发机多半装着 Hare，那一条在前；重装过系统的用另一条
-  const commands = (invite?.machineId ? [join, install] : [install, join]).filter(Boolean);
+  const { server, commands } = invite ? joinCommands(invite, location.origin) : { server: '', commands: [] };
 
   const btn = (extra = {}) => ({
     minHeight: '30px', padding: '5px 12px', borderRadius: T.radiusSm,
@@ -240,15 +229,20 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
             {onlyOnThisComputer(server) && <div style={{ fontSize: T.fontCaption, color: T.textPrimary, marginBottom: '10px' }}>
               {t('machines.localAddress', { host: location.hostname })}
             </div>}
-            {commands.map(({ id, title, text }) => (
-              <div key={id} style={{ marginBottom: '10px' }}>
-                <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '4px' }}>{title}</div>
+            {onlyOnThisComputer(location.origin) && <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '10px' }}>
+              {t('machines.pairedComputer')}
+            </div>}
+            {commands.map(({ where, text }) => (
+              <div key={where} style={{ marginBottom: '10px' }}>
+                <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '4px' }}>
+                  {where === 'missing' ? t('machines.runWhereMissing') : t('machines.runWhereInstalled')}
+                </div>
                 <pre style={{
                   margin: 0, padding: '8px 10px', borderRadius: T.radiusSm, background: T.bgInput,
                   fontFamily: T.fontMono, fontSize: T.fontCaption, whiteSpace: 'pre-wrap', wordBreak: 'break-all',
                 }}>{text}</pre>
-                <button type="button" onClick={() => copy(text, id)} style={btn({ marginTop: '8px' })}>
-                  {copied === id ? t('common.copied') : t('machines.copyCommand')}
+                <button type="button" onClick={() => copy(text, where)} style={btn({ marginTop: '8px' })}>
+                  {copied === where ? t('common.copied') : t('machines.copyCommand')}
                 </button>
               </div>
             ))}

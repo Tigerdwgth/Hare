@@ -3,7 +3,7 @@ import { copyTextToClipboard } from './clipboard';
 import ErrorText from './ErrorText';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
-import { onlyOnThisComputer } from './this-computer';
+import { onlyOnThisComputer } from '../../../../lib/join-commands.mts';
 
 /**
  * 「设置 → 手机」：手机版地址的二维码。地址里没有登录票或配对码，扫开之后照常登录。

@@ -21,9 +21,10 @@ export default {
   /** 邀请码说明：scope 为空或 inviteScope */
   inviteHeading: '邀请码（一次性，{time} 前有效{scope}）—— 只显示这一次',
   inviteScope: '，仅限 {machineId}',
-  runWhereMissing: '还没装 Hare 的开发机（会装好 Node、zmx 和 Hare，再加入）：',
+  runWhereMissing: '还没装 Hare 或 zmx 的开发机（会装好 Node、zmx 和 Hare，再加入）：',
   runWhereInstalled: '已经装了 Hare 和 zmx 的开发机：',
   localAddress: '这一页是用本机地址（{host}）打开的，别的电脑连不上它，下面的命令只能在这台电脑上用。要添加别的电脑，换一个它也能打开的地址打开这一页，再签发一次。',
+  pairedComputer: '这台电脑是用 hare pair 连过来的话，在它上面执行 hare pair join，再输入这个邀请码。',
   copyCommand: '复制命令',
   nameHint: '名字默认是那台开发机的主机名。要换一个，在邀请码后面加上 --machine-id 和名字。',
   loading: '加载中…',

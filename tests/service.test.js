@@ -195,9 +195,17 @@ test('Linux 重装服务：重读 unit 后显式重启 —— 已经在跑的 da
     install(`${bin}:/usr/bin:/bin`);
     install(`${bin}:/opt/new-tools/bin:/usr/bin:/bin`);   // 换了一个 PATH 重装
     assert.match(fs.readFileSync(unitFile, 'utf8'), /^Environment=PATH=.*\/opt\/new-tools\/bin:\/usr\/bin:\/bin$/m);
-    const once = ['--user daemon-reload', '--user enable hare-daemon.service', '--user restart hare-daemon.service'];
+    const once = ['--user show-environment', '--user daemon-reload', '--user enable hare-daemon.service', '--user restart hare-daemon.service'];
     assert.deepStrictEqual(fs.readFileSync(calls, 'utf8').trim().split('\n'), [...once, ...once],
-      '首次安装与重装都是：重读 unit → 开机自启 → 重启（restart 对没在跑的服务就是启动）');
+      '首次安装与重装都是：看用户级 systemd 能不能用 → 重读 unit → 开机自启 → 重启（restart 对没在跑的服务就是启动）');
+
+    // 容器里 systemctl --user 连不上：写下用不上的单元，hare upgrade 会以为 daemon 由它拉起
+    fs.rmSync(unitFile);
+    fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    assert.throws(() => execFileSync(process.execPath, ['-e',
+      `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'service.js'))}).installService({ platform: 'systemd-user' })`,
+    ], { env: { HOME: tmp, HARE_HOME: path.join(tmp, '.hare'), PATH: `${bin}:/usr/bin:/bin` }, stdio: ['ignore', 'ignore', 'pipe'] }), /用不了用户级 systemd/);
+    assert.ok(!fs.existsSync(unitFile));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

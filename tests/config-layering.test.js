@@ -1,5 +1,5 @@
 // tests/config-layering.test.js
-// 配置的逐层合并与最小化写入。
+// 配置的逐层合并，以及写回文件（只有用户设过的键由 join.test.js 断言）。
 //
 // 这条是装机体验的根：以前 loadConfig 是**一层**展开（`{...默认值, ...文件}`），
 // 配置文件里只写 `centralServer: { url, machineToken }` 就会把整个 centralServer
@@ -89,33 +89,13 @@ test('没有配置文件时就是默认值', () => {
   assert.deepStrictEqual(config.readRawConfig(), {});
 });
 
-// ── patchConfigFile ──────────────────────────────────────────
+// ── saveConfig ───────────────────────────────────────────────
 
-test('patchConfigFile 只写用户真正设过的键，不把整份默认值抄进文件', () => {
-  config.patchConfigFile({
-    machineId: 'new-box',
-    centralServer: { enabled: true, url: 'ws://dash:3000/ws', machineToken: 'vamt_x' },
-  });
-  const raw = JSON.parse(fs.readFileSync(path.join(TMP, 'config.json'), 'utf-8'));
-  assert.deepStrictEqual(Object.keys(raw).sort(), ['centralServer', 'machineId']);
-  assert.strictEqual(raw.pythonFormatter, undefined, '默认值不该被写进文件');
-});
-
-test('patchConfigFile 保留文件里已有的其它键（装机不该把别人的配置冲掉）', () => {
-  writeConfig({ machineId: 'old', pythonFormatter: 'pycodestyle', defaultWorkDir: '/srv/work' });
-  config.patchConfigFile({ centralServer: { enabled: true, url: 'ws://d/ws', machineToken: 't' } });
-  const raw = config.readRawConfig();
-  assert.strictEqual(raw.pythonFormatter, 'pycodestyle');
-  assert.strictEqual(raw.defaultWorkDir, '/srv/work');
-  assert.strictEqual(raw.centralServer.machineToken, 't');
-  assert.strictEqual(raw.machineId, 'old', '没 patch 的字段保持原样');
-});
-
-test('配置目录不存在时 patchConfigFile 自己建出来（新机器上就是空的）', () => {
+test('配置目录不存在时自己建出来（新机器上就是空的）', () => {
   const nested = path.join(TMP, 'sub', 'dir');
   process.env.HARE_HOME = nested;
   try {
-    config.patchConfigFile({ machineId: 'fresh' });
+    config.saveConfig({ machineId: 'fresh' });
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(nested, 'config.json'), 'utf-8')).machineId, 'fresh');
   } finally {
     process.env.HARE_HOME = TMP;
@@ -125,10 +105,10 @@ test('配置目录不存在时 patchConfigFile 自己建出来（新机器上就
 test('配置文件里有机器令牌：新写出来是 0600，老的 0644 文件写一次就收紧', () => {
   const file = path.join(TMP, 'config.json');
   const mode = () => fs.statSync(file).mode & 0o777;
-  config.patchConfigFile({ centralServer: { enabled: true, url: 'ws://d/ws', machineToken: 'vamt_secret' } });
-  assert.strictEqual(mode(), 0o600, 'join 装机写出的配置不能让同机其他账号读到令牌');
+  config.saveConfig({ centralServer: { enabled: true, url: 'ws://d/ws', machineToken: 'vamt_secret' } });
+  assert.strictEqual(mode(), 0o600, '装机写出的配置不能让同机其他账号读到令牌');
 
   fs.chmodSync(file, 0o644);   // 旧版本按 umask 落下的文件
   config.saveConfig(config.readRawConfig());
-  assert.strictEqual(mode(), 0o600, 'saveConfig 要把已存在的宽权限文件也收紧');
+  assert.strictEqual(mode(), 0o600, '已存在的宽权限文件也收紧');
 });

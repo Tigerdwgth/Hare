@@ -6,7 +6,8 @@
 //   2. caFile 指向这张证书：能连；指向另一张不相干的证书：照样被拒（caFile 不是「什么都信」）；
 //   3. insecureSkipTlsVerify：能连；
 //   4. join 不带 / 带 --ca-file；带了就写进配置；
-//   5. doctor：明文 ws:// 提醒、关了校验标红、证书没过标红并给修法、配了 CA 正常。
+//   5. doctor：明文 ws:// 提醒、关了校验标红、证书没过标红并给修法、配了 CA 正常；
+//   6. 已经加入的机器换令牌、签发邀请码：证书规则用配置里的，配了 SOCKS5 代理就经它，和 daemon 走同一条路。
 // 明文 relay 的行为不变由其余所有用 tests/helpers/real-relay.js（ws://）的测试覆盖。
 // 本文件改了 HOME / HARE_HOME，所以单独成文件（node --test 每个文件一个进程）。
 import { test, before, after } from 'node:test';
@@ -19,6 +20,7 @@ import { createRequire } from 'node:module';
 import { createIsolatedZmx } from './helpers/isolated-zmx.mts';
 import { startRealRelay } from './helpers/legacy.mts';
 import type { RealRelay } from './helpers/legacy.mts';
+import { startSocksProxy } from './helpers/socks-proxy.mts';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -283,4 +285,26 @@ test('doctor：证书没过标红并给两种修法；配了 CA 正常；关了�
   assert.equal(plain.level, 'warn');
   assert.match(plain.fix || '', /Tailscale \/ WireGuard/);
   assert.equal(checks.some((c) => c.id === 'relay.tls'), false, '明文没有证书可查');
+});
+
+test('换令牌、签发邀请码和 daemon 走同一条路：配置里的证书规则和 SOCKS5 代理', { skip }, async () => {
+  const joinLib = require('../lib/join.js');
+  const { fetchSelf } = await import('../lib/relay-self.mts');
+  const proxy = await startSocksProxy(relayEnv.port);
+  const server = 'https://127.0.0.1:1';   // 没人在听，只有经代理才到得了 relay
+  const invite = { server, username: 'admin', password: 'admin-pass', machineId: MACHINE };
+  try {
+    writeConfig({ url: 'wss://127.0.0.1:1/ws', caFile: CERT });
+    await assert.rejects(joinLib.requestInvite(invite), /连不上 https:\/\/127\.0\.0\.1:1/);
+    writeConfig({ url: 'wss://127.0.0.1:1/ws', caFile: CERT, socks5Proxy: proxy.url });
+    const { code } = await joinLib.requestInvite(invite);
+    assert.equal((await joinLib.join({ server, code })).machineId, MACHINE);
+    assert.deepEqual(proxy.asked, Array(3).fill('127.0.0.1:1'), '登录、签发、换令牌都经代理');
+    const { machineToken, ...rest } = JSON.parse(fs.readFileSync(CONFIG, 'utf8')).centralServer;
+    assert.notEqual(machineToken, relayEnv.machineToken);
+    assert.deepEqual(rest, { enabled: true, url: 'wss://127.0.0.1:1/ws', caFile: CERT, socks5Proxy: proxy.url });
+    assert.equal((await fetchSelf()).kind, 'ok');
+  } finally {
+    proxy.close();
+  }
 });

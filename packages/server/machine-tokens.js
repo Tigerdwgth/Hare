@@ -209,7 +209,8 @@ function redeemInvite(code, { machineId = null, keepName = false, label = null, 
   if (bad) return { error: `${bad}。用 --machine-id 换一个名字再跑一次，邀请码没有用掉`, code: 'invalid_machine_name' };
   if (keepName && target !== machineId) {
     return {
-      error: `这个邀请码是给 ${target} 的，这台电脑已经以 ${machineId} 加入，什么都没有改。要让它改用 ${target} 这个名字，用 hare join --join-only 带同样的参数`,
+      error: `这个邀请码是给 ${target} 的，这台电脑已经以 ${machineId} 加入，什么都没有改。要让它改用 ${target} 这个名字，`
+        + `用 hare join --join-only 带同样的参数，再加上 --machine-id ${target}`,
       code: 'other_machine',
     };
   }
@@ -218,7 +219,7 @@ function redeemInvite(code, { machineId = null, keepName = false, label = null, 
   // 任意一台在线开发机的身份接走（relay 对 machineId 碰撞是「新连接顶掉旧的」）。
   if (!invite.machineId && machineCache.has(target)) {
     return {
-      error: `名字 ${target} 已登记，邀请码没有用掉。如果这是另一台电脑，加上 --machine-id 和另一个名字再跑一次；`
+      error: `名字 ${target} 已登记，邀请码没有用掉。如果这是另一台电脑，在邀请码后面加上 --machine-id 和另一个名字再跑一次；`
         + `如果就是原来那台（比如重装过系统），请管理员在「设置 → 管理 → 管理开发机」里对它点「换 token」，用那里给的命令`,
       code: 'machine_exists',
     };

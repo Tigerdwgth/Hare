@@ -290,16 +290,18 @@ if (args[0] === 'msg') {
   // relay 的证书规则（docs/install.md「relay 证书校验」）：写进 centralServer.caFile / insecureSkipTlsVerify
   const tlsFlags = { caFile: flagValue('ca-file') || undefined, insecureSkipTlsVerify: args.includes('--insecure-skip-tls-verify') };
   if (args.includes('--join-only')) {
-    // 旧行为：只换令牌、写配置
-    require('../lib/join').join({ server, code, machineId: flagValue('machine-id'), label: flagValue('label'), ...tlsFlags })
-      .then(({ machineId, wsUrl, configPath }) => {
-        console.log(`✅ 装机完成: ${machineId} → ${wsUrl}`);
-        console.log(`配置已写入 ${configPath}（只写了 machineId 与 centralServer，其余走默认值）`);
-        const backend = printTerminalBackend();
-        console.log(backend.ok ? '下一步: hare setup   # 托管 + 状态 hook + MCP 工具 + 确认连上'
-          : '下一步: 先按上面二选一，再 hare setup');
-      })
-      .catch((e) => { console.error(`❌ 装机失败: ${e.message}`); process.exit(1); });
+    // 只换令牌、写配置
+    (async () => {
+      const { join, savedRelay } = require('../lib/join');
+      // 在用的机器换了令牌，daemon 就要重启，没有 zmx 它起不来：先自检，没过就什么都不动
+      const inUse = !!savedRelay(server)?.machineToken;
+      if (inUse && !printTerminalBackend().ok) throw new Error('令牌没有换，邀请码也没有用掉。先按上面二选一，再重跑这条命令');
+      const { machineId, wsUrl, configPath } = await join({ server, code, machineId: flagValue('machine-id'), label: flagValue('label'), ...tlsFlags });
+      console.log(`✅ 已加入: ${machineId} → ${wsUrl}`);
+      console.log(`配置已写入 ${configPath}（只写了 machineId 与 centralServer，其余走默认值）`);
+      console.log(inUse || printTerminalBackend().ok ? '下一步: hare setup   # 托管 + 状态 hook + MCP 工具 + 确认连上'
+        : '下一步: 先按上面二选一，再 hare setup');
+    })().catch((e) => { console.error(`❌ 加入失败: ${e.message}`); process.exit(1); });
   } else {
     require('../lib/setup.mts').runSetup({
       server, code: args[0] === 'join' ? code : null, machineId: flagValue('machine-id'), label: flagValue('label'), ...tlsFlags,
@@ -335,15 +337,18 @@ if (args[0] === 'msg') {
     console.log(`\n邀请码: ${invite.code}`);
     console.log(`有效期至: ${until}（一次性，用过即废）`);
     if (invite.machineId) console.log(`仅限机器: ${invite.machineId}`);
-    // 不写 --machine-id 占位符：照抄进 shell 时 `<…>` 会被当成重定向。没指名机器时新机器默认用自己的主机名
-    const joinArgs = `--server ${invite.httpBase} --code ${invite.code}`;
-    console.log('\n还没装 Hare 的机器（一条命令：装 Node / zmx / Hare，加入 relay，装托管、状态 hook 与 MCP 工具）：');
-    console.log(`  ${require('../lib/release-source.mts').installCommand(require('../lib/version-info.mts').buildInfo())} ${joinArgs}`);
-    // 那台上的 Hare 可能比这里旧：旧的 hare join 见地址没变、旧令牌还有效就不换，换了也不重启 daemon
-    console.log('已经装了 Hare 和 zmx 的机器：');
-    console.log(`  hare join ${invite.machineId ? '--join-only ' : ''}${joinArgs}`);
-    console.log('  hare service install');
-    console.log(invite.machineId ? '' : '（机器名默认取那台机器的主机名，要换名字在邀请码后面加 --machine-id <名字>）\n');
+    // 旧 relay 不给安装命令：照这台机器的装法
+    const install = invite.install ?? require('../lib/release-source.mts').installCommand(require('../lib/version-info.mts').buildInfo());
+    const { joinCommands, onlyOnThisComputer } = require('../lib/join-commands.mts');
+    const { server: address, commands } = joinCommands({ ...invite, install }, invite.httpBase);
+    if (onlyOnThisComputer(address)) {
+      console.log(`\n⚠️  ${address} 是本机地址，别的电脑连不上，下面的命令只能在这台电脑上用。要添加别的电脑，--server 换成它也能打开的地址，再签发一次。`);
+    }
+    for (const { where, text } of commands) {
+      console.log(where === 'missing' ? '\n还没装 Hare 或 zmx 的机器（一条命令：装 Node / zmx / Hare，加入 relay，装托管、状态 hook 与 MCP 工具）：' : '\n已经装了 Hare 和 zmx 的机器：');
+      console.log(`  ${text}`);
+    }
+    console.log(invite.machineId ? '' : '\n（机器名默认取那台机器的主机名，要换名字在邀请码后面加 --machine-id <名字>）\n');
   })().catch((e) => { console.error(`❌ 签发失败: ${e.message}`); process.exit(1); });
 
 // ── hare service：把 daemon 交给系统托管 ──────────────

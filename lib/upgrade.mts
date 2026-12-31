@@ -159,7 +159,8 @@ async function restartAll(layout: Layout, timeoutMs: number, log: (s: string) =>
   }
   if (!fs.existsSync(paths.getConfigPath())) return null;
   const unitFile = platform ? service.serviceFilePath(platform) : null;
-  if (platform && unitFile && fs.existsSync(unitFile)) {
+  // 容器里可能留着装到一半的单元，systemd 却用不了：和没有托管一样
+  if (platform && unitFile && fs.existsSync(unitFile) && (platform !== 'systemd-user' || service.userSystemdUsable())) {
     // 旧单元缺 KillMode=process 时 restart 会把会话一起杀掉：先重写单元（installService 会写入并重启）
     if (platform === 'systemd-user' && !/^KillMode=process$/m.test(fs.readFileSync(unitFile, 'utf8'))) {
       await service.installService({ platform });
