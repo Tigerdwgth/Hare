@@ -16,10 +16,10 @@ Object.assign(Element.prototype, {
 
 export const SIDEWAYS = [1280, 800, 1280, 'landscape-primary'], UPRIGHT = [800, 1280, 800, 'portrait-primary'], PHONE = [412, 915, 412, 'portrait-primary'];
 const FOLDERS = [{ id: 'site', name: 'Site', parentId: null, panel: { todos: [], documents: [{ id: 'plan', kind: 'web', url: 'https://example.com/plan', name: 'Plan' }] } }];
-const session = (sessionId, i) => ({ sessionId, cwd: `/work/${sessionId}`, folderId: 'site', tool: 'claude', agent: 'claude', canStop: true, owner: 'alice', mtime: new Date(Date.now() - i * 1000).toISOString() });   // 刚用过：太久没动的，项目页会折起来
+const session = (sessionId, i) => ({ sessionId, cwd: `/work/${sessionId}`, folderId: 'site', tool: 'claude', agent: 'claude', canStop: true, owner: 'alice', mtime: new Date(Date.now() - i * 1000).toISOString(), ...phases[sessionId] });   // 刚用过：太久没动的，项目页会折起来
 const ref = sessionId => sessionId && { machineId: 'workbox', sessionId };
 
-let host, root, restoreHost, names;
+let host, root, restoreHost, names, phases = {};
 export const ws = () => FakeWebSocket.instances.at(-1);
 export const settle = (ms = 5) => act(() => new Promise(resolve => setTimeout(resolve, ms)));
 /** 没画出来，或者被整页盖着不接触摸 */
@@ -61,6 +61,11 @@ export async function openFromOutside(sessionId) {
 // ── relay 那一边 ──
 export const emit = async (...messages) => { await act(async () => { for (const message of messages) ws().emit(message); }); await settle(); };
 const report = () => ({ type: 'active_sessions', machineId: 'workbox', sessions: names.map(session) });
+/** 会话报来的状态：{ alpha: 'question' }；不写的闲着，done 是做完了还没看过。写在后面的等得久 */
+export async function say(states) {
+  phases = Object.fromEntries(Object.entries(states).map(([name, statusPhase], i) => [name, { statusPhase, statusAt: 1000 - i, completionUnread: statusPhase === 'done' }]));
+  await emit(report());
+}
 /** 在别处停掉 */
 export async function stop(sessionId) { names = names.filter(name => name !== sessionId); await emit({ type: 'session_stopped', machineId: 'workbox', sessionId }, report()); }
 export async function rename(from, to) { names = names.map(name => name === from ? to : name); await emit({ type: 'session_renamed', machineId: 'workbox', oldSessionId: from, newSessionId: to }, report()); }
@@ -96,6 +101,7 @@ export async function reload() {
   await show();
 }
 export function setUp() {
+  phases = {};
   localStorage.clear();
   sessionStorage.clear();
   history.replaceState(null, '', '/m');

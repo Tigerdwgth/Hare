@@ -1,4 +1,4 @@
-import type { ComponentProps, CSSProperties } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode } from 'react';
 import Avatar from '../Avatar';
 import { Icon } from '../icons';
 import { useT } from '../i18n/react';
@@ -20,9 +20,11 @@ type Props = {
   /** 平板横着时：开始左右分屏；分着屏时改给下面这几个。side：这条顶栏管哪一半；quiet：键盘在另一半；tall：有一半是列表，它的顶栏收不成一行，这条也不收 */
   onSplit?: () => void;
   half?: { side: 'left' | 'right'; quiet: boolean; tall: boolean; onSwap: () => void; onClose: () => void };
+  /** 平板上排在名字后面的按钮（TabletHeader.tsx） */
+  children?: ReactNode;
 };
 
-export default function MobileHeader({ title, machineId, session, link, profile, isDark, menuOpen, onMenu, expanded, onExpand, onDrawer, onSettings, onUsage, onTheme, onSplit, half }: Props) {
+export default function MobileHeader({ title, machineId, session, link, profile, isDark, menuOpen, onMenu, expanded, onExpand, onDrawer, onSettings, onUsage, onTheme, onSplit, half, children }: Props) {
   const T = useTheme(), t = useT();
   const harness = session && sessionHarness(session);
   const button: CSSProperties = {
@@ -67,6 +69,7 @@ export default function MobileHeader({ title, machineId, session, link, profile,
         {!machineId && <button type="button" onClick={onSettings} aria-label={t('settings.title')} style={button}><Avatar profile={profile} size={22} radius="50%" style={{ display: 'block' }}/></button>}
         {offline && machineId ? <button className="terminal-reconnect" type="button" onClick={offline.onRetry} style={{ ...button, display: 'block', placeItems: undefined, flex: 1, minWidth: 0, textAlign: 'left', color: T.textPrimary }}>{heading}</button>
           : <div style={{ minWidth: 0, flex: 1 }}>{heading}</div>}
+        {children}
       </div>
       {onSplit && <button className="mobile-header-more mobile-header-split" type="button" onClick={onSplit} title={t('split.startTitle')} aria-label={t('split.start')} style={button}><Icon name="split" size={20}/></button>}
       {half && <button className="mobile-header-more mobile-header-split" type="button" onClick={half.onClose} title={t('split.closeTitle')} aria-label={t('split.close')} style={button}><Icon name="close" size={20}/></button>}

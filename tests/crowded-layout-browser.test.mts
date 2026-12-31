@@ -132,7 +132,7 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
       await sideways(HEIGHT);
       await page.waitForEl('.tablet-divider');
       const shot = async (name: string) => { if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `crowded-${name}-${WIDTH}${hidden ? '-hidden' : ''}.png`)); };
-      const bar = ['.quota-strip'], heads = ['left', 'right'].flatMap(side => ['More', 'Close this side', 'Sessions'].map(name => `.mobile-header[data-side=${side}] ${button(name)}`));
+      const bar = ['.quota-strip'], heads = ['left', 'right'].flatMap(side => ['More', 'Close this side', 'Sessions', 'Docs'].map(name => `.mobile-header[data-side=${side}] ${button(name)}`));
       const inHalf = async (side: 'left' | 'right', selector: string) => {
         const { left, right } = await rect(page, selector);
         assert.ok(side === 'left' ? left >= 0 && right <= HALF : left >= WIDTH - HALF && right <= WIDTH, `${selector} on the ${side}: ${left} to ${right}`);
@@ -143,6 +143,14 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
         return [...row.querySelectorAll(':scope > .mobile-key-wide')].filter(key => key.getBoundingClientRect().right <= right + .5).map(key => key.innerText);
       })`), [['/clear', '/compact'], ['/clear', '/compact']], `keys at ${WIDTH}px, font size ${font}`));
       await reachable(t, page, [...bar, ...heads], 'both halves');
+      // a session that needs the user puts a third button beside Docs and Split: there is still room for all of it.
+      // shop-api is on screen in the left half already, so the wait only counts nightly, on the other machine
+      const second = relay.relay.machines.get(LONG_MACHINE)!.ws;
+      second.send(JSON.stringify({ type: 'active_sessions', sessions: [taskRelay.S(LONG_NAME), taskRelay.S('nightly', { phase: 'permission' })] }));
+      await page.waitForEl('.tablet-header-waiting');
+      await reachable(t, page, ['.tablet-header-waiting', ...heads], 'both halves, one waiting elsewhere');
+      second.send(JSON.stringify({ type: 'active_sessions', sessions: [taskRelay.S(LONG_NAME), taskRelay.S('nightly', { phase: 'running' })] }));
+      await eventually(t, async () => assert.equal(await page.evaluate("!!document.querySelector('.tablet-header-waiting')"), false));
       await inHalf('left', '.quota-strip');
       await slashInSight();
       await shot('tablet-1');

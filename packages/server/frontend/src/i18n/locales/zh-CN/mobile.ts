@@ -5,6 +5,7 @@ import type { Domain } from '../../types';
 export default {
   // ── 顶栏与连接状态（MobileShell） ──
   sessionList: '会话列表',
+  nextWaiting: { other: '到下一个等你的会话（{count} 个）' },
   toggleTheme: '切换主题',
   tapToReconnect: '点这里重连',
   notConnectedRetry: '还没连上服务器，稍后再试',

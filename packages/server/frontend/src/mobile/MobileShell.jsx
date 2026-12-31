@@ -37,7 +37,7 @@ import { createDraftStore } from '../composer-drafts';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../account-language-sync';
 import { AccountAccentSync } from '../account-accent-sync';
-import { lazyPanel, loadSessionDocuments, prefetchChunk } from '../lazy-chunk';
+import { lazyPanel, loadSessionDocuments, loadTabletHeader, prefetchChunk } from '../lazy-chunk';
 import { LazyPage, LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
 import { createListPlace } from './list-place';
@@ -66,6 +66,7 @@ const MigrateDialog = lazyPanel(() => import('../MigrateDialog'));
 const MobileDocsSheet = lazyPanel(loadSessionDocuments);
 // 平板左右分屏时浮在两半上面的分隔条和落点：横着拿才加载
 const TabletSplit = lazyPanel(() => import('./TabletSplit'));
+const TabletHeader = lazyPanel(loadTabletHeader);
 
 // 手机版主界面。两种形态：
 //  · 一个终端都没开 → 会话列表铺满整屏（手机上「先选会话」就是首页）
@@ -83,6 +84,8 @@ const TabletSplit = lazyPanel(() => import('./TabletSplit'));
 const OPEN_KEY = MOBILE_OPEN_KEY;
 /** 打开一个列表里的会话要用的那几样 */
 const terminalOf = session => [session.machineId, session.sessionId, getRunningSessionCommand(session), session.cwd];
+/** 打开一个会话的文档页要的那几样。目录优先用它所在 git 工作区的顶层，开发机还会按它再算一遍项目根 */
+const docsPage = ({ machineId, sessionId, git, cwd }) => ({ machineId, sessionId, cwd: git?.root || cwd || '' });
 
 export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
   const T = useTheme();
@@ -272,7 +275,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   const openDrawer = id => setHalves(now => split.cover(now, id, DRAWER));
   /** 收起盖着这一半的抽屉或文档页 */
   const showTerminal = id => setHalves(now => uncover(now, id));
-  /** 开始分屏：原来那一半看的是终端，盖着它的用量收起来 */
+  /** 开始分屏、点「文档」：原来那一半看的是终端，盖着它的用量收起来 */
   function startSplit(change) {
     setUsageOpen(false);
     setHalves(change);
@@ -301,10 +304,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
     username, sessions: activeSessions, covers: () => true, current: onScreen.flatMap(half => half.reading && half.session ? half.session : []),
     // 键盘所在的那一半排最后（useSessionShow.ts）
     viewing: [...onScreen].sort((a, b) => Number(a.active) - Number(b.active)).flatMap(half => half.docs ?? (half.reading && half.session ? half.session : [])),
-    onOpen: ref => {
-      const session = listed(ref);
-      openDocs(split.halfOf(halves, ref)?.id ?? halves.active, { ...ref, cwd: session?.git?.root || session?.cwd || '' });
-    }, onError: message => notify(message, 'error') });
+    onOpen: ref => openDocs(split.halfOf(halves, ref)?.id ?? halves.active, docsPage(listed(ref) ?? ref)), onError: message => notify(message, 'error') });
   // 标签页标题前的 (N) 和图标上的圆点（与桌面版同一规则）
   const waitingCount = useMemo(() => needsYouSessions(activeSessions, username).length, [activeSessions, username]);
   useDocumentTitle(current.drawerOpen ? null : current.session, titleView, waitingCount);
@@ -362,8 +362,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   const listOf = ({ id, key }) => <Beside.Provider value={onScreen.find(half => half.id !== id)?.key ?? null}><MobileSessionList {...sessionListProps} token={token}
     returnTo={returnTo?.half === id ? returnTo.folderId : null} place={listPlaces[id]} activeSessionKey={key}
     onOpen={(...terminal) => openTerminal(terminal, splitShown ? id : undefined)} onCreate={(...launch) => createSession(id, ...launch)}
-    // ⋯ 里的「项目文档」。目录优先用会话所在 git 工作区的顶层，开发机还会按它再算一遍项目根
-    onViewDocs={session => openDocs(id, { machineId: session.machineId, sessionId: session.sessionId, cwd: session.git?.root || session.cwd || '' })}
+    onViewDocs={session => openDocs(id, docsPage(session))}
     onRecentShow={sessionShow.enabled ? ({ machineId, sessionId, cwd }) => {
       docTabs.select(sessionKey(machineId, sessionId), null);
       openDocs(id, { machineId, sessionId, cwd, recent: true });
@@ -410,7 +409,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
           onUsage={() => { if (!splitShown) showTerminal(half.id); setUsageOpen(true); }}
           onSplit={roomy && !splitShown && half.terminal ? () => startSplit(split.split) : undefined}
           half={splitShown ? { side: half.side, quiet: !half.active, tall: onScreen.some(shown => !shown.terminal), onSwap: swapHalves, onClose: () => closeHalf(half.id) } : undefined}
-        />
+        >{tablet && half.terminal && <LazyPanel frame={() => null}><TabletHeader id={half.id} halves={halves} roomy={roomy} docs={docsPage(half.session ?? half.terminal)} onDocs={startSplit}
+          sessions={activeSessions} username={username} onScreen={onScreen} onOpen={session => openTerminal(terminalOf(session), splitShown ? half.id : undefined)} /></LazyPanel>}</MobileHalfHeader>
       </HalfPlace.Provider>)}</div>
       <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile onRefresh={refreshQuota}/>
 

@@ -1,0 +1,101 @@
+// 平板上终端顶栏多出来的两个按钮（src/mobile/TabletHeader.tsx，docs/split-view.md）：这个会话的文档、下一个等你的会话。
+// 顶栏上放不放得下、按不按得中，在真浏览器里看：tests/split-view-tablet-*.test.mts、tests/crowded-layout-browser.test.mts。
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { toggleDocs, waitingElsewhere } from '../src/mobile/TabletHeader';
+import { DRAWER } from '../src/mobile/tablet-halves';
+import { whole } from '../src/split/halves';
+import { button, one, open, openList, openMenu, PHONE, say, seen, setUp, settle, tap, tearDown, until, UPRIGHT } from './support/tablet';
+
+const ref = sessionId => ({ machineId: 'workbox', sessionId });
+const docs = { ...ref('alpha'), cwd: '/work/alpha' };
+
+describe('规则', () => {
+  const session = (sessionId, statusPhase, statusAt, rest) => ({ ...ref(sessionId), statusPhase, statusAt, ...rest });
+  const sessions = [
+    session('asks', 'question', 5), session('wants', 'permission', 3), session('finished', 'done', 9, { completionUnread: true }),
+    session('busy', 'working', 8), session('seen', 'done', 7), session('hidden', 'question', 6, { hideFromNeedsYou: true }), session('of-bob', 'question', 9, { owner: 'bob' }),
+  ];
+  const look = (from, ...shown) => { const { count, next } = waitingElsewhere(sessions, 'alice', ref(from), shown.map(name => ({ terminal: name && ref(name) }))); return `${count} ${next?.sessionId}`; };
+
+  test('等你的会话：顺序和列表里的「需要你」一样，屏幕上的不算；看着的那个还没处理完，下一个是排在它后面的，到底了从头来', () => {
+    expect(look('busy', 'busy')).toBe('3 wants');
+    expect(look('wants', 'wants')).toBe('2 asks');
+    expect(look('asks', 'asks')).toBe('2 finished');
+    expect(look('finished', 'finished')).toBe('2 wants');
+    expect(look('asks', 'asks', 'finished')).toBe('1 wants');
+    expect(look('busy', 'busy', null)).toBe('3 wants');
+    expect(waitingElsewhere([sessions[0]], 'alice', ref('asks'), [{ terminal: ref('asks') }])).toEqual({ count: 0, next: undefined });
+  });
+
+  test('「文档」：横着放在旁边，竖着盖住终端，列表让开；开着就关上，不管从哪一半点', () => {
+    const drawer = { shown: [{ id: 'a', session: ref('alpha'), docs: DRAWER }], active: 'a' };
+    const beside = toggleDocs(drawer, 'a', docs, true);
+    expect(beside.shown.map(half => [half.session?.sessionId, half.docs && half.docs !== DRAWER])).toEqual([['alpha', null], [undefined, true]]);
+    expect(toggleDocs(beside, 'a', docs, true).shown).toEqual([{ id: 'a', session: ref('alpha'), docs: null }]);
+    const over = toggleDocs(drawer, 'a', docs, false);
+    expect(over.shown).toEqual([{ id: 'a', session: ref('alpha'), docs }]);
+    expect(toggleDocs(over, 'a', docs, false)).toEqual(whole(ref('alpha')));
+  });
+});
+
+describe('在页面上', () => {
+  beforeEach(setUp);
+  afterEach(tearDown);
+  const docsButton = side => until(() => button('文档', side), '「文档」');
+  const next = side => button('到下一个等你的会话', side);
+
+  test('点「文档」，它在终端右边打开；再点一次收起来。列表开着时让开', async () => {
+    await open({ tabs: ['alpha'] });
+    await tap(await docsButton());
+    await until(() => one('[data-session-show]'), '文档页');
+    expect(seen()).toBe('alpha | 文档/*');
+    expect((await docsButton('left')).getAttribute('aria-pressed')).toBe('true');
+    await tap(await docsButton('left'));
+    expect(seen()).toBe('alpha*');
+    await openList();
+    await tap(await docsButton());
+    expect(seen()).toBe('alpha | 文档/*');
+  });
+
+  test('用量盖着终端时点「文档」：用量收起来', async () => {
+    await open({ tabs: ['alpha'] });
+    await openMenu();
+    await tap(button('用量'));
+    expect(one('.mobile-usage')).toBeTruthy();
+    await tap(await docsButton());
+    expect([one('.mobile-usage'), seen()]).toEqual([undefined, 'alpha | 文档/*']);
+  });
+
+  test('竖着时文档盖住终端；分着屏时只盖自己那一半', async () => {
+    await open({ screen: UPRIGHT, tabs: ['alpha'] });
+    await tap(await docsButton());
+    expect(seen()).toBe('文档/alpha*');
+    tearDown();
+    setUp();
+    await open({ halves: ['alpha', 'beta'] });
+    await tap(await docsButton('right'));
+    expect(seen()).toBe('alpha | 文档/beta*');
+  });
+
+  test('别的会话在等你：说有几个，点一下在这一半里打开下一个；都在屏幕上了就没有这个按钮', async () => {
+    await open({ halves: ['alpha', 'beta'] });
+    await docsButton('left');
+    expect(next()).toBeUndefined();
+    await say({ gamma: 'question', beta: 'permission' });
+    expect(next('right').getAttribute('aria-label')).toBe('到下一个等你的会话（1 个）');
+    await tap(next('right'));
+    await settle(10);
+    expect(seen()).toBe('alpha | gamma*');
+    expect(next('left').getAttribute('aria-label')).toBe('到下一个等你的会话（1 个）');
+    await tap(next('left'));
+    await settle(10);
+    expect([seen(), next()]).toEqual(['beta* | gamma', undefined]);
+  });
+
+  test('没在平板上：顶栏还是原来那几个按钮', async () => {
+    await open({ screen: PHONE, tabs: ['alpha'] });
+    await say({ beta: 'question' });
+    await settle(50);
+    expect([button('文档'), next()]).toEqual([undefined, undefined]);
+  });
+});
