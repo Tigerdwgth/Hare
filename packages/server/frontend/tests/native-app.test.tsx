@@ -7,6 +7,7 @@ import MobileApp from '../src/mobile/MobileApp.jsx';
 import { closeTop, depth, useBackLayer } from '../src/back-stack';
 import { copyTextToClipboard, systemClipboard } from '../src/clipboard.js';
 import { Docs } from '../src/docs/FolderDocsProvider';
+import ExternalPage from '../src/docs/ExternalPage';
 import { FolderDocumentHeader } from '../src/docs/FolderDocumentHeader';
 import FeishuEmbed from '../src/FeishuEmbed';
 import { feishuRequest } from '../src/feishu-client';
@@ -448,11 +449,13 @@ describe('通知设置：不提网页推送和「添加到主屏幕」', () => {
     expect(document.body.textContent).toContain('飞书群机器人');
   });
 
-  test('app 还不会发通知：不提这台设备；配了飞书群机器人才有「推哪几种」', async () => {
+  test('app 还不会发通知：不提这台设备；有别的地方能收到时才有「推哪几种」', async () => {
     const app = signedIn('ios');
     app.capabilities = app.capabilities.filter(type => type !== 'notifications.open');
     const feishu = { webhookTail: 'c-1234', signed: false, origin: location.origin };
-    answers['/api/notify/feishu'] = () => Response.json({ ...settings, feishu });
+    const nowhere = { ...settings, devices: [] };
+    answers['/api/notify'] = () => Response.json(nowhere);
+    answers['/api/notify/feishu'] = () => Response.json({ ...nowhere, feishu });
     await boot(app);
     await openSettings();
     await click(button('通知'));
@@ -464,6 +467,16 @@ describe('通知设置：不提网页推送和「添加到主屏幕」', () => {
     await click($$(host, 'button').findLast(b => b.textContent === '保存')!);   // 「账号」页里也有一个
     await settle();
     expect(document.body.textContent).toContain('推哪几种');
+    expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
+  });
+
+  test('app 还不会发通知，别的设备开着网页推送：「推哪几种」还在', async () => {
+    const app = signedIn('ios');
+    app.capabilities = app.capabilities.filter(type => type !== 'notifications.open');
+    await boot(app);
+    await openSettings();
+    await click(button('通知'));
+    expect(document.body.textContent).not.toMatch(/系统通知/);
     expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
   });
 });
@@ -507,6 +520,14 @@ describe.each([['ios', false], ['android', true]] as const)('建账号的入口�
     expect(!!host.querySelector('a')).toBe(given);
     await show(header('https://example.com/report'));
     expect($(host, 'a').getAttribute('href')).toBe('https://example.com/report');
+    // 网页类的文档带着完整地址来
+    await show(header(location.origin + '/'));
+    expect(!!host.querySelector('a')).toBe(given);
+    await show(header(location.origin + '/preview/token/index.html'));
+    expect($(host, 'a').getAttribute('href')).toBe(location.origin + '/preview/token/index.html');
+    await show(<ExternalPage url={location.origin + '/'} title="Hare" token="tok" />);
+    expect(host.textContent).toContain('无法在面板中嵌入 Hare 自身页面');
+    expect(!!host.querySelector('a')).toBe(given);
   });
 
   test('明文 http 上的飞书文档：「改用 HTTPS 打开」', async () => {

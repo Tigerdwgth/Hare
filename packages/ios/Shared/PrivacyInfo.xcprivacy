@@ -7,7 +7,7 @@
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
-	<!-- The app talks only to servers its user runs. Nothing goes to the developer. -->
+	<!-- Empty: nothing goes to the developer. Who else receives data is in website/en/privacy.html. -->
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>

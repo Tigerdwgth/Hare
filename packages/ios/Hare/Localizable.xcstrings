@@ -160,13 +160,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "What you type goes to this server and to the computers connected to it. A coding agent running there, such as Claude Code or Codex, passes it on to its AI provider with your own account. By connecting you agree to this."
+            "value": "What you type goes to this server and to the computers connected to it, and so do the text, pictures and files you send or share. A coding agent running there, such as Claude Code or Codex, sends what it receives to its AI provider. By connecting you agree to this."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你输入的内容会发到这台服务器和它连着的电脑。那里运行的编程助手（如 Claude Code、Codex）会用你自己的账号，把内容交给它的 AI 服务商。点「连接」即表示同意。"
+            "value": "你输入的内容，以及你发送或分享的文字、图片和文件，会发到这台服务器和它连着的电脑。那里运行的编程助手（如 Claude Code、Codex）会把收到的内容发给它的 AI 服务商。连接即表示同意。"
           }
         }
       }

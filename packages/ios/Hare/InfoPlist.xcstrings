@@ -7,13 +7,30 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scan the QR code of your server, or take a photo to send to a session."
+            "value": "Scan the QR code of your server, take a photo for a session or your profile picture, or a photo or video for a page you opened."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "扫服务器的二维码，或拍照发到会话里。"
+            "value": "扫服务器的二维码；为会话或头像拍照；为你打开的页面拍照、录像。"
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record the sound of a video you take for a page you opened."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为你打开的页面录像时录下声音。"
           }
         }
       }

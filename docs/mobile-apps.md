@@ -138,7 +138,7 @@
 
 - **握手**：页面渲染前先发 `hello`，等 3 秒。没有应答或被拒绝就停在出错页，不会退回 localStorage。
 - **能力**：`hello` 的应答里 `capabilities` 列出 app 会处理的消息名，如 `["ticket.set","servers.open"]`。页面用它决定「切换服务器」（`servers.open`）
-  和「打开 app 的通知设置」（`notifications.open`）两个按钮出不出现，没有后者时说明可以改用飞书群机器人。`clipboard.write`、`clipboard.read` 也要写进来：
+  和「打开 app 的通知设置」（`notifications.open`）两个按钮出不出现；没有后者时通知设置里不提这台设备。`clipboard.write`、`clipboard.read` 也要写进来：
   没写的那一样页面用浏览器自己的办法，因为浏览器只在点按的那一刻允许复制，不能先问 app 再退回来。其余消息照发，回 `unsupported` 不影响使用。
   请求里的 `capabilities` 是页面会处理的事件：`back`、`network`、`share`、`edges`。
 - **登录票**：登录和每次续期发 `ticket.set`（只收能放进 `Authorization: Bearer` 的字符，不超过 4096 个，否则回 `invalid`），退出或登录被撤销发 `ticket.clear`。`clear` 只删与存着的那张相同的票；
@@ -274,10 +274,10 @@ iOS 的 `Tests` 跑在 app 的进程里，直接看网页的内容；终端的�
 
 | 规定 | 怎么做的 |
 |---|---|
-| 5.1.1(v)：能建账号的 app 必须能在里面注销 | Hare 还没有注销，所以 iOS 版不给任何建账号的入口：登录页没有「注册」，管理员设置里没有「添加用户」；会打开 relay 电脑版页面的链接（文档的「新标签页」、飞书的「改用 HTTPS 打开」）也不给，它们会开在没有登录的 Safari 视图里，那里有「注册」。页面看的是 `nativeApp.platform`，浏览器和 Android 不变 |
+| 5.1.1(v)：能建账号的 app 必须能在里面注销 | Hare 还没有注销，所以 iOS 版的界面里不给建账号的入口：登录页没有「注册」，管理员设置里没有「添加用户」；会打开 relay 电脑版页面的链接（文档的「新标签页」、飞书的「改用 HTTPS 打开」）也不给，它们会开在没有登录的 Safari 视图里，那里有「注册」。终端和文档内容里指到 relay 的链接不拦，点了仍会开在那里，但已经有账号的 relay 不收注册。页面看的是 `nativeApp.platform`，浏览器和 Android 不变 |
 | 5.1.1(i)、1.5：隐私政策和联系方式要在 app 里容易找到 | 添加服务器和服务器列表两页的最后两行（`Website.swift`），指到官网的 `privacy.html`、`support.html`。数据流向有变就要改隐私政策，见 [website/README.md](../website/README.md) |
 | 5.1.2(i)：内容会交给第三方 AI 的，要先说明并得到同意 | 「连接」下面那段话。它在所有发送之前，也管得到早就在跑的会话和分享进来的内容 |
-| 2.1：界面里不能有没做完的东西 | iOS 版还不会发通知，通知设置里就不提这台设备；没配飞书群机器人时也不列「推哪几种」 |
+| 2.1：界面里不能有没做完的东西 | iOS 版还不会发通知，通知设置里就不提这台设备；没有别的设备开着网页推送、也没配飞书群机器人时，不列「推哪几种」 |
 | [隐私清单](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)：用到名单里的接口要申报 | `Shared/PrivacyInfo.xcprivacy`，进 app 和分享扩展两个包。现在只有一条：读共用文件夹里文件的时间。`check-ipa.sh` 核对两边都在。新用 `UserDefaults`、磁盘剩余空间、开机时间这类接口，要在这里加上 |
 | [加密申报](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) | `Info.plist` 里 `ITSAppUsesNonExemptEncryption` 是 `false`：只用系统自带的 TLS 和钥匙串。加进自己的加密代码时要重新判断 |
 

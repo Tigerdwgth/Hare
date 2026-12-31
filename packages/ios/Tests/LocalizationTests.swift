@@ -30,10 +30,11 @@ final class LocalizationTests: XCTestCase {
     XCTAssertEqual(keys[0], keys[1])
   }
 
-  /// iOS refuses the camera and the photo library to an app that does not say what they are for, and may end the app.
+  /// iOS refuses the camera, the microphone and the photo library to an app that does not say what they are for, and may end the app.
   func testPermissionPurposesAreInEnglishAndChinese() throws {
     let purposes = [
-      "NSCameraUsageDescription": ["en": "Scan the QR code of your server, or take a photo to send to a session.", "zh-Hans": "扫服务器的二维码，或拍照发到会话里。"],
+      "NSCameraUsageDescription": ["en": "Scan the QR code of your server, take a photo for a session or your profile picture, or a photo or video for a page you opened.", "zh-Hans": "扫服务器的二维码；为会话或头像拍照；为你打开的页面拍照、录像。"],
+      "NSMicrophoneUsageDescription": ["en": "Record the sound of a video you take for a page you opened.", "zh-Hans": "为你打开的页面录像时录下声音。"],
       "NSPhotoLibraryAddUsageDescription": ["en": "Save an image you pressed and held on the page.", "zh-Hans": "把你在页面里长按的图片存进相册。"],
     ]
     for (key, texts) in purposes {

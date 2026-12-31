@@ -3,6 +3,7 @@ import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
 import { Icon } from '../icons';
 import { EXTERNAL_FRAME_SANDBOX, localFramePolicy, type ExternalFramePolicy } from './external-frame';
+import { opensSignedOut } from './NewTabLink';
 
 const reasons = {
   self: 'docs.frameSelf', mixed_content: 'docs.frameMixed', frame_policy: 'docs.framePolicy', invalid_url: 'docs.frameInvalid',
@@ -33,7 +34,7 @@ export default function ExternalPage({ url, title, token }: { url: string; title
     return () => controller.abort();
   }, [url]);
   const result = local ?? policy;
-  const openLink = <a href={url} target="_blank" rel="noopener noreferrer"
+  const openLink = !opensSignedOut(url) && <a href={url} target="_blank" rel="noopener noreferrer"
     className={result && !result.allowed && result.reason === 'mixed_content' ? 'show-external-primary' : undefined}>
     {t('docs.openExternal')}</a>;
   if (result?.allowed) return <>

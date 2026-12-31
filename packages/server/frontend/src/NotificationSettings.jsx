@@ -61,8 +61,10 @@ export default function NotificationSettings({ token }) {
   }
 
   const pushOn = !!endpoint && settings.devices.some(d => d.endpoint === endpoint);
-  // 还不会发系统通知的 app：不提这台设备；没有配飞书群机器人时，选推哪几种也就没有用
+  // 还不会发系统通知的 app：不提这台设备
   const deviceCanNotify = !nativeApp || nativeApp.can('notifications.open');
+  // 推哪几种跟着账号走：别的设备开着网页推送、或配了飞书群机器人时，在这里也能选。连着的 Android app 这里看不到
+  const showKinds = deviceCanNotify || settings.devices.length > 0 || settings.feishu;
   const btn = (primary) => ({
     padding: '0.45rem 0.75rem', borderRadius: T.radiusSm, fontSize: '0.8rem', fontFamily: T.fontSans,
     border: primary ? 'none' : `1px solid ${T.border}`, background: primary ? T.accentFill : T.bgHover,
@@ -146,7 +148,7 @@ export default function NotificationSettings({ token }) {
         </div>
       )}
 
-      {(deviceCanNotify || settings.feishu) && <>
+      {showKinds && <>
         <Label T={T}>{t('notify.kindsLabel')}</Label>
         <div style={{ display: 'flex', gap: '0.9rem', flexWrap: 'wrap' }}>
           {KIND_TEXT.map(([k, text]) => (
