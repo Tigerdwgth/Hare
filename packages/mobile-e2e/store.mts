@@ -21,11 +21,11 @@ import { SAMPLES } from './store-samples.mts';
 import type { Sample, SampleSession } from './store-samples.mts';
 
 /** 会话里的 agent 触发哪个 hook，relay 就认为它在哪个状态。 */
-const HOOKS = {
-  working: { hook_event_name: 'UserPromptSubmit', prompt: 'sample' },
-  question: { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion' },
-  done: { hook_event_name: 'Stop' },
-} as const;
+const HOOKS: Record<string, { hook: Record<string, string>; phase: string }> = {
+  working: { hook: { hook_event_name: 'UserPromptSubmit', prompt: 'sample' }, phase: 'running' },
+  question: { hook: { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion' }, phase: 'question' },
+  done: { hook: { hook_event_name: 'Stop' }, phase: 'done' },
+};
 /** 不是界面认得的任何一家，会话旁边就没有厂商的图标和名字。 */
 const AGENT = 'sample';
 const ACCOUNT = { username: 'admin', password: 'admin-pass' };   // real-relay.js 的管理员，只在这个临时 relay 里有效
@@ -103,10 +103,12 @@ async function start(cleanup: FixtureCleanup): Promise<object> {
   const online = (id: string) => rig.relay.relay.machines.get(id)?.sessions ?? [];
   for (const s of sample!.sessions) await until(() => online(s.machine).some((it) => it.sessionId === s.name), `${s.machine} 上报会话 ${s.name}`, 60_000);
   for (const s of sample!.sessions) if (s.state) {
+    const { hook, phase } = HOOKS[s.state]!;
     rig.hookFrom({
       ZMX_SESSION: s.name, ZMX_DIR: machines[s.machine].dir,
       ...(s.machine === 'laptop-a' ? { HOME: secondEnv.HOME, HARE_HOME: secondEnv.HARE_HOME, CLAUDE_HOOKS_FEISHU_IPC_DIR: secondEnv.CLAUDE_HOOKS_FEISHU_IPC_DIR, HARE_ZMX_DIR: secondEnv.HARE_ZMX_DIR } : {}),
-    }, { ...HOOKS[s.state], session_id: `conversation-${s.name}`, hare_agent: AGENT });
+    }, { ...hook, session_id: `conversation-${s.name}`, hare_agent: AGENT });
+    await until(() => rig.relay.relay._notifier.byMachine.get(s.machine)?.get(s.name)?.phase === phase, `${s.name} 进入 ${s.state}`, 20_000);
   }
 
   const folders = await import('../../packages/server/session-folders.mts');

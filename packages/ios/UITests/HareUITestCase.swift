@@ -38,9 +38,10 @@ class HareUITestCase: XCTestCase {
   /// Waits for the server whose address was submitted. On a busy test machine WebKit may need longer to start than the app
   /// waits for an answer. A person would try again.
   func waitForSignInPage(line: UInt = #line) {
-    let isLate = text(startingWith: "No answer: the server took too long")
+    let isLateEnglish = text(startingWith: "No answer: the server took too long")
+    let isLateChinese = text(startingWith: "没有应答：服务器超过")
     for _ in 0..<4 where !english.waitForExistence(timeout: 20) {
-      if isLate.exists { app.buttons["connect"].tap() }
+      if isLateEnglish.exists || isLateChinese.exists { app.buttons["connect"].tap() }
     }
     assertAppears(english, line: line)
   }
@@ -80,7 +81,10 @@ class HareUITestCase: XCTestCase {
     for _ in 0..<3 {
       type(command, into: composer)
       if becomes(composer, "value == %@", command, within: 10) { break }
-      type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: command.count), into: composer)
+      // The check may give up while the text is still arriving: look again before undoing it.
+      if composer.value as? String == command { break }
+      type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (composer.value as? String ?? command).count), into: composer)
+      XCTAssertTrue(becomes(composer, "value == %@", "", within: 5), composer.debugDescription)
     }
     XCTAssertEqual(composer.value as? String, command)
     var content = ""

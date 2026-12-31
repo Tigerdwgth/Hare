@@ -118,7 +118,13 @@ struct AddServerView: View {
   }
 
   private func scan() async {
-    guard await AVCaptureDevice.requestAccess(for: .video) else { return adding.cameraNotAllowed() }
-    if CodeScanner.isAvailable { isScanning = true } else { adding.cameraNotAvailable() }
+    if await AVCaptureDevice.requestAccess(for: .video) {
+      if CodeScanner.isAvailable { isScanning = true } else { adding.cameraNotAvailable() }
+    } else if AVCaptureDevice.authorizationStatus(for: .video) == .restricted {
+      // Screen Time or a device profile forbids it: Settings has nothing to turn on for this app.
+      adding.cameraNotAvailable()
+    } else {
+      adding.cameraNotAllowed()
+    }
   }
 }

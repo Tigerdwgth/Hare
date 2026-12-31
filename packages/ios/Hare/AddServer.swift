@@ -11,7 +11,7 @@ final class AddServer {
     /// The code or link does not hold an address.
     case noAddress
     case cameraNotAllowed
-    /// Allowed, but Screen Time or a device profile forbids it.
+    /// Not on this device, or Screen Time or a device profile forbids it: there is nothing to turn on in Settings.
     case cameraNotAvailable
     case trying
     /// Asks before it goes on: the address leads to another one, or others can read what is sent there.

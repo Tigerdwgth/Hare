@@ -16,9 +16,11 @@ struct CodeScannerScreen: View {
       .ignoresSafeArea()
       .overlay(alignment: .top) {
         Text("scan.prompt")
+          .dynamicTypeSize(...DynamicTypeSize.accessibility1)   // most of the camera picture stays visible
           .padding()
           .background(.regularMaterial, in: .rect(cornerRadius: 12))
           .padding()
+          .besideWindowButtons()
       }
       .overlay(alignment: .bottom) {
         Button("dialog.cancel") { done(.cancelled) }

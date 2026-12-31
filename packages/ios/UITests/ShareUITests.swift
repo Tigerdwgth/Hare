@@ -14,9 +14,9 @@ final class ShareUITests: HareUITestCase {
     passWelcome(of: safari)
     assertAppears(safari.webViews.staticTexts["Other origin"], in: safari)
     let share = safari.buttons["Share"].firstMatch
-    // Safari explains this menu the first time, and the first tap only closes the explanation.
+    // Safari explains this menu the first time, and the first tap only closes the explanation. iOS 26 says "More", iOS 27 "Page Menu".
+    let more = safari.buttons.matching(NSPredicate(format: "label IN {'More', 'Page Menu'}")).firstMatch
     for _ in 0..<3 where !share.exists {
-      let more = safari.buttons["More"].firstMatch
       XCTAssertTrue(more.exists, safari.debugDescription)
       more.tap()
       _ = share.waitForExistence(timeout: 10)

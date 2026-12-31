@@ -195,9 +195,3 @@ private extension GeometryProxy {
     return containerCornerInsets.topLeading.height
   }
 }
-
-private extension View {
-  @ViewBuilder func besideWindowButtons() -> some View {
-    if #available(iOS 26, *) { containerCornerOffset(.leading, sizeToFit: true) } else { self }
-  }
-}

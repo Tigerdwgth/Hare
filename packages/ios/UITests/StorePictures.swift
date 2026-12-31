@@ -27,7 +27,7 @@ final class StorePictures: HareUITestCase {
   }
 
   func testThePictures() throws {
-    let state = try XCTUnwrap(ProcessInfo.processInfo.environment["HARE_STORE"], "start packages/mobile-e2e/store.mts and pass its state file")
+    let state = try XCTSkipUnless(ProcessInfo.processInfo.environment["HARE_STORE"], "start packages/mobile-e2e/store.mts and pass its state file, or run through store-pictures.yml")
     let samples = try JSONDecoder().decode(Samples.self, from: Data(state.utf8))
     isChinese = samples.language != "en"
     let isPad = UIDevice.current.userInterfaceIdiom == .pad
@@ -54,9 +54,11 @@ final class StorePictures: HareUITestCase {
     openProject(samples)
     try picture("4-project")
     web.buttons[word("Show all")].tap()
+    assertAppears(web.buttons[word("Back to list")].firstMatch)
     try picture("5-document")
     web.buttons[word("Back to list")].firstMatch.tap()
     web.buttons[samples.documents[1]].firstMatch.tap()
+    assertAppears(web.buttons[word("Back to list")].firstMatch)
     try picture("6-report")
   }
 
@@ -72,6 +74,7 @@ final class StorePictures: HareUITestCase {
     openProject(samples)
     try picture("3-project")
     web.buttons[word("Show all")].tap()
+    assertAppears(web.buttons[word("Back to list")].firstMatch)
     try picture("4-document")
   }
 

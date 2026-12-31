@@ -17,6 +17,10 @@ final class WindowUITests: HareUITestCase {
     screenshot("window-servers")
     app.buttons["close"].tap()
     signIn(to: relay)
+    let menu = web.buttons["Sessions"].firstMatch
+    assertAppears(menu)
+    // The page's own menu button must not sit under the window's own row of buttons, not just be out of its way later
+    XCTAssertGreaterThan(menu.frame.minY, 20, "the menu button is at \(menu.frame), under the window's own buttons")
     screenshot("window-list")
     openSession(of: relay)
     web.buttons["Sessions"].firstMatch.tap()

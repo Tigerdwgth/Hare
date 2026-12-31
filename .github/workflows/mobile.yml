@@ -263,14 +263,16 @@ jobs:
             -destination "id=$SIMULATOR_UDID" -derivedDataPath build/derived -quiet
       - *booted
       - *relay
+      # 整屏要在小窗口前面跑：小窗口那条把窗口缩小了，不会自己变回去，整屏那条接着跑就成了缩过的
       - name: 小窗口与整屏
         working-directory: packages/ios
+        timeout-minutes: 60
         run: |
           mkdir -p "$RUNNER_TEMP/results" "$RUNNER_TEMP/screenshots"
           export TEST_RUNNER_HARE_E2E="$(cat "$RUNNER_TEMP/e2e.json")"
           failed=0
-          ./ui-tests.sh window HareUITests/WindowUITests || failed=1
           ./ui-tests.sh full HareUITests/JourneyUITests || failed=1
+          ./ui-tests.sh window HareUITests/WindowUITests || failed=1
           exit $failed
       - *screenshots
       - uses: actions/upload-artifact@v4
@@ -279,6 +281,14 @@ jobs:
           name: ipad-screenshots
           path: ${{ runner.temp }}/screenshots
       - *logs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ipad-test-results
+          path: |
+            ${{ runner.temp }}/results
+            ${{ runner.temp }}/e2e.json.log
+            ${{ runner.temp }}/e2e.json.daemon.log
 
   android:
     name: Android（检查、单元测试、debug APK）
