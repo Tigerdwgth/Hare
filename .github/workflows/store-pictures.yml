@@ -1,0 +1,111 @@
+# App Store 页面上的截图：真 app、真 relay、编出来的项目（packages/mobile-e2e/store.mts）。界面大改以后手动跑一次，图在产物里。
+name: Store pictures
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  XCODEGEN_VERSION: '2.49.1'
+  XCODEGEN_SHA256: '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b'
+  ZMX_VERSION: '1.0.2'
+  ZMX_SHA256: '340732b4c4251162487e7865af05b29c45b5ebb667647452916f37253c5e6565'
+  # 与 mobile.yml 相同：app 只允许往私有地址和 Tailscale 地址走 http
+  RELAY_HOST: 100.64.0.10
+
+jobs:
+  pictures:
+    name: ${{ matrix.name }}
+    # 上架的包用 Xcode 26.3 打；这种机器是 ARM 的，大屏 iPad 也跑得动
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-2
+    strategy:
+      fail-fast: false
+      matrix:
+        # 尺寸是 App Store Connect 要的：1320×2868、1206×2622、2752×2064
+        include:
+          - { name: iphone-69, device: iPhone 17 Pro Max }
+          - { name: iphone-63, device: iPhone 17 Pro }
+          - { name: ipad-13, device: iPad Pro 13-inch (M5) }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: '22.18.0' }
+
+      - name: 装依赖和工具，生成工程
+        run: |
+          npm ci --omit=dev
+          npm ci --prefix packages/server --omit=dev
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL -o "$RUNNER_TEMP/zmx.tar.gz" "https://zmx.sh/a/zmx-${ZMX_VERSION}-macos-aarch64.tar.gz"
+          echo "$ZMX_SHA256  $RUNNER_TEMP/zmx.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/zmx.tar.gz" -C "$HOME/.local/bin" zmx
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          PATH="$RUNNER_TEMP/xcodegen/bin:$PATH" packages/ios/generate.sh
+
+      - name: 编译
+        working-directory: packages/ios
+        run: |
+          udid="$(xcrun simctl list devices available -j | jq -er --arg runtime "$RUNTIME" --arg name '${{ matrix.device }}' '.devices[$runtime][] | select(.name == $name) | .udid')"
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcodebuild build-for-testing -project Hare.xcodeproj -scheme Hare -destination "id=$udid" -derivedDataPath build/derived -quiet
+
+      - name: 拍图
+        run: |
+          sudo ifconfig lo0 alias "$RELAY_HOST/32"
+          sudo mkdir -p /Users/alice && sudo chown "$USER" /Users/alice
+          for language in en zh-CN; do
+            pictures="$RUNNER_TEMP/pictures/$language/${{ matrix.name }}"
+            mkdir -p "$pictures"
+            state="$RUNNER_TEMP/$language.json"
+            node packages/mobile-e2e/store.mts --state "$state" --language "$language" --host "$RELAY_HOST" --home /Users/alice > "$state.log" 2>&1 &
+            samples=$!
+            # 先等它起好再开模拟器：开机那一两分钟占满 CPU，两个 daemon 一起起会连不上
+            until [ -f "$state" ]; do kill -0 "$samples" || { cat "$state.log"; exit 1; }; sleep 1; done
+            # 键盘和 iPad 状态栏上的日期跟系统语言走，要在开机前定好
+            xcrun simctl boot "$UDID"
+            xcrun simctl bootstatus "$UDID"
+            # 键盘头一次出现时会被一页介绍盖住（滑动输入、双语输入），先记成看过了
+            for page in DidShowContinuousPathIntroduction MultilingualKeyboardTip; do
+              xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences "$page" -bool true
+            done
+            if [ "$language" = zh-CN ]; then
+              xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array zh-Hans
+              xcrun simctl spawn "$UDID" defaults write -g AppleLocale -string zh_CN
+              xcrun simctl shutdown "$UDID"
+              xcrun simctl boot "$UDID"
+              xcrun simctl bootstatus "$UDID"
+            fi
+            xcrun simctl status_bar "$UDID" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
+              --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100
+            TEST_RUNNER_HARE_STORE="$(cat "$state")" TEST_RUNNER_HARE_PICTURES="$pictures" xcodebuild test-without-building \
+              -project packages/ios/Hare.xcodeproj -scheme Hare -only-testing:HareUITests/StorePictures -destination "id=$UDID" \
+              -parallel-testing-enabled NO -derivedDataPath packages/ios/build/derived -resultBundlePath "$RUNNER_TEMP/$language.xcresult"
+            kill "$samples"
+            wait "$samples"
+            xcrun simctl shutdown "$UDID"
+          done
+          sips -g pixelWidth -g pixelHeight -g hasAlpha "$RUNNER_TEMP"/pictures/*/*/*.png
+          ! sips -g hasAlpha "$RUNNER_TEMP"/pictures/*/*/*.png | grep 'hasAlpha: yes'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-pictures-${{ matrix.name }}
+          path: ${{ runner.temp }}/pictures
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/*.json.log
+            ${{ runner.temp }}/*.xcresult

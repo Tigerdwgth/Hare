@@ -109,6 +109,7 @@
 | `packages/android` | Gradle 工程，单模块 `app/` |
 | `packages/mobile-contract/bridge-v1.json` | 桥的消息名、字段和样例，两端的测试都读它 |
 | `packages/mobile-e2e/serve.mts` | 起一套真 relay、真 daemon 和一个真 zmx 会话给界面测试连；`page/` 是两端测试共用的页面和脚本 |
+| `packages/mobile-e2e/store.mts` | 拍商店截图用的服务端：两台开发机、一个编出来的项目，内容在 `store-samples.mts` |
 | `.github/workflows/mobile.yml` | 编译、测试、产物 |
 
 应用标识每个平台只写一处，自己编译时改这一行：iOS 在 `packages/ios/Config/App.xcconfig` 的 `HARE_BUNDLE_ID`（分享扩展和 App Group 的名字由它得出），Android 在
@@ -288,6 +289,13 @@ CI 有两个任务：iPhone 跑全部，iPad 跑 `WindowUITests` 和 `JourneyUIT
 「怎样装服务器」必须指到用 `hare server init --admin` 的步骤：它同时建好第一个账号。`hare --server start` 起的 relay 要到网页上注册第一个账号，iOS 版里没有这个入口。
 
 页面的改动随 relay 更新，不随 app 更新：连着旧 relay 时，上面靠页面做到的几条不成立。
+
+### 商店截图
+
+在 GitHub 的 Actions 里手动运行 `Store pictures`（`.github/workflows/store-pictures.yml`），图在产物 `store-pictures-*` 里：
+英文、中文各一套，iPhone 1320×2868 和 1206×2622，iPad 2752×2064（横屏），没有透明通道。拍的是真 app 连着真 relay；
+改内容改 `packages/mobile-e2e/store-samples.mts`，改拍哪几屏改 `packages/ios/UITests/StorePictures.swift`。
+示例里不能出现真实的人名、机器名，也不能出现别家产品的名字和图标（5.2.1）：会话报给 relay 的 agent 名字因此不是任何一家，界面上就没有厂商图标。
 
 ## 8. 依赖版本
 
