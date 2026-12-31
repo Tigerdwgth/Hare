@@ -6,11 +6,13 @@ import { httpsEntry } from '../lib/https-entry.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import { once } from 'node:events';
 import WebSocket, { WebSocketServer } from 'ws';
 import { RelayEntry, httpOrigin, localAddresses, runsRelayLocally } from '../lib/relay-entry.mts';
 import { freePort } from './helpers/free-port.mts';
+import { makeCert } from '../packages/server/tests/helpers/local-https.mts';
 
 test('httpOrigin：daemon 连的 ws(s) 地址换成入口要转去的 http(s) 地址', () => {
   assert.equal(httpOrigin('ws://100.64.0.1:3000/ws'), 'http://100.64.0.1:3000');
@@ -130,6 +132,35 @@ test('转给的 relay 连不上：接口回 502；换到活着的那台后接口
   }
 });
 
+test('请求体分块、方法是 GET / DELETE 的请求：整个转成一个请求，体里写着的另一个请求不算数，后面的人各拿到自己的回答', async () => {
+  const seen: string[] = [];
+  const relay = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    seen.push(`${req.method} ${req.url} ${body.split('\r\n')[0]}`.trim());
+    res.end(req.url);
+  });
+  relay.listen(0, '127.0.0.1');
+  await once(relay, 'listening');
+  const entry = new RelayEntry({ target: () => `http://127.0.0.1:${(relay.address() as net.AddressInfo).port}` });
+  const url = await entry.listen({ host: '127.0.0.1', port: 0 });
+  try {
+    const inner = 'POST /api/login HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n';
+    for (const method of ['GET', 'DELETE']) {
+      const socket = net.connect(Number(new URL(url!).port), '127.0.0.1');
+      socket.write(`${method} /api/me HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n${inner.length.toString(16)}\r\n${inner}\r\n0\r\n\r\n`);
+      await once(socket, 'data');
+      socket.destroy();
+      for (const path of ['api/one', 'api/two', 'api/three']) assert.equal(await (await fetch(url + path)).text(), `/${path}`);
+    }
+    const others = ['GET /api/one', 'GET /api/two', 'GET /api/three'], first = inner.split('\r\n')[0];
+    assert.deepEqual(seen, [`GET /api/me ${first}`, ...others, `DELETE /api/me ${first}`, ...others]);
+  } finally {
+    entry.close();
+    relay.close();
+  }
+});
+
 test('配了 https 地址、只监听别的网卡地址：127.0.0.1 上与 https 相同的端口也能用，关掉入口一起关', async (t) => {
   const lan = Object.values(os.networkInterfaces()).flat().find((a) => a?.family === 'IPv4' && !a.internal)?.address;
   if (!lan) { t.skip('这台机器只有回环地址'); return; }
@@ -142,6 +173,31 @@ test('配了 https 地址、只监听别的网卡地址：127.0.0.1 上与 https
     assert.equal(await answer(), httpsPage ? 503 : 'refused');
     entry.close();
     if (httpsPage) assert.equal(await answer(), 'refused');
+  }
+});
+
+test('relay 是 https：用开发机的名字打开入口时，证书也按 relay 的名字核对', async () => {
+  const { key, cert } = makeCert(['localhost']);
+  const relay = https.createServer({ key, cert }, (req, res) => { res.end(`${req.headers.host}${req.url}`); });
+  relay.listen(0, '127.0.0.1');
+  await once(relay, 'listening');
+  const { port } = relay.address() as net.AddressInfo;
+  let target = `https://localhost:${port}`;
+  const entry = new RelayEntry({ target: () => target, tls: { ca: cert } });
+  const url = await entry.listen({ host: '127.0.0.1', port: 0 });
+  const open = async (): Promise<[number | undefined, string]> => {
+    const [res] = await once(http.get(`${url}api/me`, { headers: { host: 'workbox:7383' } }), 'response') as [http.IncomingMessage];
+    let body = '';
+    for await (const chunk of res) body += chunk;
+    return [res.statusCode, body];
+  };
+  try {
+    assert.deepEqual(await open(), [200, 'workbox:7383/api/me'], 'Host 头还是浏览器打开的那个');
+    target = `https://127.0.0.1:${port}`;   // 证书里没有这个地址
+    assert.equal((await open())[0], 502);
+  } finally {
+    entry.close();
+    relay.close();
   }
 });
 

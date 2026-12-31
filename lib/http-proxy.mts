@@ -15,6 +15,11 @@ import type { Duplex } from 'node:stream';
 export const RELAY_HEADER = 'x-hare-relay';
 
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
+/**
+ * 请求这一侧留着 transfer-encoding：请求体到哪里为止全靠它。Node 只给 POST、PUT 这些自己补分块，GET、DELETE 的请求体会裸着写进
+ * 通往目标的长连接，被当成下一个请求来答，此后这条连接上别人的回答全部错开一位。
+ */
+const REQUEST_ONLY = 'transfer-encoding';
 
 export interface ProxyOptions {
   /** 目标：http(s)://主机:端口 */
@@ -31,7 +36,7 @@ const hostOf = (url: URL): string => url.hostname.replace(/^\[|\]$/g, '');
 function forwardHeaders(req: http.IncomingMessage, setHeaders: Record<string, string>): http.OutgoingHttpHeaders {
   const out: http.OutgoingHttpHeaders = {};
   for (const [k, v] of Object.entries(req.headers)) {
-    if (!HOP_BY_HOP.has(k) && v !== undefined) out[k] = v;
+    if ((k === REQUEST_ONLY || !HOP_BY_HOP.has(k)) && v !== undefined) out[k] = v;
   }
   return { ...out, ...setHeaders };
 }
@@ -57,10 +62,12 @@ export function rejectUpgrade(socket: Duplex, status = 503): void {
 export function proxyHttp(target: ProxyOptions, req: http.IncomingMessage, res: http.ServerResponse): void {
   const base = new URL(target.url);
   const secure = base.protocol === 'https:';
+  const host = hostOf(base);
   const upstream = (secure ? https : http).request({
-    protocol: base.protocol, hostname: hostOf(base), port: base.port, method: req.method, path: req.url,
+    protocol: base.protocol, hostname: host, port: base.port, method: req.method, path: req.url,
     headers: forwardHeaders(req, { [RELAY_HEADER]: base.origin, ...target.setHeaders }),
-    ...(secure ? target.tls || {} : {}),
+    // 证书按目标的名字核对。不给的话 Node 用转过去的 Host 头，那是浏览器打开的名字；目标是 IP 时要给空串
+    ...(secure ? { servername: net.isIP(host) ? '' : host, ...target.tls } : {}),
   }, (up) => {
     const headers: http.OutgoingHttpHeaders = {};
     for (const [k, v] of Object.entries(up.headers)) if (!HOP_BY_HOP.has(k) && v !== undefined) headers[k] = v;
