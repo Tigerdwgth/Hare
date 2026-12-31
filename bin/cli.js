@@ -297,7 +297,8 @@ if (args[0] === 'msg') {
       const inUse = !!require('../lib/config').loadConfig().centralServer?.machineToken;
       if (inUse && !printTerminalBackend().ok) throw new Error('令牌没有换，邀请码也没有用掉。先按上面二选一，再重跑这条命令');
       const unit = inUse && require('../lib/doctor.mts').readInstalledUnit();
-      if (unit && !unit.killModeProcess) {
+      // 用不了用户级 systemd 的容器里，留着的单元文件不管事
+      if (unit && !unit.killModeProcess && require('../lib/service').userSystemdUsable()) {
         throw new Error('令牌没有换，邀请码也没有用掉。这台机器的托管单元缺 KillMode=process，重启 daemon 会结束所有会话。先执行 hare service install 补上，再重跑这条命令');
       }
       const { machineId, wsUrl, configPath } = await join({ server, code, machineId: flagValue('machine-id'), label: flagValue('label'), ...tlsFlags });

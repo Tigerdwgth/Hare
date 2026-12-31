@@ -186,7 +186,7 @@ test('托管：先停掉手动起的 daemon 再装单元；再跑一次时单元
   assert.ok(unit.includes(bin), '单元里的 PATH 是装的时候的 PATH（zmx 在里面）');
   if (platform === 'systemd-user') {
     assert.match(unit, /^KillMode=process$/m);
-    assert.deepEqual(svcCalls().filter((c) => !c.includes('show-environment')), ['systemctl --user daemon-reload', 'systemctl --user enable hare-daemon.service', 'systemctl --user restart hare-daemon.service']);
+    assert.deepEqual(svcCalls().filter((c) => !c.startsWith('systemctl --user show')), ['systemctl --user daemon-reload', 'systemctl --user enable hare-daemon.service', 'systemctl --user restart hare-daemon.service']);
   } else {
     assert.ok(svcCalls().some((c) => c.startsWith('launchctl bootstrap gui/')));
   }

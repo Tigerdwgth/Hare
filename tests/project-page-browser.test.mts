@@ -451,8 +451,8 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await phone.shot('phone-status');
     assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
     await phone.page.setViewport(960, 640);
-    await eventually(t, async () => {   // the page lays itself out anew
-      const [words, title] = await phone.page.evaluate(`${JSON.stringify([`${body} .md-body p`, `${block} .pp-who strong`])}
+    await eventually(t, async () => {   // the page is built anew in the half it now belongs to
+      const [words, title] = await phone.page.evaluate(`${JSON.stringify([`.mobile-half ${body} .md-body p`, `.mobile-half ${block} .pp-who strong`])}
         .map(selector => document.querySelector(selector)?.getBoundingClientRect().left)`) as Array<number | undefined>;
       assert.ok(title !== undefined);
       assert.equal(words, title, 'on a tablet the text begins where its title does');
