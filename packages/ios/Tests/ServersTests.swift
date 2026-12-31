@@ -52,10 +52,11 @@ final class ServersTests: XCTestCase {
     let app = try await LiveApp.signedIn()
     let real = try XCTUnwrap(app.servers.first)
     let serverId = try XCTUnwrap(real.serverId)
-    let ticket = try XCTUnwrap(app.ticket(of: real)).token
     app.model.add()
     try await app.connect(to: app.relay.silentOrigin)
     let pretender = try app.page()
+    // Not before the real page is closed: right after the sign-in it asks the relay for a newer ticket and hands that one over too.
+    let ticket = try XCTUnwrap(app.ticket(of: real)).token
     func pretend() async throws {
       let replies: [Bool] = try await app.run("""
         const messages = [['hello', { api: 1, capabilities: [] }], ['ticket.set', { token: 'made-up', username }],

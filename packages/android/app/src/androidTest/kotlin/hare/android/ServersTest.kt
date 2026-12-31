@@ -317,9 +317,10 @@ class ServersTest {
         live.signIn(relay)
         waitFor("the relay's identity") { savedServers().singleOrNull()?.serverId != null }
         val real = savedServers().single()
-        val ticket = checkNotNull(savedTicket(real)).token
         live.onActivity { it.add() }
         live.connect(relay.silentOrigin)
+        // Not before that page is closed: right after the sign-in it asks the relay for a newer ticket and hands that one over too.
+        val ticket = checkNotNull(savedTicket(real)).token
         fun pretend() = live.run(
             """
             const replies = [];
