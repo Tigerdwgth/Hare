@@ -36,7 +36,7 @@ function effectiveOwner(machineId, sessionId) {
  * （CLI 里同样的话在 lib/messaging/cli.js，要随 daemon 部署）。
  */
 const SHARED_ACCOUNT_HINT = '这台机器上有多个用户的会话共用一个 Unix 账号，它发起的 agent 请求只能触达本机会话。'
-  + '要触达其他机器：让管理员在 Dashboard 的开发机面板（🖥）为这台机器打开「信任共用账号」'
+  + '要触达其他机器：让管理员在 Dashboard 的「设置 → 管理 → 管理开发机」里为这台机器打开「信任共用账号」'
   + '（PUT /api/machines/<机器>/trust-shared-account，只在这些用户互相信任时打开），或给每个用户用独立的系统账号与 daemon';
 
 /**
