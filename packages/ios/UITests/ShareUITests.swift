@@ -82,7 +82,11 @@ final class ShareUITests: HareUITestCase {
     let welcome = other.buttons.matching(words).firstMatch
     let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.matching(words).firstMatch
     while true {
-      if welcome.waitForExistence(timeout: 6) { welcome.tap() } else if permission.waitForExistence(timeout: 6) { permission.tap() } else { return }
+      let shown = welcome.waitForExistence(timeout: 6) ? welcome : permission
+      guard shown.waitForExistence(timeout: 6) else { return }
+      shown.tap()
+      // On a slow machine the button is still there for a while after its tap. If it stays, it is the one of the next screen.
+      _ = shown.waitForNonExistence(timeout: 6)
     }
   }
 
