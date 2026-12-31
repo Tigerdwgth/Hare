@@ -18,6 +18,17 @@ const OPENS = '.mobile-header-details > button:not(.terminal-reconnect), .mobile
  */
 export interface Head { ref: Ref | null; title: string; side?: SideName }
 
+/**
+ * 手指开始拖东西时调一次：告诉浏览器这不是在滚动。touch-action: none 只是不让页面滚，松手之后 Chrome 仍以为在惯性滚动
+ * （Linux 上看得到，安卓是同一套代码，mac 上没有），接下来半秒里点的第一下被它拿去停住滚动，按钮、输入框都收不到。
+ */
+export function notScrolling({ pointerType }: { pointerType: string }) {
+  if (pointerType !== 'touch') return;
+  const dragging = new AbortController(), options = { capture: true, signal: dragging.signal };
+  window.addEventListener('touchmove', event => event.preventDefault(), { ...options, passive: false });
+  for (const end of ['touchend', 'touchcancel']) window.addEventListener(end, () => dragging.abort(), options);
+}
+
 /** 手指按在一条顶栏上：挪开就拿起来，松手放下 */
 function press({ ref, title, side: from }: Head, { clientX, clientY }: PointerEvent) {
   let picked = false;
@@ -26,6 +37,7 @@ function press({ ref, title, side: from }: Head, { clientX, clientY }: PointerEv
   window.addEventListener('pointermove', event => {
     if (picked || !event.isPrimary || Math.hypot(event.clientX - clientX, event.clientY - clientY) < PICK_UP_PX) return;
     picked = true;
+    notScrolling(event);
     sessionDrag.start(ref, title, ({ x }) => {
       const side = x < window.innerWidth / 2 ? LEFT : RIGHT;
       return Math.abs(x - clientX) < ASIDE_PX || SIDES[side] === from ? null : side;

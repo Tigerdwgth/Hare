@@ -21,7 +21,7 @@ function ArrowKey({ icon, title, onSend, enabled }) {
 }
 
 /** Where the nine keys have room for /clear and /compact beside them, every key at its least width, and where for Model too. Half of an 8.8" tablet (960 x 640) is 474px */
-const SLASH_BAR = 466, MODEL_BAR = 556;
+const SLASH_BAR = 468, MODEL_BAR = 556;
 
 const SLASH_ICONS = { '/clear': 'eraser', '/compact': 'compress' };
 

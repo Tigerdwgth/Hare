@@ -4,7 +4,7 @@ import DropZones from '../split/DropZones';
 import { LEFT, RIGHT, type Ref, type Side } from '../split/halves';
 import { useSessionDrag, type OnDrop } from '../split/session-drag';
 import '../split/split-tools.css';
-import { useHeaderDrag, type Head } from './header-drag';
+import { notScrolling, useHeaderDrag, type Head } from './header-drag';
 import { isPaired, pair, part } from './pair-store';
 import './tablet-split.css';
 
@@ -22,11 +22,14 @@ function MiddleDivider({ sessions: [left, right], notify, onClose }: { sessions:
   const paired = left && right && isPaired(left, right);
   const start = useRef(0), moved = useRef(false);
   const [drag, setDrag] = useState<{ dx: number; closing: Side | null } | null>(null);
-  function follow({ clientX, currentTarget, pointerId }: PointerEvent<HTMLElement>): typeof drag {
-    if (!currentTarget.hasPointerCapture(pointerId)) return null;
-    const dx = clientX - start.current, quarter = window.innerWidth / 4;
-    if (!moved.current && Math.abs(dx) < TAP_PX) return null;
-    moved.current = true;
+  function follow(event: PointerEvent<HTMLElement>): typeof drag {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return null;
+    const dx = event.clientX - start.current, quarter = window.innerWidth / 4;
+    if (!moved.current) {
+      if (Math.abs(dx) < TAP_PX) return null;
+      moved.current = true;
+      notScrolling(event);
+    }
     return { dx, closing: dx < -quarter ? LEFT : dx > quarter ? RIGHT : null };
   }
   function toggle() {
