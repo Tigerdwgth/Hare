@@ -17,6 +17,7 @@ const en: DomainShape<typeof zh> = {
   newline: 'Newline',
   newlineTitle: 'Insert a line break in the input box (does not send)',
   continue: 'Continue',
+  continuePrompt: 'continue',
   slashTitle: 'Interrupt, then send {cmd}',
   model: 'Model',
   modelTitle: 'Switch the model and the thinking effort',

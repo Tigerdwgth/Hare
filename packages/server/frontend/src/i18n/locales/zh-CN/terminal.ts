@@ -19,6 +19,7 @@ export default {
   newline: '换行',
   newlineTitle: '在输入框里换行（不发送）',
   continue: '继续',
+  continuePrompt: '继续',
   slashTitle: '先打断，再发送 {cmd}',
   model: '模型',
   modelTitle: '切换模型和思考强度',

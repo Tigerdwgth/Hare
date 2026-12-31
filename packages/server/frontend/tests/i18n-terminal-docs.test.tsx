@@ -29,6 +29,7 @@ interface SentMessage {
   requestId?: string;
   machineId?: string;
   path?: string;
+  data?: string;
 }
 
 type TestWs = EventTarget & { readyState: number; sent: SentMessage[]; send: (raw: string) => void };
@@ -94,14 +95,14 @@ describe('终端面板（英文）', () => {
     expect(host.textContent).not.toMatch(HAN);
   });
 
-  test('「继续」按钮的英文说明里照实写出发给 agent 的那句话（发出去的仍是原来的中文）', () => {
+  test('「继续」按钮：说明里写的就是发出去的那句话，也是英文', () => {
     const ws = fakeWs();
     mountTerminal(ws);
     const btn = buttonByText('Continue');
-    expect(btn.title).toBe('Continue: send "继续" + Enter to the terminal');
+    expect(btn.title).toBe('Continue: send "continue" + Enter to the terminal');
     click(btn);
     const sent = ws.sent.filter(m => m.type === 'terminal_input');
-    expect(sent.length).toBe(1);
+    expect(sent.map(m => atob(m.data!))).toEqual(['continue\r']);
   });
 
   test('没选中就点「复制命令」：英文提示', () => {
