@@ -284,7 +284,7 @@ if (args[0] === 'msg') {
     console.error('用法: hare join --server <relay 地址> --code <邀请码> [--machine-id <名字>] [--label <备注>]');
     console.error('        [--no-service] [--no-hooks] [--no-messaging] [--wait <秒>] [--join-only]');
     console.error('        [--ca-file <CA 证书>] [--insecure-skip-tls-verify]   # relay 用自签 / 内网 CA 证书时');
-    console.error('  邀请码由管理员签发: hare invite --server <地址> --user <管理员>，或 Dashboard 侧栏「开发机」面板');
+    console.error('  邀请码由管理员签发: hare invite --server <地址> --user <管理员>，或 Dashboard 的「设置 → 管理 → 管理开发机」');
     process.exit(1);
   }
   // relay 的证书规则（docs/install.md「relay 证书校验」）：写进 centralServer.caFile / insecureSkipTlsVerify
@@ -338,10 +338,7 @@ if (args[0] === 'msg') {
     // 不写 --machine-id 占位符：照抄进 shell 时 `<…>` 会被当成重定向。没指名机器时新机器默认用自己的主机名
     const joinArgs = `--server ${invite.httpBase} --code ${invite.code}`;
     console.log('\n在新机器上执行（一条命令：装 Node / zmx / Hare，加入 relay，装托管、状态 hook 与 MCP 工具）：');
-    // 新机器照这台机器的装法装：Release 整包装的就装最新 Release；按 ref 装的装同一个 ref；git 检出的装 main 的源码
-    const build = require('../lib/version-info.mts').buildInfo();
-    const refArg = build.source === 'release' ? '' : `--ref ${build.source === 'ref' ? build.ref : 'main'} `;
-    console.log(`  curl -fsSL ${require('../lib/release-source.mts').installScriptUrl()} | sh -s -- ${refArg}${joinArgs}`);
+    console.log(`  ${require('../lib/release-source.mts').installCommand(require('../lib/version-info.mts').buildInfo())} ${joinArgs}`);
     console.log('已经装了 hare 的机器：');
     console.log(`  hare join ${joinArgs}`);
     console.log(machineId ? '' : '（机器名默认取新机器的主机名，要换名字在末尾加 --machine-id <名字>）\n');

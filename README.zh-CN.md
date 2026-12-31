@@ -142,7 +142,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 
 第二行装好之后接着做 `hare join`：用邀请码加入 relay → 自检终端后端 → 把 daemon 交给 launchd / systemd 托管 → 给本机装了的 Claude Code / Codex / OpenCode / agy 装状态 hook、给 Claude Code / Codex / OpenCode 装 MCP 工具 → 确认 relay 上看得到这台机器在线。每一步都能重跑，做过的会跳过（同一个邀请码不会被用掉第二次）；用不了用户级 systemd 的容器里改为直接在后台起 daemon，并说明原因。`--no-service`、`--no-hooks`、`--no-messaging` 跳过对应的一步。
 
-邀请码也可以在「开发机」面板里（设置 → 管理 → 管理开发机）点「＋ 添加开发机」签发；给已有机器换 token、撤销某台机器也在这个面板里。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。没有 Tailscale 网卡的容器可以经 SOCKS5 代理连 relay，见[配置文件](#配置文件)的 `centralServer.socks5Proxy`。
+邀请码也可以在「开发机」面板里（设置 → 管理 → 管理开发机）点「＋ 添加开发机」签发，它同样给出要在新电脑上执行的那一行；给已有机器换 token、撤销某台机器也在这个面板里。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。没有 Tailscale 网卡的容器可以经 SOCKS5 代理连 relay，见[配置文件](#配置文件)的 `centralServer.socks5Proxy`。
 
 ### 新电脑不登录 Tailscale 访问原来的 Dashboard
 

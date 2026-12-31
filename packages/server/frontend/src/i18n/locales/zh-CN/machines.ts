@@ -21,10 +21,10 @@ export default {
   /** 邀请码说明：scope 为空或 inviteScope */
   inviteHeading: '邀请码（一次性，{time} 前有效{scope}）—— 只显示这一次',
   inviteScope: '，仅限 {machineId}',
-  runOnNewMachine: '在新开发机上执行：',
+  runOnNewMachine: '在新开发机上执行（装好 Node、zmx 和 Hare，再加入）：',
+  runWhereInstalled: '已经装了 Hare 的开发机：',
   copyCommand: '复制命令',
-  /** `hare join` 命令里 --machine-id 的占位：照着贴的人要换成自己的机器名 */
-  machineIdPlaceholder: '<这台开发机的名字>',
+  nameHint: '名字默认是那台开发机的主机名。要换一个，在命令末尾加上 --machine-id 和名字。',
   loading: '加载中…',
   empty: '还没有开发机用邀请码装过机。点上面「添加开发机」发一个码。',
   /** named 为空或 pendingNamed */

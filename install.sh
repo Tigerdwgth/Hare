@@ -405,7 +405,7 @@ main() {
     esac
   done
   [ -z "${SERVER}" ] && [ -n "${CODE}" ] && die '给了 --code 就要给 --server'
-  [ -n "${SERVER}" ] && [ -z "${CODE}" ] && die '给了 --server 就要给 --code（邀请码由管理员签发：hare invite，或 Dashboard 侧栏「开发机」面板）'
+  [ -n "${SERVER}" ] && [ -z "${CODE}" ] && die '给了 --server 就要给 --code（邀请码由管理员签发：hare invite，或 Dashboard 的「设置 → 管理 → 管理开发机」）'
   [ -n "${VERSION}" ] && [ -n "${REF}" ] && die '--version 与 --ref 只能二选一'
   case "${PREFIX}" in /*) ;; *) die "安装目录要写绝对路径: ${PREFIX}" ;; esac
 

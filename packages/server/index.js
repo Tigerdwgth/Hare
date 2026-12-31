@@ -10,6 +10,7 @@ const machineTokens = require('./machine-tokens');
 const { isSharedAccount } = require('./agent-identity');
 const { sessionIdOf, hasMachineToken, authenticateMachine } = require('./relay');
 const versionInfo = require('../../lib/version-info.mts');
+const { installCommand } = require('../../lib/release-source.mts');
 const usage = require('./usage-store');
 const { createStaticHandler, applyPageSecurityHeaders } = require('./static-assets');
 const { loginThrottle, LoginLockedError, AuthBusyError } = require('./login-guard.mts');
@@ -545,8 +546,8 @@ app.post('/api/machines/invite', authMiddleware, adminMiddleware, (req, res) => 
     createdBy: req.user.username,
     ttlMs,
   });
-  // code 是明文，只在这一次响应里出现（库里只有它的 sha256）
-  res.json(invite);
+  // code 是明文，只在这一次响应里出现（库里只有它的 sha256）。install：新机器上还没有 hare 时用的安装命令
+  res.json({ ...invite, install: installCommand(versionInfo.buildInfo()) });
 });
 
 // 用邀请码换 token。**不带 JWT** —— 新机器上还没有任何账号凭据，码本身就是凭据。

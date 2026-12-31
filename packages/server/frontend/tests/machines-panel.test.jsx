@@ -1,7 +1,7 @@
 // 开发机面板（管理员）：台账渲染、签发邀请码、换 token、撤销。
 //
 // 渲染真组件、点真按钮，替身只有 fetch（宿主 API）。断言的重点是装机那一刻
-// 人要看到什么：码只显示一次、照着贴的命令里带对的服务器地址和机器名占位，
+// 人要看到什么：码只显示一次、照着贴的命令里带对的服务器地址，新电脑上也跑得起来，
 // 以及**页面上任何地方都不该出现机器的 token**（列表接口压根不返回它）。
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -113,9 +113,11 @@ describe('台账', () => {
 });
 
 describe('签发邀请码', () => {
-  const INVITE = { code: 'vai_ABC123', expiresAt: Date.now() + 1_800_000, machineId: null };
+  const INVITE = { code: 'vai_ABC123', expiresAt: Date.now() + 1_800_000, machineId: null, install: 'curl -fsSL https://example.com/install.sh | sh -s --' };
+  const JOIN = `--server ${location.origin} --code vai_ABC123`;
+  const commands = () => Array.from(host.querySelectorAll('pre'), pre => pre.textContent);
 
-  test('添加开发机 → 显示码 + 照着贴的两条命令（带本站地址与机器名占位）', async () => {
+  test('添加开发机 → 显示码、新电脑上用的安装命令、装过 Hare 的电脑上用的命令', async () => {
     installFetch({
       'GET /api/machines': { body: LEDGER },
       'POST /api/machines/invite': { body: INVITE },
@@ -127,10 +129,9 @@ describe('签发邀请码', () => {
 
     expect(calls[1].body).toEqual({ machineId: null, label: null });
     expect(host.textContent).toContain('vai_ABC123');
-    const pre = host.querySelector('pre').textContent;
-    expect(pre).toContain(`hare join --server ${location.origin} --code vai_ABC123`);
-    expect(pre).toContain('--machine-id <这台开发机的名字>');
-    expect(pre).toContain('hare service install');
+    // 占位的 <…> 照抄进 shell 会被当成重定向，命令里不能有
+    expect(commands()).toEqual([`${INVITE.install} ${JOIN}`, `hare join ${JOIN}`]);
+    expect(host.textContent).toContain('在命令末尾加上 --machine-id 和名字');
     expect(host.textContent).toMatch(/只显示这一次/);
   });
 
@@ -162,9 +163,20 @@ describe('签发邀请码', () => {
     click(buttons().find(b => b.textContent === '换 token'));
     await flush();
     expect(calls[1].body).toEqual({ machineId: 'workbox', label: null });
-    // 指名的码不需要再填机器名，命令里不该留占位
-    expect(host.querySelector('pre').textContent).not.toContain('--machine-id <');
+    // 那台开发机上已经有 Hare，名字也定了
+    expect(commands()).toEqual([`hare join ${JOIN}`]);
+    expect(host.textContent).not.toContain('--machine-id');
     expect(host.textContent).toContain('仅限 workbox');
+  });
+
+  test('开发机上的入口给的页面比 relay 新：relay 还不给安装命令，就只列 hare join', async () => {
+    const { install, ...old } = INVITE;
+    installFetch({ 'GET /api/machines': { body: LEDGER }, 'POST /api/machines/invite': { body: old } });
+    render();
+    await flush();
+    click(byText('添加开发机'));
+    await flush();
+    expect(commands()).toEqual([`hare join ${JOIN}`]);
   });
 
   test('签发失败只提示，不显示一个假码', async () => {

@@ -67,7 +67,7 @@ async function stepJoin(opts: SetupOptions): Promise<StepResult> {
   } catch (e) {
     // 证书没过：请求根本没到 relay，邀请码还能用
     if ((e as NodeJS.ErrnoException).code === 'RELAY_TLS_VERIFY') return { step, status: 'failed', detail: `${(e as Error).message}\n改好后重跑这条命令（邀请码没有用掉）` };
-    return { step, status: 'failed', detail: `${(e as Error).message}\n下一步：找管理员重新签发邀请码（hare invite，或 Dashboard 侧栏「开发机」面板），再重跑这条命令` };
+    return { step, status: 'failed', detail: `${(e as Error).message}\n下一步：找管理员重新签发邀请码（hare invite，或 Dashboard 的「设置 → 管理 → 管理开发机」），再重跑这条命令` };
   }
 }
 
@@ -155,7 +155,7 @@ export async function runSetup(opts: SetupOptions): Promise<{ ok: boolean; steps
   const plan: Array<[string, () => Promise<StepResult> | StepResult]> = [];
   if (opts.code) plan.push(['加入 relay', () => stepJoin(opts)]);
   else if (!configLib.readRawConfig().centralServer?.machineToken) {
-    const detail = '这台机器还没加入 relay：hare join --server <relay 地址> --code <邀请码>（邀请码由管理员签发：hare invite，或 Dashboard 侧栏「开发机」面板）';
+    const detail = '这台机器还没加入 relay：hare join --server <relay 地址> --code <邀请码>（邀请码由管理员签发：hare invite，或 Dashboard 的「设置 → 管理 → 管理开发机」）';
     log(`❌ ${detail}`);
     return { ok: false, steps: [{ step: '加入 relay', status: 'failed', detail }] };
   }

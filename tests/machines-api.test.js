@@ -94,6 +94,7 @@ test('签发 → 换取 → token 能握手，且台账里看得到这台机器'
   assert.strictEqual(invite.status, 200);
   assert.ok(invite.body.code.startsWith('vai_'));
   assert.ok(invite.body.expiresAt > Date.now());
+  assert.match(invite.body.install, /^curl -fsSL https:\/\/raw\.githubusercontent\.com\/\S+\/install\.sh \| sh -s --/);
 
   const join = await request('POST', '/api/machines/join', {
     body: { code: invite.body.code, machineId: 'gpu-node-05' },

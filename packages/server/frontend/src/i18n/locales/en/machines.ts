@@ -20,9 +20,10 @@ const en: DomainShape<typeof zh> = {
   addMachine: 'Add dev machine',
   inviteHeading: 'Invite code (single use, valid until {time}{scope}). It is shown only once.',
   inviteScope: ', only for {machineId}',
-  runOnNewMachine: 'Run on the new machine:',
-  copyCommand: 'Copy commands',
-  machineIdPlaceholder: '<name-of-this-machine>',
+  runOnNewMachine: 'Run on the new machine (installs Node, zmx and Hare, then joins):',
+  runWhereInstalled: 'Where Hare is already installed:',
+  copyCommand: 'Copy command',
+  nameHint: 'Its host name becomes its name. To choose another one, add --machine-id and a name at the end.',
   loading: 'Loading…',
   empty: 'No machine has joined with an invite code yet. Click "Add dev machine" above to issue one.',
   pendingInvites: {

@@ -3,6 +3,8 @@
 //   - 发布包：GitHub Release 的 hare.tar.gz + hare.tar.gz.sha256（最新版走 releases/latest/download/ 的跳转）；
 //   - 源码包：GitHub 按 ref 生成的 archive（没有校验和，只靠 HTTPS）；
 //   - HARE_GITHUB_PROXY：加在 https://github.com/… 前面的前缀（国内网络）；HARE_BUNDLE_URL：直接给一个包的地址。
+import type { BuildInfo } from './version-info.mts';
+
 export const REPO = 'Tigerdwgth/Hare';
 export const BUNDLE_NAME = 'hare.tar.gz';
 
@@ -12,9 +14,18 @@ export function viaGithubProxy(url: string, env: NodeJS.ProcessEnv = process.env
   return proxy && url.startsWith('https://github.com/') ? `${proxy}${url}` : url;
 }
 
-/** 安装脚本的地址（README、`hare invite` 打印的一行命令用它）。 */
+/** 安装脚本的地址（README 里的也是它）。 */
 export function installScriptUrl(): string {
   return `https://raw.githubusercontent.com/${REPO}/main/install.sh`;
+}
+
+/**
+ * 在一台新机器上装 Hare 的命令，后面直接接 `hare join` 的参数。照 build（签发邀请码的那台）的装法装：
+ * Release 整包装的就装最新 Release；按 ref 装的装同一个 ref；git 检出的装 main 的源码。
+ */
+export function installCommand(build: Pick<BuildInfo, 'source' | 'ref'>): string {
+  const ref = build.source === 'release' ? '' : ` --ref ${build.source === 'ref' ? build.ref : 'main'}`;
+  return `curl -fsSL ${installScriptUrl()} | sh -s --${ref}`;
 }
 
 /** 发布包地址：version 形如 v4.3.0；不给就是最新版。 */

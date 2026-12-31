@@ -96,20 +96,22 @@ describe('Dev machines panel', () => {
     expect(text).not.toMatch(CJK);
   });
 
-  test('issuing a code: English heading with the expiry in the UI language; the command keeps its syntax, only the placeholder is translated', async () => {
-    const expiresAt = Date.now() + 1_800_000;
+  test('issuing a code: English heading with the expiry in the UI language; the commands are the same in every language', async () => {
+    const expiresAt = Date.now() + 1_800_000, install = 'curl -fsSL https://example.com/install.sh | sh -s --';
     installFetch({
       'GET /api/machines': { body: LEDGER },
-      'POST /api/machines/invite': { body: { code: 'vai_ABC123', expiresAt, machineId: null } },
+      'POST /api/machines/invite': { body: { code: 'vai_ABC123', expiresAt, machineId: null, install } },
     });
     await render(<MachinesPanel token="jwt" onClose={() => {}} />);
     await flush();
     await click(button('Add dev machine'));
     const text = host.textContent ?? '';
     expect(text).toContain(`Invite code (single use, valid until ${formatDateTime(expiresAt, { timeStyle: 'short' }, 'en')}). It is shown only once.`);
-    expect(text).toContain('Run on the new machine:');
-    expect($(host, 'pre').textContent).toBe(`hare join --server ${location.origin} --code vai_ABC123 --machine-id <name-of-this-machine>\nhare service install`);
-    expect(button('Copy commands')).toBeTruthy();
+    expect(text).toContain('Run on the new machine (installs Node, zmx and Hare, then joins):');
+    expect(text).toContain('Where Hare is already installed:');
+    const join = `--server ${location.origin} --code vai_ABC123`;
+    expect(Array.from(host.querySelectorAll('pre'), pre => pre.textContent)).toEqual([`${install} ${join}`, `hare join ${join}`]);
+    expect(button('Copy command')).toBeTruthy();
     expect(text).not.toMatch(CJK);
   });
 

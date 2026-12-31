@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { installCommand } from '../lib/release-source.mts';
 import { buildInfoOf, describe, sameBuild, versionDirName } from '../lib/version-info.mts';
 
 const require = createRequire(import.meta.url);
@@ -29,6 +30,14 @@ test('发布包：版本与提交号取 BUILD.json；源码包记下 ref', () =>
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('新机器的安装命令照签发它的那台的装法：Release 装最新 Release，按 ref 装的装同一个 ref，其余装 main 的源码', () => {
+  const script = 'curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s --';
+  assert.equal(installCommand({ source: 'release' }), script);
+  assert.equal(installCommand({ source: 'ref', ref: 'v4.3.0' }), `${script} --ref v4.3.0`);
+  assert.equal(installCommand({ source: 'git' }), `${script} --ref main`);
+  assert.equal(installCommand({ source: 'unknown' }), `${script} --ref main`);
 });
 
 test('git 检出：package.json 的版本 + HEAD 的提交号；两样都没有时是 unknown', () => {

@@ -14,7 +14,7 @@ import { useConfirm } from './useConfirm';
 //
 // 这个面板替掉的是装机时那套手术：ssh 到 dashboard 改 systemd unit 的
 // `MACHINE_TOKENS=`、重启服务（打断所有浏览器连接）、再把那串明文 token 抄进部署文档。
-// 现在点一下出一个码，码只在这一次显示（服务端只存它的 sha256），在新机器上贴两条命令就完事。
+// 现在点一下出一个码，码只在这一次显示（服务端只存它的 sha256），在新机器上贴一条命令就完事。
 //
 // 面板只显示元信息，永远拿不到任何机器的 token —— 列表接口里没有，设计如此。
 
@@ -30,7 +30,7 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [invite, setInvite] = useState(null);     // 刚签发的码：{code, expiresAt, machineId}
+  const [invite, setInvite] = useState(null);     // 刚签发的码：{code, expiresAt, machineId, install}
   const [newLabel, setNewLabel] = useState('');
   const [copied, setCopied] = useState('');
   const dialog = useDialogFocus(onClose);
@@ -158,9 +158,13 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
     });
   }
 
-  const joinCommand = invite
-    ? `hare join --server ${location.origin} --code ${invite.code}${invite.machineId ? '' : ` --machine-id ${t('machines.machineIdPlaceholder')}`}`
-    : '';
+  // 不写 --machine-id：占位的 <…> 照抄进 shell 会被当成重定向，没指名时新开发机用自己的主机名
+  const joinArgs = invite && `--server ${location.origin} --code ${invite.code}`;
+  const commands = invite ? [
+    // 换 token 的开发机上已经有 hare；install 是新 relay 才给的
+    ...(invite.install && !invite.machineId ? [{ id: 'install', title: t('machines.runOnNewMachine'), text: `${invite.install} ${joinArgs}` }] : []),
+    { id: 'join', title: t('machines.runWhereInstalled'), text: `hare join ${joinArgs}` },
+  ] : [];
 
   const btn = (extra = {}) => ({
     minHeight: '30px', padding: '5px 12px', borderRadius: T.radiusSm,
@@ -227,14 +231,19 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
                 {copied === 'code' ? t('common.copied') : t('common.copy')}
               </button>
             </div>
-            <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '4px' }}>{t('machines.runOnNewMachine')}</div>
-            <pre style={{
-              margin: 0, padding: '8px 10px', borderRadius: T.radiusSm, background: T.bgInput,
-              fontFamily: T.fontMono, fontSize: T.fontCaption, whiteSpace: 'pre-wrap', wordBreak: 'break-all',
-            }}>{`${joinCommand}\nhare service install`}</pre>
-            <button type="button" onClick={() => copy(`${joinCommand}\nhare service install`, 'cmd')} style={btn({ marginTop: '8px' })}>
-              {copied === 'cmd' ? t('common.copied') : t('machines.copyCommand')}
-            </button>
+            {commands.map(({ id, title, text }) => (
+              <div key={id} style={{ marginBottom: '10px' }}>
+                <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '4px' }}>{title}</div>
+                <pre style={{
+                  margin: 0, padding: '8px 10px', borderRadius: T.radiusSm, background: T.bgInput,
+                  fontFamily: T.fontMono, fontSize: T.fontCaption, whiteSpace: 'pre-wrap', wordBreak: 'break-all',
+                }}>{text}</pre>
+                <button type="button" onClick={() => copy(text, id)} style={btn({ marginTop: '8px' })}>
+                  {copied === id ? t('common.copied') : t('machines.copyCommand')}
+                </button>
+              </div>
+            ))}
+            {!invite.machineId && <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{t('machines.nameHint')}</div>}
           </div>
         )}
 
