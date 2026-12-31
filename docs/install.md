@@ -126,7 +126,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
    （`launchctl print gui/<uid>` 以非零退出，常见于只经 ssh 用的 Mac mini）改为直接以后台方式起 daemon，并说明原因（在用旧配置的先停掉）。单元文件在、服务却没在跑的，按没有托管办：容器里会有装到一半留下的
    单元，等它把 daemon 拉起来就再也等不到。由系统托管的是另一个数据目录的 Hare 时也这样起，不动那个：launchd / systemd 里的名字
    一个账号只有一份，换 `HOME`、换 `HARE_HOME` 都隔不开。`hare service install` / `uninstall` 这时拒绝，并说怎么先停掉那个
-   （它的数据目录已经不在了就直接换掉）；
+   （它的数据目录里已经没有 `config.json` 就直接换掉：目录删了也不作数，还在跑的 daemon 过几秒又会建出来）；
 4. **状态 hook**（`--no-hooks` 跳过）、5. **MCP 工具**（`--no-messaging` 跳过）：原有的幂等安装；
 6. **确认连上**：轮询 `/api/machines/self`，20 秒内看到本机在线就报 ✅，否则提示 `hare doctor`。
 

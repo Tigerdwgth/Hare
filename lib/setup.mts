@@ -113,9 +113,9 @@ function runsOldConfig(): boolean {
   return !!startedAt && startedAt < fs.statSync(paths.getConfigPath()).mtimeMs;
 }
 
-/** 在跑的 daemon 是系统托管的那个。只看单元文件在不在不够：容器里会有装到一半留下的，也可能装过又没有加载，还可能是另一个 Hare 的。 */
+/** 在跑的 daemon 是系统托管的那个。只看单元文件在不在不够：容器里会有装到一半留下的，也可能装过又没有加载，还可能是另一个 Hare 的，不管那个还用不用。 */
 async function isManaged(platform: string | null): Promise<boolean> {
-  return !!platform && fs.existsSync(service.serviceFilePath(platform) as string) && service.serviceRunning({ platform }) && !await service.anotherHare(platform);
+  return !!platform && fs.existsSync(service.serviceFilePath(platform) as string) && service.serviceRunning({ platform }) && await service.managesThisHare(platform);
 }
 
 async function startWithoutService(reason: string): Promise<StepResult> {

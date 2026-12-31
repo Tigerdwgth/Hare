@@ -215,13 +215,15 @@ test('Linux 重装服务：重读 unit 后显式重启 —— 已经在跑的 da
   }
 });
 
-test('由系统托管的是哪个 Hare：照 launchctl print 和 systemctl show 说的 HARE_HOME；同一个目录、目录没了、没写的都不算另一个', async () => {
+test('由系统托管的是哪个 Hare：照 launchctl print 和 systemctl show 说的 HARE_HOME；同一个目录、数据没了、没写的都不算另一个', async () => {
   const fs = require('node:fs');
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-service-')));
   const saved = { PATH: process.env.PATH, HARE_HOME: process.env.HARE_HOME };
   try {
-    const [bin, mine, other] = ['bin', 'mine', 'an other "one" \\\\ here'].map((d) => path.join(tmp, d));
-    for (const d of [bin, mine, other]) fs.mkdirSync(d);
+    const [bin, mine, other, left] = ['bin', 'mine', 'an other "one" \\\\ here', 'left'].map((d) => path.join(tmp, d));
+    for (const d of [bin, mine, other, left]) fs.mkdirSync(d);
+    fs.writeFileSync(path.join(other, 'config.json'), '{}');
+    fs.writeFileSync(path.join(left, 'project-dirs.json'), '{}');   // 删掉以后，还在跑的 daemon 又写出来的
     fs.symlinkSync(mine, path.join(tmp, 'link'));
     const says = (name, text) => {
       fs.writeFileSync(path.join(tmp, `${name}.txt`), text);
@@ -232,11 +234,14 @@ test('由系统托管的是哪个 Hare：照 launchctl print 和 systemctl show 
     const launchd = (home) => `gui/501/com.hare.daemon = {\n\tstate = running\n\n\tdefault environment = {\n\t\tPATH => /usr/bin:/bin\n\t}\n\n`
       + `\tenvironment = {\n\t\tLANG => zh_CN.UTF-8\n${home ? `\t\tHARE_HOME => ${home}\n` : ''}\t\tXPC_SERVICE_NAME => com.hare.daemon\n\t}\n}\n`;
     const systemd = (home) => `PATH=/usr/bin:/bin${home ? (/\s/.test(home) ? ` "HARE_HOME=${home.replace(/["\\]/g, '\\$&')}"` : ` HARE_HOME=${home}`) : ''} LANG=C.UTF-8\n`;
-    for (const [home, expected] of [[other, other], [mine, null], [path.join(tmp, 'link'), null], [path.join(tmp, 'gone'), null], ['', null]]) {
+    for (const [home, expected, manages] of [[other, other, false], [mine, null, true], [path.join(tmp, 'link'), null, true], [path.join(tmp, 'gone'), null, false], [left, null, false], ['', null, true]]) {
       says('launchctl', launchd(home));
       says('systemctl', systemd(home));
-      assert.strictEqual(await svc.anotherHare('launchd'), expected, `launchd ${home}`);
-      assert.strictEqual(await svc.anotherHare('systemd-user'), expected, `systemd ${home}`);
+      for (const platform of ['launchd', 'systemd-user']) {
+        assert.strictEqual(await svc.anotherHare(platform), expected, `${platform} ${home}`);
+        assert.strictEqual(await svc.managesThisHare(platform), manages, `${platform} ${home}`);
+        assert.strictEqual(await svc.anotherHare(platform, 'relay'), home === left ? left : expected, `${platform} relay ${home}`);
+      }
     }
   } finally {
     for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }

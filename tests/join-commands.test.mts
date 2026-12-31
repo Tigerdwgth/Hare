@@ -6,7 +6,7 @@
 //   2. 换令牌：托管着的（停掉马上被拉起、过十秒才被拉起）、手动起的、重装过系统的、在另一个地址加入的，都换到新令牌、连上、只剩一个 daemon；
 //   3. 服务管理用不了（没有 systemd 的容器、没有人登录桌面的 Mac）、又留着一份单元文件：同样；`hare service install` 在那里什么都不写；
 //   4. 贴错终端（命令里也许是同一个 relay 的另一个地址）、码用过了、终端里找不到 zmx、旧单元会连会话一起结束：什么都不动，码没有用掉；
-//   5. 同一个账号里的第二个 Hare（另一个 HOME 和数据目录）：不碰由系统托管的那个。
+//   5. 同一个账号里的第二个 Hare（另一个数据目录，HOME 也另有一个，或者同一个）：不碰由系统托管的那个。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -59,11 +59,11 @@ interface Computer {
 
 /**
  * 一台开发机：自己的 HOME、配置目录、PATH 和托管。respawnMs = 0：daemon 早就起来了，停掉马上被拉起。unmanaged：服务管理用不了。
- * account：和那一台是同一个账号，托管是同一份（launchd / systemd 按账号分，不看 HOME）。
+ * account：和那一台是同一个账号，托管是同一份（launchd / systemd 按账号分，不看 HOME）。sameHome：HOME 也是它的。
  */
-function computer(id: string, { respawnMs = 10_000, unmanaged = false, account = id } = {}): Computer {
+function computer(id: string, { respawnMs = 10_000, unmanaged = false, account = id, sameHome = false } = {}): Computer {
   const root = path.join(rig.data, id), svc = path.join(rig.data, account, 'svc');
-  const [home, hareHome, bin, ipc] = ['home', 'hare', 'bin', 'ipc'].map((d) => path.join(root, d)) as [string, string, string, string];
+  const [hareHome, bin, ipc] = ['hare', 'bin', 'ipc'].map((d) => path.join(root, d)) as [string, string, string], home = path.join(sameHome ? path.join(rig.data, account) : root, 'home');
   for (const d of [home, hareHome, bin, ipc]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   fs.symlinkSync(zmxIso.real, path.join(bin, 'zmx'));
@@ -289,19 +289,20 @@ test('贴错终端、码用过了、终端里找不到 zmx：令牌和 daemon �
   await until(() => rig.relay.relay.machines.has('workbox') && !rig.relay.relay.machines.has('laptop-b'), '改用 workbox 这个名字');
 });
 
-test('同一个账号里的第二个 Hare：不碰由系统托管的那个，自己在后台起；那个的数据目录没了才接手', { skip }, async () => {
-  const first = await joined('first');
+for (const sameHome of [false, true]) test(`同一个账号里的第二个 Hare（${sameHome ? '同一个' : '另一个'} HOME）：不碰由系统托管的那个，自己在后台起；那个的数据没了才接手`, { skip }, async () => {
+  const [one, two] = sameHome ? ['third', 'fourth'] as const : ['first', 'second'] as const;
+  const first = await joined(one);
   const pid = first.managedPid();
-  const second = computer('second', { account: 'first' });
-  const r = await second.sh(`hare join --server ${server()} --code ${(await issue()).code} --machine-id second --no-hooks --no-messaging`);
+  const second = computer(two, { account: one, sameHome });
+  const r = await second.sh(`hare join --server ${server()} --code ${(await issue()).code} --machine-id ${two} --no-hooks --no-messaging`);
   assert.equal(r.code, 0, r.out);
-  const other = path.join(rig.data, 'first', 'hare');
+  const other = path.join(rig.data, one, 'hare');
   assert.ok(r.out.includes(`这个账号下由系统托管的是另一个 Hare（数据目录 ${other}），一个账号只能托管一个；已以后台方式启动`), r.out);
   assert.ok(second.daemonPid());
   for (const what of ['install', 'uninstall']) {
     const refused = await second.sh(`hare service ${what}`);
     assert.equal(refused.code, 1, refused.out);
-    assert.ok(refused.out.includes(`另一个 Hare（数据目录 ${other}，这里是 ${path.join(rig.data, 'second', 'hare')}）`), refused.out);
+    assert.ok(refused.out.includes(`另一个 Hare（数据目录 ${other}，这里是 ${path.join(rig.data, two, 'hare')}）`), refused.out);
   }
   assert.ok((await second.sh('hare doctor')).out.includes(`由系统托管的是另一个 Hare（数据目录 ${other}）`));
   await rotates(second, second.token());
@@ -309,7 +310,10 @@ test('同一个账号里的第二个 Hare：不碰由系统托管的那个，自
   assert.equal(first.daemonPid(), pid);
 
   fs.renameSync(other, `${other}-gone`);
+  // 还在跑的那个会写它的项目目录表，目录就又有了
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, 'project-dirs.json'), '{}');
   const setup = await second.sh('hare setup --no-hooks --no-messaging');
   assert.equal(setup.code, 0, setup.out);
-  assert.equal(second.daemonPid(), second.managedPid());
+  assert.equal(second.daemonPid(), second.managedPid(), setup.out);
 });
