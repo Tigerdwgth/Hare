@@ -11,6 +11,9 @@ import net from 'node:net';
 import tls from 'node:tls';
 import type { Duplex } from 'node:stream';
 
+/** 转发时带上转给的是哪个地址：relay 据此知道自己的地址，经别处打开的页面的网址不是它（packages/server/index.js 签发邀请码）。 */
+export const RELAY_HEADER = 'x-hare-relay';
+
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
 
 export interface ProxyOptions {
@@ -53,7 +56,7 @@ export function proxyHttp(target: ProxyOptions, req: http.IncomingMessage, res: 
   const secure = base.protocol === 'https:';
   const upstream = (secure ? https : http).request({
     protocol: base.protocol, hostname: base.hostname, port: base.port, method: req.method, path: req.url,
-    headers: forwardHeaders(req, target.setHeaders || {}),
+    headers: forwardHeaders(req, { [RELAY_HEADER]: base.origin, ...target.setHeaders }),
     ...(secure ? target.tls || {} : {}),
   }, (up) => {
     const headers: http.OutgoingHttpHeaders = {};

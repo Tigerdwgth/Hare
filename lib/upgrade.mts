@@ -14,7 +14,7 @@ import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import paths from './paths.js';
 import service from './service.js';
-import { isRunning, readPidFile, stopDaemon } from './daemon-pid.mts';
+import { readPidFile, stopDaemonAndWait } from './daemon-pid.mts';
 import versionCompare from './version-compare.js';
 import { buildInfo, buildInfoOf, describe, sameBuild, versionDirName, BUILD_FILE } from './version-info.mts';
 import type { BuildInfo } from './version-info.mts';
@@ -135,12 +135,6 @@ function switchCurrent(layout: Layout, target: string): string {
   return before;
 }
 
-const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
-
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; } catch { return false; }
-}
-
 /**
  * 重启一个托管单元。macOS 上旧版本装的 LaunchAgent 没有 ProcessType=Interactive（系统会给它限速，机器忙时
  * daemon / relay 回不了心跳）：先原地补上并重新加载，这一步本身就是重启，返回 true。其余情况照常重启，返回 false。
@@ -175,15 +169,9 @@ async function restartAll(layout: Layout, timeoutMs: number, log: (s: string) =>
       ? '托管单元缺 ProcessType=Interactive，补上并重新加载了 daemon'
       : `已重启托管的 daemon（${platform}）`;
   }
-  let stopped = '';
-  if (isRunning()) {
-    const pid = daemonPid() as number;
-    stopDaemon();
-    for (let i = 0; i < 100 && alive(pid); i += 1) await sleep(100);
-    stopped = `按 PID ${pid} 停掉了手动起的 daemon，`;
-  } else if (!startIfStopped) {
-    return null;
-  }
+  const old = await stopDaemonAndWait();
+  if (!old && !startIfStopped) return null;
+  const stopped = old ? `按 PID ${old} 停掉了手动起的 daemon，` : '';
   const r = await run(layout.launcher, ['--daemon', 'start']);
   if (r.code !== 0) throw new UpgradeError(`daemon 启动失败: ${r.output}`);
   return `${stopped}以后台方式起了新的 daemon`;

@@ -107,7 +107,7 @@ test('从零安装并加入 relay：启动器、current、daemon 连上并报出
   const again = await runAsync('/bin/sh', [INSTALL_SH, '--server', `http://127.0.0.1:${rig.relay.port}`, '--code', code, '--no-service'], { env: env() });
   assert.equal(again.code, 0, again.out);
   assert.match(again.out, /已装 .*跳过；升级用 hare upgrade/);
-  assert.match(again.out, /邀请码没有用掉/);
+  assert.match(again.out, /已经加入 .*令牌照旧（邀请码已被使用）/);
 });
 
 test('升级到新版本：daemon 换了进程、报新提交号；升级前建的会话还活着、还能用', { skip }, async () => {

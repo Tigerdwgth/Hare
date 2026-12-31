@@ -11,6 +11,7 @@ const { isSharedAccount } = require('./agent-identity');
 const { sessionIdOf, hasMachineToken, authenticateMachine } = require('./relay');
 const versionInfo = require('../../lib/version-info.mts');
 const { installCommand } = require('../../lib/release-source.mts');
+const { RELAY_HEADER } = require('../../lib/http-proxy.mts');
 const usage = require('./usage-store');
 const { createStaticHandler, applyPageSecurityHeaders } = require('./static-assets');
 const { loginThrottle, LoginLockedError, AuthBusyError } = require('./login-guard.mts');
@@ -539,32 +540,36 @@ app.post('/api/machines/invite', authMiddleware, adminMiddleware, (req, res) => 
   if (!requireStrings(req.body || {}, ['machineId', 'label'], res)) return;
   const { machineId = null, label = null, ttlMinutes } = req.body || {};
   const ttlMs = Number(ttlMinutes) > 0 ? Number(ttlMinutes) * 60_000 : undefined;
+  const name = machineId ? String(machineId).trim() : null;
+  const bad = name && machineTokens.badMachineName(name);
+  if (bad) return fail(res, 400, 'invalid_machine_name', bad, { machineId: name });
   machineTokens.pruneInvites();
   const invite = machineTokens.createInvite({
-    machineId: machineId ? String(machineId).trim() : null,
+    machineId: name,
     label: label ? String(label).trim() : null,
     createdBy: req.user.username,
     ttlMs,
   });
-  // code 是明文，只在这一次响应里出现（库里只有它的 sha256）。install：新机器上还没有 hare 时用的安装命令
-  res.json({ ...invite, install: installCommand(versionInfo.buildInfo()) });
+  // code 是明文，只在这一次响应里出现（库里只有它的 sha256）。install：新机器上还没有 hare 时用的安装命令。
+  // server：页面从开发机自己的入口打开时才有，是 relay 的地址。页面自己的网址是那台开发机，写进它的配置，它就会连自己
+  res.json({ ...invite, install: installCommand(versionInfo.buildInfo()), server: req.headers[RELAY_HEADER] });
 });
 
 // 用邀请码换 token。**不带 JWT** —— 新机器上还没有任何账号凭据，码本身就是凭据。
 app.post('/api/machines/join', (req, res) => {
   // 不带凭据的接口：对象当 code 会让 String() 抛错，对象当 machineId 会被登记成 "[object Object]"
   if (!requireStrings(req.body || {}, ['code', 'machineId', 'label'], res)) return;
-  const { code, machineId = null, label = null } = req.body || {};
+  const { code, machineId = null, keepName, label = null } = req.body || {};
   if (!code) return res.status(400).json({ error: 'code 不能为空' });
   const result = machineTokens.redeemInvite(code, {
     machineId: machineId ? String(machineId).trim() : null,
+    keepName: keepName === true,
     label: label ? String(label).trim() : null,
   });
   if (result.error) {
     // 码不对/过期/已用 一律 401：别让调用方据此区分「这个码存在过」。
-    // 「机器已登记」是 409：这条要给出可操作的提示，不是凭据问题。
-    const status = result.code === 'machine_exists' ? 409
-      : result.code === 'missing_machine_id' ? 400 : 401;
+    // 名字的问题不是凭据问题：和已登记的对不上是 409，不能用是 400，都给出可操作的提示。
+    const status = { machine_exists: 409, other_machine: 409, missing_machine_id: 400, invalid_machine_name: 400 }[result.code] || 401;
     return res.status(status).json({ error: result.error, code: result.code });
   }
   console.log(`[machines] ${result.machineId} 用邀请码完成装机`);

@@ -95,7 +95,7 @@ test('https 地址配错：直接报错', () => {
   assert.equal(httpsEntry({ httpsEntry: 'https://workbox.example.com:3443' }), 'https://workbox.example.com:3443');
 });
 
-test('转给的 relay 连不上：接口回 502；换到活着的那台后接口和 WebSocket 原样转过去（请求头不加料）', async () => {
+test('转给的 relay 连不上：接口回 502；换到活着的那台后接口和 WebSocket 原样转过去（请求头只多一个 relay 的地址）', async () => {
   const dead = `http://127.0.0.1:${await freePort()}`;
   const seen: http.IncomingHttpHeaders[] = [];
   const relay = http.createServer((req, res) => {
@@ -118,6 +118,7 @@ test('转给的 relay 连不上：接口回 502；换到活着的那台后接口
     assert.deepEqual(await r.json(), { path: '/api/me?x=1' });
     assert.equal(seen.at(-1)?.authorization, 'Bearer t');
     assert.equal(seen.at(-1)?.['x-hare-cluster-via'], undefined, '入口不是集群节点，不带 via 头');
+    assert.equal(seen.at(-1)?.['x-hare-relay'], live, '页面的网址是入口，relay 要知道自己的');
     const ws = new WebSocket(`${url!.replace(/^http/, 'ws')}ws?token=t`);
     const [first] = await once(ws, 'message') as [Buffer];
     assert.deepEqual(JSON.parse(String(first)), { type: 'hello', path: '/ws?token=t' });

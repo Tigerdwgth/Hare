@@ -115,14 +115,26 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 
 `hare join --server … --code …` 默认依次做（每步可跳过、可重跑，做过的识别出来不重做）：
 
-1. **加入 relay**：配置里已经是同一个 relay 且有令牌时跳过（一次性的邀请码不会被白白用掉）；
+1. **加入 relay**：已经加入同一个 relay 的机器也先用这个码。给它签的码换一把新令牌，旧的当场失效；不指名的码 relay 不收（名字已登记，
+   码没有用掉），用过、过期的码也一样，令牌照旧，接着往下走。码是给别的机器签的就停在这里，什么都不改：多半是命令贴错了终端，
+   换了会把那一台顶掉（请求里带 `keepName`，relay 回 409 `other_machine`）；
 2. **终端后端自检**：不可用时停在这里，打印两条出路，**不装托管**（装上只会反复重启）；
-3. **托管**（`--no-service` 跳过）：单元内容与将要写的完全一致、且在运行时跳过；否则 `installService`；平台不支持或没有用户级 systemd（容器）时
-   改为直接以后台方式起 daemon，并说明原因；
+3. **托管**（`--no-service` 跳过）：单元内容与将要写的完全一致、在运行、daemon 又是配置最后一次改动之后起的，才跳过；否则 `installService`。
+   daemon 只在启动时读 relay 地址和令牌，换了令牌不重启，它就一直拿旧的去连。平台不支持或没有用户级 systemd（容器）时
+   改为直接以后台方式起 daemon，并说明原因（在用旧配置的先停掉）；
 4. **状态 hook**（`--no-hooks` 跳过）、5. **MCP 工具**（`--no-messaging` 跳过）：原有的幂等安装；
 6. **确认连上**：轮询 `/api/machines/self`，20 秒内看到本机在线就报 ✅，否则提示 `hare doctor`。
 
-`--join-only` 只做第 1 步（旧行为）。`hare invite` 打印的一行安装命令按签发那台机器的装法带参数：Release 整包装的不带 `--ref`，按 ref 装的带同一个 `--ref`，
+`--join-only` 只做第 1 步，而且不看这台机器是不是已经加入，一定用这个码换；之后用 `hare setup` 让 daemon 用上新令牌。
+
+`hare invite` 和「设置 → 管理 → 管理开发机」都给两段命令：还没装 Hare 的机器用安装命令，装了的用 `hare join`，再执行一次 `hare service install`。
+那台上的 Hare 可能比 relay 旧：旧的 `hare join` 见 relay 地址没变、旧令牌还有效就不换，换了也不重启 daemon。所以给已有机器签的码写成
+`hare join --join-only …`，托管单独重装一次。命令里的 relay 地址是打开面板用的网址；从开发机自己的入口打开时网址是那台开发机，
+就用 relay 报的地址（签发接口回的 `server`，见 [multi-relay.md](multi-relay.md) 第 7 节）。网址是本机地址（`localhost`）时，面板说明这些命令只能在这台电脑上用。
+
+机器名要能写进请求头（`x-machine-id`）：带中文、表情、换行的名字 relay 不登记，也不用掉码。
+
+安装命令按签发那台机器的装法带参数：Release 整包装的不带 `--ref`，按 ref 装的带同一个 `--ref`，
 git 检出上签发的带 `--ref main`（所以在第一个 Release 发布之前，打印出来的命令也能直接用）。`hare setup` 是同一条流水去掉第 1 步，给已经 join 过的机器重跑。
 ### 从旧版升级
 
@@ -245,6 +257,6 @@ daemon 与 relay 的 WebSocket 断开后多久再连，由 `lib/reconnect-backof
 - 被拒、证书没过的情况下仍然重试（管理员可能撤了又恢复、relay 侧的证书可能修好了），只是慢；本机配置改了要重启 daemon 才生效。日志每次都写明原因与修法。
 - **relay 这一侧**：收到 SIGTERM / SIGINT（systemd / launchd 停止或重启服务）时先以 1012 关闭所有连接，半秒后退出。旧版 relay 直接退出，
   新 daemon 看到的是 1006，按网络故障处理（第一次 0.5–1 秒）；旧 daemon 连新 relay 照旧固定 5 秒。
-- 等「连上」的地方不受影响：`hare upgrade` 与 `hare join` / `setup` 等的都是**新起的** daemon，第一次连接不等待；
+- 等「连上」的地方不受影响：`hare upgrade` 与 `hare join` / `setup` 等的都是**新起的** daemon（换过令牌或 relay 的先重启），第一次连接不等待；
   `hare upgrade` 先确认 relay 起来了才重启 daemon。
 

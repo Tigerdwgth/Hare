@@ -79,6 +79,25 @@ test('指名某台机器的码可以换新 token，旧 token 当场失效', () =
   assert.strictEqual(ledger.ledgerSize(), 1);
 });
 
+test('已经加入的机器（keepName）用给别的机器签的码：不换，那台的 token 还有效，码也没有用掉', () => {
+  const workbox = ledger.redeemInvite(ledger.createInvite({}).code, { machineId: 'workbox' });
+  const { code } = ledger.createInvite({ machineId: 'workbox' });
+  const wrong = ledger.redeemInvite(code, { machineId: 'laptop-a', keepName: true });
+  assert.strictEqual(wrong.code, 'other_machine');
+  assert.match(wrong.error, /给 workbox 的.*已经以 laptop-a 加入/);
+  assert.strictEqual(ledger.resolveToken(workbox.machineToken), 'workbox');
+  assert.strictEqual(ledger.redeemInvite(code, { machineId: 'workbox', keepName: true }).machineId, 'workbox');
+});
+
+test('写不进请求头的名字不登记、码也没有用掉：开发机带着它永远连不上', () => {
+  const { code } = ledger.createInvite({});
+  for (const machineId of ['实验室4090', 'box\n2', '🐇']) {
+    assert.strictEqual(ledger.redeemInvite(code, { machineId }).code, 'invalid_machine_name', machineId);
+  }
+  assert.strictEqual(ledger.ledgerSize(), 0);
+  assert.strictEqual(ledger.redeemInvite(code, { machineId: 'Lab 4090 (2).local_x' }).machineId, 'Lab 4090 (2).local_x');
+});
+
 test('通用码装机时必须报 machineId', () => {
   const { code } = ledger.createInvite({});
   assert.strictEqual(ledger.redeemInvite(code, {}).code, 'missing_machine_id');

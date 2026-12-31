@@ -151,7 +151,27 @@ test('通用码撞上已登记的机器回 409，并给出下一步怎么做', a
     body: { code: second.body.code, machineId: 'dup-box' },
   });
   assert.strictEqual(res.status, 409);
-  assert.match(res.body.error, /已登记/);
+  assert.match(res.body.error, /dup-box 已登记，邀请码没有用掉.*--machine-id.*换 token/);
+  const renamed = await request('POST', '/api/machines/join', { body: { code: second.body.code, machineId: 'dup-box-2' } });
+  assert.strictEqual(renamed.status, 200, '照提示加另一个名字，同一个码能用');
+});
+
+test('不能用的名字：指名签发和拿通用码去换都回 400，说清能用什么', async () => {
+  const named = await request('POST', '/api/machines/invite', { token: adminToken, body: { machineId: '实验室4090' } });
+  assert.strictEqual(named.status, 400);
+  assert.strictEqual(named.body.code, 'invalid_machine_name');
+  assert.deepStrictEqual(named.body.params, { machineId: '实验室4090' });
+  const { body: { code } } = await request('POST', '/api/machines/invite', { token: adminToken, body: {} });
+  const res = await request('POST', '/api/machines/join', { body: { code, machineId: '实验室4090' } });
+  assert.strictEqual(res.status, 400);
+  assert.match(res.body.error, /英文字母、数字和符号.*--machine-id.*没有用掉/);
+});
+
+test('已经加入的机器用给别的机器签的码：409，什么都没改', async () => {
+  const { body: { code } } = await request('POST', '/api/machines/invite', { token: adminToken, body: { machineId: 'dup-box' } });
+  const res = await request('POST', '/api/machines/join', { body: { code, machineId: 'laptop-a', keepName: true } });
+  assert.strictEqual(res.status, 409);
+  assert.strictEqual(res.body.code, 'other_machine');
 });
 
 test('指名机器的码可以给它换新 token，旧 token 当场失效（换装/泄露都走这条）', async () => {

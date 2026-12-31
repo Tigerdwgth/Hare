@@ -107,10 +107,11 @@ describe('Dev machines panel', () => {
     await click(button('Add dev machine'));
     const text = host.textContent ?? '';
     expect(text).toContain(`Invite code (single use, valid until ${formatDateTime(expiresAt, { timeStyle: 'short' }, 'en')}). It is shown only once.`);
-    expect(text).toContain('Run on the new machine (installs Node, zmx and Hare, then joins):');
-    expect(text).toContain('Where Hare is already installed:');
+    expect(text).toContain('Where Hare is not installed yet (installs Node, zmx and Hare, then joins):');
+    expect(text).toContain('Where Hare and zmx are already installed:');
+    expect(text).toContain('This page was opened at a local address (localhost) that other computers cannot reach');
     const join = `--server ${location.origin} --code vai_ABC123`;
-    expect(Array.from(host.querySelectorAll('pre'), pre => pre.textContent)).toEqual([`${install} ${join}`, `hare join ${join}`]);
+    expect(Array.from(host.querySelectorAll('pre'), pre => pre.textContent)).toEqual([`${install} ${join}`, `hare join ${join}\nhare service install`]);
     expect(button('Copy command')).toBeTruthy();
     expect(text).not.toMatch(CJK);
   });

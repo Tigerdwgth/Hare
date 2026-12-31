@@ -124,10 +124,10 @@ test('label 带上去（管理员机器列表里用它认人）', async () => {
 });
 
 test('服务端的错误文案原样透出（码过期/机器已登记要怎么办得让人看见），且不写配置', async () => {
-  const fetchImpl = fakeFetch([{ status: 409, body: { error: '机器 m 已登记，请让管理员为它单独签发邀请码或先撤销', code: 'machine_exists' } }]);
+  const fetchImpl = fakeFetch([{ status: 409, body: { error: '名字 m 已登记，邀请码没有用掉', code: 'machine_exists' } }]);
   await assert.rejects(
     joinLib.join({ server: 'dash:3000', code: 'c', machineId: 'm', fetchImpl }),
-    /已登记/
+    { message: '名字 m 已登记，邀请码没有用掉', code: 'machine_exists' }
   );
   assert.strictEqual(fs.existsSync(path.join(TMP, 'config.json')), false, '失败不能留下半份配置');
 });

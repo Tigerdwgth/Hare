@@ -48,12 +48,14 @@ export function processLooksLikeDaemon(pid: number): boolean {
   }
 }
 
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
 export function isRunning(): boolean {
   const entry = readPidFile();
   if (!entry) return false;
-  try {
-    process.kill(entry.pid, 0);
-  } catch {
+  if (!alive(entry.pid)) {
     try { fs.unlinkSync(paths.getPidPath()); } catch {}
     return false;
   }
@@ -96,4 +98,13 @@ export function stopDaemon(): boolean {
   removePid(pid);
   console.log(`守护进程已停止 (PID: ${pid})`);
   return true;
+}
+
+/** 停掉在跑的 daemon，等它真的退出（最多 10 秒）。返回它的 pid；没在跑返回 null。 */
+export async function stopDaemonAndWait(): Promise<number | null> {
+  if (!isRunning()) return null;
+  const pid = (readPidFile() as PidEntry).pid;   // stopDaemon 会删掉 pid 文件
+  stopDaemon();
+  for (let i = 0; i < 100 && alive(pid); i += 1) await new Promise((r) => { setTimeout(r, 100); });
+  return pid;
 }

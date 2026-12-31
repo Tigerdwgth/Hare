@@ -3,8 +3,8 @@
 //
 //   1. 加入 relay（setup 没有这一步）  2. 终端后端自检  3. 托管  4. 状态 hook  5. MCP 工具  6. 确认连上
 //
-// 每一步都可以重跑：做过的识别出来就跳过（配置里已是同一个 relay 且令牌有效时不再用掉邀请码；托管单元内容一样且在跑时不重装；
-// hook 与 MCP 的安装本身是幂等的）。任何一步失败就停在那里，把原因和下一步打出来。
+// 每一步都可以重跑，做过的识别出来：已经加入同一个 relay、码又换不出新令牌时，令牌照旧；托管单元内容一样、daemon 用的也是现在的配置时
+// 不重装；hook 与 MCP 的安装本身是幂等的。任何一步失败就停在那里，把原因和下一步打出来。
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -15,6 +15,7 @@ import service from './service.js';
 import agentHooks from './agent-hooks.js';
 import messagingInstall from './messaging/install.js';
 import { backendReport } from './terminal/report.mts';
+import { isRunning, readPidFile, stopDaemon, stopDaemonAndWait } from './daemon-pid.mts';
 import { fetchSelf, waitOnline, describeSelf } from './relay-self.mts';
 
 export interface SetupOptions {
@@ -45,29 +46,43 @@ export interface StepResult {
 
 const MARK: Record<StepStatus, string> = { done: '✅', skipped: '⏭ ', failed: '❌' };
 
-/** 配置里已经是这个 relay、令牌也还有效：再 join 只会白白用掉一次性的邀请码。 */
-async function alreadyJoined(server: string): Promise<string | null> {
+/** 配置里已经是这个 relay、令牌也还有效时，这台机器在那里的名字。 */
+async function joinedAs(server: string): Promise<{ url: string; machineId: string } | null> {
   const cs = configLib.readRawConfig().centralServer || {};
   if (!cs.machineToken || cs.url !== joinLib.resolveServerUrls(server).wsUrl) return null;
   const self = await fetchSelf();
-  return self.kind === 'ok' ? `已经加入 ${cs.url}（${self.body.machineId}），邀请码没有用掉` : null;
+  return self.kind === 'ok' ? { url: cs.url, machineId: self.body.machineId } : null;
+}
+
+/** 这个码不能用了，要换一个。 */
+const SPENT_CODE = new Set(['invalid_code', 'code_used', 'code_expired']);
+/** relay 不收这个码，说明里已经写了怎么办。 */
+const EXPLAINED = new Set(['machine_exists', 'other_machine', 'invalid_machine_name']);
+
+/** 加入失败后的下一步，按 relay 回的 code 说。 */
+function whatNext(code: string): string {
+  if (EXPLAINED.has(code)) return '';
+  if (SPENT_CODE.has(code)) return '\n下一步：找管理员重新签发邀请码（hare invite，或 Dashboard 的「设置 → 管理 → 管理开发机」），再重跑这条命令';
+  // 证书没过：请求根本没到 relay，邀请码还能用
+  return `\n改好后重跑这条命令${code === 'RELAY_TLS_VERIFY' ? '（邀请码没有用掉）' : ''}`;
 }
 
 async function stepJoin(opts: SetupOptions): Promise<StepResult> {
   const step = '加入 relay';
   const server = opts.server as string;
-  const skip = await alreadyJoined(server);
-  if (skip) return { step, status: 'skipped', detail: skip };
+  // 已经加入过也先用这个码：给这台机器签的码换一把新令牌，旧的当场失效。不指名的码换不了已登记的机器，relay 不收，令牌照旧
+  const joined = await joinedAs(server);
   try {
     const r = await joinLib.join({
-      server, code: opts.code as string, machineId: opts.machineId ?? undefined, label: opts.label ?? undefined,
-      caFile: opts.caFile, insecureSkipTlsVerify: opts.insecureSkipTlsVerify,
+      server, code: opts.code as string, label: opts.label ?? undefined, caFile: opts.caFile, insecureSkipTlsVerify: opts.insecureSkipTlsVerify,
+      ...(joined ? { machineId: joined.machineId, keepName: true } : { machineId: opts.machineId ?? undefined }),
     });
     return { step, status: 'done', detail: `${r.machineId} → ${r.wsUrl}，配置写入 ${r.configPath}（只写了 machineId 与 centralServer）` };
   } catch (e) {
-    // 证书没过：请求根本没到 relay，邀请码还能用
-    if ((e as NodeJS.ErrnoException).code === 'RELAY_TLS_VERIFY') return { step, status: 'failed', detail: `${(e as Error).message}\n改好后重跑这条命令（邀请码没有用掉）` };
-    return { step, status: 'failed', detail: `${(e as Error).message}\n下一步：找管理员重新签发邀请码（hare invite，或 Dashboard 的「设置 → 管理 → 管理开发机」），再重跑这条命令` };
+    const { message, code = '' } = e as NodeJS.ErrnoException;
+    const kept = code === 'machine_exists' ? '邀请码没有用掉' : SPENT_CODE.has(code) ? `令牌照旧（${message}）` : '';
+    if (joined && kept) return { step, status: 'skipped', detail: `已经加入 ${joined.url}（${joined.machineId}），${kept}` };
+    return { step, status: 'failed', detail: message + whatNext(code) };
   }
 }
 
@@ -89,13 +104,26 @@ function startDetachedDaemon(): Promise<{ code: number; output: string }> {
   });
 }
 
+/** 在跑的 daemon 是配置最后一次改动之前起的：它只在启动时读 relay 地址和令牌，不重启就一直用旧的。 */
+function runsOldConfig(): boolean {
+  const startedAt = isRunning() && readPidFile()?.startedAt;
+  return !!startedAt && startedAt < fs.statSync(paths.getConfigPath()).mtimeMs;
+}
+
 async function startWithoutService(reason: string): Promise<StepResult> {
   const step = '启动 daemon';
-  const daemon = await import('./daemon.js');
-  if (daemon.default.isRunning()) return { step, status: 'skipped', detail: `${reason}；daemon 已经在跑（PID ${daemon.default.readPidFile()?.pid}）` };
+  let restarted = '';
+  if (runsOldConfig()) {
+    restarted = `停掉了还在用旧配置的 daemon（PID ${await stopDaemonAndWait()}，会话不受影响）；`;
+    // 装着托管时由它拉起：这里再起一个，两个会抢 pid 文件（2026-07-30 的事故）
+    const platform = service.detectPlatform();
+    if (platform && fs.existsSync(service.serviceFilePath(platform) as string)) return { step, status: 'done', detail: `${reason}；${restarted}托管会重新拉起它` };
+  } else if (isRunning()) {
+    return { step, status: 'skipped', detail: `${reason}；daemon 已经在跑（PID ${readPidFile()?.pid}）` };
+  }
   const r = await startDetachedDaemon();
-  if (r.code !== 0) return { step, status: 'failed', detail: `${reason}；以后台方式启动失败：${r.output}` };
-  return { step, status: 'done', detail: `${reason}；已以后台方式启动（崩了不会自动拉起，开机也不会自启，需要的话用你自己的进程监管拉起 hare --daemon start --foreground）` };
+  if (r.code !== 0) return { step, status: 'failed', detail: `${reason}；${restarted}以后台方式启动失败：${r.output}` };
+  return { step, status: 'done', detail: `${reason}；${restarted}已以后台方式启动（崩了不会自动拉起，开机也不会自启，需要的话用你自己的进程监管拉起 hare --daemon start --foreground）` };
 }
 
 async function stepService(opts: SetupOptions): Promise<StepResult> {
@@ -106,14 +134,13 @@ async function stepService(opts: SetupOptions): Promise<StepResult> {
   const step = '托管';
   const file = service.serviceFilePath(platform) as string;
   const planned = service.plannedServiceFile(platform);
-  if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === planned && service.serviceRunning({ platform })) {
+  if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === planned && service.serviceRunning({ platform }) && !runsOldConfig()) {
     return { step, status: 'skipped', detail: `${file} 已是最新、服务在运行` };
   }
   // 手动起的 daemon 占着 pid 文件时，托管拉起的那一个会判「已在运行」直接退出、被反复拉起（2026-07-30 的事故）：先停掉它。
   // 会话不受影响：zmx 会话各有自己的守护进程。
-  const daemon = (await import('./daemon.js')).default;
-  const stopped = !fs.existsSync(file) && daemon.isRunning() ? `先停掉了手动起的 daemon（PID ${daemon.readPidFile()?.pid}，会话不受影响）；` : '';
-  if (stopped) daemon.stopDaemon();
+  const stopped = !fs.existsSync(file) && isRunning() ? `先停掉了手动起的 daemon（PID ${readPidFile()?.pid}，会话不受影响）；` : '';
+  if (stopped) stopDaemon();
   try {
     const r = await service.installService({ platform });
     return { step, status: 'done', detail: `${stopped}已安装并启动（${r.platform}）：${r.file}\n${r.hints.filter((h: string) => !h.startsWith('新建会话') && !h.startsWith('  ')).join('\n')}` };

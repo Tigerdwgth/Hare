@@ -64,6 +64,7 @@ export default {
   wrong_old_password: '旧密码错误',
   change_password_failed: '修改失败',
   machine_offline: '开发机 {machineId} 不在线',
+  invalid_machine_name: '名字「{machineId}」不能用：开发机的名字只能有英文字母、数字和符号',
   stop_failed: '停止失败：{detail}',
   stop_interrupted: '开发机重连后会话仍在运行，可以重试',
   stop_cleanup_failed: '会话已停止，但清理会话绑定失败：{detail}',

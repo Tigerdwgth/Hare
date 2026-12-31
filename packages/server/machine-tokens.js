@@ -17,6 +17,7 @@
 // 未 init 时（单测）只用缓存不落盘，这样测试不必拖进 sql.js 的 WASM 依赖链。
 
 const crypto = require('node:crypto');
+const { validateHeaderValue } = require('node:http');
 
 let _db = null;
 let _saveDb = null;
@@ -171,16 +172,30 @@ function createInvite({ machineId = null, label = null, createdBy = null, ttlMs 
 }
 
 /**
+ * 开发机每次连上来都在请求头 x-machine-id 里报自己的名字。写不进请求头的（中文、表情、换行）登记了也永远连不上。
+ * @returns {string} 为什么不能用；能用为空
+ */
+function badMachineName(machineId) {
+  try {
+    validateHeaderValue('x-machine-id', machineId);
+    return '';
+  } catch {
+    return `名字「${machineId}」不能用：开发机的名字只能有英文字母、数字和符号`;
+  }
+}
+
+/**
  * 用邀请码换这台机器的长期 token。
  *
  * 失败不抛异常，回 `{ error }` —— 调用方（HTTP 接口）要把它翻成状态码，
  * 而「码不对」和「这台机器已经登记过了」要给不同的提示。
  *
  * @param {string} code 明文邀请码
- * @param {{machineId?: string, label?: string, now?: number}} opts machineId = 客户端提出的名字
+ * @param {{machineId?: string, keepName?: boolean, label?: string, now?: number}} opts machineId = 客户端提出的名字；
+ *        keepName = 它已经以这个名字加入，码是给别的机器签的就不换：命令贴错了终端，会把那一台顶掉
  * @returns {{machineToken: string, machineId: string}|{error: string, code: string}}
  */
-function redeemInvite(code, { machineId = null, label = null, now = Date.now() } = {}) {
+function redeemInvite(code, { machineId = null, keepName = false, label = null, now = Date.now() } = {}) {
   const codeHash = sha256(normalizeCode(code));
   const invite = inviteCache.get(codeHash);
   if (!invite) return { error: '邀请码无效', code: 'invalid_code' };
@@ -190,11 +205,23 @@ function redeemInvite(code, { machineId = null, label = null, now = Date.now() }
   // 码上指定了机器就以码为准（客户端报的名字只是建议）；没指定就用客户端报的。
   const target = invite.machineId || String(machineId || '').trim();
   if (!target) return { error: '缺少 machineId', code: 'missing_machine_id' };
+  const bad = badMachineName(target);
+  if (bad) return { error: `${bad}。用 --machine-id 换一个名字再跑一次，邀请码没有用掉`, code: 'invalid_machine_name' };
+  if (keepName && target !== machineId) {
+    return {
+      error: `这个邀请码是给 ${target} 的，这台电脑已经以 ${machineId} 加入，什么都没有改。要让它改用 ${target} 这个名字，用 hare join --join-only 带同样的参数`,
+      code: 'other_machine',
+    };
+  }
 
   // 不指定机器的通用码**不能**顶掉已登记的机器：否则一个泄露的通用码就能把
   // 任意一台在线开发机的身份接走（relay 对 machineId 碰撞是「新连接顶掉旧的」）。
   if (!invite.machineId && machineCache.has(target)) {
-    return { error: `机器 ${target} 已登记，请让管理员为它单独签发邀请码或先撤销`, code: 'machine_exists' };
+    return {
+      error: `名字 ${target} 已登记，邀请码没有用掉。如果这是另一台电脑，加上 --machine-id 和另一个名字再跑一次；`
+        + `如果就是原来那台（比如重装过系统），请管理员在「设置 → 管理 → 管理开发机」里对它点「换 token」，用那里给的命令`,
+      code: 'machine_exists',
+    };
   }
 
   const machineToken = randomToken();
@@ -380,7 +407,7 @@ function _resetForTest() {
 }
 
 module.exports = {
-  init, createInvite, redeemInvite, pruneInvites, listPendingInvites,
+  init, createInvite, redeemInvite, badMachineName, pruneInvites, listPendingInvites,
   resolveToken, hasMachine, launchMachineIds, touch, listMachines, revokeMachine, ledgerSize, getDefaultOwner, setDefaultOwner,
   getTrustSharedAccount, setTrustSharedAccount, getRelayStandby, setRelayStandby,
   DEFAULT_INVITE_TTL_MS, INVITE_PREFIX, TOKEN_PREFIX,

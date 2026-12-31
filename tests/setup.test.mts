@@ -3,9 +3,11 @@
 // 管理员经 HTTP 签发的真邀请码、真 CLI 子进程、真 daemon（由流水自己以后台方式起）、私有 zmx socket 目录；
 // 托管那一步用 PATH 最前面的 launchctl / systemctl 替身（只记录参数），不碰本机真实的 launchd / systemd。
 //   1. join：加入 → 后端自检 → 起 daemon → 状态 hook → MCP → relay 上看到本机在线；
-//   2. 重跑：setup 与带同一个（已用过的）邀请码的 join 都识别出做过的步骤，不再用掉邀请码、不重复装 hook；
-//   3. 托管：先停掉手动起的 daemon 再装单元（否则托管拉起的那个判「已在运行」被反复重启）；再跑一次时单元一样、服务在跑就跳过；
-//   4. 托管单元的 PATH 里找不到 zmx：停在后端自检，不写托管单元。
+//   2. 重跑：setup 与带同一个（已用过的）邀请码的 join 都识别出做过的步骤，不重启 daemon、不重复装 hook；不指名的新码不会被用掉；
+//   3. 换令牌：给这台机器签的码换一把新的，旧的当场失效，daemon 用新的重新连上；给别的机器签的码不换；
+//   4. 托管：先停掉手动起的 daemon 再装单元（否则托管拉起的那个判「已在运行」被反复重启）；再跑一次时单元一样、服务在跑就跳过，
+//      换过令牌就重启；
+//   5. 托管单元的 PATH 里找不到 zmx：停在后端自检，不写托管单元。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -27,9 +29,10 @@ let code: string;
 
 const pathEnv = (withZmx = true): string => `${withZmx ? `${bin}:` : `${path.join(bin, '..', 'bin-nozmx')}:`}/usr/bin:/bin:/usr/sbin:/sbin`;
 
-/** 异步跑 CLI（relay 在本进程里，同步等子进程会堵住它）。 */
-async function cli(args: string[], { withZmx = true }: { withZmx?: boolean } = {}): Promise<{ code: number; out: string }> {
-  const child = spawn(process.execPath, [CLI, ...args], { env: rig.env({ PATH: pathEnv(withZmx) }), stdio: ['ignore', 'pipe', 'pipe'] });
+/** 异步跑 CLI（relay 在本进程里，同步等子进程会堵住它）。home：换一个 HARE_HOME，当另一台还没加入的机器。 */
+async function cli(args: string[], { withZmx = true, home }: { withZmx?: boolean; home?: string } = {}): Promise<{ code: number; out: string }> {
+  const env = rig.env({ PATH: pathEnv(withZmx), ...(home ? { HARE_HOME: home } : {}) });
+  const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   child.stdout.on('data', (c) => { out += c; });
   child.stderr.on('data', (c) => { out += c; });
@@ -39,6 +42,17 @@ async function cli(args: string[], { withZmx = true }: { withZmx?: boolean } = {
 
 const server = (): string => `http://127.0.0.1:${rig.relay.port}`;
 const pidFile = (): string => path.join(rig.hareHome, 'daemon.pid');
+const token = (): string => JSON.parse(fs.readFileSync(path.join(rig.hareHome, 'config.json'), 'utf8')).centralServer.machineToken;
+
+/** 管理员签一个邀请码；给了名字就只能换成那台机器的令牌。 */
+async function issue(machineId?: string): Promise<string> {
+  const login = await rig.relay.request('POST', '/api/login', { body: { username: 'admin', password: 'admin-pass' } });
+  return (await rig.relay.request('POST', '/api/machines/invite', { token: login.body.token, body: { machineId } })).body.code;
+}
+/** relay 认不认这把令牌。 */
+const accepted = async (machineToken: string): Promise<boolean> =>
+  (await fetch(`${server()}/api/machines/self`, { headers: { 'x-machine-token': machineToken, 'x-machine-id': MACHINE } })).status === 200;
+const pending = (): number => require('../packages/server/machine-tokens.js').listPendingInvites().length;
 const daemonPid = (): number | null => (fs.existsSync(pidFile()) ? JSON.parse(fs.readFileSync(pidFile(), 'utf8')).pid : null);
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const svcCalls = (): string[] => (fs.existsSync(path.join(rig.data, 'svc-calls.log')) ? fs.readFileSync(path.join(rig.data, 'svc-calls.log'), 'utf8').trim().split('\n') : []);
@@ -53,9 +67,7 @@ before(async () => {
   for (const dir of [bin, noZmx]) fs.symlinkSync(process.execPath, path.join(dir, 'node'));
   fs.symlinkSync(zmxIso.real, path.join(bin, 'zmx'));
   fs.mkdirSync(path.join(rig.home, '.claude'));   // 这台「机器」用过 Claude Code（PATH 里没有 claude 命令：MCP 一步记为 skipped）
-  const login = await rig.relay.request('POST', '/api/login', { body: { username: 'admin', password: 'admin-pass' } });
-  const invite = await rig.relay.request('POST', '/api/machines/invite', { token: login.body.token, body: { machineId: MACHINE } });
-  code = invite.body.code;
+  code = await issue(MACHINE);
 });
 
 after(async () => {
@@ -82,8 +94,8 @@ test('join：一条命令加入、起 daemon、装 hook，relay 上看到本机�
   assert.ok(settings.hooks.SessionStart[0].hooks[0].command.includes(path.join(path.dirname(CLI), '..', 'hooks', 'status.js')));
 });
 
-test('重跑：setup 与带用过的邀请码的 join 都跳过做过的步骤，不再用掉邀请码', { skip }, async () => {
-  const pid = daemonPid();
+test('重跑：setup 与带用过的邀请码的 join 都跳过做过的步骤；不指名的新码不会被用掉', { skip }, async () => {
+  const pid = daemonPid(), before = token();
   const again = await cli(['setup', '--no-service']);
   assert.equal(again.code, 0, again.out);
   assert.doesNotMatch(again.out, /加入 relay/);
@@ -91,16 +103,71 @@ test('重跑：setup 与带用过的邀请码的 join 都跳过做过的步骤�
   assert.match(again.out, /Claude Code 新增 0 条/);
   const rejoin = await cli(['join', '--server', server(), '--code', code, '--no-service']);
   assert.equal(rejoin.code, 0, rejoin.out);
-  assert.match(rejoin.out, /已经加入 .*（setupbox），邀请码没有用掉/);
+  assert.match(rejoin.out, /已经加入 .*（setupbox），令牌照旧（邀请码已被使用）/);
+  const unnamed = await cli(['join', '--server', server(), '--code', await issue(), '--machine-id', 'other-name', '--no-service']);
+  assert.equal(unnamed.code, 0, unnamed.out);
+  assert.match(unnamed.out, /已经加入 .*（setupbox），邀请码没有用掉/);
+  assert.equal(pending(), 1);
   assert.equal(daemonPid(), pid, 'daemon 没被重启');
+  assert.equal(token(), before);
 });
 
-test('托管：先停掉手动起的 daemon 再装单元；再跑一次时单元一样、服务在跑就跳过', { skip }, async () => {
+test('换令牌：在已经加入的机器上用给它签的码，旧令牌当场失效，daemon 用新的重新连上', { skip }, async () => {
+  const pid = daemonPid() as number, old = token();
+  assert.ok(await accepted(old));
+  const r = await cli(['join', '--server', server(), '--code', await issue(MACHINE), '--no-service']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, new RegExp(`停掉了还在用旧配置的 daemon（PID ${pid}，会话不受影响）`));
+  assert.match(r.out, /看得到这台机器在线/);
+  assert.notEqual(token(), old);
+  assert.equal(await accepted(old), false);
+  assert.ok(await accepted(token()));
+  assert.ok(!alive(pid));
+  assert.notEqual(daemonPid(), pid);
+});
+
+test('给别的机器签的码：不换，那台机器不受影响，码也没有用掉', { skip }, async () => {
+  const pid = daemonPid(), before = token(), waiting = pending();
+  const r = await cli(['join', '--server', server(), '--code', await issue('workbox'), '--no-service']);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /这个邀请码是给 workbox 的，这台电脑已经以 setupbox 加入，什么都没有改/);
+  assert.doesNotMatch(r.out, /重新签发|重跑这条命令/);
+  assert.equal(pending(), waiting + 1);
+  assert.equal(token(), before);
+  assert.equal(daemonPid(), pid);
+});
+
+test('还没加入的机器加入失败：只有码不能用了才叫人换码', { skip }, async () => {
+  const join = (address: string, inviteCode: string, name: string) =>
+    cli(['join', '--server', address, '--code', inviteCode, '--machine-id', name], { home: path.join(rig.data, 'second') });
+  const taken = await join(server(), await issue(), MACHINE);
+  assert.equal(taken.code, 1);
+  assert.match(taken.out, /名字 setupbox 已登记，邀请码没有用掉.*加上 --machine-id 和另一个名字再跑一次/);
+  assert.doesNotMatch(taken.out, /重新签发/);
+  const unreachable = await join('http://127.0.0.1:1', code, 'laptop-a');
+  assert.equal(unreachable.code, 1);
+  assert.match(unreachable.out, /连不上 http:\/\/127\.0\.0\.1:1[\s\S]*改好后重跑这条命令/);
+  assert.doesNotMatch(unreachable.out, /重新签发|没有用掉/);
+  const used = await join(server(), code, 'laptop-a');
+  assert.equal(used.code, 1);
+  assert.match(used.out, /邀请码已被使用[\s\S]*重新签发邀请码/);
+});
+
+test('托管：先停掉手动起的 daemon 再装单元；再跑一次时单元一样、服务在跑就跳过；换过令牌就重启', { skip }, async () => {
   const manual = daemonPid() as number;
   assert.ok(manual && alive(manual));
   const log = path.join(rig.data, 'svc-calls.log');
   const running = path.join(rig.data, 'svc-running');
-  const shim = (name: string): string => `#!/bin/sh\necho "${name} $*" >> "${log}"\ncase "$*" in\n  *is-active*) [ -f "${running}" ] && { echo active; exit 0; }; echo inactive; exit 3;;\n  print*) [ -f "${running}" ] && { echo "state = running"; exit 0; }; exit 113;;\nesac\nexit 0\n`;
+  const shim = (name: string): string => `#!/bin/sh
+echo "${name} $*" >> "${log}"
+case "$*" in
+  *is-active*) [ -f "${running}" ] && { echo active; exit 0; }; echo inactive; exit 3;;
+  print*) [ -f "${running}" ] && { echo "state = running"; exit 0; }; exit 113;;
+  bootout*) rm -f "${running}";;
+  bootstrap*|*restart*) : > "${running}";;
+esac
+exit 0
+`;
   fs.writeFileSync(path.join(bin, 'systemctl'), shim('systemctl'), { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'launchctl'), shim('launchctl'), { mode: 0o755 });
 
@@ -121,12 +188,33 @@ test('托管：先停掉手动起的 daemon 再装单元；再跑一次时单元
     assert.ok(svcCalls().some((c) => c.startsWith('launchctl bootstrap gui/')));
   }
 
-  fs.writeFileSync(running, '');
   fs.rmSync(log);
+  // 托管拉起的那个 daemon：替身不会真的起进程，这里照单元里的命令起
+  const started = await cli(['--daemon', 'start']);
+  assert.equal(started.code, 0, started.out);
+  await until(() => daemonPid(), 'daemon 起来');
   const again = await cli(['setup', '--wait', '0']);
   assert.equal(again.code, 0, again.out);
   assert.match(again.out, /已是最新、服务在运行/);
   assert.ok(!svcCalls().some((c) => /restart|bootstrap/.test(c)), '没有重装、没有重启');
+
+  // --join-only 只换令牌；它让人接着跑的 hare setup 要让 daemon 用上新的
+  const only = await cli(['join', '--join-only', '--server', server(), '--code', await issue(MACHINE)]);
+  assert.equal(only.code, 0, only.out);
+  assert.ok(!svcCalls().some((c) => /restart|bootstrap/.test(c)));
+  const after = await cli(['setup', '--wait', '0']);
+  assert.equal(after.code, 0, after.out);
+  assert.ok(svcCalls().some((c) => /restart|bootstrap/.test(c)), after.out);
+});
+
+test('--no-service 但装着托管：停掉用旧配置的 daemon，由托管拉起，不另起一个', { skip }, async () => {
+  const pid = daemonPid() as number;
+  assert.ok(alive(pid));
+  const r = await cli(['setup', '--no-service', '--wait', '0']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, new RegExp(`停掉了还在用旧配置的 daemon（PID ${pid}，会话不受影响）；托管会重新拉起它`));
+  assert.ok(!alive(pid));
+  assert.equal(daemonPid(), null);
 });
 
 test('托管单元的 PATH 里找不到 zmx：停在后端自检，不写新的托管单元', { skip }, async () => {

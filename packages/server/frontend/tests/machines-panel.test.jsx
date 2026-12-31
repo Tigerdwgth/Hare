@@ -114,25 +114,45 @@ describe('台账', () => {
 
 describe('签发邀请码', () => {
   const INVITE = { code: 'vai_ABC123', expiresAt: Date.now() + 1_800_000, machineId: null, install: 'curl -fsSL https://example.com/install.sh | sh -s --' };
-  const JOIN = `--server ${location.origin} --code vai_ABC123`;
+  const RELAY = 'http://relay.example.com:3000';
+  const JOIN = `--server ${RELAY} --code vai_ABC123`;
   const commands = () => Array.from(host.querySelectorAll('pre'), pre => pre.textContent);
+  const home = location.href;
+  beforeEach(() => jsdom.reconfigure({ url: `${RELAY}/` }));
+  afterEach(() => jsdom.reconfigure({ url: home }));
 
-  test('添加开发机 → 显示码、新电脑上用的安装命令、装过 Hare 的电脑上用的命令', async () => {
-    installFetch({
-      'GET /api/machines': { body: LEDGER },
-      'POST /api/machines/invite': { body: INVITE },
-    });
+  /** 点一个会签发邀请码的按钮，relay 回 body。 */
+  async function issue(button, body) {
+    installFetch({ 'GET /api/machines': { body: LEDGER }, 'POST /api/machines/invite': { body } });
     render();
     await flush();
-    click(byText('添加开发机'));
+    click(byText(button));
     await flush();
+  }
 
+  test('添加开发机 → 显示码、新电脑上用的安装命令、装过 Hare 的电脑上用的命令', async () => {
+    await issue('添加开发机', INVITE);
     expect(calls[1].body).toEqual({ machineId: null, label: null });
     expect(host.textContent).toContain('vai_ABC123');
-    // 占位的 <…> 照抄进 shell 会被当成重定向，命令里不能有
-    expect(commands()).toEqual([`${INVITE.install} ${JOIN}`, `hare join ${JOIN}`]);
-    expect(host.textContent).toContain('在命令末尾加上 --machine-id 和名字');
+    // 占位的 <…> 照抄进 shell 会被当成重定向，命令里不能有。那台上的 Hare 可能是旧的，它的 hare join 不重启 daemon，所以多一行
+    expect(commands()).toEqual([`${INVITE.install} ${JOIN}`, `hare join ${JOIN}\nhare service install`]);
+    expect(host.textContent).toContain('在邀请码后面加上 --machine-id 和名字');
     expect(host.textContent).toMatch(/只显示这一次/);
+    expect(host.textContent).not.toContain('本机地址');
+  });
+
+  test('从开发机自己的入口打开：命令里写 relay 的地址，不写这一页的网址', async () => {
+    jsdom.reconfigure({ url: 'http://workbox.example.com:7383/' });
+    await issue('添加开发机', { ...INVITE, server: RELAY });
+    expect(commands()).toEqual([`${INVITE.install} ${JOIN}`, `hare join ${JOIN}\nhare service install`]);
+    expect(host.textContent).not.toContain('本机地址');
+  });
+
+  test('用本机地址打开：说清别的电脑用不了这两条命令；relay 说的也是本机地址时，写这一页的', async () => {
+    jsdom.reconfigure({ url: 'http://127.0.0.1:7383/' });
+    await issue('添加开发机', { ...INVITE, server: 'http://127.0.0.1:3000' });
+    expect(host.textContent).toContain('这一页是用本机地址（127.0.0.1）打开的，别的电脑连不上它');
+    expect(commands()[0]).toContain('--server http://127.0.0.1:7383 ');
   });
 
   test('备注填了就带上去（列表里靠它认人）', async () => {
@@ -154,29 +174,18 @@ describe('签发邀请码', () => {
   });
 
   test('给已有机器「换 token」时带上 machineId —— 这是唯一能顶掉已登记机器的途径', async () => {
-    installFetch({
-      'GET /api/machines': { body: LEDGER },
-      'POST /api/machines/invite': { body: { ...INVITE, machineId: 'workbox' } },
-    });
-    render();
-    await flush();
-    click(buttons().find(b => b.textContent === '换 token'));
-    await flush();
+    await issue('换 token', { ...INVITE, machineId: 'workbox' });
     expect(calls[1].body).toEqual({ machineId: 'workbox', label: null });
-    // 那台开发机上已经有 Hare，名字也定了
-    expect(commands()).toEqual([`hare join ${JOIN}`]);
+    // 旧的 hare join 见地址没变就不换，--join-only 一定换；重装过系统的用安装命令。名字已经定了
+    expect(commands()).toEqual([`hare join --join-only ${JOIN}\nhare service install`, `${INVITE.install} ${JOIN}`]);
     expect(host.textContent).not.toContain('--machine-id');
     expect(host.textContent).toContain('仅限 workbox');
   });
 
-  test('开发机上的入口给的页面比 relay 新：relay 还不给安装命令，就只列 hare join', async () => {
+  test('集群里几台 relay 版本不一样，当主的那台还不给安装命令：只列 hare join', async () => {
     const { install, ...old } = INVITE;
-    installFetch({ 'GET /api/machines': { body: LEDGER }, 'POST /api/machines/invite': { body: old } });
-    render();
-    await flush();
-    click(byText('添加开发机'));
-    await flush();
-    expect(commands()).toEqual([`hare join ${JOIN}`]);
+    await issue('添加开发机', old);
+    expect(commands()).toEqual([`hare join ${JOIN}\nhare service install`]);
   });
 
   test('签发失败只提示，不显示一个假码', async () => {

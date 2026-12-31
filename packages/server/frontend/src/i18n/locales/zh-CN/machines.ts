@@ -21,10 +21,11 @@ export default {
   /** 邀请码说明：scope 为空或 inviteScope */
   inviteHeading: '邀请码（一次性，{time} 前有效{scope}）—— 只显示这一次',
   inviteScope: '，仅限 {machineId}',
-  runOnNewMachine: '在新开发机上执行（装好 Node、zmx 和 Hare，再加入）：',
-  runWhereInstalled: '已经装了 Hare 的开发机：',
+  runWhereMissing: '还没装 Hare 的开发机（会装好 Node、zmx 和 Hare，再加入）：',
+  runWhereInstalled: '已经装了 Hare 和 zmx 的开发机：',
+  localAddress: '这一页是用本机地址（{host}）打开的，别的电脑连不上它，下面的命令只能在这台电脑上用。要添加别的电脑，换一个它也能打开的地址打开这一页，再签发一次。',
   copyCommand: '复制命令',
-  nameHint: '名字默认是那台开发机的主机名。要换一个，在命令末尾加上 --machine-id 和名字。',
+  nameHint: '名字默认是那台开发机的主机名。要换一个，在邀请码后面加上 --machine-id 和名字。',
   loading: '加载中…',
   empty: '还没有开发机用邀请码装过机。点上面「添加开发机」发一个码。',
   /** named 为空或 pendingNamed */
@@ -35,7 +36,7 @@ export default {
   installedByTitle: '谁签发的邀请码',
   installedBy: '{user} 装的',
   rotateToken: '换 token',
-  rotateTokenTitle: '给这台开发机换一把新 token（旧的当场失效）',
+  rotateTokenTitle: '给这台开发机换一把新 token：在它上面执行给出的命令，旧的当场失效',
   revoke: '撤销',
   legacyHeading: '仍在用旧的全局 token（环境变量里那份名单，不绑开发机）：换装后就能从这里消失',
   reinstallWithCode: '发码换装',

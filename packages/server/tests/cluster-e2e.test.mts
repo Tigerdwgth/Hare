@@ -257,6 +257,14 @@ test('a 当主、b 跟随：经 b 登录、调接口、开 WebSocket 都到 a；
   const entryToken = await until(() => viaEntry('alice', 'secret-alice'), '经入口（连着 b）登录');
   assert.equal(typeof (await entryWebSocket(entryToken)).type, 'string');
 
+  // 签发邀请码：不是直接打开主的页面时，主说出自己的地址，新开发机照它连；页面自己的网址可能是一台开发机
+  const relayAddress = async (page: string) => (await (await fetch(new URL('/api/machines/invite', page), {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${aliceToken}` }, body: '{}',
+  })).json()).server;
+  assert.equal(await relayAddress(origin('a')), undefined);
+  assert.equal(await relayAddress(origin('b')), origin('a'));
+  assert.equal(await relayAddress(entryUrl), origin('a'));
+
   // a 的数据（含刚建的 bob）同步到 b
   await until(() => fs.existsSync(path.join(dirs.b, 'users.db')) && sha(path.join(dirs.b, 'users.db')) === sha(path.join(dirs.a, 'users.db')), 'users.db 同步到 b');
   assert.ok(fs.existsSync(path.join(dirs.b, 'jwt-secret')));

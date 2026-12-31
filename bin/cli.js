@@ -337,11 +337,13 @@ if (args[0] === 'msg') {
     if (invite.machineId) console.log(`仅限机器: ${invite.machineId}`);
     // 不写 --machine-id 占位符：照抄进 shell 时 `<…>` 会被当成重定向。没指名机器时新机器默认用自己的主机名
     const joinArgs = `--server ${invite.httpBase} --code ${invite.code}`;
-    console.log('\n在新机器上执行（一条命令：装 Node / zmx / Hare，加入 relay，装托管、状态 hook 与 MCP 工具）：');
+    console.log('\n还没装 Hare 的机器（一条命令：装 Node / zmx / Hare，加入 relay，装托管、状态 hook 与 MCP 工具）：');
     console.log(`  ${require('../lib/release-source.mts').installCommand(require('../lib/version-info.mts').buildInfo())} ${joinArgs}`);
-    console.log('已经装了 hare 的机器：');
-    console.log(`  hare join ${joinArgs}`);
-    console.log(machineId ? '' : '（机器名默认取新机器的主机名，要换名字在末尾加 --machine-id <名字>）\n');
+    // 那台上的 Hare 可能比这里旧：旧的 hare join 见地址没变、旧令牌还有效就不换，换了也不重启 daemon
+    console.log('已经装了 Hare 和 zmx 的机器：');
+    console.log(`  hare join ${invite.machineId ? '--join-only ' : ''}${joinArgs}`);
+    console.log('  hare service install');
+    console.log(invite.machineId ? '' : '（机器名默认取那台机器的主机名，要换名字在邀请码后面加 --machine-id <名字>）\n');
   })().catch((e) => { console.error(`❌ 签发失败: ${e.message}`); process.exit(1); });
 
 // ── hare service：把 daemon 交给系统托管 ──────────────

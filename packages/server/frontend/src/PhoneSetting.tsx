@@ -3,8 +3,7 @@ import { copyTextToClipboard } from './clipboard';
 import ErrorText from './ErrorText';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
-
-const ONLY_THIS_MACHINE = /^(localhost|.+\.localhost|127\.\d+\.\d+\.\d+|\[::1\])$/;
+import { onlyOnThisComputer } from './this-computer';
 
 /**
  * 「设置 → 手机」：手机版地址的二维码。地址里没有登录票或配对码，扫开之后照常登录。
@@ -14,8 +13,7 @@ export default function PhoneSetting({ httpsOrigin }: { httpsOrigin: string | nu
   const T = useTheme();
   const t = useT();
   const origin = httpsOrigin || location.origin;
-  const { hostname } = new URL(origin);
-  const reachable = !ONLY_THIS_MACHINE.test(hostname);
+  const reachable = !onlyOnThisComputer(origin);
   const address = `${origin}/m`;
   const [image, setImage] = useState('');
   const [failure, setFailure] = useState('');
@@ -31,7 +29,7 @@ export default function PhoneSetting({ httpsOrigin }: { httpsOrigin: string | nu
     return () => { shown = false; };
   }, [address, reachable]);
 
-  if (!reachable) return <p style={{ margin: 0, fontSize: T.fontBody, color: T.textSecondary }}>{t('settings.phoneLocalhost', { host: hostname })}</p>;
+  if (!reachable) return <p style={{ margin: 0, fontSize: T.fontBody, color: T.textSecondary }}>{t('settings.phoneLocalhost', { host: new URL(origin).hostname })}</p>;
   return <>
     <p style={{ margin: '0 0 1rem', fontSize: T.fontBody, color: T.textSecondary }}>{t('settings.phoneHint')}</p>
     {failure ? <ErrorText>{t('settings.phoneQrFailed', { reason: failure })}</ErrorText> : <div style={{ width: 220, height: 220, margin: '0 auto 1rem', borderRadius: T.radiusSm, overflow: 'hidden', background: '#ffffff' }}>

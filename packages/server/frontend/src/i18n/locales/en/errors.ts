@@ -63,6 +63,7 @@ const en: DomainShape<typeof zh> = {
   wrong_old_password: 'The current password is wrong',
   change_password_failed: 'Could not change the password',
   machine_offline: 'Dev machine {machineId} is offline',
+  invalid_machine_name: '"{machineId}" cannot be the name of a dev machine: only English letters, digits and symbols work',
   stop_failed: 'Could not stop the session: {detail}',
   stop_interrupted: 'The session is still running after the machine reconnected. Try again.',
   stop_cleanup_failed: 'The session stopped, but its binding could not be removed: {detail}',
