@@ -21,11 +21,12 @@ export function useHalfActivation(enabled: boolean, on: { activate: (side: SideN
   useEffect(() => {
     if (!enabled) return undefined;
     let frame: Element | null = null, timer: ReturnType<typeof setTimeout>;
-    function look() {
-      const focused = document.activeElement, side = focused instanceof HTMLIFrameElement && focused !== frame && sideOf(focused);
+    /** last：再看不到网页就停。从一个网页点进另一个，中间有几毫秒谁都没有焦点，正好看在那一刻的话还要再看一眼 */
+    function look(last = false) {
+      const focused = document.activeElement, inFrame = focused instanceof HTMLIFrameElement, side = inFrame && focused !== frame && sideOf(focused);
       if (side) activate(side);
       frame = focused;
-      if (focused instanceof HTMLIFrameElement) timer = setTimeout(look, FRAME_LOOK_MS);
+      if (inFrame || !last) timer = setTimeout(look, FRAME_LOOK_MS, !inFrame);
     }
     const onBlur = () => { clearTimeout(timer); timer = setTimeout(look); };
     window.addEventListener('blur', onBlur);
