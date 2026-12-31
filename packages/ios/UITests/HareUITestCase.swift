@@ -8,6 +8,9 @@ class HareUITestCase: XCTestCase {
   let patience: TimeInterval = 60
   let app = XCUIApplication()
   var web: XCUIElement { app.webViews.firstMatch }
+  /// Where the app is on the screen, as the frames of its elements are. On an iPad it may be in a window, and its own frame
+  /// starts at zero there.
+  var window: CGRect { app.windows.firstMatch.frame }
 
   // MARK: Starting
 
@@ -21,8 +24,9 @@ class HareUITestCase: XCTestCase {
   func submit(address: String, replacing old: String = "") {
     let field = app.textFields["server-address"]
     assertAppears(field)
-    // Behind the old text: a tap on it would put the cursor in the middle.
-    bringUpKeyboard { field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap() }
+    // Behind the old text: a tap on it would put the cursor in the middle. To iOS 18 the empty end of the row is part of the
+    // field, but a tap there does not reach it.
+    bringUpKeyboard { field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() }
     field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + address)
     XCTAssertTrue(becomes(field, "value == %@", address), field.debugDescription)
     field.typeText("\n")
@@ -52,7 +56,7 @@ class HareUITestCase: XCTestCase {
     let username = web.textFields.firstMatch
     assertAppears(username)
     // The field takes focus by itself; the page must stay at its own size.
-    XCTAssertTrue(app.frame.contains(username.frame), "\(username.frame) is outside \(app.frame)")
+    XCTAssertTrue(window.contains(username.frame), "\(username.frame) is outside \(window)")
     type(relay.username, into: username)
     type(relay.password + "\n", into: web.secureTextFields.firstMatch)
   }
@@ -139,6 +143,11 @@ class HareUITestCase: XCTestCase {
     let places = format.components(separatedBy: "%@").count - 1
     let predicate = NSPredicate(format: format, argumentArray: Array(repeating: value, count: places))
     return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)], timeout: time ?? patience) == .completed
+  }
+
+  /// To iOS 26 it is a button, to iOS 27 a link.
+  func link(_ identifier: String) -> XCUIElement {
+    app.descendants(matching: .any).matching(identifier: identifier).firstMatch
   }
 
   func text(startingWith text: String) -> XCUIElement {

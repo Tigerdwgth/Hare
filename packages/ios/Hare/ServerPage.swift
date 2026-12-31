@@ -64,8 +64,9 @@ final class ServerPage: NSObject {
     // Each server's page keeps its cookies and settings apart, so removing one server removes all it left behind.
     configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: server.id)
     configuration.userContentController.addUserScript(Self.fixedScale)
-    // The page's sounds (Settings > Sounds) follow what the relay reports, not a tap.
-    configuration.mediaTypesRequiringUserActionForPlayback = []
+    // The page's sounds (Settings > Sounds) follow what the relay reports, not a tap. On an iPhone a video still waits
+    // for one: it would open the full-screen player.
+    configuration.mediaTypesRequiringUserActionForPlayback = configuration.allowsInlineMediaPlayback ? [] : .video
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init()
     configuration.userContentController.addScriptMessageHandler(PageBridge(page: self), contentWorld: .page, name: PageBridge.name)

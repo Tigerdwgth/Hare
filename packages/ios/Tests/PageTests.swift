@@ -226,8 +226,7 @@ final class PageTests: XCTestCase {
     try await app.signIn()
     let _: Bool = try await app.run("localStorage.setItem('hare:soundEnabled', 'on'); return true")
     try await app.relay.control("/session/\(app.relay.sessionId)/done")
-    try await app.waitInPage(for: "the page's sound", "hareAudio.length === 1")
-    try await app.waitInPage(for: "the sound to play", "hareAudio[0].state === 'running' && hareAudio[0].currentTime > 0")
+    try await app.waitInPage(for: "the two tones to be played to their end", "hareTones === 2")
     try await app.relay.control("/session/\(app.relay.sessionId)/idle")
   }
 

@@ -86,7 +86,7 @@ struct AddServerView: View {
         isScanning = false
         switch outcome {
         case .found(let code): adding.fill(AddressInput.fromCode(code))
-        case .cancelled: break
+        case .cancelled: adding.cancel()
         case .cameraNotAvailable: adding.cameraNotAvailable()
         }
       }

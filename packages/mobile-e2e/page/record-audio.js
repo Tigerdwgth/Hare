@@ -1,11 +1,12 @@
-// 在页面自己的脚本之前运行：记下页面建的每个 AudioContext，测试看声音是不是真的在放。
+// 在页面自己的脚本之前运行：数页面放完了几个音。浏览器不让出声时一个也放不完。
 (() => {
   const Native = globalThis.AudioContext;
-  const heard = globalThis.hareAudio = [];
+  globalThis.hareTones = 0;
   globalThis.AudioContext = class extends Native {
-    constructor(options) {
-      super(options);
-      heard.push(this);
+    createOscillator() {
+      const tone = super.createOscillator();
+      tone.addEventListener('ended', () => { globalThis.hareTones += 1; });
+      return tone;
     }
   };
 })();

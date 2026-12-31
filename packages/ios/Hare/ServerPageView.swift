@@ -29,8 +29,8 @@ struct ServerPageView: View {
 
   private var webPage: some View {
     VStack(spacing: 0) {
-      if page.needsBar { bar }
-      WebViewHost(webView: page.webView)
+      if page.needsBar { bar.besideWindowButtons() }
+      GeometryReader { place in WebViewHost(webView: page.webView, windowButtons: place.windowButtons) }
         .ignoresSafeArea(edges: page.needsBar ? [.horizontal, .bottom] : .all)
     }
     // Behind the bar, up to the top of the screen.
@@ -145,9 +145,59 @@ struct ServerPageView: View {
 }
 
 /// While another screen is in front the web view is in no window, so the page knows it is hidden.
-private struct WebViewHost: UIViewRepresentable {
+private struct WebViewHost: UIViewControllerRepresentable {
   let webView: WKWebView
+  let windowButtons: CGFloat
 
-  func makeUIView(context: Context) -> WKWebView { webView }
-  func updateUIView(_ uiView: WKWebView, context: Context) {}
+  func makeUIViewController(context: Context) -> PageHost { PageHost(webView: webView) }
+  func updateUIViewController(_ host: PageHost, context: Context) { host.windowButtons = windowButtons }
+}
+
+/// The page keeps clear of what is outside its safe area. The buttons of a window on an iPad are inside, so this takes
+/// them out.
+private final class PageHost: UIViewController {
+  /// How far they reach into the page from its top.
+  var windowButtons: CGFloat = 0 { didSet { makeRoom() } }
+
+  private let page = UIViewController()
+
+  init(webView: WKWebView) {
+    super.init(nibName: nil, bundle: nil)
+    addChild(page)
+    fill(view, with: page.view)
+    page.didMove(toParent: self)
+    fill(page.view, with: webView)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  private func fill(_ view: UIView, with content: UIView) {
+    content.frame = view.bounds
+    content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    view.addSubview(content)
+  }
+
+  override func viewSafeAreaInsetsDidChange() {
+    super.viewSafeAreaInsetsDidChange()
+    makeRoom()
+  }
+
+  private func makeRoom() {
+    page.additionalSafeAreaInsets.top = max(0, windowButtons - view.safeAreaInsets.top)
+  }
+}
+
+private extension GeometryProxy {
+  /// How far the buttons that iPadOS puts into the top left corner of a window reach into this view from its top.
+  @MainActor var windowButtons: CGFloat {
+    // An iPhone has no such buttons; there the corners are those of the screen.
+    guard #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .pad else { return 0 }
+    return containerCornerInsets.topLeading.height
+  }
+}
+
+private extension View {
+  @ViewBuilder func besideWindowButtons() -> some View {
+    if #available(iOS 26, *) { containerCornerOffset(.leading, sizeToFit: true) } else { self }
+  }
 }
