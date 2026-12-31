@@ -49,14 +49,19 @@ final class LiveApp {
     model.adding.submit()
   }
 
-  func connect(to address: String, endingAt end: String? = nil) async throws {
+  /// Submits `address` and waits for what comes of it.
+  func submit(_ address: String, until what: String, _ condition: () -> Bool) async throws {
     submit(address)
     // On a busy test machine WebKit may need longer to start than the app waits for an answer. A person would try again.
     let isLate = AddServer.Step.failed(.unreachable(String(localized: "add.timeout")))
-    try await wait(for: "an answer from \(address)") {
+    try await wait(for: what) {
       if model.adding.step == isLate { model.adding.submit() }
-      return model.adding.step != .trying
+      return condition()
     }
+  }
+
+  func connect(to address: String, endingAt end: String? = nil) async throws {
+    try await submit(address, until: "an answer from \(address)") { model.adding.step != .trying }
     try await waitForPage(at: end ?? address)
   }
 

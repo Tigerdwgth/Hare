@@ -7,7 +7,7 @@ final class AddServerTests: XCTestCase {
   func testInATailnetPlainHttpIsFoundWithoutAQuestion() async throws {
     let app = try LiveApp()
     XCTAssertEqual(app.model.screen, .add)
-    try await submit(app, app.origin.name, until: "the page") { $0.model.page != nil }
+    try await app.submit(app.origin.name, until: "the page") { app.model.page != nil }
     XCTAssertEqual(try app.page().origin, app.origin)
     try await app.wait(for: "the record") { app.servers.map(\.origins) == [[app.origin]] }
     XCTAssertEqual(app.model.adding.address, "")
@@ -17,7 +17,7 @@ final class AddServerTests: XCTestCase {
     let app = try LiveApp()
     let server = try await PlainServer()
     let origin = try XCTUnwrap(ServerOrigin(address: "http://\(server.address)"))
-    try await submit(app, server.address, until: "the question") { $0.model.adding.step == .confirm(origin, isMoved: false) }
+    try await app.submit(server.address, until: "the question") { app.model.adding.step == .confirm(origin, isMoved: false) }
     XCTAssertNil(app.model.page, "nothing is opened before the user agrees")
     app.model.adding.cancel()
     XCTAssertEqual(app.model.adding.address, server.address)
@@ -26,7 +26,7 @@ final class AddServerTests: XCTestCase {
 
   func testARedirectIsAskedAboutAndItsEndIsBound() async throws {
     let app = try LiveApp()
-    try await submit(app, app.relay.redirectOrigin, until: "the question") { $0.model.adding.step == .confirm(app.origin, isMoved: true) }
+    try await app.submit(app.relay.redirectOrigin, until: "the question") { app.model.adding.step == .confirm(app.origin, isMoved: true) }
     XCTAssertNil(app.model.page)
     app.model.adding.accept(app.origin)
     try await app.waitForPage(at: app.relay.origin)
@@ -41,7 +41,7 @@ final class AddServerTests: XCTestCase {
   func testABadCertificateEndsTheSearch() async throws {
     let app = try LiveApp()
     for address in [app.relay.untrustedOrigin, app.relay.untrustedOrigin.replacingOccurrences(of: "https://", with: "")] {
-      try await submit(app, address, until: "the refusal of \(address)") { $0.model.adding.step == .failed(.untrustedCertificate) }
+      try await app.submit(address, until: "the refusal of \(address)") { app.model.adding.step == .failed(.untrustedCertificate) }
     }
     XCTAssertNil(app.model.page)
   }
@@ -51,9 +51,9 @@ final class AddServerTests: XCTestCase {
     app.submit("ftp://workbox")
     XCTAssertEqual(app.model.adding.step, .invalid)
     // Nothing listens there, so the loopback address refuses at once.
-    try await submit(app, "127.0.0.1:47123", until: "the refusal") { if case .failed(.unreachable(let reason)) = $0.model.adding.step { !reason.isEmpty } else { false } }
+    try await app.submit("127.0.0.1:47123", until: "the refusal") { if case .failed(.unreachable(let reason)) = app.model.adding.step { !reason.isEmpty } else { false } }
     let broken = try await PlainServer(status: "502 Bad Gateway")
-    try await submit(app, "http://\(broken.address)", until: "the status") { $0.model.adding.step == .failed(.unreachable("HTTP 502")) }
+    try await app.submit("http://\(broken.address)", until: "the status") { app.model.adding.step == .failed(.unreachable("HTTP 502")) }
     XCTAssertNil(app.model.page)
     XCTAssertEqual(app.servers, [])
   }
@@ -91,10 +91,5 @@ final class AddServerTests: XCTestCase {
     } catch let error as URLError {
       XCTAssertEqual(error.code, .appTransportSecurityRequiresSecureConnection)
     }
-  }
-
-  private func submit(_ app: LiveApp, _ address: String, until what: String, _ condition: (LiveApp) -> Bool) async throws {
-    app.submit(address)
-    try await app.wait(for: what) { condition(app) }
   }
 }
