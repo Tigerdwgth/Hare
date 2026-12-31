@@ -10,7 +10,7 @@ final class JourneyUITests: HareUITestCase {
     launch()
     assertAppears(text(startingWith: "Hare shows the terminal sessions of your own computers"))
     XCTAssertTrue(text(startingWith: "What you type goes to this server").isHittable, "said before anything is sent")
-    for link in ["setup", "help", "privacy"] { XCTAssertTrue(app.links[link].exists, link) }
+    for link in ["setup", "help", "privacy"] { XCTAssertTrue(app.buttons[link].exists, link) }
     screenshot("first-start")
     submit(address: "ftp://workbox")
     assertAppears(text(startingWith: "This is not a server address"))
@@ -100,7 +100,7 @@ final class JourneyUITests: HareUITestCase {
     screenshot("sign-in")
     app.buttons["switch-server"].tap()
     assertAppears(app.buttons["server"].firstMatch)
-    for link in ["help", "privacy"] { XCTAssertTrue(app.links[link].isHittable, link) }
+    for link in ["help", "privacy"] { XCTAssertTrue(app.buttons[link].isHittable, link) }
     app.buttons["server-actions"].firstMatch.tap()
     app.buttons["Rename"].firstMatch.tap()
     let name = app.alerts.textFields.firstMatch
