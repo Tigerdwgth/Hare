@@ -49,28 +49,28 @@
 <section aria-labelledby="page-title">
   <div class="wrap prose">
     <h1 id="page-title">帮助与联系</h1>
-    <p>给 iPhone 和 iPad 上的 Hare 应用。Hare 的其他说明在 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md" rel="noopener">README</a> 里。</p>
+    <p>适用于 iPhone 和 iPad 上的 Hare 应用。Hare 的其他说明在 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md" rel="noopener">README</a> 里。</p>
 
     <h2 id="contact">联系我们</h2>
-    <p>用不了、有疑问或有建议，请<a href="https://github.com/Tigerdwgth/Hare/issues/new" rel="noopener">在 GitHub 上提 issue</a>，中文、英文都可以。请写明设备和 iOS 版本；问题出在服务器或电脑上时，在那台机器上运行 <code>hare doctor</code>，把结果也贴上。issue 是公开的，请不要写服务器地址、密码和终端里的内容。</p>
+    <p>用不了、有疑问或有建议，请<a href="https://github.com/Tigerdwgth/Hare/issues/new" rel="noopener">在 GitHub 上提 issue</a>，中文、英文都可以。请写明设备和 iOS 版本；问题出在接进来的电脑上时，在那台电脑上运行 <code>hare doctor</code>，把结果也贴上。issue 是公开的，请不要写服务器地址、电脑名、用户名、密码和终端里的内容；<code>hare doctor</code> 的结果里有前三样，贴之前先删掉。</p>
 
     <h2 id="start">开始使用</h2>
     <p>应用显示的是你自己电脑上的终端会话，所以要先在其中一台上运行 Hare 服务器。支持 macOS 和 Linux。</p>
     <ol>
       <li>按<a href="index.html#quickstart">快速开始</a>装好服务器。其中的 <code>hare server init --admin alice</code> 会同时建好第一个账号。</li>
-      <li>用 <code>hare invite</code> 把你的电脑接进来。</li>
-      <li>在应用里填你在浏览器里打开 Hare 用的地址，或者扫二维码：在电脑的浏览器里打开 Hare，点“设置 → 手机”就能看到。</li>
+      <li>把要显示会话的电脑接进来，运行服务器的那台也不会自动接入：先运行上一步最后打印的 <code>hare invite</code> 命令，再到要接的电脑上运行它打印的安装命令。邀请码只能用一次，每台电脑各要一个。</li>
+      <li>在应用里填你在浏览器里打开 Hare 用的地址，或者扫二维码：在电脑的浏览器里打开 Hare，点“设置 → 手机”就能看到。<code>localhost</code> 和 <code>127.0.0.1</code> 只在那台电脑上有效，手机要填 <code>hare server init</code> 打印的访问地址。</li>
     </ol>
 
     <h2 id="questions">常见问题</h2>
     <div class="faq">
       <details open><summary>我没有账号</summary><div class="a"><p>账号属于服务器。由服务器的管理员在浏览器里添加：“设置 → 管理 → 添加用户”。应用里不能新建账号。</p></div></details>
-      <details><summary>应用提示“没有应答”</summary><div class="a"><p>请确认服务器在运行，并且手机连得上它：要在同一个 Wi-Fi 里；地址以 <code>100.</code> 开头或以 <code>.ts.net</code> 结尾时，手机上的 Tailscale 要开着。先用 Safari 打开这个地址试试，Safari 打不开时，应用也打不开。</p></div></details>
-      <details><summary>应用提示不信任服务器的证书</summary><div class="a"><p>应用只接受 iOS 信任的证书，自己签发的不行。用 <code>tailscale serve</code> 可以得到受信任的证书，也可以在服务器前面放一层带正式证书的反向代理。</p></div></details>
+      <details><summary>应用提示“没有应答”或“打不开”</summary><div class="a"><p>请确认服务器在运行，并且手机连得上它：要么两边在同一个 Wi-Fi 里；要么地址以 <code>100.</code> 开头或以 <code>.ts.net</code> 结尾，手机上的 Tailscale 也开着。先用 Safari 打开这个地址试试，Safari 打不开时，应用也打不开。</p></div></details>
+      <details><summary>应用提示不信任服务器的证书</summary><div class="a"><p>应用只接受 iOS 信任的证书，自己签发的不行。在服务器上用 <code>tailscale serve</code>，或者在它前面放一层带正式证书的反向代理，然后在应用里填新的 https 地址。</p></div></details>
       <details><summary>应用问我要不要使用没有加密的地址</summary><div class="a"><p>地址以 <code>http://</code> 开头，又不是 Tailscale 地址时会问。同一网络里或途中的人能读到你的密码和终端内容，只在你信任的网络里继续，或者改用 https。</p></div></details>
-      <details><summary>应用提示服务器“不认识这个 app”</summary><div class="a"><p>服务器上的 Hare 太旧，在服务器上运行 <code>hare upgrade</code>；或者这个地址不是 Hare 服务器。</p></div></details>
+      <details><summary>应用提示服务器“不认识这个 app”</summary><div class="a"><p>服务器上的 Hare 太旧，在服务器上运行 <code>hare upgrade --ref main</code>；或者这个地址不是 Hare 服务器。</p></div></details>
       <details><summary>应用会发通知吗？</summary><div class="a"><p>iPhone 和 iPad 应用还不会。可以在“设置 → 通知”里配一个飞书群机器人；也可以在 Safari 里用 https 地址打开 Hare，添加到主屏幕，再从主屏幕图标打开并开启通知。</p></div></details>
-      <details><summary>怎样把文字或图片发给会话？</summary><div class="a"><p>在别的应用里点分享，选 Hare；然后打开 Hare，挑一个会话。分享的内容最多留一天。</p></div></details>
+      <details><summary>怎样把文字或图片发给会话？</summary><div class="a"><p>在别的应用里点分享，选 Hare；然后打开 Hare，挑一个会话。分享的内容最多留一天。挑好后，文字会放进输入框，图片会传到会话所在的电脑；消息要你自己发送。</p></div></details>
       <details><summary>怎样删除我的数据？</summary><div class="a"><p>见<a href="privacy.html#delete">隐私政策里的“删除数据，撤回同意”</a>。</p></div></details>
     </div>
   </div>

@@ -74,7 +74,7 @@
       "isPartOf": { "@id": "https://tigerdwgth.github.io/Hare/#website" },
       "about": { "@id": "https://tigerdwgth.github.io/Hare/#software" },
       "primaryImageOfPage": "https://tigerdwgth.github.io/Hare/assets/img/og-image.png",
-      "dateModified": "2026-12-30"
+      "dateModified": "2026-12-31"
     },
     {
       "@type": "SoftwareApplication",
@@ -156,7 +156,7 @@
         {
           "@type": "Question",
           "name": "数据放在哪里？会经过第三方吗？",
-          "acceptedAnswer": { "@type": "Answer", "text": "账号、会话归属和项目文件夹存放在自托管的 relay 上。手机推送经浏览器厂商的服务，飞书通知发到配置的机器人。Tailcat 配对和文件传输使用公共 DERP 服务建立连接，无法直连时通过它中继加密流量。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "账号、会话归属和项目文件夹存放在自托管的 relay 上。手机推送经浏览器厂商的服务，飞书通知发到配置的机器人。Tailcat 配对和文件传输使用公共 DERP 服务建立连接，无法直连时通过它中继加密流量。agent 会把处理的内容发给它的 AI 服务商，开发机会向这些服务商查询剩余额度。完整的清单见隐私政策。" }
         },
         {
           "@type": "Question",
@@ -572,7 +572,7 @@ hare server init --admin alice   <span class="c"># 数据目录、第一个管�
           <h3>加一台开发机</h3>
           <div class="code"><pre><code>hare invite --server http://relay.example.com:3000 --user alice   <span class="c"># 签发邀请码，并打印下一行</span>
 curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --server http://relay.example.com:3000 --code &lt;邀请码&gt;</code></pre></div>
-          <p>第二行在新开发机上执行：加入 relay、托管 daemon、给本机的 Claude Code / Codex / OpenCode 装状态 hook 和 MCP 工具，并确认 relay 上看得到它在线；可以重跑，做过的步骤会跳过。邀请码也可以在 Dashboard 侧栏的「开发机」面板里签发。</p>
+          <p>第二行在新开发机上执行：加入 relay、托管 daemon、给本机的 Claude Code / Codex / OpenCode 装状态 hook 和 MCP 工具，并确认 relay 上看得到它在线；可以重跑，做过的步骤会跳过。邀请码也可以在 Dashboard 的「设置 → 管理 → 管理开发机」里签发。</p>
         </div>
       </li>
       <li>
@@ -696,7 +696,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       </details>
       <details>
         <summary>数据放在哪里？会经过第三方吗？</summary>
-        <div class="a"><p>账号、会话归属和项目文件夹存放在自托管的 relay 上。手机推送经浏览器厂商的服务，飞书通知发到配置的机器人。Tailcat 配对和文件传输使用公共 DERP 服务建立连接，无法直连时通过它中继加密流量。</p></div>
+        <div class="a"><p>账号、会话归属和项目文件夹存放在自托管的 relay 上。手机推送经浏览器厂商的服务，飞书通知发到配置的机器人。Tailcat 配对和文件传输使用公共 DERP 服务建立连接，无法直连时通过它中继加密流量。agent 会把处理的内容发给它的 AI 服务商，开发机会向这些服务商查询剩余额度。完整的清单见<a href="privacy.html">隐私政策</a>。</p></div>
       </details>
       <details>
         <summary>需要把服务暴露到公网吗？</summary>
@@ -731,7 +731,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
     <div class="sec-head">
       <span class="sec-no">08 / 最近更新</span>
       <h2 id="log-title">最近更新</h2>
-      <p>当前版本 4.3.0（<code>package.json</code>）。本页最后更新：<time datetime="2026-12-30">2026-12-30</time>。</p>
+      <p>当前版本 4.3.0（<code>package.json</code>）。本页最后更新：<time datetime="2026-12-31">2026-12-31</time>。</p>
     </div>
     <ol class="log">
       <li><time datetime="2026-12-30">2026-12-30</time><p>左右分屏：两个会话并排，或者一边会话一边文档。平板横着拿时手机版也能分。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/split-view.md" rel="noopener">split-view.md</a></p></li>

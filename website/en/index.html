@@ -74,7 +74,7 @@
       "isPartOf": { "@id": "https://tigerdwgth.github.io/Hare/#website" },
       "about": { "@id": "https://tigerdwgth.github.io/Hare/#software" },
       "primaryImageOfPage": "https://tigerdwgth.github.io/Hare/assets/img/og-image.png",
-      "dateModified": "2026-12-30"
+      "dateModified": "2026-12-31"
     },
     {
       "@type": "SoftwareApplication",
@@ -156,7 +156,7 @@
         {
           "@type": "Question",
           "name": "Where does my data live? Does it go through a third party?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Your self-hosted relay stores accounts, session ownership and project folders. Web Push uses your browser vendor’s service. Feishu notifications go to the configured bot. Tailcat pairing and file transfers use public DERP servers to establish a connection and relay encrypted traffic if a direct connection fails." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Your self-hosted relay stores accounts, session ownership and project folders. Web Push uses your browser vendor’s service. Feishu notifications go to the configured bot. Tailcat pairing and file transfers use public DERP servers to establish a connection and relay encrypted traffic if a direct connection fails. Coding agents send what they work on to their AI providers, and dev machines ask these providers how much quota is left. The complete list is in the privacy policy." }
         },
         {
           "@type": "Question",
@@ -573,7 +573,7 @@ hare server init --admin alice   <span class="c"># data directory, first adminis
           <h3>Add a dev machine</h3>
           <div class="code"><pre><code>hare invite --server http://relay.example.com:3000 --user alice   <span class="c"># issues an invite code and prints the next line</span>
 curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --server http://relay.example.com:3000 --code &lt;code&gt;</code></pre></div>
-          <p>Run the second line on the new dev machine: it joins the relay, hands the daemon to the service manager, installs the status hooks and MCP tools for Claude Code / Codex / OpenCode, and confirms that the relay sees the machine online. It can be re-run; steps already done are skipped. Invite codes can also be issued from the "开发机" (Dev machines) panel in the Dashboard sidebar.</p>
+          <p>Run the second line on the new dev machine: it joins the relay, hands the daemon to the service manager, installs the status hooks and MCP tools for Claude Code / Codex / OpenCode, and confirms that the relay sees the machine online. It can be re-run; steps already done are skipped. Invite codes can also be issued in the Dashboard under Settings → Admin → Manage machines.</p>
         </div>
       </li>
       <li>
@@ -699,7 +699,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
       </details>
       <details>
         <summary>Where does my data live? Does it go through a third party?</summary>
-        <div class="a"><p>Your self-hosted relay stores accounts, session ownership and project folders. Web Push uses your browser vendor’s service. Feishu notifications go to the configured bot. Tailcat pairing and file transfers use public DERP servers to establish a connection and relay encrypted traffic if a direct connection fails.</p></div>
+        <div class="a"><p>Your self-hosted relay stores accounts, session ownership and project folders. Web Push uses your browser vendor’s service. Feishu notifications go to the configured bot. Tailcat pairing and file transfers use public DERP servers to establish a connection and relay encrypted traffic if a direct connection fails. Coding agents send what they work on to their AI providers, and dev machines ask these providers how much quota is left. The complete list is in the <a href="privacy.html">privacy policy</a>.</p></div>
       </details>
       <details>
         <summary>Do I have to expose it to the public internet?</summary>
@@ -738,7 +738,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
     <div class="sec-head">
       <span class="sec-no">08 / Recent changes</span>
       <h2 id="log-title">Recent changes</h2>
-      <p>Current version: 4.3.0 (<code>package.json</code>). This page was last updated on <time datetime="2026-12-30">2026-12-30</time>.</p>
+      <p>Current version: 4.3.0 (<code>package.json</code>). This page was last updated on <time datetime="2026-12-31">2026-12-31</time>.</p>
     </div>
     <ol class="log">
       <li><time datetime="2026-12-30">2026-12-30</time><p>Split view: two sessions side by side, or a session beside a document. On a tablet held sideways the mobile page splits too. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/split-view.md" rel="noopener">split-view.md</a></p></li>

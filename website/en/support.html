@@ -52,25 +52,25 @@
     <p>For the Hare app on iPhone and iPad. Everything else about Hare is in the <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md" rel="noopener">README</a>.</p>
 
     <h2 id="contact">Contact</h2>
-    <p>If something does not work, or you have a question or an idea, <a href="https://github.com/Tigerdwgth/Hare/issues/new" rel="noopener">write an issue on GitHub</a>, in English or Chinese. Say which device and iOS version you use. If the trouble is with the server or a computer, run <code>hare doctor</code> there and add what it prints. Issues are public: leave out addresses, passwords and what your terminals show.</p>
+    <p>If something does not work, or you have a question or an idea, <a href="https://github.com/Tigerdwgth/Hare/issues/new" rel="noopener">write an issue on GitHub</a>, in English or Chinese. Say which device and iOS version you use. If the trouble is with a computer you connected, run <code>hare doctor</code> on it and add what it prints. Issues are public: leave out the server address, computer names, user names, passwords and what your terminals show. The output of <code>hare doctor</code> contains the first three; delete them before you paste it.</p>
 
     <h2 id="start">Getting started</h2>
     <p>The app shows the terminal sessions of your own computers, so one of them has to run a Hare server first. macOS and Linux are supported.</p>
     <ol>
       <li>Set up the server as in the <a href="index.html#quickstart">quick start</a>. <code>hare server init --admin alice</code> creates the first account at the same time.</li>
-      <li>Add your computers with <code>hare invite</code>.</li>
-      <li>In the app, enter the address you open Hare with in a browser, or scan the QR code: open Hare in a browser on your computer and go to Settings → Phone.</li>
+      <li>Connect the computers whose sessions you want to see; the one that runs the server is not connected by itself either. Run the <code>hare invite</code> command that the previous step printed at the end, then run the install command it prints on the computer you are connecting. An invite code works once, so each computer needs its own.</li>
+      <li>In the app, enter the address you open Hare with in a browser, or scan the QR code: open Hare in a browser on your computer and go to Settings → Phone. <code>localhost</code> and <code>127.0.0.1</code> work only on the computer itself; on the phone, enter an address that <code>hare server init</code> printed.</li>
     </ol>
 
     <h2 id="questions">Common questions</h2>
     <div class="faq">
       <details open><summary>I have no account</summary><div class="a"><p>Accounts belong to the server. Its administrator adds them in a browser: Settings → Admin → Add user. Accounts cannot be created in the app.</p></div></details>
-      <details><summary>The app says “No answer”</summary><div class="a"><p>Check that the server is running and that your phone can reach it: both on the same Wi-Fi, or, if the address begins with <code>100.</code> or ends with <code>.ts.net</code>, Tailscale switched on on the phone. Try the address in Safari. If it does not open there, the app cannot open it either.</p></div></details>
-      <details><summary>The app says the certificate is not trusted</summary><div class="a"><p>The app accepts only certificates that iOS trusts, so one you signed yourself does not work. <code>tailscale serve</code> gives you a trusted one; a reverse proxy with an official certificate in front of the server works too.</p></div></details>
+      <details><summary>The app says “No answer” or “Cannot open”</summary><div class="a"><p>Check that the server is running and that your phone can reach it: both on the same Wi-Fi, or, if the address begins with <code>100.</code> or ends with <code>.ts.net</code>, Tailscale switched on on the phone. Try the address in Safari. If it does not open there, the app cannot open it either.</p></div></details>
+      <details><summary>The app says the certificate is not trusted</summary><div class="a"><p>The app accepts only certificates that iOS trusts, so one you signed yourself does not work. Use <code>tailscale serve</code> on the server, or put a reverse proxy with a certificate from a public authority in front of it, and enter the new https address in the app.</p></div></details>
       <details><summary>The app asks about an unencrypted address</summary><div class="a"><p>It asks when the address begins with <code>http://</code> and is not a Tailscale address. Others on the same network or on the way can read your password and everything in your terminals. Continue only in a network you trust, or use https.</p></div></details>
-      <details><summary>The app says the server “does not know this app”</summary><div class="a"><p>The Hare on the server is too old: run <code>hare upgrade</code> there. Or the address does not belong to a Hare server.</p></div></details>
+      <details><summary>The app says the server “does not know this app”</summary><div class="a"><p>The Hare on the server is too old: run <code>hare upgrade --ref main</code> there. Or the address does not belong to a Hare server.</p></div></details>
       <details><summary>Does the app send notifications?</summary><div class="a"><p>The app for iPhone and iPad does not yet. You can set up a Feishu group bot under Settings → Notifications, or open Hare at an https address in Safari, add it to the Home Screen, open it from there and turn notifications on.</p></div></details>
-      <details><summary>How do I send text or a picture to a session?</summary><div class="a"><p>Tap Share in another app and choose Hare, then open Hare and pick a session. What you shared is kept for a day at most.</p></div></details>
+      <details><summary>How do I send text or a picture to a session?</summary><div class="a"><p>Tap Share in another app and choose Hare, then open Hare and pick a session. What you shared is kept for a day at most. Once you have picked a session, text goes into its input box and pictures go to its computer; you send the message yourself.</p></div></details>
       <details><summary>How do I delete my data?</summary><div class="a"><p>See <a href="privacy.html#delete">“Deleting data and withdrawing consent” in the privacy policy</a>.</p></div></details>
     </div>
   </div>
