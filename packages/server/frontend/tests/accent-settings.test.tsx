@@ -172,6 +172,7 @@ describe('桌面版：设置 → 外观 → 强调色', () => {
     const pageCss = $(document.body, 'style[data-hare-accent]');
     expect(pageCss.dataset.hareAccent).toBe('brand');
     expect(pageCss.textContent).toContain(`accent-color: ${B.accentFill}`);
+    expect(pageCss.textContent).toContain('input:is([type=checkbox], [type=radio]):not(:checked) { color-scheme: dark; }');
     // 语义色不跟着变
     expect(getComputedStyle(statusLight()).backgroundColor).toBe(lightBefore);
 
