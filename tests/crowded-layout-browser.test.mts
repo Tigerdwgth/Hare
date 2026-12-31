@@ -138,14 +138,20 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
         assert.ok(side === 'left' ? left >= 0 && right <= HALF : left >= WIDTH - HALF && right <= WIDTH, `${selector} on the ${side}: ${left} to ${right}`);
       };
       /** The keys with a word on them that are in the row of each half with nothing cut off */
-      const slashInSight = () => eventually(t, async () => assert.deepEqual(await page.evaluate(`['left', 'right'].map(side => {
+      const slashInSight = (font = 16) => eventually(t, async () => assert.deepEqual(await page.evaluate(`['left', 'right'].map(side => {
         const row = document.querySelector('.mobile-terminal[data-side=' + side + '] .mobile-key-scroll'), { right } = row.getBoundingClientRect();
         return [...row.querySelectorAll(':scope > .mobile-key-wide')].filter(key => key.getBoundingClientRect().right <= right + .5).map(key => key.innerText);
-      })`), [['/clear', '/compact'], ['/clear', '/compact']], `keys at ${WIDTH}px`));
+      })`), [['/clear', '/compact'], ['/clear', '/compact']], `keys at ${WIDTH}px, font size ${font}`));
       await reachable(t, page, [...bar, ...heads], 'both halves');
       await inHalf('left', '.quota-strip');
       await slashInSight();
       await shot('tablet-1');
+      // Android's web view follows the font size set for the whole tablet: the words get wider, the screen does not
+      for (const font of [18, 21, 25, 16]) {
+        await page.s('Page.setFontSizes', { fontSizes: { standard: font } });
+        await slashInSight(font);
+        await shot(`tablet-1-font-${font}`);
+      }
       if (!hidden) {
         await page.clickEl('.quota-strip');
         await inHalf('left', '.quota-panel');

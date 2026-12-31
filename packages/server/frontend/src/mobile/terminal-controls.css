@@ -90,17 +90,21 @@ fieldset:where(.mobile-terminal-dock *, .mobile-more-panel *) { min-width: 0; ma
 }
 .mobile-key-scroll-wrap { position: relative; flex: 8 1 304px; min-width: 0; }
 .mobile-key-scroll { display: flex; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
-.mobile-arrow-keys { display: flex; flex: 4 0 152px; }
+.mobile-arrow-keys { display: flex; flex: 4 1 152px; width: 152px; min-width: calc(4 * var(--key-least, 38px)); }
 :is(.mobile-key-scroll, .mobile-arrow-keys, .mobile-terminal-keys) > .mobile-key {
-  flex: 1 0 38px;
+  flex: 1 1 38px;
   align-items: stretch;
-  min-width: 38px;
+  width: 38px;
+  min-width: var(--key-least, 38px);
   padding: var(--key-pad);
 }
 /* 平板（半屏也算）放得下写着字的键，手机上它们只在「更多」里。这一排先占够自己的宽度，多出来的才和「更多」分：
  * 小平板的一半只有 474px，正好每个键都露全 */
 :is(.mobile-key-scroll, .mobile-terminal-keys) > .mobile-key-wide, .mobile-key-scroll-wrap:has(.mobile-key-wide) { flex-basis: auto; }
+:is(.mobile-key-scroll, .mobile-terminal-keys) > .mobile-key-wide { flex-shrink: 0; width: auto; }
 .mobile-key-wide > .mobile-key-cap { padding: 0 4px; font-size: var(--hare-caption); }
+/* 系统的字调大了（安卓的网页视图跟着变），这两个键就变宽：别的键让出几个像素，它们还是露全 */
+.mobile-key-scroll:has(> .mobile-key-wide) { --key-least: 32px; }
 .mobile-key-cap {
   display: grid;
   flex: 1;
