@@ -245,7 +245,8 @@ API 29 的系统镜像自带的 WebView 太旧，那里只测升级页、登录�
 
 iOS 的 `Tests` 跑在 app 的进程里，直接看网页的内容；终端的文字不在辅助功能树里，`UITests` 看不到，所以那边让命令写一个文件，再经 relay 的 `/preview` 读回来。
 测试都从「刚装好」开始：debug 包认启动参数 `-fresh`，清掉服务器和登录票。模拟器设成深色时要另外传 `TEST_RUNNER_HARE_PHONE_IS_DARK=1`，
-`testTheListOfServers` 用它核对 app 自己的界面是不是跟着变深。`WindowUITests` 只在 iPad 上跑：先把窗口拖小，再点系统窗口按钮旁边和下面的东西。跑完后 CI 还会在模拟器的系统日志里找登录票，截图在产物 `ios-screenshots` 里。
+`testTheListOfServers` 用它核对 app 自己的界面是不是跟着变深。`WindowUITests` 只在 iPad 上跑：先把窗口拖小，再点系统窗口按钮旁边和下面的东西。
+CI 有两个任务：iPhone 跑全部，iPad 跑 `WindowUITests` 和 `JourneyUITests`。iPhone 的跑完还会在模拟器的系统日志里找登录票。截图在产物 `ios-screenshots` 和 `ipad-screenshots` 里。
 
 分享分三层测：`ShareInboxTests` 用真的 `NSItemProvider` 跑扩展取内容的代码；`ShareTests` 从共用文件夹一直测到开发机收到的文件；
 `ShareUITests` 在 Safari 和「照片」里点开系统的分享面板选 Hare，那时扩展跑在自己的进程里。

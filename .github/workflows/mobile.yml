@@ -24,6 +24,8 @@ permissions:
 
 env:
   NODE_VERSION: '22.18.0'
+  XCODEGEN_VERSION: '2.49.1'
+  XCODEGEN_SHA256: '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b'
 
 jobs:
   contract:
@@ -48,22 +50,19 @@ jobs:
 
   ios:
     name: iOS（模拟器测试与安装包）
-    # ARM 的镜像。Intel 的那种一轮要一个半小时，机器忙不过来时系统自己的界面也会一分钟不出来，没过的多半是这个。
+    # ARM 的镜像。Intel 的那种一轮要一个半小时，机器忙不过来时系统自己的界面也会一分钟不出来，iPad 的模拟器起不动。
     # Xcode 26.3 就是打上架包用的那一版
     runs-on: macos-15
     timeout-minutes: 120
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-      XCODEGEN_VERSION: '2.49.1'
-      XCODEGEN_SHA256: '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b'
-      # 100.64.0.0/10 是 Tailscale 用的网段。127.0.0.1 证明不了 ATS 对这种地址的行为
-      RELAY_HOST: 100.64.0.10
       SIMULATOR: iPhone 17
       SIMULATOR_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-2
     steps:
       - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v6
+      - &setup-node
+        uses: actions/setup-node@v6
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -97,7 +96,8 @@ jobs:
           npm ci --omit=dev
           npm ci --prefix packages/server --omit=dev
 
-      - name: 安装 XcodeGen 并生成工程
+      - &generate
+        name: 安装 XcodeGen 并生成工程
         run: |
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
           echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
@@ -110,7 +110,8 @@ jobs:
           grep -E 'CURRENT_PROJECT_VERSION = [0-9]+;' packages/ios/Hare.xcodeproj/project.pbxproj
 
       # 新机器上第一次启动模拟器要迁移数据，将近十分钟，和编译同时进行
-      - name: 启动模拟器
+      - &boot
+        name: 启动模拟器
         run: |
           udid="$(xcrun simctl list devices available -j | jq -er --arg runtime "$SIMULATOR_RUNTIME" --arg name "$SIMULATOR" '.devices[$runtime][] | select(.name == $name) | .udid')"
           echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
@@ -142,14 +143,17 @@ jobs:
           path: ${{ runner.temp }}/Hare-unsigned.ipa
 
       # 迁移期间机器满载，daemon 回不了心跳会被 relay 断开，所以等它完了再起 relay
-      - name: 等模拟器就绪
+      - &booted
+        name: 等模拟器就绪
         timeout-minutes: 40
         run: xcrun simctl bootstatus "$SIMULATOR_UDID"
 
-      - name: 起真 relay（监听加在 lo0 上的 100.64.0.10）
+      # 100.64.0.0/10 是 Tailscale 用的网段。127.0.0.1 证明不了 ATS 对这种地址的行为
+      - &relay
+        name: 起真 relay（监听加在 lo0 上的 100.64.0.10）
         run: |
-          sudo ifconfig lo0 alias "$RELAY_HOST/32"
-          packages/mobile-e2e/start.sh "$RUNNER_TEMP/e2e.json" --host "$RELAY_HOST"
+          sudo ifconfig lo0 alias 100.64.0.10/32
+          packages/mobile-e2e/start.sh "$RUNNER_TEMP/e2e.json" --host 100.64.0.10
 
       # 卡住的测试五分钟后算没过，后面的接着跑
       - name: 单元测试（模拟器）
@@ -169,35 +173,19 @@ jobs:
             -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/results/unit.xcresult"
 
       # 单元测试没过也跑：两边的问题一次看全。
-      # 只有测试工具自己超时才再来一次：模拟器的辅助功能服务一分钟内没起来（一个测试都还没开始），
-      # 或者没过的全是「读界面超时」「被测的 app 半分钟没空应答」「辅助功能服务没应答」，机器忙的时候会这样（负载到过 395）。别的失败不重来。
       # 深色只再跑一遍服务器列表：网页有自己的主题，跟手机设置走的只有 app 自己的界面
       - name: 界面测试（模拟器）
         if: ${{ !cancelled() && steps.unit.conclusion != 'skipped' }}
         timeout-minutes: 90
         working-directory: packages/ios
         run: |
-          set -o pipefail
           export TEST_RUNNER_HARE_E2E="$(cat "$RUNNER_TEMP/e2e.json")"
-          busy='Timed out while evaluating UI query|process main thread busy for|kAXErrorIPCTimeout'
-          ui_tests() {
-            for attempt in 1 2; do
-              xcodebuild test-without-building -project Hare.xcodeproj -scheme Hare -only-testing:"$2" \
-                -destination "id=$SIMULATOR_UDID" -parallel-testing-enabled NO \
-                -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/results/$1-$attempt.xcresult" \
-                | tee "$RUNNER_TEMP/ui.log" && return
-              grep -q 'Timed out waiting for AX loaded notification' "$RUNNER_TEMP/ui.log" && continue
-              grep -qE "$busy" "$RUNNER_TEMP/ui.log" || return 1
-              ! grep 'error: -\[' "$RUNNER_TEMP/ui.log" | grep -vE "$busy" || return 1
-            done
-            return 1
-          }
           failed=0
-          ui_tests light HareUITests/JourneyUITests || failed=1
+          ./ui-tests.sh light HareUITests/JourneyUITests || failed=1
           xcrun simctl ui "$SIMULATOR_UDID" appearance dark
-          TEST_RUNNER_HARE_PHONE_IS_DARK=1 ui_tests dark HareUITests/JourneyUITests/testTheListOfServers || failed=1
+          TEST_RUNNER_HARE_PHONE_IS_DARK=1 ./ui-tests.sh dark HareUITests/JourneyUITests/testTheListOfServers || failed=1
           xcrun simctl ui "$SIMULATOR_UDID" appearance light
-          ui_tests safari HareUITests/ShareUITests/testALinkFromSafariWaitsUntilASessionIsPicked || failed=1
+          ./ui-tests.sh safari HareUITests/ShareUITests/testALinkFromSafariWaitsUntilASessionIsPicked || failed=1
           # 要分享的图：系统截的一张 PNG。相册里加了新图以后模拟器会变慢（大概在后台分析它），所以排在最后，并等机器闲下来，最多十分钟
           xcrun simctl io "$SIMULATOR_UDID" screenshot --type=png "$RUNNER_TEMP/photo.png"
           xcrun simctl addmedia "$SIMULATOR_UDID" "$RUNNER_TEMP/photo.png"
@@ -208,7 +196,7 @@ jobs:
             [ "$(sysctl -n vm.loadavg | awk -v cores="$(sysctl -n hw.ncpu)" '{ print ($2 < cores) }')" = 1 ] && break
           done
           TEST_RUNNER_HARE_PHOTO_SHA256="$(shasum -a 256 "$RUNNER_TEMP/photo.png" | cut -d' ' -f1)" \
-            ui_tests photos HareUITests/ShareUITests/testAPictureFromPhotosReachesTheMachine || failed=1
+            ./ui-tests.sh photos HareUITests/ShareUITests/testAPictureFromPhotosReachesTheMachine || failed=1
           exit $failed
 
       # WebSocket 的地址里有票，系统组件会把连不上的地址写进日志。只报有没有，不打印那几行
@@ -225,7 +213,8 @@ jobs:
             exit 1
           fi
 
-      - name: 导出截图
+      - &screenshots
+        name: 导出截图
         if: always()
         run: |
           for bundle in "$RUNNER_TEMP"/results/*.xcresult; do
@@ -238,7 +227,8 @@ jobs:
           name: ios-screenshots
           path: ${{ runner.temp }}/screenshots
 
-      - name: relay 和 daemon 的日志
+      - &logs
+        name: relay 和 daemon 的日志
         if: failure()
         run: tail -n 200 "$RUNNER_TEMP/e2e.json.log" "$RUNNER_TEMP/e2e.json.daemon.log"
 
@@ -250,6 +240,45 @@ jobs:
             ${{ runner.temp }}/results
             ${{ runner.temp }}/e2e.json.log
             ${{ runner.temp }}/e2e.json.daemon.log
+
+  ipad:
+    name: iPad（界面测试）
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      SIMULATOR: iPad Pro 13-inch (M5)
+      SIMULATOR_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-2
+    steps:
+      - uses: actions/checkout@v6
+      - *setup-node
+      - *install-zmx
+      - *install-deps
+      - *generate
+      - *boot
+      - name: 编译
+        working-directory: packages/ios
+        run: |
+          xcodebuild build-for-testing -project Hare.xcodeproj -scheme Hare \
+            -destination "id=$SIMULATOR_UDID" -derivedDataPath build/derived -quiet
+      - *booted
+      - *relay
+      - name: 小窗口与整屏
+        working-directory: packages/ios
+        run: |
+          mkdir -p "$RUNNER_TEMP/results" "$RUNNER_TEMP/screenshots"
+          export TEST_RUNNER_HARE_E2E="$(cat "$RUNNER_TEMP/e2e.json")"
+          failed=0
+          ./ui-tests.sh window HareUITests/WindowUITests || failed=1
+          ./ui-tests.sh full HareUITests/JourneyUITests || failed=1
+          exit $failed
+      - *screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipad-screenshots
+          path: ${{ runner.temp }}/screenshots
+      - *logs
 
   android:
     name: Android（检查、单元测试、debug APK）
