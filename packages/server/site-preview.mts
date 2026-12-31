@@ -18,6 +18,8 @@ import {
   applySecurityHeaders, parsePreviewUrl, encodeRelPath, parseRange, resolveRange, parseEtagList, isNotModified, rangeStillValid,
   sendErrorPage, markdownStub,
 } from './site-preview-http.mts';
+import { t, whyRefused } from './i18n/preview.mts';
+import type { Locale } from './i18n/catalog.mts';
 
 /** relay 支持直接浏览：whoami 的 features 里带上，前端据此决定走新方式还是退回单文件方式。 */
 export const FEATURE = 'site/1';
@@ -162,15 +164,25 @@ class Stream {
 
 interface Tracked { exp: number, files: Map<string, string>, page: string | null, machineId: string, root: string }
 
+/** 回给浏览器一页说明。say 给出标题和说明，发的时候才取词：要看浏览器要哪种语言。 */
 class HttpError extends Error {
   status: number;
-  title: string;
-  constructor(status: number, title: string, detail = '') {
-    super(detail);
+  say: (locale: Locale) => [title: string, detail?: string];
+  constructor(status: number, say: HttpError['say']) {
+    super(say('zh-CN')[0]);
     this.status = status;
-    this.title = title;
+    this.say = say;
   }
 }
+
+const busy = () => new HttpError(503, l => [t(l, 'busy'), t(l, 'busy.detail')]);
+const offline = (machine: string) => new HttpError(503, l => [t(l, 'offline', { machine }), t(l, 'offline.detail')]);
+
+/** express 的请求对象（index.js 把它挂在 /preview 下） */
+type PreviewRequest = IncomingMessage & { acceptsLanguages(...languages: string[]): string | false };
+
+/** 这些页面不带登录信息，语言只能看浏览器要哪种（Accept-Language）：没写按中文，中英文都没要的给英文。 */
+const localeFor = (req: PreviewRequest): Locale => req.acceptsLanguages('zh', 'en') === 'zh' ? 'zh-CN' : 'en';
 
 export class SitePreview {
   relay: RelayLike;
@@ -236,11 +248,10 @@ export class SitePreview {
     let slot = this.slots.get(machineId);
     if (!slot) { slot = { active: 0, queue: [] }; this.slots.set(machineId, slot); }
     if (slot.active < this.opts.maxStreamsPerMachine) { slot.active++; return; }
-    if (slot.queue.length >= this.opts.maxQueuedPerMachine) throw new HttpError(503, '这台开发机上同时打开的预览文件太多', '稍后刷新再试。');
+    if (slot.queue.length >= this.opts.maxQueuedPerMachine) throw busy();
     const w = new Waiter<void>();
     slot.queue.push(w);
-    w.timer = setTimeout(() => w.reject(new HttpError(503, '排队等开发机超时', '这台开发机上的预览请求太多，稍后刷新再试。')),
-      this.opts.openTimeoutMs);
+    w.timer = setTimeout(() => w.reject(busy()), this.opts.openTimeoutMs);
     try {
       await w.promise;   // 放行时 _release 已经把槽位转给了这一个（active 不变）
     } finally {
@@ -353,7 +364,7 @@ export class SitePreview {
   // ── 浏览器（HTTP）：/preview/<凭据>/<路径> ────────────────────
 
   /** express 挂在 /preview 下（req.url 已去掉前缀）。出任何错都回一页说明，绝不把凭据写进日志。 */
-  async handleHttp(req: IncomingMessage, res: ServerResponse) {
+  async handleHttp(req: PreviewRequest, res: ServerResponse) {
     applySecurityHeaders(res);
     try {
       if (req.method === 'OPTIONS') {
@@ -367,35 +378,33 @@ export class SitePreview {
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.setHeader('Allow', 'GET, HEAD, OPTIONS');
-        throw new HttpError(405, '预览只支持读取');
+        throw new HttpError(405, l => [t(l, 'readOnly')]);
       }
       const parsed = parsePreviewUrl(req.url || '/');
       if (!parsed.ok) {
         if (parsed.redirect) { res.statusCode = 301; res.setHeader('Location', parsed.redirect); res.end(); return; }
-        throw new HttpError(400, parsed.error || '预览地址不合法');
+        throw new HttpError(400, l => [t(l, 'badAddress')]);
       }
       const v = verifyPreviewToken(parsed.token);
       if (!v.ok) {
-        if (v.reason === 'expired') throw new HttpError(410, '预览链接已过期', '回到 Hare 的文档面板重新打开这个页面（面板里的预览会自动续期）。');
-        if (v.reason === 'revoked') throw new HttpError(401, '登录已失效', '这个预览链接是在改密码 / 撤销登录之前签发的，请重新登录后再打开。');
-        throw new HttpError(404, '预览链接无效');
+        if (v.reason === 'expired') throw new HttpError(410, l => [t(l, 'expired'), t(l, 'expired.detail')]);
+        if (v.reason === 'revoked') throw new HttpError(401, l => [t(l, 'revoked'), t(l, 'revoked.detail')]);
+        throw new HttpError(404, l => [t(l, 'invalid')]);
       }
       const { claims } = v;
       // 从会话打开的预览每次请求都重新判会话权限（凭据有效期内取消共享 / 转交，旧链接立刻失效）。HTTP 请求没有浏览器连接，按签发人当前的角色判
       if (claims.s !== undefined && !this.relay._canAccess({ user: { username: claims.u, role: auth.getRole(claims.u) ?? 'user' } }, claims.m, claims.s)) {
-        throw new HttpError(403, '无权访问该会话', '这个预览是从一个会话里打开的，而你已经看不到那个会话了（共享被取消或会话已转交）。');
+        throw new HttpError(403, l => [t(l, 'noAccess'), t(l, 'noAccess.detail')]);
       }
-      if (!this.relay.machines.has(claims.m)) {
-        throw new HttpError(503, `开发机 ${claims.m} 不在线`, '它的 daemon 重新连上 relay 之后刷新即可。');
-      }
+      if (!this.relay.machines.has(claims.m)) throw offline(claims.m);
       if (!this._supports(claims.m)) {
-        throw new HttpError(503, `开发机 ${claims.m} 的 daemon 不支持直接浏览`, '升级那台机器上的 Hare 并重启 daemon（Node 须 ≥ 22.18）。');
+        throw new HttpError(503, l => [t(l, 'outdated', { machine: claims.m }), t(l, 'outdated.detail')]);
       }
       const dest = String(req.headers['sec-fetch-dest'] || '');
       res.setHeader('Vary', 'Sec-Fetch-Dest');
       // 页面里点了指向 markdown 的链接：给中转页，让面板用 markdown 渲染器打开（?raw 时给原文）
       if (DOCUMENT_DESTS.has(dest) && MARKDOWN_PATH.test(parsed.rel) && !/[?&]raw(=|&|$)/.test(parsed.query)) {
-        const html = markdownStub(parsed.rel);
+        const html = markdownStub(parsed.rel, localeFor(req));
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('Content-Length', Buffer.byteLength(html));
@@ -409,10 +418,11 @@ export class SitePreview {
         this._release(claims.m);
       }
     } catch (e) {
-      if (e instanceof HttpError) { sendErrorPage(res, e.status, e.title, e.message); return; }
+      const locale = localeFor(req);
+      if (e instanceof HttpError) { sendErrorPage(res, locale, e.status, ...e.say(locale)); return; }
       // 只记原因，不记地址：地址里有凭据
       console.error('[site-preview] 预览请求处理失败:', (e as Error)?.message || e);
-      sendErrorPage(res, 502, '从开发机读取失败', (e as Error)?.message || '');
+      sendErrorPage(res, locale, 502, t(locale, 'failed'), t(locale, 'failed.detail', { reason: (e as Error)?.message || '' }));
     }
   }
 
@@ -434,12 +444,12 @@ export class SitePreview {
         type: 'site_open', streamId, root: claims.r, path: parsed.rel, offset, preload,
         known: (claims.annotated || claims.bridged) && frameNav ? [] : parseEtagList(req.headers['if-none-match'] as string | undefined),
       });
-      if (!sent) throw new HttpError(503, `开发机 ${claims.m} 不在线`);
+      if (!sent) throw offline(claims.m);
       requested = true;
       const meta = await this._await(stream.meta, this.opts.openTimeoutMs);
       requested = !meta.error && !meta.redirect && !meta.notModified;
       if (meta.error) {
-        throw new HttpError(STATUS_FOR_CODE[meta.code] || 500, meta.code === 'not_found' ? '找不到这个文件' : '这个文件不能预览', meta.error);
+        throw new HttpError(STATUS_FOR_CODE[meta.code] || 500, l => [t(l, meta.code === 'not_found' ? 'notFound' : 'notShown'), whyRefused(l, meta.code, meta.error)]);
       }
       if (meta.redirect) {
         res.statusCode = 301;

@@ -602,6 +602,36 @@ test('凭据：篡改过的、伪造签名的无效（404）；过期的 410；�
   assert.match(down.body.toString(), /开发机 gpubox1 不在线/);
 });
 
+test('提示页跟着浏览器要的语言走：英文页里没有中文；没写要哪种的给中文', { skip }, async () => {
+  const site = require('../packages/server/site-preview.mts');
+  const { base, token } = await grantFor('board/index.html');
+  const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+  const expired = site.signPreviewToken({ ...claims, exp: Date.now() - 1 });
+  const offline = site.signPreviewToken({ ...claims, m: 'gpubox1' });
+  issued.push(expired, offline);
+  const pages: Array<[string, RegExp, Record<string, string>?]> = [
+    [`/preview/${expired}/board/index.html`, /This preview link has expired/],
+    [`/preview/${offline}/board/index.html`, /The machine gpubox1 is offline/],
+    ['/preview/not-a-token/board/index.html', /This preview link is not valid/],
+    [`${base}board/../../index.html`, /This is not a preview address/],
+    [`${base}board/nope.js`, /This file was not found/],
+    [`${base}board/empty/`, /opens only if it has an index\.html/],
+    [`${base}board/.env`, /Hidden files, keys and files outside the project folder are not shown/],
+    [`${base}docs/design.md`, /<code>docs\/design\.md<\/code> is a Markdown document of the project.*<a href="\?raw=1">read its source<\/a>/, { 'Sec-Fetch-Dest': 'iframe' }],
+  ];
+  for (const [url, text, headers] of pages) {
+    const page = (await get(url, { 'Accept-Language': 'en-US,en;q=0.9', ...headers })).body.toString();
+    assert.match(page, text);
+    assert.match(page, /<html lang="en">/);
+    assert.doesNotMatch(page, /[\u4e00-\u9fff]/, url);
+  }
+  const title = async (language?: string) => /<h1>(.*?)<\/h1>/.exec((await get(`/preview/${expired}/x`, language ? { 'Accept-Language': language } : {})).body.toString())?.[1];
+  assert.equal(await title('zh-TW,zh;q=0.9,en;q=0.8'), '预览链接已过期');
+  assert.equal(await title('en,zh;q=0.5'), 'This preview link has expired');
+  assert.equal(await title('de-DE,de;q=0.9'), 'This preview link has expired');
+  assert.equal(await title(), '预览链接已过期');
+});
+
 test('改密码（token_version 变化）之后，此前签发的预览凭据立即作废；新凭据照常', { skip }, async () => {
   const r = await grant(alice, { path: path.join(REPO, 'board/index.html'), cwd: REPO });
   assert.equal((await get(`${r.base}board/index.html`)).status, 200);

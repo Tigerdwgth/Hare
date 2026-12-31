@@ -5,6 +5,8 @@
 //   · 每个预览响应（含出错页、304、预检）都带的那组隔离头；
 //   · 出错页、markdown 链接的中转页。
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
+import type { Locale } from './i18n/catalog.mts';
+import { t } from './i18n/preview.mts';
 
 /**
  * 预览页的沙箱：页面即使被整页打开，也运行在不透明的源（origin = "null"）里 ——
@@ -34,7 +36,7 @@ export function applySecurityHeaders(res: ServerResponse) {
 
 export type ParsedPreviewUrl =
   | { ok: true, token: string, rel: string, query: string, lastSegment: string }
-  | { ok: false, redirect?: string, error?: string };
+  | { ok: false, redirect?: string };
 
 /**
  * 拆 `/<凭据>/<路径>?查询`（express 挂在 /preview 下，req.url 已经去掉了这个前缀，且没有解码）。
@@ -46,7 +48,7 @@ export function parsePreviewUrl(rawUrl: string): ParsedPreviewUrl {
   const pathname = q === -1 ? rawUrl : rawUrl.slice(0, q);
   const query = q === -1 ? '' : rawUrl.slice(q);
   const m = /^\/([A-Za-z0-9_.-]+)(\/.*)?$/.exec(pathname);
-  if (!m) return { ok: false, error: '预览地址不合法' };
+  if (!m) return { ok: false };
   const token = m[1];
   if (m[2] === undefined) return { ok: false, redirect: `./${token}/${query}` };
   const rawParts = m[2].slice(1).split('/');
@@ -54,11 +56,11 @@ export function parsePreviewUrl(rawUrl: string): ParsedPreviewUrl {
   for (let i = 0; i < rawParts.length; i++) {
     const raw = rawParts[i];
     const last = i === rawParts.length - 1;
-    if (!raw && !last) return { ok: false, error: '路径不合法' };   // `a//b`
+    if (!raw && !last) return { ok: false };   // `a//b`
     let part: string;
-    try { part = decodeURIComponent(raw); } catch { return { ok: false, error: '路径编码不合法' }; }
+    try { part = decodeURIComponent(raw); } catch { return { ok: false }; }
     // 解码之后再判：`%2e%2e`、`%2F`、`%5C`、`%00` 这类编码绕过在这里现形
-    if (part === '.' || part === '..' || /[/\\\0]/.test(part)) return { ok: false, error: '路径不合法' };
+    if (part === '.' || part === '..' || /[/\\\0]/.test(part)) return { ok: false };
     parts.push(part);
   }
   return { ok: true, token, rel: parts.join('/'), query, lastSegment: rawParts[rawParts.length - 1] };
@@ -130,8 +132,8 @@ const PAGE_STYLE = 'body{font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe U
   + 'color:#222;background:#fff}h1{font-size:1.1rem}p{color:#555}code{background:#f2f2f2;padding:0 .3em;border-radius:3px}'
   + '@media (prefers-color-scheme:dark){body{color:#ddd;background:#1b1b1f}p{color:#aaa}code{background:#2a2a30}}';
 
-function page(title: string, body: string, script = '') {
-  return `<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
+function page(locale: Locale, title: string, body: string, script = '') {
+  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
     + `<meta name="color-scheme" content="light dark"><title>${escapeHtml(title)}</title><style>${PAGE_STYLE}</style></head>`
     + `<body>${body}${script}</body></html>`;
 }
@@ -140,9 +142,9 @@ function page(title: string, body: string, script = '') {
  * 出错页：在面板的 iframe 里、整页打开时都读得懂。响应已经发出一半时只能断开连接。
  * 出错页同样带隔离头（applySecurityHeaders 在进处理函数时就设好了），也不缓存。
  */
-export function sendErrorPage(res: ServerResponse, status: number, title: string, detail = '') {
+export function sendErrorPage(res: ServerResponse, locale: Locale, status: number, title: string, detail = '') {
   if (res.headersSent) { res.destroy(); return; }
-  const html = page(title, `<h1>${escapeHtml(title)}</h1>${detail ? `<p>${escapeHtml(detail)}</p>` : ''}`);
+  const html = page(locale, title, `<h1>${escapeHtml(title)}</h1>${detail ? `<p>${escapeHtml(detail)}</p>` : ''}`);
   res.statusCode = status;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -158,11 +160,11 @@ export const FRAME_MESSAGE_SOURCE = 'hare-site-preview';
  * 在面板的 iframe 里，它请父页面用 markdown 渲染器打开这一篇（父页面只认这个 iframe 发来的消息，路径限定在项目根里）；
  * 整页打开时没有父页面，就给一个「看原文」的链接（加 ?raw 拿到纯文本）。
  */
-export function markdownStub(rel: string): string {
+export function markdownStub(rel: string, locale: Locale): string {
   const name = rel.split('/').pop() || rel;
   const msg = JSON.stringify({ source: FRAME_MESSAGE_SOURCE, type: 'open-doc', path: rel }).replace(/</g, '\\u003c');
   const script = `<script>(function(){var m=${msg};m.hash=location.hash.slice(1);`
     + 'if(window.parent!==window)window.parent.postMessage(m,"*");})();</script>';
-  return page(name, `<h1>${escapeHtml(name)}</h1><p>这是项目里的一篇 markdown 文档 <code>${escapeHtml(rel)}</code>。`
-    + '在 Hare 的文档面板里会用 markdown 渲染器打开它；整页打开时可以 <a href="?raw=1">看原文</a>。</p>', script);
+  const text = t(locale, 'markdown', { path: `<code>${escapeHtml(rel)}</code>`, link: `<a href="?raw=1">${t(locale, 'markdown.raw')}</a>` });
+  return page(locale, name, `<h1>${escapeHtml(name)}</h1><p>${text}</p>`, script);
 }

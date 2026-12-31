@@ -546,6 +546,8 @@ relay 的这组在 relay 机器的 `~/.hare/config.json` 里：`node bin/cli.js 
 
 ### 11.10 出错页
 
+中英文各一份，按浏览器要的语言给（[i18n.md](i18n.md) 第 10 节）。
+
 都是带同一组隔离头的小 HTML 页（面板 iframe 里、整页打开时都读得懂），`Cache-Control: no-store`：
 
 | 状态码 | 什么时候 |
