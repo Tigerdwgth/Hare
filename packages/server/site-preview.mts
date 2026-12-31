@@ -20,6 +20,7 @@ import {
 } from './site-preview-http.mts';
 import { t, whyRefused } from './i18n/preview.mts';
 import type { Locale } from './i18n/catalog.mts';
+import type { SiteErrorCode } from '../../lib/site-files.mts';
 
 /** relay 支持直接浏览：whoami 的 features 里带上，前端据此决定走新方式还是退回单文件方式。 */
 export const FEATURE = 'site/1';
@@ -116,7 +117,7 @@ export interface RelayLike {
 type Msg = Record<string, any>;
 
 /** 开发机回的拒绝原因 → HTTP 状态码。 */
-const STATUS_FOR_CODE: Readonly<Record<string, number>> = {
+const STATUS_FOR_CODE: Readonly<Record<SiteErrorCode, number>> = {
   bad_path: 400, forbidden: 403, not_found: 404, not_file: 404, too_large: 413, busy: 503, io: 500,
 };
 
@@ -179,10 +180,16 @@ const busy = () => new HttpError(503, l => [t(l, 'busy'), t(l, 'busy.detail')]);
 const offline = (machine: string) => new HttpError(503, l => [t(l, 'offline', { machine }), t(l, 'offline.detail')]);
 
 /** express 的请求对象（index.js 把它挂在 /preview 下） */
-type PreviewRequest = IncomingMessage & { acceptsLanguages(...languages: string[]): string | false };
+type PreviewRequest = IncomingMessage & { acceptsLanguages(): string[] };
 
-/** 这些页面不带登录信息，语言只能看浏览器要哪种（Accept-Language）：没写按中文，中英文都没要的给英文。 */
-const localeFor = (req: PreviewRequest): Locale => req.acceptsLanguages('zh', 'en') === 'zh' ? 'zh-CN' : 'en';
+/**
+ * 这些页面不带登录信息，语言只能看浏览器要哪种（Accept-Language）：中文和英文里它排在前面的那种；没写按中文（`*`），两种都没要的给英文。
+ * 按它自己的顺序找：acceptsLanguages('zh', 'en') 对「en-US, zh-CN;q=0.9, en;q=0.8」答 zh，因为和 en 一字不差的那条权重最低。
+ */
+function localeFor(req: PreviewRequest): Locale {
+  const first = req.acceptsLanguages().find(language => /^(zh|en)\b|^\*$/i.test(language));
+  return !first || /^en/i.test(first) ? 'en' : 'zh-CN';
+}
 
 export class SitePreview {
   relay: RelayLike;
@@ -449,7 +456,9 @@ export class SitePreview {
       const meta = await this._await(stream.meta, this.opts.openTimeoutMs);
       requested = !meta.error && !meta.redirect && !meta.notModified;
       if (meta.error) {
-        throw new HttpError(STATUS_FOR_CODE[meta.code] || 500, l => [t(l, meta.code === 'not_found' ? 'notFound' : 'notShown'), whyRefused(l, meta.code, meta.error)]);
+        // 开发机可能是改过的：不认识的 code 按 io 说；error 不是文字也要变成文字，出错页的转义只认文字
+        const code: SiteErrorCode = Object.hasOwn(STATUS_FOR_CODE, meta.code) ? meta.code : 'io', said = String(meta.error);
+        throw new HttpError(STATUS_FOR_CODE[code], l => [t(l, code === 'not_found' ? 'notFound' : 'notShown'), whyRefused(l, code, said)]);
       }
       if (meta.redirect) {
         res.statusCode = 301;

@@ -613,7 +613,7 @@ test('提示页跟着浏览器要的语言走：英文页里没有中文；没�
     [`/preview/${expired}/board/index.html`, /This preview link has expired/],
     [`/preview/${offline}/board/index.html`, /The machine gpubox1 is offline/],
     ['/preview/not-a-token/board/index.html', /This preview link is not valid/],
-    [`${base}board/../../index.html`, /This is not a preview address/],
+    [`${base}board/../../index.html`, /This preview address is not valid/],
     [`${base}board/nope.js`, /This file was not found/],
     [`${base}board/empty/`, /opens only if it has an index\.html/],
     [`${base}board/.env`, /Hidden files, keys and files outside the project folder are not shown/],
@@ -628,6 +628,7 @@ test('提示页跟着浏览器要的语言走：英文页里没有中文；没�
   const title = async (language?: string) => /<h1>(.*?)<\/h1>/.exec((await get(`/preview/${expired}/x`, language ? { 'Accept-Language': language } : {})).body.toString())?.[1];
   assert.equal(await title('zh-TW,zh;q=0.9,en;q=0.8'), '预览链接已过期');
   assert.equal(await title('en,zh;q=0.5'), 'This preview link has expired');
+  assert.equal(await title('en-US,zh-CN;q=0.9,en;q=0.8'), 'This preview link has expired');
   assert.equal(await title('de-DE,de;q=0.9'), 'This preview link has expired');
   assert.equal(await title(), '预览链接已过期');
 });

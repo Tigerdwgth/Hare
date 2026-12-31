@@ -31,7 +31,7 @@ const zh = {
 
 const en: Translation<typeof zh> = {
   'readOnly': 'Previews can only be read',
-  'badAddress': 'This is not a preview address',
+  'badAddress': 'This preview address is not valid',
   'invalid': 'This preview link is not valid',
   'expired': 'This preview link has expired',
   'expired.detail': 'Open the page again from the documents in Hare. A preview shown there renews itself.',
@@ -55,15 +55,14 @@ const en: Translation<typeof zh> = {
 
 export const t = translator(zh, en);
 
-const REFUSED: Readonly<Record<SiteErrorCode, string>> = {
+const REFUSED: Readonly<Record<Exclude<SiteErrorCode, 'io'>, string>> = {
   bad_path: 'The address does not lead to a file of this project.',
-  forbidden: 'Hidden files, keys and files outside the project folder are not shown.',
+  forbidden: 'Hidden files, keys and files outside the project folder are not shown, nor are paths that this machine blocks.',
   not_found: 'It may have been moved or deleted. A folder opens only if it has an index.html.',
   not_file: 'It is not a regular file.',
   too_large: 'It is larger than this machine lets previews be.',
   busy: 'Too many previewed files are open on this machine. Reload in a moment.',
-  io: 'The machine could not read it.',
 };
 
-/** 开发机为什么不给这个文件。它说的话（said）只有中文，但更具体；英文按 code 说。 */
-export const whyRefused = (locale: Locale, code: SiteErrorCode, said: string) => locale === 'en' ? REFUSED[code] : said;
+/** 开发机为什么不给这个文件。它说的话（said）更具体，但多半是中文，所以英文按 code 说；io 的说明是系统给的英文，两种语言都用它。 */
+export const whyRefused = (locale: Locale, code: SiteErrorCode, said: string) => locale === 'en' && code !== 'io' ? REFUSED[code] : said;

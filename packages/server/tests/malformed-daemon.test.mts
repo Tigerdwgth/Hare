@@ -26,6 +26,25 @@ test('site_root 的回执缺 root / rel：申请预览的页面收到错误，re
   machine.close(); browser.close();
 });
 
+test('读文件的回执里 code 不认识、error 不是文字：预览给出错页，relay 不退出', async () => {
+  const machine = await h.machine('workbox', [S('main')], { capabilities: ['site/1'] });
+  const browser = await h.browser('alice');
+  const reply = browser.req('site_grant', { machineId: 'workbox', path: '/w/index.html' }, ['site_granted']);
+  const asked = await waitFor(() => machine.msgs.find(m => m.type === 'site_root'), 'site_root');
+  machine.send(JSON.stringify({ type: 'site_root_result', requestId: asked.requestId, root: '/w', rel: 'index.html' }));
+  const { token } = await reply;
+  for (const [broken, status] of [
+    [{ error: { why: 'broken' } }, 500], [{ error: 'broken', code: 'constructor' }, 500], [{ error: { toString: 1 }, code: 'io' }, 502],
+  ] as const) {
+    machine.msgs.length = 0;
+    const page = fetch(`http://127.0.0.1:${h.port}/preview/${token}/index.html`, { signal: AbortSignal.timeout(5000) });
+    const opened = await waitFor(() => machine.msgs.find(m => m.type === 'site_open'), 'site_open');
+    machine.send(JSON.stringify({ type: 'site_meta', streamId: opened.streamId, ...broken }));
+    assert.equal((await page).status, status, JSON.stringify(broken));
+  }
+  machine.close(); browser.close();
+});
+
 test('旧 daemon 连上先发的 session_list（形状还不对）：之后浏览器连上、别的开发机上线都照常', async () => {
   const machine = await h.machine('workbox', [S('main')]);
   machine.send(JSON.stringify({ type: 'session_list', sessions: {} }));
