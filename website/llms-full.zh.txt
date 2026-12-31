@@ -133,7 +133,7 @@ hare invite --server http://relay.example.com:3000 --user alice    # 任何一�
 curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --server http://relay.example.com:3000 --code <邀请码>
 ```
 
-第二行装好之后接着做 `hare join`：用一次性邀请码加入 relay、自检终端后端、把 daemon 交给 launchd / systemd、给 Claude Code / Codex / OpenCode 装状态 hook 和 MCP 工具、确认 relay 上看得到这台机器在线。每一步都能重跑，做过的跳过。
+第二行装好之后接着做 `hare join`：自检终端后端、用一次性邀请码加入 relay、把 daemon 交给 launchd / systemd、给 Claude Code / Codex / OpenCode 装状态 hook 和 MCP 工具、确认 relay 上看得到这台机器在线。每一步都能重跑，做过的跳过。
 
 自检与升级：
 

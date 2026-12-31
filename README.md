@@ -141,9 +141,9 @@ hare invite --server http://relay.example.com:3000 --user alice    # on any mach
 curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --server http://relay.example.com:3000 --code <code>   # on the new dev machine
 ```
 
-After installing, the second line runs `hare join`: it joins the relay with the invite code → checks the terminal backend → hands the daemon to launchd / systemd → installs the status hooks for whichever of Claude Code / Codex / OpenCode / agy the machine has, and the MCP tools for Claude Code / Codex / OpenCode → confirms that the relay sees the machine online. Every step can be re-run and steps already done are skipped (the same invite code is never spent twice). In a container without a usable systemd user instance it starts the daemon in the background instead and says why. `--no-service`, `--no-hooks` and `--no-messaging` skip a step.
+After installing, the second line runs `hare join`: it checks the terminal backend → joins the relay with the invite code → hands the daemon to launchd / systemd → installs the status hooks for whichever of Claude Code / Codex / OpenCode / agy the machine has, and the MCP tools for Claude Code / Codex / OpenCode → confirms that the relay sees the machine online. Every step can be re-run and steps already done are skipped (the same invite code is never spent twice). In a container without a usable systemd user instance it starts the daemon in the background instead and says why. `--no-service`, `--no-hooks` and `--no-messaging` skip a step.
 
-An administrator can also issue invite codes from the "开发机" (Dev machines) panel, opened from Settings → Admin → Manage machines ("＋ 添加开发机", Add dev machine). It shows the same line to run on the new machine. The panel also rotates the token of an existing machine (run the lines it shows on that machine, and the old token stops working at once) and revokes machines. Agent sessions that are already open must be restarted before they see the newly registered MCP tools. A container without a Tailscale interface can reach the relay through a SOCKS5 proxy: see `centralServer.socks5Proxy` in [Configuration file](#configuration-file).
+An administrator can also issue invite codes from the "开发机" (Dev machines) panel, opened from Settings → Admin → Manage machines ("＋ 添加开发机", Add dev machine). It shows two commands: the line above for a machine without Hare or zmx, and another line for a machine that has both. The panel also rotates the token of an existing machine (run the line it shows on that machine, and the old token stops working at once) and revokes machines. Agent sessions that are already open must be restarted before they see the newly registered MCP tools. A container without a Tailscale interface can reach the relay through a SOCKS5 proxy: see `centralServer.socks5Proxy` in [Configuration file](#configuration-file).
 
 ### Open your existing Dashboard without a Tailscale login
 
@@ -207,7 +207,7 @@ hare agents restore [--dry-run] [--session <session name>]   # manually resume i
 hare agents migrate …                           # cross-machine migration (see --help)
 
 # onboarding, checks, upgrades
-hare invite --server <relay> --user <admin> [--machine-id <machine>] [--label <note>] [--ttl <minutes>]   # prints the one-line install for the new machine
+hare invite --server <relay> --user <admin> [--machine-id <machine>] [--label <note>] [--ttl <minutes>]   # prints the commands to run on that machine
 hare join --server <relay> --code <code> [--machine-id <name>] [--label <note>]   # join + service + hooks + MCP + online check
           [--no-service] [--no-hooks] [--no-messaging] [--wait <seconds>] [--join-only]
           [--ca-file <CA certificate>] [--insecure-skip-tls-verify]                    # wss:// relay with a self-signed / internal-CA certificate

@@ -135,7 +135,7 @@ hare invite --server http://relay.example.com:3000 --user alice    # on any mach
 curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --server http://relay.example.com:3000 --code <code>
 ```
 
-The second line installs and then runs `hare join`: join the relay with the one-time code, check the terminal backend, hand the daemon to launchd / systemd, install status hooks and MCP tools for Claude Code / Codex / OpenCode, and confirm that the relay sees the machine online. Every step can be re-run; finished steps are skipped.
+The second line installs and then runs `hare join`: check the terminal backend, join the relay with the one-time code, hand the daemon to launchd / systemd, install status hooks and MCP tools for Claude Code / Codex / OpenCode, and confirm that the relay sees the machine online. Every step can be re-run; finished steps are skipped.
 
 Checks and upgrades:
 

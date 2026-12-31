@@ -140,9 +140,9 @@ hare invite --server http://relay.example.com:3000 --user alice    # 在任何�
 curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --server http://relay.example.com:3000 --code <邀请码>   # 在新开发机上执行
 ```
 
-第二行装好之后接着做 `hare join`：用邀请码加入 relay → 自检终端后端 → 把 daemon 交给 launchd / systemd 托管 → 给本机装了的 Claude Code / Codex / OpenCode / agy 装状态 hook、给 Claude Code / Codex / OpenCode 装 MCP 工具 → 确认 relay 上看得到这台机器在线。每一步都能重跑，做过的会跳过（同一个邀请码不会被用掉第二次）；用不了用户级 systemd 的容器里改为直接在后台起 daemon，并说明原因。`--no-service`、`--no-hooks`、`--no-messaging` 跳过对应的一步。
+第二行装好之后接着做 `hare join`：自检终端后端 → 用邀请码加入 relay → 把 daemon 交给 launchd / systemd 托管 → 给本机装了的 Claude Code / Codex / OpenCode / agy 装状态 hook、给 Claude Code / Codex / OpenCode 装 MCP 工具 → 确认 relay 上看得到这台机器在线。每一步都能重跑，做过的会跳过（同一个邀请码不会被用掉第二次）；用不了用户级 systemd 的容器里改为直接在后台起 daemon，并说明原因。`--no-service`、`--no-hooks`、`--no-messaging` 跳过对应的一步。
 
-邀请码也可以在「开发机」面板里（设置 → 管理 → 管理开发机）点「＋ 添加开发机」签发，它同样给出要在新电脑上执行的那一行；给已有机器换 token（在那台机器上执行它给出的命令，旧的当场失效）、撤销某台机器也在这个面板里。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。没有 Tailscale 网卡的容器可以经 SOCKS5 代理连 relay，见[配置文件](#配置文件)的 `centralServer.socks5Proxy`。
+邀请码也可以在「开发机」面板里（设置 → 管理 → 管理开发机）点「＋ 添加开发机」签发，它给出两条命令：没装 Hare 或 zmx 的电脑用上面那一行，两样都装了的用另一行；给已有机器换 token（在那台机器上执行它给出的那一行，旧的当场失效）、撤销某台机器也在这个面板里。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。没有 Tailscale 网卡的容器可以经 SOCKS5 代理连 relay，见[配置文件](#配置文件)的 `centralServer.socks5Proxy`。
 
 ### 新电脑不登录 Tailscale 访问原来的 Dashboard
 
@@ -206,7 +206,7 @@ hare agents restore [--dry-run] [--session <会话名>]   # 手动在已有的�
 hare agents migrate …                           # 跨机迁移（--help 看参数）
 
 # 装机、自检、升级
-hare invite --server <relay 地址> --user <管理员> [--machine-id <机器>] [--label <备注>] [--ttl <分钟>]   # 打印新机器上的一行安装命令
+hare invite --server <relay 地址> --user <管理员> [--machine-id <机器>] [--label <备注>] [--ttl <分钟>]   # 打印要在那台机器上执行的命令
 hare join --server <relay 地址> --code <邀请码> [--machine-id <名字>] [--label <备注>]   # 加入 + 托管 + hook + MCP + 确认连上
           [--no-service] [--no-hooks] [--no-messaging] [--wait <秒>] [--join-only]
           [--ca-file <CA 证书>] [--insecure-skip-tls-verify]                    # wss:// 的 relay 用自签 / 内网 CA 证书时
