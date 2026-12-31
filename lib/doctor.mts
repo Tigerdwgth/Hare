@@ -259,8 +259,11 @@ async function checkRelay(daemonRunning: boolean): Promise<Check[]> {
   return out;
 }
 
-/** @param stray 装着却不起作用的单元：这台机器上用不了用户级 systemd */
-function checkDaemonAndService(unit: InstalledUnit | null, stray: InstalledUnit | null): Check[] {
+/**
+ * @param stray 装着却不起作用的单元：这台机器上用不了用户级 systemd
+ * @param other 由系统托管的是另一个数据目录的 Hare
+ */
+function checkDaemonAndService(unit: InstalledUnit | null, stray: InstalledUnit | null, other: string | null): Check[] {
   const g = '托管';
   const daemon = require('./daemon.js') as { isRunning(): boolean; readPidFile(): { pid: number } | null };
   const running = daemon.isRunning();
@@ -271,6 +274,11 @@ function checkDaemonAndService(unit: InstalledUnit | null, stray: InstalledUnit 
   if (stray) {
     out.push(bad('warn', g, 'service', `这台机器上用不了用户级 systemd（常见于容器），托管单元 ${stray.file} 不起作用：开机不会自动起 daemon、崩了不会拉起`,
       'hare service uninstall 删掉它，用你自己的进程监管'));
+    return out;
+  }
+  if (other) {
+    out.push(bad('warn', g, 'service', `由系统托管的是另一个 Hare（数据目录 ${other}），一个账号只能托管一个：开机不会自动起这个 daemon、崩了不会拉起`,
+      '用你自己的进程监管；要改成托管这个，执行 hare service install，它会说先停掉哪个'));
     return out;
   }
   if (!unit) {
@@ -365,7 +373,8 @@ export async function runDoctor({ home = os.homedir() }: { home?: string } = {})
   const installed = readInstalledUnit();
   // 容器里装到一半留下的单元不起作用，daemon 用的 Node 和 PATH 也不是它里面写的那些
   const stray = installed?.platform === 'systemd-user' && !service.userSystemdUsable() ? installed : null;
-  const unit = stray ? null : installed;
+  const other = stray ? null : await service.anotherHare();
+  const unit = stray || other ? null : installed;
   const agents = checkAgents(home);
   const daemon = require('./daemon.js') as { isRunning(): boolean };
   // 配置坏了的话，读配置的检查项只会抛一串堆栈：跳过它们，由「配置」那一项说清楚
@@ -377,7 +386,7 @@ export async function runDoctor({ home = os.homedir() }: { home?: string } = {})
     ...(problem ? [] : checkTerminal(unit)),
     ...checkConfig(problem),
     ...(problem ? [] : await checkRelay(daemon.isRunning())),
-    ...checkDaemonAndService(unit, stray),
+    ...checkDaemonAndService(unit, stray, other),
     ...agents.checks,
     ...checkDisk(),
   ];

@@ -195,9 +195,9 @@ test('Linux 重装服务：重读 unit 后显式重启 —— 已经在跑的 da
     install(`${bin}:/usr/bin:/bin`);
     install(`${bin}:/opt/new-tools/bin:/usr/bin:/bin`);   // 换了一个 PATH 重装
     assert.match(fs.readFileSync(unitFile, 'utf8'), /^Environment=PATH=.*\/opt\/new-tools\/bin:\/usr\/bin:\/bin$/m);
-    const once = ['--user show-environment', '--user daemon-reload', '--user enable hare-daemon.service', '--user restart hare-daemon.service'];
+    const once = ['--user show-environment', '--user show hare-daemon.service --property=Environment --value', '--user daemon-reload', '--user enable hare-daemon.service', '--user restart hare-daemon.service'];
     assert.deepStrictEqual(fs.readFileSync(calls, 'utf8').trim().split('\n'), [...once, ...once],
-      '首次安装与重装都是：看用户级 systemd 能不能用 → 重读 unit → 开机自启 → 重启（restart 对没在跑的服务就是启动）');
+      '首次安装与重装都是：看用户级 systemd 能不能用 → 托管的是不是另一个 Hare → 重读 unit → 开机自启 → 重启（restart 对没在跑的服务就是启动）');
 
     // 容器里 systemctl --user 连不上：写下用不上的单元，hare upgrade 会以为 daemon 由它拉起
     fs.rmSync(unitFile);
@@ -207,6 +207,35 @@ test('Linux 重装服务：重读 unit 后显式重启 —— 已经在跑的 da
     ], { env: { HOME: tmp, HARE_HOME: path.join(tmp, '.hare'), PATH: `${bin}:/usr/bin:/bin` }, stdio: ['ignore', 'ignore', 'pipe'] }), /用不了用户级 systemd/);
     assert.ok(!fs.existsSync(unitFile));
   } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('由系统托管的是哪个 Hare：照 launchctl print 和 systemctl show 说的 HARE_HOME；同一个目录、目录没了、没写的都不算另一个', async () => {
+  const fs = require('node:fs');
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-service-')));
+  const saved = { PATH: process.env.PATH, HARE_HOME: process.env.HARE_HOME };
+  try {
+    const [bin, mine, other] = ['bin', 'mine', 'an other "one" \\\\ here'].map((d) => path.join(tmp, d));
+    for (const d of [bin, mine, other]) fs.mkdirSync(d);
+    fs.symlinkSync(mine, path.join(tmp, 'link'));
+    const says = (name, text) => {
+      fs.writeFileSync(path.join(tmp, `${name}.txt`), text);
+      fs.writeFileSync(path.join(bin, name), `#!/bin/sh\ncat '${path.join(tmp, `${name}.txt`)}'\n`, { mode: 0o755 });
+    };
+    Object.assign(process.env, { PATH: `${bin}:/usr/bin:/bin`, HARE_HOME: mine });
+    // 两边的真实格式（macOS 26.2、systemd 249）：systemd 给带空白的整项加引号，引号和反斜杠前面加反斜杠
+    const launchd = (home) => `gui/501/com.hare.daemon = {\n\tstate = running\n\n\tdefault environment = {\n\t\tPATH => /usr/bin:/bin\n\t}\n\n`
+      + `\tenvironment = {\n\t\tLANG => zh_CN.UTF-8\n${home ? `\t\tHARE_HOME => ${home}\n` : ''}\t\tXPC_SERVICE_NAME => com.hare.daemon\n\t}\n}\n`;
+    const systemd = (home) => `PATH=/usr/bin:/bin${home ? (/\s/.test(home) ? ` "HARE_HOME=${home.replace(/["\\]/g, '\\$&')}"` : ` HARE_HOME=${home}`) : ''} LANG=C.UTF-8\n`;
+    for (const [home, expected] of [[other, other], [mine, null], [path.join(tmp, 'link'), null], [path.join(tmp, 'gone'), null], ['', null]]) {
+      says('launchctl', launchd(home));
+      says('systemctl', systemd(home));
+      assert.strictEqual(await svc.anotherHare('launchd'), expected, `launchd ${home}`);
+      assert.strictEqual(await svc.anotherHare('systemd-user'), expected, `systemd ${home}`);
+    }
+  } finally {
+    for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

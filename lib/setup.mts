@@ -113,16 +113,16 @@ function runsOldConfig(): boolean {
   return !!startedAt && startedAt < fs.statSync(paths.getConfigPath()).mtimeMs;
 }
 
-/** 在跑的 daemon 是系统托管的那个。只看单元文件在不在不够：容器里会有装到一半留下的，也可能装过又没有加载。 */
-function isManaged(platform: string | null): boolean {
-  return !!platform && fs.existsSync(service.serviceFilePath(platform) as string) && service.serviceRunning({ platform });
+/** 在跑的 daemon 是系统托管的那个。只看单元文件在不在不够：容器里会有装到一半留下的，也可能装过又没有加载，还可能是另一个 Hare 的。 */
+async function isManaged(platform: string | null): Promise<boolean> {
+  return !!platform && fs.existsSync(service.serviceFilePath(platform) as string) && service.serviceRunning({ platform }) && !await service.anotherHare(platform);
 }
 
 async function startWithoutService(reason: string): Promise<StepResult> {
   const step = '启动 daemon';
   let restarted = '';
   if (runsOldConfig()) {
-    const managed = isManaged(service.detectPlatform());
+    const managed = await isManaged(service.detectPlatform());
     restarted = `停掉了还在用旧配置的 daemon（PID ${await stopDaemonAndWait()}，会话不受影响）；`;
     // 托管着的由托管拉起：这里再起一个，两个会抢 pid 文件（2026-07-30 的事故）
     if (managed) return { step, status: 'done', detail: `${reason}；${restarted}托管会重新拉起它` };
@@ -139,9 +139,11 @@ async function stepService(opts: SetupOptions): Promise<StepResult> {
   const platform = service.detectPlatform();
   if (!platform) return startWithoutService(`这个平台（${process.platform}）没有现成的托管`);
   if (platform === 'systemd-user' && !service.userSystemdUsable()) return startWithoutService('这台机器上用不了用户级 systemd（systemctl --user 连不上，常见于容器）');
+  const other = await service.anotherHare(platform);
+  if (other) return startWithoutService(`这个账号下由系统托管的是另一个 Hare（数据目录 ${other}），一个账号只能托管一个`);
   const step = '托管';
   const file = service.serviceFilePath(platform) as string;
-  const managed = isManaged(platform);
+  const managed = await isManaged(platform);
   if (managed && fs.readFileSync(file, 'utf8') === service.plannedServiceFile(platform) && !runsOldConfig()) {
     return { step, status: 'skipped', detail: `${file} 已是最新、服务在运行` };
   }

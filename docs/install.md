@@ -103,7 +103,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 | relay | 用机器令牌请求 `GET /api/machines/self`（经 `TAILSCALE_SOCKS5` 时走同一个 SOCKS5 代理）：连不上 / 令牌无效或已撤销 / relay 太旧（404）/ 这台机器此刻在不在线 / relay 与本机代码版本是否一致 |
 | relay 传输 | 明文 `ws://` 给 ⚠️（说明什么网络下可以接受）；`wss://` 下关了证书校验（`insecureSkipTlsVerify`）给 ❌；`caFile` 读不出来给 ❌；证书没通过校验时 relay 那一项给 ❌ 并列出两种修法（第 13 节） |
 | daemon | pid 文件里的进程在不在 |
-| 托管 | 单元文件在不在、ExecStart 指向的文件还在不在、systemd 单元有没有 `KillMode=process`、LaunchAgent 有没有 `ProcessType=Interactive`（没有给 ⚠️）、是否在运行。容器里用不了用户级 systemd 却留着单元文件时给 ⚠️，Node 和 PATH 也不照它查 |
+| 托管 | 单元文件在不在、ExecStart 指向的文件还在不在、systemd 单元有没有 `KillMode=process`、LaunchAgent 有没有 `ProcessType=Interactive`（没有给 ⚠️）、是否在运行。容器里用不了用户级 systemd 却留着单元文件，或者由系统托管的是另一个数据目录的 Hare 时给 ⚠️，Node 和 PATH 也不照它查 |
 | hook 与 MCP | 本机装了的 agent（Claude Code / Codex / OpenCode）各自的状态上报 hook 与 `hare` MCP 条目是否在、指向的脚本是否存在、OpenCode 的插件有没有写明用哪份 Node |
 | 磁盘 | `HARE_HOME` 与安装目录所在分区的剩余空间（< 1 GB 警告，< 200 MB 报错） |
 
@@ -123,7 +123,9 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 3. **托管**（`--no-service` 跳过）：单元内容与将要写的完全一致、在运行、daemon 又是配置最后一次改动之后起的，才跳过；否则 `installService`。
    daemon 只在启动时读 relay 地址和令牌，换了令牌不重启，它就一直拿旧的去连。平台不支持或没有用户级 systemd（容器）时
    改为直接以后台方式起 daemon，并说明原因（在用旧配置的先停掉）。单元文件在、服务却没在跑的，按没有托管办：容器里会有装到一半留下的
-   单元，等它把 daemon 拉起来就再也等不到；
+   单元，等它把 daemon 拉起来就再也等不到。由系统托管的是另一个数据目录的 Hare 时也这样起，不动那个：launchd / systemd 里的名字
+   一个账号只有一份，换 `HOME`、换 `HARE_HOME` 都隔不开。`hare service install` / `uninstall` 这时拒绝，并说怎么先停掉那个
+   （它的数据目录已经不在了就直接换掉）；
 4. **状态 hook**（`--no-hooks` 跳过）、5. **MCP 工具**（`--no-messaging` 跳过）：原有的幂等安装；
 6. **确认连上**：轮询 `/api/machines/self`，20 秒内看到本机在线就报 ✅，否则提示 `hare doctor`。
 

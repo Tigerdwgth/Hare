@@ -1,7 +1,7 @@
 // tests/helpers/service-manager.mts
 // launchctl / systemctl --user 的替身，给测试的 PATH 用：不碰本机的 launchd / systemd，但按单元里写的命令和环境**真的把进程起起来**
 // （环境只有单元里写的那些，和真的托管一样），退出了再拉起来：launchd 两次启动至少隔 respawnMs，systemd 是退出之后等 respawnMs，真的都是 10 秒。
-// 每个单元一个看守进程（PID 在 $SVC_DIR/keeper），它管着的进程记在 $SVC_DIR/pid，收到的命令记在 $SVC_DIR/calls.log。
+// 每个单元一个看守进程（PID 在 $SVC_DIR/keeper），它管着的进程记在 $SVC_DIR/pid，单元文件记在 $SVC_DIR/unit，收到的命令记在 $SVC_DIR/calls.log。
 // 收尾用 stopManaged()。测试进程没了，看守也会停。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -87,9 +87,14 @@ async function load(dir: string, file: string): Promise<void> {
   const keeper = spawn(process.execPath, [SELF, 'keep', file], { detached: true, stdio: 'ignore' });
   fs.rmSync(path.join(dir, 'pid'), { force: true });
   fs.writeFileSync(path.join(dir, 'keeper'), String(keeper.pid));
+  fs.writeFileSync(path.join(dir, 'unit'), file);
   keeper.unref();
   while (!fs.existsSync(path.join(dir, 'pid'))) await sleep(20);
 }
+
+/** 加载着的单元里写的环境变量；没有加载着为空。 */
+const loadedEnv = (dir: string): Array<[string, string]> =>
+  (recorded(dir, 'keeper') ? Object.entries(readUnit(fs.readFileSync(path.join(dir, 'unit'), 'utf8')).env) : []);
 
 async function main(name: string, args: string[]): Promise<number> {
   const dir = process.env.SVC_DIR!;
@@ -101,6 +106,7 @@ async function main(name: string, args: string[]): Promise<number> {
     if (args[0] === 'print') {
       if (!recorded(dir, 'keeper')) return 113;   // 没有加载着
       console.log(`\tstate = ${recorded(dir, 'pid') ? 'running' : 'spawn scheduled'}`);
+      console.log(`\n\tenvironment = {\n${loadedEnv(dir).map(([k, v]) => `\t\t${k} => ${v}`).join('\n')}\n\t}`);
     }
     return 0;
   }
@@ -108,6 +114,7 @@ async function main(name: string, args: string[]): Promise<number> {
     await stopManaged(dir);
     await load(dir, path.join(process.env.HOME!, '.config', 'systemd', 'user', args[2]!));
   }
+  if (args[1] === 'show') console.log(loadedEnv(dir).map(([k, v]) => (/\s/.test(v) ? `"${k}=${v}"` : `${k}=${v}`)).join(' '));
   if (args[1] === 'is-active') {
     const state = recorded(dir, 'pid') ? 'active' : recorded(dir, 'keeper') ? 'activating' : 'inactive';
     console.log(state);

@@ -5,7 +5,8 @@
 //   1. 命令里写哪个地址、先给哪一条；`hare invite` 印的就是这两条；
 //   2. 换令牌：托管着的（停掉马上被拉起、过十秒才被拉起）、手动起的、重装过系统的、在另一个地址加入的，都换到新令牌、连上、只剩一个 daemon；
 //   3. 没有用户级 systemd、又留着一份单元文件的容器：同样；`hare service install` 在那里什么都不写；
-//   4. 贴错终端、码用过了、终端里找不到 zmx：什么都不动，码没有用掉。
+//   4. 贴错终端、码用过了、终端里找不到 zmx：什么都不动，码没有用掉；
+//   5. 同一个账号里的第二个 Hare（另一个 HOME 和数据目录）：不碰由系统托管的那个。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -50,10 +51,13 @@ interface Computer {
   managedPid(): number | null;
 }
 
-/** 一台开发机：自己的 HOME、配置目录、PATH 和托管。respawnMs = 0：daemon 早就起来了，停掉马上被拉起。container：systemctl 连不上总线。 */
-function computer(id: string, { respawnMs = 10_000, container = false } = {}): Computer {
-  const root = path.join(rig.data, id);
-  const [home, hareHome, bin, svc, ipc] = ['home', 'hare', 'bin', 'svc', 'ipc'].map((d) => path.join(root, d)) as [string, string, string, string, string];
+/**
+ * 一台开发机：自己的 HOME、配置目录、PATH 和托管。respawnMs = 0：daemon 早就起来了，停掉马上被拉起。container：systemctl 连不上总线。
+ * account：和那一台是同一个账号，托管是同一份（launchd / systemd 按账号分，不看 HOME）。
+ */
+function computer(id: string, { respawnMs = 10_000, container = false, account = id } = {}): Computer {
+  const root = path.join(rig.data, id), svc = path.join(rig.data, account, 'svc');
+  const [home, hareHome, bin, ipc] = ['home', 'hare', 'bin', 'ipc'].map((d) => path.join(root, d)) as [string, string, string, string];
   for (const d of [home, hareHome, bin, ipc]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   fs.symlinkSync(zmxIso.real, path.join(bin, 'zmx'));
@@ -253,4 +257,29 @@ test('贴错终端、码用过了、终端里找不到 zmx：令牌和 daemon �
   const renamed = await m.sh(other.replace(' && ', ' --machine-id workbox && '));
   assert.equal(renamed.code, 0, renamed.out);
   await until(() => rig.relay.relay.machines.has('workbox') && !rig.relay.relay.machines.has('laptop-b'), '改用 workbox 这个名字');
+});
+
+test('同一个账号里的第二个 Hare：不碰由系统托管的那个，自己在后台起；那个的数据目录没了才接手', { skip }, async () => {
+  const first = await joined('first');
+  const pid = first.managedPid();
+  const second = computer('second', { account: 'first' });
+  const r = await second.sh(`hare join --server ${server()} --code ${(await issue()).code} --machine-id second --no-hooks --no-messaging`);
+  assert.equal(r.code, 0, r.out);
+  const other = path.join(rig.data, 'first', 'hare');
+  assert.ok(r.out.includes(`这个账号下由系统托管的是另一个 Hare（数据目录 ${other}），一个账号只能托管一个；已以后台方式启动`), r.out);
+  assert.ok(second.daemonPid());
+  for (const what of ['install', 'uninstall']) {
+    const refused = await second.sh(`hare service ${what}`);
+    assert.equal(refused.code, 1, refused.out);
+    assert.ok(refused.out.includes(`另一个 Hare（数据目录 ${other}，这里是 ${path.join(rig.data, 'second', 'hare')}）`), refused.out);
+  }
+  assert.ok((await second.sh('hare doctor')).out.includes(`由系统托管的是另一个 Hare（数据目录 ${other}）`));
+  await rotates(second, second.token());
+  assert.equal(first.managedPid(), pid);
+  assert.equal(first.daemonPid(), pid);
+
+  fs.renameSync(other, `${other}-gone`);
+  const setup = await second.sh('hare setup --no-hooks --no-messaging');
+  assert.equal(setup.code, 0, setup.out);
+  assert.equal(second.daemonPid(), second.managedPid());
 });
