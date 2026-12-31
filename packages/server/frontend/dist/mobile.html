@@ -38,7 +38,7 @@
       #root:has(> [role=alert]) { display: flex; flex-direction: column; }
       #root > [role=alert] { padding: calc(var(--safe-top) + 6px) 12px 6px; background: var(--hare-panel); color: var(--hare-danger); font: 13px/1.4 var(--hare-font); }
       #root > [role=alert] ~ :is(div, main) { flex: 1; min-height: 0; height: auto !important; }
-      #root > [role=alert] ~ div > .mobile-header { --header-top: 0px; }
+      #root > [role=alert] ~ div .mobile-header { --header-top: 0px; }
       .mobile-header, .page-header.page-header {
         min-height: var(--safe-top);
         margin: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left));
@@ -49,6 +49,10 @@
       .mobile-terminal, [data-question-dock] { margin: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left)); }
       .mobile-session-list { margin: 0 calc(-1 * var(--list-right, var(--safe-right))) 0 calc(-1 * var(--safe-left)); }
       .mobile-session-list, .mobile-terminal { padding: 0 var(--list-right, var(--safe-right)) 0 var(--safe-left); }
+      .mobile-list { display: contents; }
+      .mobile-list[data-drawer=true] { position: absolute; inset: 0 auto 0 0; z-index: 46; width: min(86%, 360px); display: flex; flex-direction: column; --list-right: 0px; }
+      .mobile-scrim, .mobile-usage { position: absolute; inset: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left)); z-index: 45; }
+      .mobile-usage { z-index: 46; display: flex; flex-direction: column; padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); }
       .session-show[data-mobile] { padding: 0 var(--safe-right) 0 var(--safe-left); }
       .session-show[data-mobile] .doc-tabs { height: auto; }
       .session-show[data-mobile] .doc-tabs-back { justify-content: flex-start; min-width: calc(var(--header-after, 4px) - 4px); height: 44px; color: var(--hare-accent); }
@@ -67,24 +71,47 @@
         .mobile-header[data-terminal=true] .mobile-landscape-heading {
           display: flex; align-items: center; gap: 4px; justify-content: flex-start;
         }
-        .mobile-header[data-terminal=true][data-expanded=false] .mobile-landscape-heading { flex: 1; min-width: 0; }
-        .mobile-header[data-expanded=false] .mobile-landscape-state { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+        .mobile-header[data-terminal=true][data-expanded=false] .mobile-landscape-heading { flex: 1; min-width: 0; max-width: calc(var(--header-title, 100vw) - 4px); }
+        .mobile-header[data-terminal=true][data-expanded=false] .mobile-landscape-state { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
         .mobile-landscape-state:enabled { flex: 1; min-width: 0 !important; }
         .mobile-header[data-terminal=true][data-expanded=false] :is(.mobile-header-details, .mobile-header-more) { display: none !important; }
         .mobile-header[data-terminal=true][data-expanded=false] .mobile-question-count { min-height: 22px !important; }
         .mobile-header[data-terminal=true][data-expanded=true] .mobile-landscape-heading span { display: none; }
       }
+      .mobile-heads, .mobile-side, .mobile-half { display: contents; }
+      .mobile-content { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+      [data-split] { --halves-gap: 12px; }   [data-split] :is(.mobile-heads, .mobile-content) {
+        display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--halves-gap);
+        margin: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left));
+      }
+      [data-split] .mobile-heads { flex-shrink: 0; }
+      [data-split] [data-side=left] {
+        grid-area: 1 / 1 / 2 / 2; --safe-right: 0px;
+        --header-left: var(--header-left-of-left); --header-right: var(--header-right-of-left); --header-title: var(--header-title-of-left); --header-after: var(--header-after-of-left); --header-quota: var(--header-quota-of-left);
+      }
+      [data-split] [data-side=right] {
+        grid-area: 1 / 2 / 2 / 3; --safe-left: 0px;
+        --header-left: var(--header-left-of-right); --header-right: var(--header-right-of-right); --header-title: var(--header-title-of-right); --header-after: var(--header-after-of-right); --header-quota: var(--header-quota-of-right);
+      }
+      [data-split] :is(.mobile-heads > .mobile-header, .mobile-content > .mobile-terminal, .mobile-side .mobile-session-list) { margin: 0; }
+      [data-split] .mobile-side { position: relative; display: flex; flex-direction: column; min-width: 0; }
+      [data-split] .mobile-scrim { inset: 0; }
+      [data-split] .mobile-usage { position: fixed; inset: 0; z-index: 90; padding-top: var(--safe-top); }
+      [data-split] .mobile-content > [data-show-banner] { align-self: start; z-index: 4; margin: 0; padding-inline: calc(12px + var(--safe-left)) calc(8px + var(--safe-right)); border-top: 0; border-bottom: 1px solid var(--hare-accent); }
+      [data-split] .mobile-half { display: block; position: fixed; top: 0; left: 0; width: calc(50% - var(--halves-gap) / 2); height: var(--app-height); z-index: 60; contain: layout; pointer-events: none; }
+      [data-split] .mobile-half[data-side=right] { left: calc(50% + var(--halves-gap) / 2); }
+      [data-split] .mobile-half > * { pointer-events: auto; }
       button, [role="button"] { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
       @keyframes pulse { 0%, 100% { opacity: 1 } 50% { opacity: 0.4 } }
       ::-webkit-scrollbar { width: 3px; height: 3px; }
       ::-webkit-scrollbar-track { background: transparent; }
       ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 3px; }
     </style>
-    <script type="module" crossorigin src="/assets/mobile-CRtNSzPE.js"></script>
+    <script type="module" crossorigin src="/assets/mobile-C6asR7mh.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/vendor-react-BkkZtiKZ.js">
-    <link rel="modulepreload" crossorigin href="/assets/shared-Bu-RCCHe.js">
-    <link rel="modulepreload" crossorigin href="/assets/shared-BQlfa38Q.js">
-    <link rel="stylesheet" crossorigin href="/assets/feishu-link-DFH-yT0h.css">
+    <link rel="modulepreload" crossorigin href="/assets/shared-CU9fjDWe.js">
+    <link rel="modulepreload" crossorigin href="/assets/shared-Dc2McCr_.js">
+    <link rel="stylesheet" crossorigin href="/assets/feishu-link-Dvn-pnBf.css">
   </head>
   <body>
     <div id="root"></div>
