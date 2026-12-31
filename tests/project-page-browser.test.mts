@@ -449,6 +449,10 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await phone.reads(body, /刚开始排版/);
     await phone.shot('phone-status');
     assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
+    await phone.page.setViewport(960, 640);
+    const left = (selector: string) => phone.page.evaluate(`document.querySelector('${selector}').getBoundingClientRect().left`);
+    assert.equal(await left(`${body} .md-body p`), await left(`${block} .pp-who strong`), 'on a tablet the text begins where its title does');
+    await phone.shot('tablet-status');
     await rig.stopDaemon();
     await phone.reads(block, /workbox 没连上，暂时读不到[^]*刚开始排版/);
     await phone.finish();

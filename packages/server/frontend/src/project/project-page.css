@@ -46,6 +46,7 @@
 .pp-status-text { overflow: hidden; height: 8em; max-height: max(8em, 34vh); margin-top: 4px; overflow-wrap: anywhere; }
 .pp-status-text[data-more="true"] { mask-image: linear-gradient(#000 calc(100% - 2.5em), transparent); }
 .pp-status-text[data-kind="text"] > p { white-space: pre-line; }
+.pp-status-text .md-body { margin-inline: 0; }
 .pp-status-text .md-body > :first-child, .pp-status-text .md-body > :first-child > :first-child { margin-top: 0 !important; }
 .pp-status-text .md-body :is(h1, h2, h3, h4, h5, h6) { margin: 0.5em 0 0.2em; padding: 0; border: 0; font-size: inherit; }
 .pp-status-text .md-body :is(p, ul, ol) { margin: 0.25em 0; }
