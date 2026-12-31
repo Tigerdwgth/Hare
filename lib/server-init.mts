@@ -79,8 +79,7 @@ function accessHosts(host: string): string[] {
 function noServiceReason(opts: ServerInitOptions, platform: string | null): string | null {
   if (opts.service === false) return '按 --no-service 不装托管';
   if (!platform) return `这个平台（${process.platform}）没有现成的托管`;
-  if (platform === 'systemd-user' && !service.userSystemdUsable()) return '这台机器上用不了用户级 systemd（systemctl --user 连不上）';
-  return null;
+  return service.managerUnusable(platform);
 }
 
 /** 托管的 relay 要用的端口别人不能占着。正在跑的就是我们自己的 relay（重跑 init）时不用查，装托管会先停掉它。 */

@@ -199,13 +199,17 @@ test('Linux 重装服务：重读 unit 后显式重启 —— 已经在跑的 da
     assert.deepStrictEqual(fs.readFileSync(calls, 'utf8').trim().split('\n'), [...once, ...once],
       '首次安装与重装都是：看用户级 systemd 能不能用 → 托管的是不是另一个 Hare → 重读 unit → 开机自启 → 重启（restart 对没在跑的服务就是启动）');
 
-    // 容器里 systemctl --user 连不上：写下用不上的单元，hare upgrade 会以为 daemon 由它拉起
+    // 容器里 systemctl --user 连不上，没有人登录桌面的 Mac 上没有 gui/<uid>：写下用不上的单元，hare upgrade 会以为 daemon 由它拉起
     fs.rmSync(unitFile);
     fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-    assert.throws(() => execFileSync(process.execPath, ['-e',
-      `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'service.js'))}).installService({ platform: 'systemd-user' })`,
-    ], { env: { HOME: tmp, HARE_HOME: path.join(tmp, '.hare'), PATH: `${bin}:/usr/bin:/bin` }, stdio: ['ignore', 'ignore', 'pipe'] }), /用不了用户级 systemd/);
-    assert.ok(!fs.existsSync(unitFile));
+    fs.writeFileSync(path.join(bin, 'launchctl'), `#!/bin/sh\necho "launchctl $*" >> "${calls}"\nexit 112\n`, { mode: 0o755 });
+    for (const [platform, why] of [['systemd-user', /用不了用户级 systemd/], ['launchd', /还没有人登录桌面/]]) {
+      assert.throws(() => execFileSync(process.execPath, ['-e',
+        `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'service.js'))}).installService({ platform: '${platform}' })`,
+      ], { env: { HOME: tmp, HARE_HOME: path.join(tmp, '.hare'), PATH: `${bin}:/usr/bin:/bin` }, stdio: ['ignore', 'ignore', 'pipe'] }), why);
+    }
+    assert.ok(!fs.existsSync(unitFile) && !fs.existsSync(path.join(tmp, 'Library')));
+    assert.strictEqual(fs.readFileSync(calls, 'utf8').trim().split('\n').at(-1), `launchctl print gui/${process.getuid()}`, '只问了一句，别的都没做');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

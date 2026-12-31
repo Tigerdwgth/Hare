@@ -53,7 +53,7 @@ const fails = (result: Result): string[] => result.checks.filter((c) => c.level 
 /** 托管命令的替身：记录参数；`print` / `is-active` 回答「在运行」。 */
 function writeServiceShims(running: boolean): void {
   const log = path.join(rig.data, 'svc-calls.log');
-  const launchctl = `#!/bin/sh\necho "launchctl $*" >> "${log}"\n[ "$1" = print ] && { ${running ? 'echo "state = running"; exit 0' : 'exit 113'}; }\nexit 0\n`;
+  const launchctl = `#!/bin/sh\necho "launchctl $*" >> "${log}"\ncase "$*" in "print gui/"*/*) ${running ? 'echo "state = running"' : 'exit 113'};; esac\nexit 0\n`;
   const systemctl = `#!/bin/sh\necho "systemctl $*" >> "${log}"\ncase "$*" in *is-active*) ${running ? 'echo active; exit 0' : 'echo inactive; exit 3'};; esac\nexit 0\n`;
   fs.writeFileSync(path.join(bin, 'launchctl'), launchctl, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'systemctl'), systemctl, { mode: 0o755 });

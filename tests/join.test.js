@@ -17,6 +17,7 @@ let config;
 before(() => {
   process.env.HARE_HOME = TMP;
   delete process.env.HARE_MACHINE_ID;
+  delete process.env.TAILSCALE_SOCKS5;
   joinLib = require('../lib/join');
   config = require('../lib/config');
 });
@@ -192,6 +193,31 @@ test('还是同一个 relay：证书规则和隧道照旧；换到另一个：�
       machineId: 'workbox', defaultWorkDir: '/srv/work',
       centralServer: { enabled: true, url: wsUrl, machineToken: 'vamt_new', socks5Proxy, ...kept },
     });
+  }
+});
+
+test('配置里的地址认不出来（打错了、还是文档里的占位符）：按没加入过的办，换成给的这个', async () => {
+  for (const url of ['ws://100.64.0.7：3000/ws', 'ws://<relay-host>:3000/ws']) {
+    joinedConfig({ url, caFile: '/etc/relay-ca.pem' }, { machineId: 'workbox' });
+    const fetchImpl = fakeFetch([{ body: { machineToken: 'vamt_new', machineId: 'workbox' } }]);
+    await joinLib.join({ server: 'http://dash:3000', code: 'c', fetchImpl });
+    assert.deepStrictEqual(config.readRawConfig().centralServer, { enabled: true, url: 'ws://dash:3000/ws', machineToken: 'vamt_new' });
+  }
+  await assert.rejects(joinLib.join({ server: 'http://100.64.0.7：3000', code: 'c', fetchImpl: fakeFetch([]) }), /服务器地址无法解析: http:\/\/100\.64\.0\.7：3000/);
+});
+
+test('经 shell 里的 TAILSCALE_SOCKS5 加入：代理写进配置，由系统托管的 daemon 看不到这个变量；走隧道的不写', async () => {
+  const proxy = 'socks5://127.0.0.1:1055';
+  process.env.TAILSCALE_SOCKS5 = proxy;
+  try {
+    for (const [tailcatAddress, expected] of [[undefined, { socks5Proxy: proxy }], ['tc1', { tailcatAddress: 'tc1' }]]) {
+      fs.rmSync(path.join(TMP, 'config.json'), { force: true });
+      const fetchImpl = fakeFetch([{ body: { machineToken: 'vamt_new', machineId: 'workbox' } }]);
+      await joinLib.join({ server: 'http://dash:3000', code: 'c', tailcatAddress, fetchImpl });
+      assert.deepStrictEqual(config.readRawConfig().centralServer, { enabled: true, url: 'ws://dash:3000/ws', machineToken: 'vamt_new', ...expected });
+    }
+  } finally {
+    delete process.env.TAILSCALE_SOCKS5;
   }
 });
 

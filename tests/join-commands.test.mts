@@ -4,7 +4,7 @@
 // 托管用 helpers/service-manager.mts（真的起进程、退出了真的再拉起），不碰本机的 launchd / systemd。
 //   1. 命令里写哪个地址、先给哪一条；`hare invite` 印的就是这两条；
 //   2. 换令牌：托管着的（停掉马上被拉起、过十秒才被拉起）、手动起的、重装过系统的、在另一个地址加入的，都换到新令牌、连上、只剩一个 daemon；
-//   3. 没有用户级 systemd、又留着一份单元文件的容器：同样；`hare service install` 在那里什么都不写；
+//   3. 服务管理用不了（没有 systemd 的容器、没有人登录桌面的 Mac）、又留着一份单元文件：同样；`hare service install` 在那里什么都不写；
 //   4. 贴错终端（命令里也许是同一个 relay 的另一个地址）、码用过了、终端里找不到 zmx、旧单元会连会话一起结束：什么都不动，码没有用掉；
 //   5. 同一个账号里的第二个 Hare（另一个 HOME 和数据目录）：不碰由系统托管的那个。
 import { test, before, after } from 'node:test';
@@ -19,7 +19,7 @@ import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import type { IsolatedZmx } from './helpers/isolated-zmx.mts';
 import { CLI, createDaemonRig, until } from './helpers/daemon-rig.mts';
 import type { DaemonRig } from './helpers/daemon-rig.mts';
-import { installServiceManager, stopManaged } from './helpers/service-manager.mts';
+import { installIdleServiceManager, installServiceManager, stopManaged } from './helpers/service-manager.mts';
 import { joinCommands } from '../lib/join-commands.mts';
 
 const require = createRequire(import.meta.url);
@@ -58,18 +58,17 @@ interface Computer {
 }
 
 /**
- * 一台开发机：自己的 HOME、配置目录、PATH 和托管。respawnMs = 0：daemon 早就起来了，停掉马上被拉起。container：systemctl 连不上总线。
+ * 一台开发机：自己的 HOME、配置目录、PATH 和托管。respawnMs = 0：daemon 早就起来了，停掉马上被拉起。unmanaged：服务管理用不了。
  * account：和那一台是同一个账号，托管是同一份（launchd / systemd 按账号分，不看 HOME）。
  */
-function computer(id: string, { respawnMs = 10_000, container = false, account = id } = {}): Computer {
+function computer(id: string, { respawnMs = 10_000, unmanaged = false, account = id } = {}): Computer {
   const root = path.join(rig.data, id), svc = path.join(rig.data, account, 'svc');
   const [home, hareHome, bin, ipc] = ['home', 'hare', 'bin', 'ipc'].map((d) => path.join(root, d)) as [string, string, string, string];
   for (const d of [home, hareHome, bin, ipc]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   fs.symlinkSync(zmxIso.real, path.join(bin, 'zmx'));
   fs.writeFileSync(path.join(bin, 'hare'), `#!/bin/sh\nexec '${process.execPath}' '${CLI}' "$@"\n`, { mode: 0o755 });
-  installServiceManager(bin, svc, { respawnMs });
-  if (container) fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\necho "Failed to connect to bus: No medium found" >&2\nexit 1\n', { mode: 0o755 });
+  if (unmanaged) installIdleServiceManager(bin, false); else installServiceManager(bin, svc, { respawnMs });
   // 托管起的 daemon 拿不到测试的环境变量：hook 事件目录和 zmx 的 socket 目录写进配置
   fs.writeFileSync(path.join(hareHome, 'config.json'), JSON.stringify({ ipcDir: ipc, terminal: { zmx: { socketDir: zmxIso.dir } } }), { mode: 0o600 });
   const read = (file: string): string => fs.readFileSync(file, 'utf8');
@@ -104,7 +103,7 @@ function computer(id: string, { respawnMs = 10_000, container = false, account =
 }
 
 /** 第一次加入，连上为止。 */
-async function joined(id: string, options: { respawnMs?: number; container?: boolean; address?: string; service?: boolean } = {}): Promise<Computer> {
+async function joined(id: string, options: { respawnMs?: number; unmanaged?: boolean; address?: string; service?: boolean } = {}): Promise<Computer> {
   const m = computer(id, options);
   const r = await m.sh(`hare join --server ${options.address ?? server()} --code ${(await issue()).code} --machine-id ${id} --no-hooks --no-messaging${options.service === false ? ' --no-service' : ''}`);
   assert.equal(r.code, 0, r.out);
@@ -215,24 +214,26 @@ test('换令牌：手动起的 daemon；重装过系统、什么都没在跑的�
   assert.equal(moved.url(), rig.relay.wsUrl);
 });
 
-test('没有用户级 systemd 的容器，还留着一份单元文件：照样换好、连上', { skip: skip || (process.platform !== 'linux' && '只有 Linux 用 systemd') }, async () => {
-  const m = await joined('container', { container: true });
-  const unit = require('../lib/service.js').serviceFilePath('systemd-user').replace(require('node:os').homedir(), m.home);
+test('没有 systemd 的容器、没有人登录桌面的 Mac，还留着一份单元文件：照样换好、连上', { skip }, async () => {
+  const linux = process.platform === 'linux';
+  const why = linux ? /这台机器上用不了用户级 systemd/ : /这台 Mac 上还没有人登录桌面/;
+  const m = await joined('unmanaged', { unmanaged: true });
+  const unit = require('../lib/service.js').serviceFilePath().replace(require('node:os').homedir(), m.home);
   const install = await m.sh('hare service install');
   assert.equal(install.code, 1);
-  assert.match(install.out, /没有安装托管：这台机器上用不了用户级 systemd/);
+  assert.match(install.out, new RegExp(`没有安装托管：${why.source}`));
   assert.ok(!fs.existsSync(unit), '没有留下用不上的单元');
   // 旧版本会留下
   fs.mkdirSync(path.dirname(unit), { recursive: true });
-  fs.writeFileSync(unit, '[Service]\nExecStart=/bin/false\n');
+  fs.writeFileSync(unit, linux ? '[Service]\nExecStart=/bin/false\n' : '<plist><dict><key>ProgramArguments</key><array><string>/bin/false</string></array></dict></plist>\n');
   await rotates(m, m.token());
   const doctor = await m.sh('hare doctor');
-  assert.match(doctor.out, /用不了用户级 systemd（常见于容器），托管单元 .* 不起作用/);
-  assert.match(doctor.out, /hare service uninstall 删掉它/);
+  assert.match(doctor.out, new RegExp(`${why.source}.*，托管单元 .* 不起作用`));
+  assert.match(doctor.out, linux ? /hare service uninstall 删掉它/ : /登录桌面.*再跑 hare setup/);
   assert.doesNotMatch(doctor.out, /托管单元里的 Node|按托管单元的 PATH/, '不照着没用的单元查');
   // 只给 hare join 的码也一样：不能以为托管会把它拉起来
   const again = m.token();
-  const r = await m.sh(`hare join --server ${server()} --code ${(await issue('container')).code} --no-hooks --no-messaging`);
+  const r = await m.sh(`hare join --server ${server()} --code ${(await issue('unmanaged')).code} --no-hooks --no-messaging`);
   assert.equal(r.code, 0, r.out);
   assert.notEqual(m.token(), again);
   assert.ok(m.daemonPid());

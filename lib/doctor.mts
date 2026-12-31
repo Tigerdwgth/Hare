@@ -260,10 +260,10 @@ async function checkRelay(daemonRunning: boolean): Promise<Check[]> {
 }
 
 /**
- * @param stray 装着却不起作用的单元：这台机器上用不了用户级 systemd
+ * @param stray 装着却不起作用的单元：这个账号的服务管理用不了，why 是原因
  * @param other 由系统托管的是另一个数据目录的 Hare
  */
-function checkDaemonAndService(unit: InstalledUnit | null, stray: InstalledUnit | null, other: string | null): Check[] {
+function checkDaemonAndService(unit: InstalledUnit | null, stray: (InstalledUnit & { why: string }) | null, other: string | null): Check[] {
   const g = '托管';
   const daemon = require('./daemon.js') as { isRunning(): boolean; readPidFile(): { pid: number } | null };
   const running = daemon.isRunning();
@@ -272,8 +272,8 @@ function checkDaemonAndService(unit: InstalledUnit | null, stray: InstalledUnit 
     : bad('fail', g, 'daemon', 'daemon 没在跑', unit ? `托管已装：看 ${paths.getLogPath()} 里为什么退出` : 'hare setup（或 hare --daemon start）')];
   if (!platform) return out;
   if (stray) {
-    out.push(bad('warn', g, 'service', `这台机器上用不了用户级 systemd（常见于容器），托管单元 ${stray.file} 不起作用：开机不会自动起 daemon、崩了不会拉起`,
-      'hare service uninstall 删掉它，用你自己的进程监管'));
+    out.push(bad('warn', g, 'service', `${stray.why}，托管单元 ${stray.file} 不起作用：开机不会自动起 daemon、崩了不会拉起`,
+      platform === 'launchd' ? '在这台 Mac 上登录桌面（要重启后也自己起来，就打开系统设置里的自动登录），再跑 hare setup' : 'hare service uninstall 删掉它，用你自己的进程监管'));
     return out;
   }
   if (other) {
@@ -372,7 +372,8 @@ function checkDisk(): Check[] {
 export async function runDoctor({ home = os.homedir() }: { home?: string } = {}): Promise<DoctorResult> {
   const installed = readInstalledUnit();
   // 容器里装到一半留下的单元不起作用，daemon 用的 Node 和 PATH 也不是它里面写的那些
-  const stray = installed?.platform === 'systemd-user' && !service.userSystemdUsable() ? installed : null;
+  const why = installed && service.managerUnusable(installed.platform);
+  const stray = why ? { ...installed, why } : null;
   const other = stray ? null : await service.anotherHare();
   const unit = stray || other ? null : installed;
   const agents = checkAgents(home);

@@ -103,7 +103,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 | relay | 用机器令牌请求 `GET /api/machines/self`（经 `TAILSCALE_SOCKS5` 时走同一个 SOCKS5 代理）：连不上 / 令牌无效或已撤销 / relay 太旧（404）/ 这台机器此刻在不在线 / relay 与本机代码版本是否一致 |
 | relay 传输 | 明文 `ws://` 给 ⚠️（说明什么网络下可以接受）；`wss://` 下关了证书校验（`insecureSkipTlsVerify`）给 ❌；`caFile` 读不出来给 ❌；证书没通过校验时 relay 那一项给 ❌ 并列出两种修法（第 13 节） |
 | daemon | pid 文件里的进程在不在 |
-| 托管 | 单元文件在不在、ExecStart 指向的文件还在不在、systemd 单元有没有 `KillMode=process`、LaunchAgent 有没有 `ProcessType=Interactive`（没有给 ⚠️）、是否在运行。容器里用不了用户级 systemd 却留着单元文件，或者由系统托管的是另一个数据目录的 Hare 时给 ⚠️，Node 和 PATH 也不照它查 |
+| 托管 | 单元文件在不在、ExecStart 指向的文件还在不在、systemd 单元有没有 `KillMode=process`、LaunchAgent 有没有 `ProcessType=Interactive`（没有给 ⚠️）、是否在运行。服务管理用不了（没有 systemd 的容器、没有人登录桌面的 Mac）却留着单元文件，或者由系统托管的是另一个数据目录的 Hare 时给 ⚠️，Node 和 PATH 也不照它查 |
 | hook 与 MCP | 本机装了的 agent（Claude Code / Codex / OpenCode）各自的状态上报 hook 与 `hare` MCP 条目是否在、指向的脚本是否存在、OpenCode 的插件有没有写明用哪份 Node |
 | 磁盘 | `HARE_HOME` 与安装目录所在分区的剩余空间（< 1 GB 警告，< 200 MB 报错） |
 
@@ -122,8 +122,8 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
    换了会把那一台顶掉。请求里带着现有令牌的 sha256，由 relay 认这是它的哪台开发机（409 `other_machine`）：同一个 relay 常有好几个地址，
    配置里的名字也可能改过，都不能拿来认；
 3. **托管**（`--no-service` 跳过）：单元内容与将要写的完全一致、在运行、daemon 又是配置最后一次改动之后起的，才跳过；否则 `installService`。
-   daemon 只在启动时读 relay 地址和令牌，换了令牌不重启，它就一直拿旧的去连。平台不支持或没有用户级 systemd（容器）时
-   改为直接以后台方式起 daemon，并说明原因（在用旧配置的先停掉）。单元文件在、服务却没在跑的，按没有托管办：容器里会有装到一半留下的
+   daemon 只在启动时读 relay 地址和令牌，换了令牌不重启，它就一直拿旧的去连。平台不支持、没有用户级 systemd（容器）、没有人登录桌面的 Mac
+   （`launchctl print gui/<uid>` 以非零退出，常见于只经 ssh 用的 Mac mini）改为直接以后台方式起 daemon，并说明原因（在用旧配置的先停掉）。单元文件在、服务却没在跑的，按没有托管办：容器里会有装到一半留下的
    单元，等它把 daemon 拉起来就再也等不到。由系统托管的是另一个数据目录的 Hare 时也这样起，不动那个：launchd / systemd 里的名字
    一个账号只有一份，换 `HOME`、换 `HARE_HOME` 都隔不开。`hare service install` / `uninstall` 这时拒绝，并说怎么先停掉那个
    （它的数据目录已经不在了就直接换掉）；
@@ -136,8 +136,8 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 **机器名**：不写 `--machine-id` 时，新机器用主机名第一段，已经加入这个 relay 的照旧用 daemon 报的那个名字。要改名就带 `--join-only` 和
 `--machine-id`。名字要能写进请求头（`x-machine-id`）：带中文、表情、换行的 relay 不登记，也不用掉码。
 
-**怎么连 relay**：换令牌和 `hare invite` 都和 daemon 走同一条路，配了 SOCKS5 代理（`TAILSCALE_SOCKS5` 或配置里的）就经它；没给证书参数、又是
-配置里那个 relay 时，用配置里的证书规则（第 13 节）。换到另一个 relay 时，原来那个的证书规则和隧道不带过去。
+**怎么连 relay**：换令牌和 `hare invite` 都和 daemon 走同一条路，配了 SOCKS5 代理（`TAILSCALE_SOCKS5` 或配置里的）就经它，加入时用的
+代理写进配置：由系统托管的 daemon 看不到 shell 里的变量。没给证书参数、又是配置里那个 relay 时，用配置里的证书规则（第 13 节）。换到另一个 relay 时，原来那个的证书规则和隧道不带过去。
 
 `hare invite` 和「设置 → 管理 → 管理开发机」给同样的两条命令（`lib/join-commands.mts`）：
 
@@ -166,7 +166,7 @@ git 检出上签发的带 `--ref main`（所以在第一个 Release 发布之前
 2. **兼容性检查（不通过就不切换）**：新版本 `engines.node` 与 `bin/node` 的版本；新版本要求的 zmx 最低版本与装着的 zmx（**升级从不动 zmx**：换 zmx 可能结束所有会话）。
 3. 切换：原子地把 `current` 换到新目录，记下旧目录。
 4. 重启：先 relay（本机装了 `hare-relay` 托管时；按单元里的 `HOST` / `PORT` 等它应答），再 daemon。托管的 daemon 用 `launchctl kickstart -k` / `systemctl --user restart`（systemd 单元缺 `KillMode=process` 时先重写单元；LaunchAgent 缺 `ProcessType=Interactive` 时原地补上这一项再 `bootout` + `bootstrap` 重新加载，relay 的 LaunchAgent 同样处理）；
-   没有托管、但 daemon 在跑的，按 PID 停掉再以后台方式起；单元文件在、用户级 systemd 却用不了的容器也一样。**会话不受影响**：zmx 会话各有自己的守护进程，重启的只是 daemon（有测试）。
+   没有托管、但 daemon 在跑的，按 PID 停掉再以后台方式起；单元文件在、服务管理却用不了的（没有 systemd 的容器、没有人登录桌面的 Mac）也一样。**会话不受影响**：zmx 会话各有自己的守护进程，重启的只是 daemon（有测试）。
 5. 验收：在 `--timeout`（默认 60 秒）内，relay 上看到本机在线、且上报的版本是新版本、daemon 已经是新进程。
 6. 失败就回滚：`current` 换回旧目录、再重启一次、等旧版本连上，退出码 1，并打印 daemon 日志最后几行。成功后只保留当前与上一个版本。
 

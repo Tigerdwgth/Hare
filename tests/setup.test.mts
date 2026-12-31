@@ -19,6 +19,7 @@ import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import type { IsolatedZmx } from './helpers/isolated-zmx.mts';
 import { CLI, createDaemonRig, until } from './helpers/daemon-rig.mts';
 import type { DaemonRig } from './helpers/daemon-rig.mts';
+import { processLooksLikeDaemon } from '../lib/daemon-pid.mts';
 
 const require = createRequire(import.meta.url);
 const MACHINE = 'setupbox';
@@ -55,7 +56,8 @@ const accepted = async (machineToken: string): Promise<boolean> =>
   (await fetch(`${server()}/api/machines/self`, { headers: { 'x-machine-token': machineToken, 'x-machine-id': MACHINE } })).status === 200;
 const pending = (): number => require('../packages/server/machine-tokens.js').listPendingInvites().length;
 const daemonPid = (): number | null => (fs.existsSync(pidFile()) ? JSON.parse(fs.readFileSync(pidFile(), 'utf8')).pid : null);
-const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/** 容器里没有人收走的僵尸进程不算 */
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return processLooksLikeDaemon(pid); } catch { return false; } };
 /** launchctl / systemctl 的替身：记下参数；服务在不在跑看 svc-running 这个文件。 */
 function serviceShim(name: string): string {
   const [log, running] = ['svc-calls.log', 'svc-running'].map((f) => path.join(rig.data, f));
@@ -63,7 +65,7 @@ function serviceShim(name: string): string {
 echo "${name} $*" >> "${log}"
 case "$*" in
   *is-active*) [ -f "${running}" ] && { echo active; exit 0; }; echo inactive; exit 3;;
-  print*) [ -f "${running}" ] && { echo "state = running"; exit 0; }; exit 113;;
+  "print gui/"*/*) [ -f "${running}" ] && { echo "state = running"; exit 0; }; exit 113;;
   bootout*) rm -f "${running}";;
   bootstrap*|*restart*) : > "${running}";;
 esac

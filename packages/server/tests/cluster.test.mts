@@ -77,6 +77,26 @@ test('对端不给状态（401）：每次变化记一行，不是每轮都记',
   }
 });
 
+test('节点地址是 IPv6：连得上（方括号只在网址里，连接时要的是裸地址）', async (t) => {
+  if (!Object.values(os.networkInterfaces()).flat().some((a) => a?.address === '::1')) { t.skip('这台机器没有 IPv6'); return; }
+  const peer = http.createServer((_req, res) => { res.end(JSON.stringify({ id: 'a', role: 'leader', leader: 'a', term: 1, hasData: true })); });
+  peer.listen(0, '::1');
+  await once(peer, 'listening');
+  const dir = tmpDir('hare-v6-');
+  const nodes = [{ id: 'a', url: `http://[::1]:${(peer.address() as AddressInfo).port}` }, { id: 'b', url: 'http://127.0.0.1:3002' }];
+  const b = new Cluster({
+    cfg: parseClusterConfig({ self: 'b', secret: SECRET, nodes }), dataDir: dir, jwtSecret: () => 'j'.repeat(40),
+    onPromote: async () => {}, onDemote: () => {}, log: () => {},
+  });
+  try {
+    await b.tick();
+    assert.equal(b.leader, 'a');
+  } finally {
+    peer.closeAllConnections(); peer.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const peer = (id: string, role: Role, seenAt: number, hasData = true, leader: string | null = role === 'leader' ? id : null): [string, PeerView] =>
   [id, { status: { id, role, leader, term: 1, hasData } as NodeStatus, seenAt }];
 const me = (over: Partial<SelfState> = {}): SelfState => ({ role: 'candidate', leader: null, hasData: true, bootAt: 0, leaderSeenAt: 0, ...over });

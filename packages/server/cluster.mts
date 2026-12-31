@@ -16,6 +16,7 @@ import { decide } from './cluster-election.mts';
 import type { Manifest } from './cluster-sync.mts';
 import { backupDataFiles, FollowerFiles, LeaderFiles } from './cluster-sync.mts';
 import { isForwarded, proxyHttp, proxyUpgrade, rejectUpgrade, unavailable } from './cluster-proxy.mts';
+import { hostOf } from '../../lib/http-proxy.mts';
 import type { Member } from './cluster-members.mts';
 import { MEMBERS_FILE, memberId, mergeNodes, readMembers, writeMembers } from './cluster-members.mts';
 
@@ -392,7 +393,7 @@ export class Cluster {
     const lib = base.protocol === 'https:' ? https : http;
     return new Promise((resolve, reject) => {
       const req = lib.request({
-        protocol: base.protocol, hostname: base.hostname, port: base.port, method: 'GET', path: pathWithQuery,
+        protocol: base.protocol, hostname: hostOf(base), port: base.port, method: 'GET', path: pathWithQuery,
         headers: { [AUTH_HEADER]: signRequest(this.cfg, 'GET', pathWithQuery, this.#now()) },
         timeout: timeoutMs,
       }, (res) => {

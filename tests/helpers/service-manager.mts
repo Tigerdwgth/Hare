@@ -12,6 +12,16 @@ import type { ChildProcess } from 'node:child_process';
 const SELF = import.meta.filename;
 const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
 
+/** 什么都不做的替身：usable = 服务管理能用（没有单元加载着）；不能用时照没有人登录桌面的 Mac、没有 systemd 的容器那样回答。 */
+export function installIdleServiceManager(bin: string, usable: boolean): void {
+  const label = 'case "$*" in "print gui/"*/*) exit 113;; esac';
+  const scripts = usable ? { launchctl: label, systemctl: 'exit 0' } : {
+    launchctl: 'echo "Could not find domain for user gui: $(id -u)" >&2; exit 112',
+    systemctl: 'echo "Failed to connect to bus: No medium found" >&2; exit 1',
+  };
+  for (const [name, script] of Object.entries(scripts)) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+}
+
 /** 在 bin 里放好 launchctl 与 systemctl，状态写在 dir。 */
 export function installServiceManager(bin: string, dir: string, { respawnMs = 10_000 }: { respawnMs?: number } = {}): void {
   fs.mkdirSync(dir, { recursive: true });
@@ -103,7 +113,7 @@ async function main(name: string, args: string[]): Promise<number> {
   if (name === 'launchctl') {
     if (args[0] === 'bootout') await stopManaged(dir);
     if (args[0] === 'bootstrap') await load(dir, args[2]!);
-    if (args[0] === 'print') {
+    if (args[0] === 'print' && args[1]!.split('/').length === 3) {   // 只有 gui/<uid> 时问的是本人登录了没有
       if (!recorded(dir, 'keeper')) return 113;   // 没有加载着
       console.log(`\tstate = ${recorded(dir, 'pid') ? 'running' : 'spawn scheduled'}`);
       console.log(`\n\tenvironment = {\n${loadedEnv(dir).map(([k, v]) => `\t\t${k} => ${v}`).join('\n')}\n\t}`);

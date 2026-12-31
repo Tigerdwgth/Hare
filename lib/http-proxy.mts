@@ -31,7 +31,7 @@ export interface ProxyOptions {
 }
 
 /** 地址里的主机。IPv6 去掉方括号：连接时要的是裸地址。 */
-const hostOf = (url: URL): string => url.hostname.replace(/^\[|\]$/g, '');
+export const hostOf = (url: URL): string => url.hostname.replace(/^\[|\]$/g, '');
 
 function forwardHeaders(req: http.IncomingMessage, setHeaders: Record<string, string>): http.OutgoingHttpHeaders {
   const out: http.OutgoingHttpHeaders = {};

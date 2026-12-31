@@ -138,7 +138,8 @@ async function stepService(opts: SetupOptions): Promise<StepResult> {
   if (opts.service === false) return startWithoutService('按 --no-service 不装托管');
   const platform = service.detectPlatform();
   if (!platform) return startWithoutService(`这个平台（${process.platform}）没有现成的托管`);
-  if (platform === 'systemd-user' && !service.userSystemdUsable()) return startWithoutService('这台机器上用不了用户级 systemd（systemctl --user 连不上，常见于容器）');
+  const unusable = service.managerUnusable(platform);
+  if (unusable) return startWithoutService(unusable);
   const other = await service.anotherHare(platform);
   if (other) return startWithoutService(`这个账号下由系统托管的是另一个 Hare（数据目录 ${other}），一个账号只能托管一个`);
   const step = '托管';

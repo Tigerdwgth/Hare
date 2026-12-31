@@ -221,7 +221,7 @@ function redeemInvite(code, { machineId = null, tokenHash: heldHash = null, labe
   // 任意一台在线开发机的身份接走（relay 对 machineId 碰撞是「新连接顶掉旧的」）。
   if (!invite.machineId && machineCache.has(target)) {
     return {
-      error: `名字 ${target} 已登记，邀请码没有用掉。如果这是另一台电脑，在邀请码后面加上 --machine-id 和另一个名字再跑一次；`
+      error: `名字 ${target} 已登记，邀请码没有用掉。如果这是另一台电脑，在邀请码后面加上 --machine-id 和另一个名字再跑一次（hare pair join 就直接加在它后面）；`
         + `如果就是原来那台（比如重装过系统），请管理员在「设置 → 管理 → 管理开发机」里对它点「换 token」，用那里给的命令`,
       code: 'machine_exists',
     };
