@@ -25,6 +25,9 @@ export interface ProxyOptions {
   tls?: tls.ConnectionOptions;
 }
 
+/** 地址里的主机。IPv6 去掉方括号：连接时要的是裸地址。 */
+const hostOf = (url: URL): string => url.hostname.replace(/^\[|\]$/g, '');
+
 function forwardHeaders(req: http.IncomingMessage, setHeaders: Record<string, string>): http.OutgoingHttpHeaders {
   const out: http.OutgoingHttpHeaders = {};
   for (const [k, v] of Object.entries(req.headers)) {
@@ -55,7 +58,7 @@ export function proxyHttp(target: ProxyOptions, req: http.IncomingMessage, res: 
   const base = new URL(target.url);
   const secure = base.protocol === 'https:';
   const upstream = (secure ? https : http).request({
-    protocol: base.protocol, hostname: base.hostname, port: base.port, method: req.method, path: req.url,
+    protocol: base.protocol, hostname: hostOf(base), port: base.port, method: req.method, path: req.url,
     headers: forwardHeaders(req, { [RELAY_HEADER]: base.origin, ...target.setHeaders }),
     ...(secure ? target.tls || {} : {}),
   }, (up) => {
@@ -77,10 +80,11 @@ export function proxyHttp(target: ProxyOptions, req: http.IncomingMessage, res: 
 export function proxyUpgrade(target: ProxyOptions, req: http.IncomingMessage, socket: Duplex, head: Buffer): void {
   const base = new URL(target.url);
   const secure = base.protocol === 'https:';
+  const host = hostOf(base);
   const port = Number(base.port) || (secure ? 443 : 80);
   const upstream: net.Socket = secure
-    ? tls.connect({ host: base.hostname, port, servername: net.isIP(base.hostname) ? undefined : base.hostname, ...target.tls })
-    : net.connect({ host: base.hostname, port });
+    ? tls.connect({ host, port, servername: net.isIP(host) ? undefined : host, ...target.tls })
+    : net.connect({ host, port });
   const set = target.setHeaders || {};
   const lines = [`${req.method} ${req.url} HTTP/1.1`];
   const raw = req.rawHeaders;

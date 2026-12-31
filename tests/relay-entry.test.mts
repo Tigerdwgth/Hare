@@ -144,3 +144,25 @@ test('配了 https 地址、只监听别的网卡地址：127.0.0.1 上与 https
     if (httpsPage) assert.equal(await answer(), 'refused');
   }
 });
+
+test('relay 的地址是 IPv6：接口和 WebSocket 照样转过去', async (t) => {
+  if (!Object.values(os.networkInterfaces()).flat().some((a) => a?.address === '::1')) { t.skip('这台机器没有 IPv6'); return; }
+  const relay = http.createServer((req, res) => res.end(req.url));
+  const wss = new WebSocketServer({ server: relay });
+  wss.on('connection', (socket, req) => socket.send(String(req.url)));
+  relay.listen(0, '::1');
+  await once(relay, 'listening');
+  const entry = new RelayEntry({ target: () => httpOrigin(`ws://[::1]:${(relay.address() as net.AddressInfo).port}/ws`) });
+  const url = await entry.listen({ host: '127.0.0.1', port: 0 });
+  try {
+    assert.equal(await (await fetch(`${url}api/me`)).text(), '/api/me');
+    const ws = new WebSocket(`${url!.replace(/^http/, 'ws')}ws?token=t`);
+    const [first] = await once(ws, 'message') as [Buffer];
+    assert.equal(String(first), '/ws?token=t');
+    ws.close();
+  } finally {
+    entry.close();
+    wss.close();
+    relay.close();
+  }
+});
