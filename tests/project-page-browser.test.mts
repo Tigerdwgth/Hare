@@ -10,6 +10,7 @@ import { sessionOwners } from './helpers/legacy.mts';
 import { assignSession, createFolder, init as initFolders, listFolders } from '../packages/server/session-folders.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { CLI, createDaemonRig, until, type DaemonRig } from './helpers/daemon-rig.mts';
+import { eventually } from './helpers/eventually.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { createIsolatedZmx, zmxSkipReason, type IsolatedZmx } from './helpers/isolated-zmx.mts';
 import { pageDriver } from './helpers/project-page.mts';
@@ -450,8 +451,12 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await phone.shot('phone-status');
     assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');
     await phone.page.setViewport(960, 640);
-    const left = (selector: string) => phone.page.evaluate(`document.querySelector('${selector}').getBoundingClientRect().left`);
-    assert.equal(await left(`${body} .md-body p`), await left(`${block} .pp-who strong`), 'on a tablet the text begins where its title does');
+    await eventually(t, async () => {   // the page lays itself out anew
+      const [words, title] = await phone.page.evaluate(`${JSON.stringify([`${body} .md-body p`, `${block} .pp-who strong`])}
+        .map(selector => document.querySelector(selector)?.getBoundingClientRect().left)`) as Array<number | undefined>;
+      assert.ok(title !== undefined);
+      assert.equal(words, title, 'on a tablet the text begins where its title does');
+    });
     await phone.shot('tablet-status');
     await rig.stopDaemon();
     await phone.reads(block, /workbox 没连上，暂时读不到[^]*刚开始排版/);
