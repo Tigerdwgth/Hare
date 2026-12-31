@@ -3,8 +3,11 @@ import XCTest
 /// The system's share sheet in other apps, with Hare's extension in it. The extension runs in its own process, so these
 /// also show that both sides use the same storage.
 final class ShareUITests: HareUITestCase {
+  /// Shared before the app knows any server, as somebody may do right after the installation.
   func testALinkFromSafariWaitsUntilASessionIsPicked() throws {
-    let relay = try signedIn()
+    let relay = try LiveRelay.fromEnvironment()
+    launch()
+    assertAppears(app.textFields["server-address"])
     let link = "\(relay.otherOrigin)/"
     let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
     safari.open(try XCTUnwrap(URL(string: link)))
@@ -21,6 +24,10 @@ final class ShareUITests: HareUITestCase {
     chooseHare(in: safari)
 
     app.activate()
+    assertAppears(text(startingWith: "What you shared is waiting here"))
+    screenshot("share-waits-for-a-server")
+    submit(address: relay.origin)
+    enterPassword(of: relay)
     assertAppears(web.staticTexts[link])
     screenshot("share-link")
     app.terminate()

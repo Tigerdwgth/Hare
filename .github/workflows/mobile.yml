@@ -103,7 +103,11 @@ jobs:
           echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          # 要上传的包，构建号后面还有日期和时间。先核对它，再照平时的生成
+          HARE_UPLOAD=1 packages/ios/generate.sh
+          grep -E 'CURRENT_PROJECT_VERSION = [0-9]+\.[0-9]{6}\.[0-9]{1,4};' packages/ios/Hare.xcodeproj/project.pbxproj
           packages/ios/generate.sh
+          grep -E 'CURRENT_PROJECT_VERSION = [0-9]+;' packages/ios/Hare.xcodeproj/project.pbxproj
 
       # 新机器上第一次启动模拟器要迁移数据，将近十分钟，和编译同时进行
       - name: 启动模拟器

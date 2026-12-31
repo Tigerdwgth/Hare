@@ -217,6 +217,20 @@ final class PageTests: XCTestCase {
     XCTAssertEqual(try app.page().appearance?.theme, .light)
   }
 
+  /// The sound comes when the relay reports that a session has finished: nobody has tapped anything at that moment.
+  func testTheSoundOfAFinishedSessionIsHeard() async throws {
+    let app = try LiveApp()
+    try await app.connect(to: app.relay.origin)
+    try app.addDocumentStartScript("record-audio")
+    try await app.reopen()
+    try await app.signIn()
+    let _: Bool = try await app.run("localStorage.setItem('hare:soundEnabled', 'on'); return true")
+    try await app.relay.control("/session/\(app.relay.sessionId)/done")
+    try await app.waitInPage(for: "the page's sound", "hareAudio.length === 1")
+    try await app.waitInPage(for: "the sound to play", "hareAudio[0].state === 'running' && hareAudio[0].currentTime > 0")
+    try await app.relay.control("/session/\(app.relay.sessionId)/idle")
+  }
+
   func testANetworkChangeReachesThePage() async throws {
     let app = try await LiveApp.signedIn()
     let _: Bool = try await app.run("globalThis.hareEvents = []; addEventListener('hare-native', (e) => hareEvents.push(JSON.parse(e.detail).type)); return true")

@@ -94,7 +94,9 @@ final class ShareTests: XCTestCase {
   /// The app is not signed in when something is shared, and the page goes away before the user has picked a session.
   func testAnUnfinishedShareComesBackAfterEveryLoad() async throws {
     let app = try LiveApp()
+    XCTAssertFalse(app.model.isShareWaiting)
     try await share([NSItemProvider(object: "hello from another app" as NSString)])
+    try await app.wait(for: "the form to hear of it") { app.model.isShareWaiting }
     try await app.connect(to: app.relay.origin)
     try await app.signIn()
     let sheet = "\(Self.choice) && document.body.innerText.includes('hello from another app')"
@@ -105,6 +107,7 @@ final class ShareTests: XCTestCase {
 
     try app.page().goBack()
     try await app.wait(for: "the app's copy to be deleted after the user closed the question") { inbox.unfinished().isEmpty }
+    XCTAssertFalse(app.model.isShareWaiting)
     try await app.reopen()
     try await app.waitInPage(for: "the session list", "document.querySelector('.mobile-session-row')")
     try await Task.sleep(for: .seconds(1))

@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Hare
 
@@ -79,6 +80,16 @@ final class AddServerTests: XCTestCase {
     XCTAssertEqual(app.model.adding.step, .typing)
     try await Task.sleep(for: .seconds(2))
     XCTAssertNil(app.model.page)
+  }
+
+  /// The simulator has no camera the scanner could use, so this is how a scanner ends that cannot start.
+  func testAScannerWithoutACameraSaysSo() async throws {
+    let app = try LiveApp()
+    var outcomes: [CodeScannerScreen.Outcome] = []
+    app.window.rootViewController?.present(UIHostingController(rootView: CodeScannerScreen { outcomes.append($0) }), animated: false)
+    try await app.wait(for: "the scanner's answer") { !outcomes.isEmpty }
+    XCTAssertEqual(outcomes, [.cameraNotAvailable])
+    app.window.rootViewController?.dismiss(animated: false)
   }
 
   /// Shows that App Transport Security is on for the relay's address, so the pages load because of

@@ -239,6 +239,23 @@
         }
       }
     },
+    "add.share": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What you shared is waiting here. Connect to your server, then pick a session for it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你分享的内容还在。连上服务器以后，再挑一个会话接收。"
+          }
+        }
+      }
+    },
     "add.timeout": {
       "extractionState": "manual",
       "localizations": {
@@ -307,19 +324,36 @@
         }
       }
     },
+    "camera.notAvailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The camera cannot be used right now. Type the address instead."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在用不了相机，请手动输入地址。"
+          }
+        }
+      }
+    },
     "certificate.untrusted": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This phone does not trust the certificate of this server, so the app does not connect."
+            "value": "This device does not trust the certificate of this server, so the app does not connect."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "手机不信任这台服务器的证书，所以没有连接。"
+            "value": "这台设备不信任这台服务器的证书，所以没有连接。"
           }
         }
       }
@@ -585,13 +619,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The phone may be short of memory."
+            "value": "The device may be short of memory."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "可能是手机内存不够。"
+            "value": "可能是设备内存不够。"
           }
         }
       }
@@ -755,13 +789,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This phone forgets the server and your sign-in there. Your sessions keep running."
+            "value": "This device forgets the server and your sign-in there. Your sessions keep running."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这台手机会忘掉这台服务器和你的登录。会话不受影响，继续运行。"
+            "value": "这台设备会忘掉这台服务器和你的登录。会话不受影响，继续运行。"
           }
         }
       }
@@ -857,13 +891,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "It may be an older version of Hare, or not Hare at all. You can still use its page, but the page then keeps your sign-in itself instead of in the phone's secure storage."
+            "value": "It may be an older version of Hare, or not Hare at all. You can still use its page, but the page then keeps your sign-in itself instead of in the device's secure storage."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "它可能是较旧的 Hare，也可能不是 Hare。仍然可以用它的网页，但登录信息由网页自己保存，不在手机的安全存储里。"
+            "value": "它可能是较旧的 Hare，也可能不是 Hare。仍然可以用它的网页，但登录信息由网页自己保存，不在设备的安全存储里。"
           }
         }
       }

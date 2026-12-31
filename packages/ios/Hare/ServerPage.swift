@@ -64,6 +64,8 @@ final class ServerPage: NSObject {
     // Each server's page keeps its cookies and settings apart, so removing one server removes all it left behind.
     configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: server.id)
     configuration.userContentController.addUserScript(Self.fixedScale)
+    // The page's sounds (Settings > Sounds) follow what the relay reports, not a tap.
+    configuration.mediaTypesRequiringUserActionForPlayback = []
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init()
     configuration.userContentController.addScriptMessageHandler(PageBridge(page: self), contentWorld: .page, name: PageBridge.name)
@@ -183,7 +185,7 @@ final class ServerPage: NSObject {
   }
 
   func finishShare(_ id: String) throws {
-    try model?.shares?.finish(id)
+    try model?.finishShare(id)
   }
 
   func sessionOnScreen(_ session: SessionRef?) {

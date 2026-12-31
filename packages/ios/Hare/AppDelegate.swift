@@ -47,7 +47,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
 
   @objc private func shareArrived() {
-    model.page?.offerShares()
+    model.shareArrived()
   }
 
   func stateRestorationActivity(for scene: UIScene) -> NSUserActivity? {

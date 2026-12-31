@@ -26,6 +26,8 @@ final class AppModel {
   var risky: Choice?
   /// Something could not be stored or deleted.
   var problem: String?
+  /// Another app has shared something that no page has finished with.
+  private(set) var isShareWaiting = false
 
   @ObservationIgnored private(set) lazy var adding = AddServer(
     isKnown: { [servers] in servers.book.server(at: $0) != nil },
@@ -48,7 +50,7 @@ final class AppModel {
       screen = saved.screen
       adding.type(saved.address)
     }
-    let waiting = shares?.unfinished() ?? []
+    let waiting = lookForShares()
     // The page opened here asks about them, so `resume` need not bring it to the front again, over a link for example.
     shownShares.formUnion(waiting.map(\.id))
     let hasShares = !waiting.isEmpty && servers.book.lastServer != nil
@@ -73,11 +75,29 @@ final class AppModel {
   /// The app is in front again. True when the user comes from sharing something: the page asks which session it is for.
   func resume() -> Bool {
     page?.resume()
-    let new = (shares?.unfinished() ?? []).map(\.id).filter { shownShares.insert($0).inserted }
+    let new = lookForShares().map(\.id).filter { shownShares.insert($0).inserted }
     guard let page, !new.isEmpty else { return false }
     screen = .page
     page.offerShares()
     return true
+  }
+
+  /// The share extension has saved something while the app is in front.
+  func shareArrived() {
+    lookForShares()
+    page?.offerShares()
+  }
+
+  func finishShare(_ id: String) throws {
+    try shares?.finish(id)
+    lookForShares()
+  }
+
+  @discardableResult
+  private func lookForShares() -> [Share] {
+    let unfinished = shares?.unfinished() ?? []
+    isShareWaiting = !unfinished.isEmpty
+    return unfinished
   }
 
   // MARK: Going to a server
@@ -201,6 +221,7 @@ final class AppModel {
     page = nil
     for server in servers.book.servers { remove(server) }
     attempt { try shares?.removeAll() }
+    lookForShares()
     add()
   }
   #endif

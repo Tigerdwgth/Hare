@@ -24,7 +24,7 @@ struct RootView: View {
     case .page:
       if let page = model.page { ServerPageView(page: page, model: model).id(ObjectIdentifier(page)) }
     case .servers: ServersView(model: model)
-    case .add: AddServerView(adding: model.adding, cancel: leaveAdding)
+    case .add: AddServerView(adding: model.adding, isShareWaiting: model.isShareWaiting, cancel: leaveAdding)
     }
   }
 

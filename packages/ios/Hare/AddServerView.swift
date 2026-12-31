@@ -4,6 +4,8 @@ import SwiftUI
 /// Asks for the relay's address, and before using it when there is a reason to.
 struct AddServerView: View {
   let adding: AddServer
+  /// Something from another app waits until there is a server to send it to.
+  let isShareWaiting: Bool
   /// Nil when there is nowhere to go back to.
   let cancel: (() -> Void)?
 
@@ -34,6 +36,7 @@ struct AddServerView: View {
       Form {
         // Whoever has no server yet learns here what it is and where to get one.
         if cancel == nil {
+          if isShareWaiting { Section { Text("add.share") } }
           Section {
             Text("about.hint")
             Link("about.setup", destination: Website.setup).accessibilityIdentifier("setup")
@@ -79,9 +82,13 @@ struct AddServerView: View {
       }
     }
     .fullScreenCover(isPresented: $isScanning) {
-      CodeScannerScreen { code in
+      CodeScannerScreen { outcome in
         isScanning = false
-        if let code { adding.fill(AddressInput.fromCode(code)) }
+        switch outcome {
+        case .found(let code): adding.fill(AddressInput.fromCode(code))
+        case .cancelled: break
+        case .cameraNotAvailable: adding.cameraNotAvailable()
+        }
       }
     }
   }
@@ -94,6 +101,7 @@ struct AddServerView: View {
     case .invalid: problem(String(localized: "add.invalid \(Self.example)"))
     case .noAddress: problem(String(localized: "add.noAddress"))
     case .cameraNotAllowed: problem(String(localized: "camera.notAllowed"))
+    case .cameraNotAvailable: problem(String(localized: "camera.notAvailable"))
     case .failed(.untrustedCertificate): problem(String(localized: "certificate.untrusted"))
     case .failed(.unreachable(let reason)):
       VStack(alignment: .leading, spacing: 8) {
@@ -110,6 +118,7 @@ struct AddServerView: View {
   }
 
   private func scan() async {
-    if await AVCaptureDevice.requestAccess(for: .video) { isScanning = true } else { adding.cameraNotAllowed() }
+    guard await AVCaptureDevice.requestAccess(for: .video) else { return adding.cameraNotAllowed() }
+    if CodeScanner.isAvailable { isScanning = true } else { adding.cameraNotAvailable() }
   }
 }

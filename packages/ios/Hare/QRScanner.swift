@@ -1,13 +1,18 @@
 import SwiftUI
 import VisionKit
 
-/// The camera, until it sees a QR code or the user gives up.
+/// The camera, until it sees a QR code, the user gives up or the camera is gone.
 struct CodeScannerScreen: View {
-  /// Nil when the user gave up.
-  let done: (String?) -> Void
+  enum Outcome: Equatable {
+    case found(String)
+    case cancelled
+    case cameraNotAvailable
+  }
+
+  let done: (Outcome) -> Void
 
   var body: some View {
-    CodeScanner(found: done)
+    CodeScanner(done: done)
       .ignoresSafeArea()
       .overlay(alignment: .top) {
         Text("scan.prompt")
@@ -16,7 +21,7 @@ struct CodeScannerScreen: View {
           .padding()
       }
       .overlay(alignment: .bottom) {
-        Button("dialog.cancel") { done(nil) }
+        Button("dialog.cancel") { done(.cancelled) }
           .buttonStyle(.borderedProminent)
           .padding()
       }
@@ -24,12 +29,15 @@ struct CodeScannerScreen: View {
 }
 
 struct CodeScanner: UIViewControllerRepresentable {
-  let found: (String) -> Void
+  let done: (CodeScannerScreen.Outcome) -> Void
 
   /// Not on every device iOS 17 runs on, and not in the simulator.
   static var isSupported: Bool { DataScannerViewController.isSupported }
 
-  func makeCoordinator() -> Coordinator { Coordinator(found: found) }
+  /// The user lets the app use the camera, and Screen Time does not forbid it.
+  static var isAvailable: Bool { DataScannerViewController.isAvailable }
+
+  func makeCoordinator() -> Coordinator { Coordinator(done: done) }
 
   func makeUIViewController(context: Context) -> DataScannerViewController {
     let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], isHighlightingEnabled: true)
@@ -38,8 +46,14 @@ struct CodeScanner: UIViewControllerRepresentable {
   }
 
   func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {
-    // Throws when another app has the camera; the user sees no picture and can cancel.
-    if !scanner.isScanning { try? scanner.startScanning() }
+    if scanner.isScanning { return }
+    do {
+      try scanner.startScanning()
+    } catch {
+      // Not from within SwiftUI's update: the answer takes this view away.
+      let coordinator = context.coordinator
+      Task { coordinator.finish(.cameraNotAvailable) }
+    }
   }
 
   static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
@@ -48,20 +62,26 @@ struct CodeScanner: UIViewControllerRepresentable {
 
   @MainActor
   final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-    private var found: ((String) -> Void)?
+    private var done: ((CodeScannerScreen.Outcome) -> Void)?
 
-    init(found: @escaping (String) -> Void) {
-      self.found = found
+    init(done: @escaping (CodeScannerScreen.Outcome) -> Void) {
+      self.done = done
+    }
+
+    /// Once: several codes, or the same one again, may come before the camera is gone.
+    func finish(_ outcome: CodeScannerScreen.Outcome) {
+      done?(outcome)
+      done = nil
     }
 
     func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
       for case .barcode(let code) in addedItems {
-        guard let text = code.payloadStringValue else { continue }
-        // Several codes, or the same one again, before the camera is gone.
-        found?(text)
-        found = nil
-        return
+        if let text = code.payloadStringValue { return finish(.found(text)) }
       }
+    }
+
+    func dataScanner(_ dataScanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
+      finish(.cameraNotAvailable)
     }
   }
 }
