@@ -14,7 +14,8 @@ final class RelayProbe {
     case untrustedCertificate
   }
 
-  /// For each address.
+  /// For each address, from the moment WebKit has started and sends the request: on a busy device its start alone can take
+  /// this long, and every new attempt would start it again.
   private let patience: Duration
 
   init(patience: Duration = .seconds(10)) {
@@ -32,12 +33,7 @@ final class RelayProbe {
   }
 
   private func ask(_ origin: ServerOrigin) async -> Outcome {
-    let question = Question()
-    let timeout = Task {
-      try await Task.sleep(for: patience)
-      question.end(.unreachable(String(localized: "add.timeout")))
-    }
-    defer { timeout.cancel() }
+    let question = Question(patience: patience)
     return await withTaskCancellationHandler {
       await question.ask(origin.page)
     } onCancel: {
@@ -49,9 +45,12 @@ final class RelayProbe {
 @MainActor
 private final class Question: NSObject, WKNavigationDelegate {
   private let webView: WKWebView
+  private let patience: Duration
   private var waiting: CheckedContinuation<RelayProbe.Outcome, Never>?
+  private var timeout: Task<Void, any Error>?
 
-  override init() {
+  init(patience: Duration) {
+    self.patience = patience
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
     configuration.defaultWebpagePreferences.allowsContentJavaScript = false
@@ -68,9 +67,21 @@ private final class Question: NSObject, WKNavigationDelegate {
   }
 
   func end(_ outcome: RelayProbe.Outcome) {
+    timeout?.cancel()
     waiting?.resume(returning: outcome)
     waiting = nil
     webView.stopLoading()
+  }
+
+  func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+    timeout = Task {
+      try await Task.sleep(for: patience)
+      end(.unreachable(String(localized: "add.timeout")))
+    }
+  }
+
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    end(.unreachable(String(localized: "add.timeout")))
   }
 
   func webView(

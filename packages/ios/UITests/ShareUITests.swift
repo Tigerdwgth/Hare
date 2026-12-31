@@ -16,7 +16,9 @@ final class ShareUITests: HareUITestCase {
     let share = safari.buttons["Share"].firstMatch
     // Safari explains this menu the first time, and the first tap only closes the explanation.
     for _ in 0..<3 where !share.exists {
-      safari.buttons["More"].firstMatch.tap()
+      let more = safari.buttons["More"].firstMatch
+      XCTAssertTrue(more.exists, safari.debugDescription)
+      more.tap()
       _ = share.waitForExistence(timeout: 10)
     }
     assertAppears(share, in: safari)
