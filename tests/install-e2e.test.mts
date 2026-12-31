@@ -62,7 +62,10 @@ before(async () => {
   fs.mkdirSync(bin);
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   fs.symlinkSync(zmxIso.real, path.join(bin, 'zmx'));
-  fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\necho "Failed to connect to bus: No medium found" >&2\nexit 1\n', { mode: 0o755 });
+  // launchd 里的名字一个账号只有一份，换 HOME 也隔不开：装托管的那一步万一没跳过，也碰不到本机正在用的那个
+  for (const name of ['launchctl', 'systemctl']) {
+    fs.writeFileSync(path.join(bin, name), '#!/bin/sh\necho "Failed to connect to bus: No medium found" >&2\nexit 1\n', { mode: 0o755 });
+  }
   fs.mkdirSync(path.join(rig.home, '.claude'));
   prefix = path.join(rig.home, '.local', 'share', 'hare');
   const releases = path.join(rig.data, 'releases');

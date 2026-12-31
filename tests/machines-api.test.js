@@ -168,10 +168,14 @@ test('不能用的名字：指名签发和拿通用码去换都回 400，说清�
 });
 
 test('已经加入的机器用给别的机器签的码：409，什么都没改', async () => {
-  const { body: { code } } = await request('POST', '/api/machines/invite', { token: adminToken, body: { machineId: 'dup-box' } });
-  const res = await request('POST', '/api/machines/join', { body: { code, machineId: 'laptop-a', keepName: true } });
+  const invite = async body => (await request('POST', '/api/machines/invite', { token: adminToken, body })).body.code;
+  const { machineToken } = (await request('POST', '/api/machines/join', { body: { code: await invite({}), machineId: 'laptop-a' } })).body;
+  const tokenHash = require('node:crypto').createHash('sha256').update(machineToken).digest('hex');
+  const code = await invite({ machineId: 'dup-box' });
+  const res = await request('POST', '/api/machines/join', { body: { code, machineId: 'laptop-a', tokenHash } });
   assert.strictEqual(res.status, 409);
   assert.strictEqual(res.body.code, 'other_machine');
+  assert.strictEqual((await request('POST', '/api/machines/join', { body: { code, tokenHash: { odd: 1 } } })).status, 400);
 });
 
 test('指名机器的码可以给它换新 token，旧 token 当场失效（换装/泄露都走这条）', async () => {

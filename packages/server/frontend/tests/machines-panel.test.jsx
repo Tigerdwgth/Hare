@@ -153,7 +153,7 @@ describe('签发邀请码', () => {
     jsdom.reconfigure({ url: 'http://127.0.0.1:7383/' });
     await issue('添加开发机', { ...INVITE, server: 'http://127.0.0.1:3000' });
     expect(host.textContent).toContain('这一页是用本机地址（127.0.0.1）打开的，别的电脑连不上它');
-    expect(host.textContent).toContain('用 hare pair 连过来的话，在它上面执行 hare pair join');
+    expect(host.textContent).toContain('要添加的就是这台电脑、它又是用 hare pair 连过来的，就在它上面执行 hare pair join');
     expect(commands()[0]).toContain('--server http://127.0.0.1:7383 ');
   });
 
@@ -163,6 +163,39 @@ describe('签发邀请码', () => {
     expect(host.textContent).not.toContain('别的电脑连不上它');
     expect(host.textContent).toContain('hare pair join');
     expect(commands()).toEqual([`${INVITE.install} ${JOIN}`, REJOIN]);
+  });
+
+  test('给已有的机器换 token：码和命令就在它那一行里；用 hare pair 的话只在那台机器上兑换，不是这台电脑', async () => {
+    jsdom.reconfigure({ url: 'http://127.0.0.1:7383/' });
+    for (const [button, machineId] of [['换 token', 'workbox'], ['发码换装', 'gpubox1-dev']]) {
+      await issue(button, { ...INVITE, server: RELAY, machineId });
+      const row = host.querySelector(`[data-machine="${machineId}"]`);
+      expect([...row.querySelectorAll('pre')].map(pre => pre.textContent)).toEqual([REJOIN, `${INVITE.install} ${JOIN}`]);
+      expect(host.querySelectorAll('pre')).toHaveLength(2);
+      expect(row.querySelector('[role=status]').textContent).toContain(`仅限 ${machineId}`);
+      expect(row.textContent).toContain(`在 ${machineId} 的终端里，执行其中一条`);
+      expect(row.textContent).toContain(`${machineId} 是用 hare pair 连过来的话，在 ${machineId} 上执行 hare pair join`);
+      expect(host.textContent).not.toMatch(/这台电脑|可接任」会关掉/);
+      for (const copy of row.querySelectorAll('pre + button')) expect(host.querySelector(`#${copy.getAttribute('aria-describedby')}`).textContent).toMatch(/装了?/);
+      act(() => root.unmount());
+      root = createRoot(host);
+    }
+  });
+
+  test('给别的机器换 token、这一页又是用本机地址打开的：不说命令能在这台电脑上用；标着「可接任」的说一声会关掉', async () => {
+    jsdom.reconfigure({ url: 'http://localhost:3000/' });
+    LEDGER.machines[1].relayStandby = true;
+    try {
+      installFetch({ 'GET /api/machines': { body: LEDGER }, 'POST /api/machines/invite': { body: { ...INVITE, machineId: 'gpu-node-05' } } });
+      render();
+      await flush();
+      const row = host.querySelector('[data-machine="gpu-node-05"]');
+      click([...row.querySelectorAll('button')].find(b => b.textContent === '换 token'));
+      await flush();
+      expect(row.textContent).toContain('别的电脑连不上它。gpu-node-05 是另一台电脑的话，换一个它也能打开的地址');
+      expect(row.textContent).toContain('换完以后「可接任」会关掉');
+      expect(host.textContent).not.toContain('这台电脑');
+    } finally { delete LEDGER.machines[1].relayStandby; }
   });
 
   test('备注填了就带上去（列表里靠它认人）', async () => {

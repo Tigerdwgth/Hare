@@ -116,6 +116,8 @@ Host *.hare
 
 如果事先已经拿到邀请码，新机还没有配对记录，旧机执行 `hare pair host`，新机执行 `hare pair join`，两端都输入这张邀请码即可。只有新机向原 relay 兑换机器令牌。注册后 daemon 自动重建隧道，忽略集群广播的内网地址。用 `hare doctor` 查看在线状态。
 
+这样登记的开发机要换令牌，或者撤销以后加回来：在「管理开发机」里对它点「换 token」，在它上面再执行一次 `hare pair join`，输入新的邀请码。它走 daemon 自己的隧道，换完重启 daemon。
+
 ## 关闭与重新配对
 
 - `hare pair off` 在旧机停用整个入口，所有通过它保存的地址一起失效。重新开启会产生新地址。要撤销某台机器的 Hare 令牌，仍在 Dashboard 的「开发机」面板操作。
@@ -130,7 +132,7 @@ Dashboard 隧道只转发 Hare 的 HTTP 和 WebSocket，浏览器入口只监听
 
 ## 测试
 
-`node --test tests/pair.test.mts` 检查 Key 和代理选择。`node --test tests/pair-network.mts` 使用临时 HOME、真实 relay、两台独立的 daemon 和公共 DERP，覆盖登录、WebSocket、共享授权与撤回、定向收件、任务派发、机器登记、重启重连和停用入口。任务测试用本地程序记录参数与标准输入。后者需要 zmx 和网络。
+`node --test tests/pair.test.mts` 检查 Key 和代理选择。`node --test tests/pair-network.mts` 使用临时 HOME、真实 relay、两台独立的 daemon 和公共 DERP，覆盖登录、WebSocket、共享授权与撤回、定向收件、任务派发、机器登记、重启重连、换令牌和停用入口。任务测试用本地程序记录参数与标准输入。后者需要 zmx 和网络。
 
 在 `lib/tailcat` 下运行 `go test ./...` 覆盖文件收发、重名、截断、慢链路、与旧版本互通和确认。仓库根目录的 `node --test tests/pair-files-network.mts` 通过公共 DERP 会合，使用真实 CLI 传输二进制文件与空文件。
 

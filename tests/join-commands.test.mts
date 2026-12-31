@@ -5,13 +5,15 @@
 //   1. 命令里写哪个地址、先给哪一条；`hare invite` 印的就是这两条；
 //   2. 换令牌：托管着的（停掉马上被拉起、过十秒才被拉起）、手动起的、重装过系统的、在另一个地址加入的，都换到新令牌、连上、只剩一个 daemon；
 //   3. 没有用户级 systemd、又留着一份单元文件的容器：同样；`hare service install` 在那里什么都不写；
-//   4. 贴错终端、码用过了、终端里找不到 zmx：什么都不动，码没有用掉；
+//   4. 贴错终端（命令里也许是同一个 relay 的另一个地址）、码用过了、终端里找不到 zmx、旧单元会连会话一起结束：什么都不动，码没有用掉；
 //   5. 同一个账号里的第二个 Hare（另一个 HOME 和数据目录）：不碰由系统托管的那个。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import type { IsolatedZmx } from './helpers/isolated-zmx.mts';
@@ -25,6 +27,8 @@ const skip = zmxSkipReason();
 const zmxIso = (skip ? null : createIsolatedZmx('hjc-')) as IsolatedZmx;
 let rig: DaemonRig;
 const cleanups: Array<() => Promise<void>> = [];
+/** 还在执行的命令，各自是一个进程组。超时的测试停在半路时，先结束它们再删临时目录：launchctl / systemctl 的替身一没，接着叫到的就是真的 */
+const running = new Set<ChildProcess>();
 
 const server = (): string => `http://127.0.0.1:${rig.relay.port}`;
 const pending = (): number => require('../packages/server/machine-tokens.js').listPendingInvites().length;
@@ -38,6 +42,8 @@ async function issue(machineId?: string) {
 async function printed(machineId?: string): Promise<string> {
   return joinCommands(await issue(machineId), server()).commands.find((c) => c.where === 'installed')!.text;
 }
+
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 interface Computer {
   id: string;
@@ -67,7 +73,6 @@ function computer(id: string, { respawnMs = 10_000, container = false, account =
   // 托管起的 daemon 拿不到测试的环境变量：hook 事件目录和 zmx 的 socket 目录写进配置
   fs.writeFileSync(path.join(hareHome, 'config.json'), JSON.stringify({ ipcDir: ipc, terminal: { zmx: { socketDir: zmxIso.dir } } }), { mode: 0o600 });
   const read = (file: string): string => fs.readFileSync(file, 'utf8');
-  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
   const pidIn = (file: string, parse: (text: string) => number): number | null => {
     const pid = fs.existsSync(file) ? parse(read(file)) : 0;
     return pid && alive(pid) ? pid : null;
@@ -76,11 +81,14 @@ function computer(id: string, { respawnMs = 10_000, container = false, account =
     id, home,
     async sh(text, pathEnv = `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`) {
       const env = rig.env({ HOME: home, HARE_HOME: hareHome, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipc, PATH: pathEnv, HARE_PASSWORD: 'admin-pass' });
-      const child = spawn('/bin/sh', ['-c', text], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn('/bin/sh', ['-c', text], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+      running.add(child);
       let out = '';
       child.stdout.on('data', (c) => { out += c; });
       child.stderr.on('data', (c) => { out += c; });
-      return { code: await new Promise<number>((resolve) => { child.on('close', (c) => resolve(c ?? -1)); }), out };
+      const [code] = await once(child, 'close');
+      running.delete(child);
+      return { code: code ?? -1, out };
     },
     token: () => JSON.parse(read(path.join(hareHome, 'config.json'))).centralServer.machineToken,
     url: () => JSON.parse(read(path.join(hareHome, 'config.json'))).centralServer.url,
@@ -124,6 +132,10 @@ before(async () => {
 after(async () => {
   if (skip) return;
   try {
+    await Promise.all([...running].map((child) => {
+      process.kill(-child.pid!, 'SIGKILL');
+      return once(child, 'close');
+    }));
     await Promise.all(cleanups.map((stop) => stop()));
     await rig?.close();
   } finally {
@@ -146,6 +158,8 @@ test('命令里的地址：用签发时的那个；relay 说了自己的地址�
   assert.deepEqual(joinCommands({ ...invite, machineId: 'workbox' }, 'https://relay.example.com').commands, [...fresh.commands].reverse());
   // 旧 relay 不给安装命令
   assert.deepEqual(joinCommands({ code: 'vai_X', machineId: null }, 'https://relay.example.com').commands, [fresh.commands[1]]);
+  // zsh 把方括号当通配符
+  assert.equal(joinCommands({ code: 'vai_X', machineId: null }, 'http://[fd7a:115c:a1e0::1]:3000').commands[0]!.text, rejoin("'http://[fd7a:115c:a1e0::1]:3000'"));
   const viaEntry = (own: string) => joinCommands({ ...invite, server: own }, 'http://192.0.2.7:7383');
   assert.equal(viaEntry('http://192.0.2.10:3000').commands[1]!.text, rejoin('http://192.0.2.10:3000'));
   assert.equal(viaEntry('http://127.0.0.1:3000').server, 'http://192.0.2.7:7383');
@@ -175,7 +189,7 @@ test('换令牌：托管着的 daemon，停掉以后马上被拉起、或者过�
     await onlyManaged();
     // --no-service 不碰托管：停掉旧的，新的还是由托管拉起
     const before = m.token();
-    const r = await m.sh(`hare join --server ${server()} --code ${(await issue(m.id)).code} --no-service --no-hooks --no-messaging`);
+    const r = await m.sh(`hare join --server ${server()} --code ${(await issue(m.id)).code} --no-service --no-hooks --no-messaging --wait 60`);
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /停掉了还在用旧配置的 daemon（.*）；托管会重新拉起它/);
     assert.notEqual(m.token(), before);
@@ -188,6 +202,7 @@ test('换令牌：手动起的 daemon；重装过系统、什么都没在跑的�
   const old = byHand.daemonPid();
   await rotates(byHand, byHand.token());
   assert.notEqual(byHand.daemonPid(), old);
+  await until(() => !alive(old!), '原来那个退出了');
 
   const lost = await joined('reinstalled', { service: false });
   process.kill(lost.daemonPid()!, 'SIGTERM');
@@ -230,27 +245,41 @@ test('贴错终端、码用过了、终端里找不到 zmx：令牌和 daemon �
 
   const other = await printed('workbox');
   const waiting = pending();
-  const wrong = await m.sh(other);
-  assert.equal(wrong.code, 1);
-  assert.match(wrong.out, /这个邀请码是给 workbox 的，这台电脑已经以 laptop-b 加入，什么都没有改.*再加上 --machine-id workbox/);
-  nothingChanged();
+  // 面板常常是从 relay 的另一个地址打开的（https 的、另一台 relay 的）：不能靠地址认
+  for (const line of [other, other.replace('127.0.0.1', 'localhost')]) {
+    const wrong = await m.sh(line);
+    assert.equal(wrong.code, 1);
+    assert.match(wrong.out, /这个邀请码是给 workbox 的，这台电脑已经以 laptop-b 加入，什么都没有改.*再加上 --machine-id workbox/);
+    nothingChanged();
+  }
 
   const own = await printed('laptop-b');
   const noZmx = path.join(rig.data, 'bin-nozmx');
   fs.mkdirSync(noZmx);
   for (const name of ['node', 'hare', 'launchctl', 'systemctl']) fs.symlinkSync(path.join(rig.data, 'laptop-b', 'bin', name), path.join(noZmx, name));
-  const blind = await m.sh(own, `${noZmx}:/usr/bin:/bin`);
-  assert.equal(blind.code, 1);
-  assert.match(blind.out, /找不到 zmx/);
-  assert.match(blind.out, /令牌没有换，邀请码也没有用掉/);
-  nothingChanged();
+  for (const line of [own, own.replace('127.0.0.1', 'localhost')]) {
+    const blind = await m.sh(line, `${noZmx}:/usr/bin:/bin`);
+    assert.equal(blind.code, 1);
+    assert.match(blind.out, /找不到 zmx/);
+    assert.match(blind.out, /令牌没有换，邀请码也没有用掉/);
+    nothingChanged();
+  }
+  if (process.platform === 'linux') {
+    const unit = path.join(m.home, '.config', 'systemd', 'user', 'hare-daemon.service'), good = fs.readFileSync(unit, 'utf8');
+    fs.writeFileSync(unit, good.replace('KillMode=process\n', ''));
+    const early = await m.sh(own);
+    assert.equal(early.code, 1);
+    assert.match(early.out, /缺 KillMode=process，重启 daemon 会结束所有会话。先执行 hare service install 补上/);
+    nothingChanged();
+    fs.writeFileSync(unit, good);
+  }
   assert.equal(pending(), waiting + 1);
 
   assert.equal((await m.sh(own)).code, 0);
   const spent = [m.daemonPid(), m.token()];
   const twice = await m.sh(own);
   assert.equal(twice.code, 1);
-  assert.match(twice.out, /邀请码已被使用/);
+  assert.match(twice.out, /邀请码已被使用\nrelay 认得这台机器现在的令牌（laptop-b）。如果这个码就是它用掉的，接着执行 hare setup 就行/);
   assert.deepEqual([m.daemonPid(), m.token()], spent);
 
   // 说了名字就照说的办：这台改叫 workbox

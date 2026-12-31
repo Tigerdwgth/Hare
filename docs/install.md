@@ -119,7 +119,8 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
    就要重启，没有 zmx 它起不来；
 2. **加入 relay**：已经加入同一个 relay 的机器也先用这个码。给它签的码换一把新令牌，旧的当场失效；不指名的码 relay 不收（名字已登记，
    码没有用掉），用过、过期的码也一样，令牌照旧，接着往下走。码是给别的机器签的就停在这里，什么都不改：多半是命令贴错了终端，
-   换了会把那一台顶掉（请求里带 `keepName`，relay 回 409 `other_machine`）；
+   换了会把那一台顶掉。请求里带着现有令牌的 sha256，由 relay 认这是它的哪台开发机（409 `other_machine`）：同一个 relay 常有好几个地址，
+   配置里的名字也可能改过，都不能拿来认；
 3. **托管**（`--no-service` 跳过）：单元内容与将要写的完全一致、在运行、daemon 又是配置最后一次改动之后起的，才跳过；否则 `installService`。
    daemon 只在启动时读 relay 地址和令牌，换了令牌不重启，它就一直拿旧的去连。平台不支持或没有用户级 systemd（容器）时
    改为直接以后台方式起 daemon，并说明原因（在用旧配置的先停掉）。单元文件在、服务却没在跑的，按没有托管办：容器里会有装到一半留下的
@@ -130,7 +131,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 6. **确认连上**：轮询 `/api/machines/self`，20 秒内看到本机在线就报 ✅，否则提示 `hare doctor`。
 
 `--join-only` 只做第 2 步，而且不看这台机器是不是已经加入，一定用这个码换；之后用 `hare setup` 让 daemon 用上新令牌。
-正在用这个 relay 的机器照样先自检，没过就什么都不动。
+已经加入过的机器先自检，没过就什么都不动：没有 zmx；systemd 单元缺 `KillMode=process`（重启 daemon 会结束所有会话，先 `hare service install` 补上）。
 
 **机器名**：不写 `--machine-id` 时，新机器用主机名第一段，已经加入这个 relay 的照旧用 daemon 报的那个名字。要改名就带 `--join-only` 和
 `--machine-id`。名字要能写进请求头（`x-machine-id`）：带中文、表情、换行的 relay 不登记，也不用掉码。
@@ -143,11 +144,12 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 - 还没装 Hare 或 zmx 的机器用安装命令；
 - 两样都装了的用 `hare join --join-only … && hare --daemon stop && hare setup`。那台上的 Hare 可能比 relay 旧：旧的 `hare join` 见 relay
   地址没变、旧令牌还有效就不换，换了也不重启 daemon，所以分三步。写在一行里，前一步没成就停下；在 Hare 自己的网页终端里执行时，
-  换完令牌那台就断线，另起的行也送不过去。
+  换完令牌那台就断线，另起的行也送不过去。原来用 `--no-service`、`--no-hooks`、`--no-messaging` 装的机器，最后的 `hare setup` 也带上同样的选项，
+  不然跳过的那几步会补上：自己有进程监管的，会多出一个由系统托管的 daemon。
 
 命令里的 relay 地址是打开面板用的网址（`hare invite` 是 `--server` 给的）；从开发机自己的入口打开时网址是那台开发机，
 就用 relay 报的地址（签发接口回的 `server`，见 [multi-relay.md](multi-relay.md) 第 7 节）。地址是本机的（`localhost`）时，说明这些命令只能在这台电脑上用。
-用 `hare pair` 连过来的电脑到不了那个地址，在它上面执行 `hare pair join`（[tailcat.md](tailcat.md)）。
+用 `hare pair` 连过来的电脑到不了那个地址，在它上面执行 `hare pair join`，第一次登记和以后换令牌都是（[tailcat.md](tailcat.md)）。
 
 安装命令按签发那台机器的装法带参数：Release 整包装的不带 `--ref`，按 ref 装的带同一个 `--ref`，
 git 检出上签发的带 `--ref main`（所以在第一个 Release 发布之前，打印出来的命令也能直接用）。`hare setup` 是同一条流水去掉第 2 步，给已经 join 过的机器重跑。

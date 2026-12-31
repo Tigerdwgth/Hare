@@ -60,6 +60,16 @@ test('读文件的回执里 code 不认识、error 不是文字、路径和 etag
   assert.deepEqual(stat.paths, ['index.html']);
   machine.send(JSON.stringify({ type: 'site_stats', requestId: stat.requestId, etags: { 'index.html': '"1"' } }));
   assert.equal(await count, 1);
+  // 问「变了没有」时回来的新一版也一样：不像样的不记，只当文件变了
+  for (const etag of [`"${'x'.repeat(1000)}"`, 7, { odd: 1 }]) {
+    assert.equal(await (await answer(file)).text(), 'ok');
+    machine.msgs.length = 0;
+    const changes = browser.req('site_changes', { machineId: 'workbox', token }, ['site_changes_result']);
+    const asked = await waitFor(() => machine.msgs.find(m => m.type === 'site_stat'), 'site_stat');
+    machine.send(JSON.stringify({ type: 'site_stats', requestId: asked.requestId, etags: { 'index.html': etag } }));
+    const { changed, tracked: left } = await changes;
+    assert.deepEqual([changed, left], [['index.html'], 0]);
+  }
   machine.close(); browser.close();
 });
 

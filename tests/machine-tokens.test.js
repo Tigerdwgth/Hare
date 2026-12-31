@@ -5,6 +5,7 @@
 // 根本没有的性质，错了不会有任何报错 —— 只会表现成「某台机器莫名被踢下线」。
 //
 // 不走 sql.js：未 init 时台账只用内存缓存，正是为了让这层逻辑能被单测直接验。
+const { createHash } = require('node:crypto');
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert');
 
@@ -79,14 +80,21 @@ test('指名某台机器的码可以换新 token，旧 token 当场失效', () =
   assert.strictEqual(ledger.ledgerSize(), 1);
 });
 
-test('已经加入的机器（keepName）用给别的机器签的码：不换，那台的 token 还有效，码也没有用掉', () => {
-  const workbox = ledger.redeemInvite(ledger.createInvite({}).code, { machineId: 'workbox' });
+test('带着现有令牌的 sha256 来换：按令牌认出是哪台，不看它报的名字；码是给别的机器签的就不换，码也没有用掉', () => {
+  const add = machineId => ledger.redeemInvite(ledger.createInvite({}).code, { machineId }).machineToken;
+  const hashOf = token => createHash('sha256').update(token).digest('hex');
+  const [workbox, laptop] = [add('workbox'), add('laptop-a')];
   const { code } = ledger.createInvite({ machineId: 'workbox' });
-  const wrong = ledger.redeemInvite(code, { machineId: 'laptop-a', keepName: true });
+  const wrong = ledger.redeemInvite(code, { machineId: 'workbox', tokenHash: hashOf(laptop) });
   assert.strictEqual(wrong.code, 'other_machine');
   assert.match(wrong.error, /给 workbox 的.*已经以 laptop-a 加入/);
-  assert.strictEqual(ledger.resolveToken(workbox.machineToken), 'workbox');
-  assert.strictEqual(ledger.redeemInvite(code, { machineId: 'workbox', keepName: true }).machineId, 'workbox');
+  assert.strictEqual(ledger.resolveToken(workbox), 'workbox');
+  // 不指名的码换不了已登记的机器，它报别的名字也一样：不会多登记出一台
+  assert.strictEqual(ledger.redeemInvite(ledger.createInvite({}).code, { machineId: 'my-box', tokenHash: hashOf(laptop) }).code, 'machine_exists');
+  assert.strictEqual(ledger.redeemInvite(code, { machineId: 'my-box', tokenHash: hashOf(workbox) }).machineId, 'workbox', '是它自己，配置里写着别的名字');
+  // 令牌被撤销过、是别的 relay 的：认不出来，和新机器一样
+  ledger.revokeMachine('laptop-a');
+  assert.strictEqual(ledger.redeemInvite(ledger.createInvite({ machineId: 'laptop-a' }).code, { machineId: 'x', tokenHash: hashOf(laptop) }).machineId, 'laptop-a');
 });
 
 test('写不进请求头的名字不登记、码也没有用掉：开发机带着它永远连不上', () => {

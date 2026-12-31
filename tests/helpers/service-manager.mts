@@ -84,8 +84,8 @@ async function keep(dir: string, file: string): Promise<void> {
 }
 
 async function load(dir: string, file: string): Promise<void> {
-  const keeper = spawn(process.execPath, [SELF, 'keep', file], { detached: true, stdio: 'ignore' });
   fs.rmSync(path.join(dir, 'pid'), { force: true });
+  const keeper = spawn(process.execPath, [SELF, 'keep', file], { detached: true, stdio: 'ignore' });
   fs.writeFileSync(path.join(dir, 'keeper'), String(keeper.pid));
   fs.writeFileSync(path.join(dir, 'unit'), file);
   keeper.unref();

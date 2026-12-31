@@ -352,13 +352,18 @@ export class SitePreview {
     if (r.error) { reply({ code: r.code || 'io', error: r.error, changed: [] }); return; }
     const changed: string[] = [];
     for (const [p, etag] of t.files) {
-      const now = r.etags?.[p] ?? null;
+      const now = this._saneEtag(r.etags?.[p]) ? r.etags[p] : null;
       if (now === etag) continue;
       changed.push(p);
       // 报过一次就记成新值：重新载入后页面不再取这个文件时，不会每 3 秒报一次
       if (now) t.files.set(p, now); else t.files.delete(p);
     }
     reply({ changed, page: t.page, tracked: t.files.size });
+  }
+
+  /** 开发机报来的，长得不像样的不记：记下的会一直占着内存 */
+  _saneEtag(etag: unknown): etag is string {
+    return typeof etag === 'string' && etag.length <= MAX_ETAG_LENGTH;
   }
 
   _track(claims: PreviewClaims, served: string, etag: string, page: string | null) {
@@ -369,7 +374,7 @@ export class SitePreview {
       t = { exp: claims.exp, files: new Map(), page: null, machineId: claims.m, root: claims.r };
       this.tracked.set(claims.n, t);
     }
-    const sane = typeof served === 'string' && served.length <= MAX_PATH_LENGTH && typeof etag === 'string' && etag.length <= MAX_ETAG_LENGTH;
+    const sane = typeof served === 'string' && served.length <= MAX_PATH_LENGTH && this._saneEtag(etag);
     if (sane && (t.files.has(served) || t.files.size < MAX_TRACKED_FILES)) t.files.set(served, etag);
     if (page !== null) t.page = page;
   }

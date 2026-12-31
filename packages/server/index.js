@@ -558,12 +558,12 @@ app.post('/api/machines/invite', authMiddleware, adminMiddleware, (req, res) => 
 // 用邀请码换 token。**不带 JWT** —— 新机器上还没有任何账号凭据，码本身就是凭据。
 app.post('/api/machines/join', (req, res) => {
   // 不带凭据的接口：对象当 code 会让 String() 抛错，对象当 machineId 会被登记成 "[object Object]"
-  if (!requireStrings(req.body || {}, ['code', 'machineId', 'label'], res)) return;
-  const { code, machineId = null, keepName, label = null } = req.body || {};
+  if (!requireStrings(req.body || {}, ['code', 'machineId', 'tokenHash', 'label'], res)) return;
+  const { code, machineId = null, tokenHash, label = null } = req.body || {};
   if (!code) return res.status(400).json({ error: 'code 不能为空' });
   const result = machineTokens.redeemInvite(code, {
     machineId: machineId ? String(machineId).trim() : null,
-    keepName: keepName === true,
+    tokenHash,
     label: label ? String(label).trim() : null,
   });
   if (result.error) {

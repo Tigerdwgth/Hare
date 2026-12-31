@@ -107,8 +107,8 @@ describe('Dev machines panel', () => {
     await click(button('Add dev machine'));
     const text = host.textContent ?? '';
     expect(text).toContain(`Invite code (single use, valid until ${formatDateTime(expiresAt, { timeStyle: 'short' }, 'en')}). It is shown only once.`);
-    expect(text).toContain('Where Hare or zmx is missing (installs Node, zmx and Hare, then joins):');
-    expect(text).toContain('Where Hare and zmx are already installed:');
+    expect(text).toContain('If Hare or zmx is missing there (installs Node, zmx and Hare, then joins):');
+    expect(text).toContain('If Hare and zmx are already installed there:');
     expect(text).toContain('This page was opened at a local address (localhost) that other computers cannot reach');
     const join = `--server ${location.origin} --code vai_ABC123`;
     expect(Array.from(host.querySelectorAll('pre'), pre => pre.textContent)).toEqual([`${install} ${join}`, `hare join --join-only ${join} && hare --daemon stop && hare setup`]);

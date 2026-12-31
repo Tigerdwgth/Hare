@@ -29,7 +29,8 @@ export const onlyOnThisComputer = (origin: string): boolean =>
 export function joinCommands(invite: IssuedInvite, origin: string): { server: string; commands: JoinCommand[] } {
   const server = invite.server && !onlyOnThisComputer(invite.server) ? invite.server : origin;
   // 不写 --machine-id：占位的 <…> 照抄进 shell 会被当成重定向，没指名时新机器用自己的主机名
-  const args = `--server ${server} --code ${invite.code}`;
+  // zsh 把 IPv6 地址的方括号当通配符，不加引号就不执行
+  const args = `--server ${server.includes('[') ? `'${server}'` : server} --code ${invite.code}`;
   const missing: JoinCommand[] = invite.install ? [{ where: 'missing', text: `${invite.install} ${args}` }] : [];
   // 那台上的 Hare 可能比 relay 旧：旧的 hare join 见地址没变、旧令牌还有效就不换，换了也不重启 daemon，所以分三步。
   // 写在一行里：前一步没成就停下；在 Hare 自己的网页终端里执行时，换完令牌那台就断线，另起的行送不过去

@@ -167,6 +167,50 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
     color: T.textSecondary, fontSize: T.fontCaption, cursor: 'pointer', ...extra,
   });
 
+  // 给哪台机器签的就展开在哪一行下面，新机器的在「添加开发机」下面：点的那个按钮不挪位置，结果就在它旁边
+  const inviteBox = invite && (
+    <div style={{
+      margin: invite.machineId ? '10px 0 4px' : '0 0 16px', padding: '12px', borderRadius: T.radiusSm,
+      border: `1px solid ${T.borderAccent}`, background: T.accentDim, fontSize: T.fontCaption,
+    }}>
+      <div role="status" style={{ color: T.textSecondary, marginBottom: '6px' }}>
+        {t('machines.inviteHeading', {
+          time: formatDateTime(invite.expiresAt, { timeStyle: 'short' }),
+          scope: invite.machineId ? t('machines.inviteScope', { machineId: invite.machineId }) : '',
+        })}
+      </div>
+      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
+        <code style={{ flex: 1, fontFamily: T.fontMono, fontSize: '0.84rem', wordBreak: 'break-all' }}>{invite.code}</code>
+        <button type="button" onClick={() => copy(invite.code, 'code')} style={btn()}>
+          {copied === 'code' ? t('common.copied') : t('common.copy')}
+        </button>
+      </div>
+      {onlyOnThisComputer(server) && <div style={{ color: T.textPrimary, marginBottom: '10px' }}>
+        {invite.machineId ? t('machines.localAddressNamed', { host: location.hostname, machineId: invite.machineId }) : t('machines.localAddress', { host: location.hostname })}
+      </div>}
+      <div style={{ color: T.textPrimary, marginBottom: '8px' }}>{invite.machineId ? t('machines.runOnMachine', { machineId: invite.machineId }) : t('machines.runOnNewMachine')}</div>
+      {commands.map(({ where, text }) => (
+        <div key={where} style={{ marginBottom: '10px' }}>
+          <div id={`join-${where}`} style={{ color: T.textSecondary, marginBottom: '4px' }}>
+            {where === 'missing' ? t('machines.runWhereMissing') : t('machines.runWhereInstalled')}
+          </div>
+          <pre style={{
+            margin: 0, padding: '8px 10px', borderRadius: T.radiusSm, background: T.bgInput,
+            fontFamily: T.fontMono, fontSize: T.fontCaption, whiteSpace: 'pre-wrap', wordBreak: 'break-all',
+          }}>{text}</pre>
+          <button type="button" aria-describedby={`join-${where}`} onClick={() => copy(text, where)} style={btn({ marginTop: '8px' })}>
+            {copied === where ? t('common.copied') : t('machines.copyCommand')}
+          </button>
+        </div>
+      ))}
+      {onlyOnThisComputer(location.origin) && <div style={{ color: T.textSecondary, marginBottom: '10px' }}>
+        {invite.machineId ? t('machines.pairedMachine', { machineId: invite.machineId }) : t('machines.pairedComputer')}
+      </div>}
+      {data?.machines.some(m => m.machineId === invite.machineId && m.relayStandby) && <div style={{ color: T.textPrimary }}>{t('machines.rotateEndsStandby')}</div>}
+      {!invite.machineId && <div style={{ color: T.textMuted }}>{t('machines.nameHint')}</div>}
+    </div>
+  );
+
   return (
     <div
       className="hare-fade"
@@ -209,46 +253,7 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
             style={btn({ border: `1px solid ${T.borderAccent}`, color: T.accent, display: 'inline-flex', alignItems: 'center', gap: '5px' })}><Icon name="plus" size={14} />{t('machines.addMachine')}</button>
         </div>
 
-        {invite && (
-          <div style={{
-            marginBottom: '16px', padding: '12px', borderRadius: T.radiusSm,
-            border: `1px solid ${T.borderAccent}`, background: T.accentDim,
-          }}>
-            <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '6px' }}>
-              {t('machines.inviteHeading', {
-                time: formatDateTime(invite.expiresAt, { timeStyle: 'short' }),
-                scope: invite.machineId ? t('machines.inviteScope', { machineId: invite.machineId }) : '',
-              })}
-            </div>
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
-              <code style={{ flex: 1, fontFamily: T.fontMono, fontSize: '0.84rem', wordBreak: 'break-all' }}>{invite.code}</code>
-              <button type="button" onClick={() => copy(invite.code, 'code')} style={btn()}>
-                {copied === 'code' ? t('common.copied') : t('common.copy')}
-              </button>
-            </div>
-            {onlyOnThisComputer(server) && <div style={{ fontSize: T.fontCaption, color: T.textPrimary, marginBottom: '10px' }}>
-              {t('machines.localAddress', { host: location.hostname })}
-            </div>}
-            {onlyOnThisComputer(location.origin) && <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '10px' }}>
-              {t('machines.pairedComputer')}
-            </div>}
-            {commands.map(({ where, text }) => (
-              <div key={where} style={{ marginBottom: '10px' }}>
-                <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '4px' }}>
-                  {where === 'missing' ? t('machines.runWhereMissing') : t('machines.runWhereInstalled')}
-                </div>
-                <pre style={{
-                  margin: 0, padding: '8px 10px', borderRadius: T.radiusSm, background: T.bgInput,
-                  fontFamily: T.fontMono, fontSize: T.fontCaption, whiteSpace: 'pre-wrap', wordBreak: 'break-all',
-                }}>{text}</pre>
-                <button type="button" onClick={() => copy(text, where)} style={btn({ marginTop: '8px' })}>
-                  {copied === where ? t('common.copied') : t('machines.copyCommand')}
-                </button>
-              </div>
-            ))}
-            {!invite.machineId && <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>{t('machines.nameHint')}</div>}
-          </div>
-        )}
+        {!invite?.machineId && inviteBox}
 
         {/* 台账 */}
         {loadError && <div role="alert" style={{ color: T.danger }}>
@@ -294,6 +299,7 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
                   <button type="button" disabled={busy} onClick={() => askRevoke(m.machineId)}
                     style={btn({ color: T.danger, borderColor: T.danger })}>{t('machines.revoke')}</button>
                 </div>
+                {invite?.machineId === m.machineId && inviteBox}
                 <TrustSharedAccount m={m} busy={busy} onChange={trusted => (trusted ? askTrust(m.machineId) : setTrust(m.machineId, false))} T={T} />
                 {data.cluster && <RelayStandby m={m} busy={busy} onChange={enabled => (enabled ? askStandby(m.machineId) : setStandby(m.machineId, false))} T={T} />}
               </div>
@@ -306,12 +312,12 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
                   {t('machines.legacyHeading')}
                 </div>
                 {data.legacyMachines.map(m => (
-                  <div key={m.machineId} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '6px 2px', fontSize: '0.82rem' }}>
+                  <div key={m.machineId} data-machine={m.machineId} style={{ padding: '6px 2px', fontSize: '0.82rem' }}><div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: T.warning || T.textMuted, flexShrink: 0 }} />
                     <span style={{ flex: 1, fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                       title={machineTitle(m.machineId)}>{shortMachineId(m.machineId)}</span>
                     <button type="button" disabled={busy} onClick={() => createInvite(m.machineId)} style={btn()}>{t('machines.reinstallWithCode')}</button>
-                  </div>
+                  </div>{invite?.machineId === m.machineId && inviteBox}</div>
                 ))}
               </div>
             )}

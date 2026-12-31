@@ -159,11 +159,14 @@ function joinedConfig(centralServer = {}, rest = {}) {
   }));
 }
 
-test('换令牌：不写名字就报 daemon 用的那个，并要求不改名；写了就照写的', async () => {
+/** 配置里那把令牌的 sha256：relay 凭它认出这是自己的哪台开发机。令牌本身不送出去 */
+const tokenHash = require('node:crypto').createHash('sha256').update('vamt_old').digest('hex');
+
+test('换令牌：不写名字就报 daemon 用的那个，带上现有令牌的 sha256；写了就照写的', async () => {
   for (const [centralServer, rest, machineId, sent] of [
-    [{}, { machineId: 'workbox' }, undefined, { machineId: 'workbox', keepName: true }],
-    [{ machineId: 'workbox' }, { machineId: 'old-name' }, undefined, { machineId: 'workbox', keepName: true }],
-    [{}, {}, undefined, { machineId: os.hostname(), keepName: true }],   // 配置里没有名字的旧机器报的是完整主机名
+    [{}, { machineId: 'workbox' }, undefined, { machineId: 'workbox', tokenHash }],
+    [{ machineId: 'workbox' }, { machineId: 'old-name' }, undefined, { machineId: 'workbox', tokenHash }],
+    [{}, {}, undefined, { machineId: os.hostname(), tokenHash }],   // 配置里没有名字的旧机器报的是完整主机名
     [{ machineId: 'workbox' }, {}, 'laptop-a', { machineId: 'laptop-a' }],
   ]) {
     joinedConfig(centralServer, rest);
@@ -179,16 +182,25 @@ test('换令牌：不写名字就报 daemon 用的那个，并要求不改名；
 test('还是同一个 relay：证书规则和隧道照旧；换到另一个：不带过去，名字按新机器算。别的设置都留着', async () => {
   const socks5Proxy = 'socks5://127.0.0.1:1055';
   const relayOnly = { caFile: '/etc/relay-ca.pem', insecureSkipTlsVerify: true, tailcatAddress: 'tc1' };
-  for (const [server, kept, keepName] of [['http://dash:3000/', relayOnly, true], ['http://other:3000', {}, undefined]]) {
+  for (const [server, kept, name] of [['http://dash:3000/', relayOnly, 'workbox'], ['http://other:3000', {}, os.hostname().split('.')[0]]]) {
     joinedConfig({ ...relayOnly, socks5Proxy }, { machineId: 'workbox', defaultWorkDir: '/srv/work' });
     const fetchImpl = fakeFetch([{ body: { machineToken: 'vamt_new', machineId: 'workbox' } }]);
     const { wsUrl } = await joinLib.join({ server, code: 'c', fetchImpl });
-    assert.strictEqual(fetchImpl.calls[0].body.keepName, keepName);
+    assert.strictEqual(fetchImpl.calls[0].body.machineId, name);
+    assert.strictEqual(fetchImpl.calls[0].body.tokenHash, tokenHash, '同一个 relay 常有好几个地址，由它自己认');
     assert.deepStrictEqual(config.readRawConfig(), {
       machineId: 'workbox', defaultWorkDir: '/srv/work',
       centralServer: { enabled: true, url: wsUrl, machineToken: 'vamt_new', socks5Proxy, ...kept },
     });
   }
+});
+
+test('换令牌时给了 CA 证书：原来「不校验证书」的开关一起去掉，不然给了也白给', async () => {
+  joinedConfig({ insecureSkipTlsVerify: true, tailcatAddress: 'tc1' });
+  const fetchImpl = fakeFetch([{ body: { machineToken: 'vamt_new', machineId: 'workbox' } }]);
+  await joinLib.join({ server: 'http://dash:3000', code: 'c', caFile: '/etc/relay-ca.pem', fetchImpl });
+  const { centralServer } = config.readRawConfig();
+  assert.deepStrictEqual([centralServer.caFile, centralServer.insecureSkipTlsVerify, centralServer.tailcatAddress], ['/etc/relay-ca.pem', undefined, 'tc1']);
 });
 
 // ── requestInvite ─────────────────────────────────────────────

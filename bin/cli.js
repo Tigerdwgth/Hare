@@ -292,16 +292,27 @@ if (args[0] === 'msg') {
   if (args.includes('--join-only')) {
     // 只换令牌、写配置
     (async () => {
-      const { join, savedRelay } = require('../lib/join');
-      // 在用的机器换了令牌，daemon 就要重启，没有 zmx 它起不来：先自检，没过就什么都不动
-      const inUse = !!savedRelay(server)?.machineToken;
+      const { join } = require('../lib/join');
+      // 在用的机器换了令牌，daemon 就要重启：没有 zmx 它起不来，旧单元缺 KillMode=process 会连会话一起结束。先自检，没过就什么都不动
+      const inUse = !!require('../lib/config').loadConfig().centralServer?.machineToken;
       if (inUse && !printTerminalBackend().ok) throw new Error('令牌没有换，邀请码也没有用掉。先按上面二选一，再重跑这条命令');
+      const unit = inUse && require('../lib/doctor.mts').readInstalledUnit();
+      if (unit && !unit.killModeProcess) {
+        throw new Error('令牌没有换，邀请码也没有用掉。这台机器的托管单元缺 KillMode=process，重启 daemon 会结束所有会话。先执行 hare service install 补上，再重跑这条命令');
+      }
       const { machineId, wsUrl, configPath } = await join({ server, code, machineId: flagValue('machine-id'), label: flagValue('label'), ...tlsFlags });
       console.log(`✅ 已加入: ${machineId} → ${wsUrl}`);
       console.log(`配置已写入 ${configPath}（只写了 machineId 与 centralServer，其余走默认值）`);
       console.log(inUse || printTerminalBackend().ok ? '下一步: hare setup   # 托管 + 状态 hook + MCP 工具 + 确认连上'
         : '下一步: 先按上面二选一，再 hare setup');
-    })().catch((e) => { console.error(`❌ 加入失败: ${e.message}`); process.exit(1); });
+    })().catch(async (e) => {
+      // 换到令牌以后断了线、hare setup 没成，再执行一遍同一行就到这里：码用过了，令牌已经是新的，差的是后一步
+      const self = e.code === 'code_used' && await require('../lib/relay-self.mts').fetchSelf();
+      const next = self && self.kind === 'ok' ? `\nrelay 认得这台机器现在的令牌（${self.body.machineId}）。如果这个码就是它用掉的，接着执行 hare setup 就行`
+        : require('../lib/setup.mts').whatNext(e.code);
+      console.error(`❌ 加入失败: ${e.message}${e.code ? next : ''}`);
+      process.exit(1);
+    });
   } else {
     require('../lib/setup.mts').runSetup({
       server, code: args[0] === 'join' ? code : null, machineId: flagValue('machine-id'), label: flagValue('label'), ...tlsFlags,
@@ -342,7 +353,8 @@ if (args[0] === 'msg') {
     const { joinCommands, onlyOnThisComputer } = require('../lib/join-commands.mts');
     const { server: address, commands } = joinCommands({ ...invite, install }, invite.httpBase);
     if (onlyOnThisComputer(address)) {
-      console.log(`\n⚠️  ${address} 是本机地址，别的电脑连不上，下面的命令只能在这台电脑上用。要添加别的电脑，--server 换成它也能打开的地址，再签发一次。`);
+      console.log(`\n⚠️  ${address} 是本机地址，别的电脑连不上，下面的命令只能在这台电脑上用。`
+        + `${invite.machineId ? `${invite.machineId} 是另一台电脑的话` : '要添加别的电脑'}，--server 换成它也能打开的地址，再签发一次。`);
     }
     for (const { where, text } of commands) {
       console.log(where === 'missing' ? '\n还没装 Hare 或 zmx 的机器（一条命令：装 Node / zmx / Hare，加入 relay，装托管、状态 hook 与 MCP 工具）：' : '\n已经装了 Hare 和 zmx 的机器：');

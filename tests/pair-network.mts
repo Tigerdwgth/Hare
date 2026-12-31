@@ -170,6 +170,18 @@ test('全新 HOME 配对、登录、WebSocket、重连、注册与入口重启',
   await rig.startDaemon();
   await until(() => rig.relay.relay.machines.has('laptop-a'), '旧机重启后新机自动重连', 65000,
     () => fs.readFileSync(path.join(home, 'daemon.log'), 'utf8').slice(-900));
+  // 换令牌：命令里 relay 的地址它连不到，在它上面再执行一次 hare pair join。走 daemon 自己的隧道，浏览用的那份配对记录不在也行
+  const saved = () => JSON.parse(fs.readFileSync(config, 'utf8')).centralServer;
+  const codeFor = async (machineId: string) => (await rig.relay.request('POST', '/api/machines/invite', { token, body: { machineId } })).body.code;
+  const before = saved();
+  const rotated = pair(['join', '--no-service', '--no-hooks', '--no-messaging'], await codeFor('laptop-a'));
+  assert.equal(await rotated.done, 0, rotated.log());
+  assert.notEqual(saved().machineToken, before.machineToken);
+  assert.equal(saved().tailcatAddress, before.tailcatAddress);
+  // 给别的机器签的码：这台不改名
+  const wrong = pair(['join', '--no-service'], await codeFor('workbox'));
+  assert.equal(await wrong.done, 1);
+  assert.match(wrong.log(), /这个邀请码是给 workbox 的，这台电脑已经以 laptop-a 加入/);
   assert.equal(await pair(['off'], '', true).done, 0);
   await until(() => !fs.existsSync(path.join(rig.hareHome, 'pair', 'ready.json')), '关闭入口');
 });

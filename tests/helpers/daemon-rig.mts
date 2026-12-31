@@ -107,6 +107,8 @@ export async function createDaemonRig({ machine, prefix, zmx, host, extraEnv = {
       HOME: home, HARE_HOME: hareHome, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipcDir, SHELL: '/bin/sh', ENV: undefined, BASH_ENV: undefined,
       HARE_MACHINE_ID: undefined, TAILSCALE_SOCKS5: undefined, CLAUDECODE: undefined, LANG: 'en_US.UTF-8',
       ZMX_DIR: undefined, ZMX_SESSION: undefined, ZMX_SESSION_PREFIX: undefined,
+      // 在 Hare 自己的终端里跑测试时带着这几个，不去掉就会装进、写进正在用的那一份
+      HARE_PREFIX: undefined, HARE_APP_DIR: undefined, HARE_BIN_DIR: undefined, HARE_NODE: undefined, CLAUDE_CONFIG_DIR: undefined, XDG_CONFIG_HOME: undefined,
       ...(zmx ? { HARE_ZMX_DIR: zmx.dir, HARE_ZMX_GUARD: '1' } : { HARE_ZMX_DIR: undefined }),
       ...extraEnv,
       ...extra,

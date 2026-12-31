@@ -191,25 +191,27 @@ function badMachineName(machineId) {
  * 而「码不对」和「这台机器已经登记过了」要给不同的提示。
  *
  * @param {string} code 明文邀请码
- * @param {{machineId?: string, keepName?: boolean, label?: string, now?: number}} opts machineId = 客户端提出的名字；
- *        keepName = 它已经以这个名字加入，码是给别的机器签的就不换：命令贴错了终端，会把那一台顶掉
+ * @param {{machineId?: string, tokenHash?: string, label?: string, now?: number}} opts machineId = 客户端提出的名字；
+ *        tokenHash = 那台电脑现有令牌的 sha256。认得出它是哪台开发机，就按台账上的名字算，不看它报的；码是给别的机器签的就不换：
+ *        命令贴错了终端，会把那一台顶掉
  * @returns {{machineToken: string, machineId: string}|{error: string, code: string}}
  */
-function redeemInvite(code, { machineId = null, keepName = false, label = null, now = Date.now() } = {}) {
+function redeemInvite(code, { machineId = null, tokenHash: heldHash = null, label = null, now = Date.now() } = {}) {
   const codeHash = sha256(normalizeCode(code));
   const invite = inviteCache.get(codeHash);
   if (!invite) return { error: '邀请码无效', code: 'invalid_code' };
   if (invite.usedAt) return { error: '邀请码已被使用', code: 'code_used' };
   if (invite.expiresAt <= now) return { error: '邀请码已过期', code: 'code_expired' };
 
-  // 码上指定了机器就以码为准（客户端报的名字只是建议）；没指定就用客户端报的。
-  const target = invite.machineId || String(machineId || '').trim();
+  // 码上指定了机器就以码为准（客户端报的名字只是建议）；没指定就用它现在的名字，新来的用客户端报的。
+  const self = tokenCache.get(heldHash)?.machineId;
+  const target = invite.machineId || self || String(machineId || '').trim();
   if (!target) return { error: '缺少 machineId', code: 'missing_machine_id' };
   const bad = badMachineName(target);
   if (bad) return { error: `${bad}。用 --machine-id 换一个名字再跑一次，邀请码没有用掉`, code: 'invalid_machine_name' };
-  if (keepName && target !== machineId) {
+  if (self && target !== self) {
     return {
-      error: `这个邀请码是给 ${target} 的，这台电脑已经以 ${machineId} 加入，什么都没有改。要让它改用 ${target} 这个名字，`
+      error: `这个邀请码是给 ${target} 的，这台电脑已经以 ${self} 加入，什么都没有改。要让它改用 ${target} 这个名字，`
         + `用 hare join --join-only 带同样的参数，再加上 --machine-id ${target}`,
       code: 'other_machine',
     };

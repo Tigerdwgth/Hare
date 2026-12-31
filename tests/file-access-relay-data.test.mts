@@ -113,8 +113,8 @@ test('relay 数据目录与密钥文件：read_file / list_dir 一律 access_den
   assert.equal(pkg.code, undefined);
 });
 
-test('真实路径：解析到最深一层存在的地方，后面的原样接上；几千层都不存在也不费时间', () => {
-  const { realPathDeep } = fileAccess;
+test('真实路径：解析到最深一层存在的地方，后面的原样接上；几万层都不存在也不费时间，判断能不能碰时也一样', () => {
+  const { realPathDeep, isBlockedRequest } = fileAccess;
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-realpath-')));
   try {
     fs.mkdirSync(path.join(dir, 'disk', 'notes'), { recursive: true });
@@ -125,10 +125,11 @@ test('真实路径：解析到最深一层存在的地方，后面的原样接�
       ['link', 'disk'], ['link/notes', 'disk/notes'], ['link/notes/new/a.md', 'disk/notes/new/a.md'],
       ['link/file.txt/below', 'disk/file.txt/below'], ['dangling/a', 'dangling/a'], ['nowhere/a', 'nowhere/a'],
     ] as const) assert.equal(realPathDeep(path.join(dir, asked)), path.join(dir, real));
-    const deep = path.join(dir, 'link', ...Array(5000).fill('x'));
+    const deep = path.join(dir, 'link', ...Array(30_000).fill('x'));
     const started = performance.now();
     assert.equal(realPathDeep(deep), deep.replace('/link/', '/disk/'));
-    assert.ok(performance.now() - started < 300);
+    assert.equal(isBlockedRequest(deep), false);
+    assert.ok(performance.now() - started < 500);
   } finally {
     fs.rmSync(dir, { recursive: true });
   }

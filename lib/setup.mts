@@ -61,7 +61,7 @@ const SPENT_CODE = new Set(['invalid_code', 'code_used', 'code_expired']);
 const EXPLAINED = new Set(['machine_exists', 'other_machine', 'invalid_machine_name']);
 
 /** 加入失败后的下一步，按 relay 回的 code 说。 */
-function whatNext(code: string): string {
+export function whatNext(code = ''): string {
   if (EXPLAINED.has(code)) return '';
   if (SPENT_CODE.has(code)) return '\n下一步：找管理员重新签发邀请码（hare invite，或 Dashboard 的「设置 → 管理 → 管理开发机」），再重跑这条命令';
   // 证书没过：请求根本没到 relay，邀请码还能用

@@ -211,12 +211,14 @@ export async function runPair(args: string[]): Promise<number> {
     if (action === 'share') return 0;
   }
   if (action === 'join') {
-    if (daemon.isRunning() || config.readRawConfig().centralServer?.machineToken) {
-      throw new Error('本机已有开发机配置。仅访问 Dashboard 请用 hare pair connect。');
+    // 经隧道登记过的可以再来：换令牌、撤销以后加回来。走 daemon 自己的那条隧道，不是最近一次浏览用的
+    const { machineToken, tailcatAddress } = config.readRawConfig().centralServer ?? {};
+    if (machineToken ? !tailcatAddress : daemon.isRunning()) {
+      throw new Error('本机已有开发机配置，不是经 hare pair 登记的。要换令牌就在这台电脑上执行邀请码旁边给的命令。仅访问 Dashboard 请用 hare pair connect。');
     }
     const code = normalizeKey(await promptHidden('Hare 开发机邀请码: '));
     if (!code.startsWith('vai_')) throw new Error('注册需要开发机邀请码。仅访问请用 hare pair connect。');
-    const address = saved || await receive(code);
+    const address = tailcatAddress || saved || await receive(code);
     const tunnel = forward(address, 0);
     try {
       const server = 'http://127.0.0.1:' + await tunnel.ready;

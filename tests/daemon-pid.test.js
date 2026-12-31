@@ -209,14 +209,16 @@ test('停掉 daemon 等到它退出为止：没人回收的僵尸（容器的 1 
   fs.writeFileSync(script, 'setInterval(() => {}, 1000)');
   // sh 起了它就换成 sleep，sleep 不回收子进程
   const parent = spawn('/bin/sh', ['-c', '"$0" "$1" --daemon start & echo $!; exec sleep 60', process.execPath, script], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let pid;
   try {
-    const pid = Number(String((await once(parent.stdout, 'data'))[0]));
+    pid = Number(String((await once(parent.stdout, 'data'))[0]));
     writePidFile(String(pid));
     const started = Date.now();
     assert.strictEqual(await stopDaemonAndWait(), pid);
     assert.ok(Date.now() - started < 5000, '没有等满 10 秒');
     assert.doesNotThrow(() => process.kill(pid, 0), 'PID 还占着');
   } finally {
+    if (pid) process.kill(pid, 'SIGKILL');   // 没停成时它还在跑，占着输出，整个测试就等不到头
     parent.kill();
   }
 });

@@ -11,7 +11,7 @@ const zh = {
   'expired': '预览链接已过期',
   'expired.detail': '回到 Hare 的文档面板重新打开这个页面（面板里的预览会自动续期）。',
   'revoked': '登录已失效',
-  'revoked.detail': '这个预览链接是在改密码 / 撤销登录之前签发的，请重新登录后再打开。',
+  'revoked.detail': '这个预览链接是改密码之前签发的。重新登录后，回到 Hare 的文档面板重新打开这个页面。',
   'noAccess': '无权访问该会话',
   'noAccess.detail': '这个预览是从一个会话里打开的，而你已经看不到那个会话了（共享被取消或会话已转交）。',
   'offline': '开发机 {machine} 不在线',
@@ -36,7 +36,7 @@ const en: Translation<typeof zh> = {
   'expired': 'This preview link has expired',
   'expired.detail': 'Open the page again from the documents in Hare. A preview shown there renews itself.',
   'revoked': 'This sign-in is no longer valid',
-  'revoked.detail': 'The preview link is from before a password change or a sign-out everywhere. Sign in again, then open the page again.',
+  'revoked.detail': 'This link was made before the password was changed. Sign in again, then open the page from the documents in Hare.',
   'noAccess': 'You cannot open this session',
   'noAccess.detail': 'This preview was opened from a session that you no longer see. It is not shared with you any more, or it belongs to somebody else now.',
   'offline': 'The machine {machine} is offline',
@@ -60,7 +60,7 @@ const REFUSED: Readonly<Record<Exclude<SiteErrorCode, 'io'>, string>> = {
   forbidden: 'Hidden files, keys and files outside the project folder are not shown, nor are paths that this machine blocks.',
   not_found: 'It may have been moved or deleted. A folder opens only if it has an index.html.',
   not_file: 'It is not a regular file.',
-  too_large: 'It is larger than this machine lets previews be.',
+  too_large: 'It is over the size limit for previews on this machine.',
   busy: 'Too many previewed files are open on this machine. Reload in a moment.',
 };
 
