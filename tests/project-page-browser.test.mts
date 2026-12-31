@@ -453,8 +453,8 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await phone.page.setViewport(960, 640);
     await eventually(t, async () => {   // the page is built anew in the half it now belongs to
       const [words, title] = await phone.page.evaluate(`${JSON.stringify([`.mobile-half ${body} .md-body p`, `.mobile-half ${block} .pp-who strong`])}
-        .map(selector => document.querySelector(selector)?.getBoundingClientRect().left)`) as Array<number | undefined>;
-      assert.ok(title !== undefined);
+        .map(selector => document.querySelector(selector)?.getBoundingClientRect().left ?? null)`) as Array<number | null>;
+      assert.notEqual(title, null, 'the page is there');
       assert.equal(words, title, 'on a tablet the text begins where its title does');
     });
     await phone.shot('tablet-status');
