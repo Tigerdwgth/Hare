@@ -33,6 +33,9 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>HareAppGroup</key>
 	<string>$(HARE_APP_GROUP)</string>
+	<!-- The only encryption is the system's own (TLS and the keychain), which needs no export papers. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<!-- Relays are often plain http inside a tailnet. Only web content may load them; the app's own requests stay under ATS. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
