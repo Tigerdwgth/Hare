@@ -39,5 +39,4 @@ export default {
   pushNoApi: '这个浏览器不支持网页推送',
   /** 在 Hare app 里 */
   appSettings: '打开 app 的通知设置',
-  appNoPush: '这个 app 还不能发系统通知。现在可以用下面的飞书群机器人提醒你。',
 } as const satisfies Domain;

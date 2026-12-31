@@ -1,6 +1,7 @@
 import { FolderDocumentHeader } from './docs/FolderDocumentHeader';
 import { Docs } from './docs/FolderDocsProvider';
 import { Icon } from './icons';
+import { nativeApp } from './native/app';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
@@ -92,7 +93,8 @@ export default function FeishuEmbed({ project, session, hideHeader, account, url
   const reauthorize = connection === 'reauthorize' || setupCode === 'sync_reauthorize';
   const canReload = setupCode === 'embed_timeout' || setupCode === 'embed_load' || setupCode === 'embed_sdk' || setupCode === 'sync_failed'
     || setupCode === 'sync_api_error' || setupCode === 'sync_connection_changed';
-  const httpsLink = publicHttpsOrigin && (project ? projectHttpsUrl(publicHttpsOrigin, project) :
+  // iOS 版会把另一个地址开在 Safari 视图里，那里没有登录票（同 docs/NewTabLink.tsx）
+  const httpsLink = publicHttpsOrigin && nativeApp?.platform !== 'ios' && (project ? projectHttpsUrl(publicHttpsOrigin, project) :
     session ? new URL(location.pathname + '?' + new URLSearchParams({open: session.machineId + '::' + session.sessionId, show: url}), publicHttpsOrigin).href : null);
   return <section data-feishu-embed style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }}>
     {!hideHeader && <FolderDocumentHeader historyControls={historyControls} name={name || documentTitle || t('project.documents')} url={url} externalLabel={t('feishu.embedExternal')} onBack={onBack} actions={actions} />}

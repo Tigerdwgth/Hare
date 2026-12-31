@@ -13,6 +13,7 @@ export default {
   badCredentials: '用户名或密码错误',
   noAccount: '没有账号？',
   register: '注册',
+  askAdmin: '没有账号？请服务器的管理员添加。',
   switchToLight: '切换到日间模式',
   switchToDark: '切换到夜间模式',
   registerTitle: '注册账号',

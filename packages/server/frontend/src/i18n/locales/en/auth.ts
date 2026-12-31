@@ -14,6 +14,7 @@ const en: DomainShape<typeof zh> = {
   badCredentials: 'Wrong username or password',
   noAccount: 'No account yet?',
   register: 'Sign up',
+  askAdmin: 'No account yet? Ask the administrator of this server.',
   switchToLight: 'Switch to light mode',
   switchToDark: 'Switch to dark mode',
   registerTitle: 'Create an account',

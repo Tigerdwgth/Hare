@@ -12,6 +12,7 @@ import { sessionKey } from '../session-key';
 import { Docs } from './FolderDocsProvider';
 import { AddToFolder } from './FolderDocuments';
 import DocViewer from './DocViewer';
+import { NewTabLink } from './NewTabLink';
 import MobileDocs from '../mobile/MobileDocs';
 import ProjectDocsPanel from './ProjectDocsPanel';
 import ExternalPage from './ExternalPage';
@@ -254,7 +255,7 @@ function ShownDocument({ session: { machineId, sessionId }, scope, tab, visible,
       <strong title={item.target}>{item.title}</strong>
       <div ref={setToolbar} />
       <Tool label={t('common.refresh')} icon="refresh" click={() => setReload(n => n + 1)} />
-      <a href={external} target="_blank" rel="noopener noreferrer" title={t('docs.newTab')} aria-label={t('docs.newTab')}><Icon name="external" size={16} /></a>
+      <NewTabLink url={external} label={t('docs.newTab')}><Icon name="external" size={16} /></NewTabLink>
       <AddToFolder key={item.target} machineId={machineId} sessionId={sessionId} path={item.target} showItem={item} />
       <Tool label={t('docs.closeTab')} icon="close" click={() => docTabs.close(scope, tabId)} />
     </header>

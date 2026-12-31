@@ -5,6 +5,7 @@ import { describeServerMessage } from './i18n/server-errors';
 import { currentSubscription } from './notify-client';
 import { FirstRunLanguage, LanguageSwitch } from './LanguagePicker';
 import { Icon } from './icons';
+import { nativeApp } from './native/app';
 export default function Login({ onLogin, onRegister, isDark, onToggleTheme, initialError = '' }) {
   const t = useT();
   // 谁都没选过界面语言（第一次打开）：卡片里先问语言，点一下再出登录表单（docs/i18n.md 第 4 节）
@@ -57,7 +58,9 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme, init
           </label>
           <button className="auth-submit" type="submit" disabled={loading}>{t(loading ? 'auth.signingIn' : 'auth.signIn')}</button>
         </form>
-        <p className="auth-footer">{t('auth.noAccount')}<button className="auth-link" onClick={onRegister}>{t('auth.register')}</button></p>
+        {/* iOS 版不能建账号，见 docs/mobile-apps.md 第 7 节 */}
+        <p className="auth-footer">{nativeApp?.platform === 'ios' ? t('auth.askAdmin')
+          : <>{t('auth.noAccount')}<button className="auth-link" onClick={onRegister}>{t('auth.register')}</button></>}</p>
       </>}
     </AuthFrame>
   );

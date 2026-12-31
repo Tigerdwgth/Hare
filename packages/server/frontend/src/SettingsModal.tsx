@@ -204,7 +204,9 @@ export default function SettingsModal({
                   { value: false, label: t('settings.onlyMine'), icon: 'eye-off' },
                   { value: true, label: t('settings.everyone'), icon: 'users' },
                 ]} />
-              {([['machines', 'machinesHint', 'monitor', admin.onMachines], ['addUser', 'addUserHint', 'user-plus', admin.onAddUser]] as const).map(([label, hint, icon, open]) => (
+              {([['machines', 'machinesHint', 'monitor', admin.onMachines], ['addUser', 'addUserHint', 'user-plus', admin.onAddUser]] as const)
+                // iOS 版不能建账号，见 docs/mobile-apps.md 第 7 节
+                .filter(([label]) => label !== 'addUser' || nativeApp?.platform !== 'ios').map(([label, hint, icon, open]) => (
                 <div key={label} className="setting-row">
                   <div style={{ flex: '1 1 9rem', minWidth: 0 }}>
                     <div style={{ fontSize: '0.8rem', color: T.textSecondary }}>{t(`settings.${label}`)}</div>

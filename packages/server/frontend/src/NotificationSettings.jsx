@@ -61,6 +61,8 @@ export default function NotificationSettings({ token }) {
   }
 
   const pushOn = !!endpoint && settings.devices.some(d => d.endpoint === endpoint);
+  // 还不会发系统通知的 app：不提这台设备；没有配飞书群机器人时，选推哪几种也就没有用
+  const deviceCanNotify = !nativeApp || nativeApp.can('notifications.open');
   const btn = (primary) => ({
     padding: '0.45rem 0.75rem', borderRadius: T.radiusSm, fontSize: '0.8rem', fontFamily: T.fontSans,
     border: primary ? 'none' : `1px solid ${T.border}`, background: primary ? T.accentFill : T.bgHover,
@@ -77,13 +79,11 @@ export default function NotificationSettings({ token }) {
         {t('notify.intro')}
       </div>
 
-      <Label T={T}>{t('notify.deviceLabel')}</Label>
-      {nativeApp ? (
-        // app 里没有网页推送：系统通知归 app 自己管，它还没有时说明现在能用什么
-        <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '0.9rem' }}>
-          {nativeApp.can('notifications.open')
-            ? <button type="button" style={btn(true)} onClick={() => nativeApp.tell('notifications.open', {})}>{t('notify.appSettings')}</button>
-            : t('notify.appNoPush')}
+      {deviceCanNotify && <Label T={T}>{t('notify.deviceLabel')}</Label>}
+      {nativeApp ? deviceCanNotify && (
+        // app 里没有网页推送：系统通知归 app 自己管
+        <div style={{ marginBottom: '0.9rem' }}>
+          <button type="button" style={btn(true)} onClick={() => nativeApp.tell('notifications.open', {})}>{t('notify.appSettings')}</button>
         </div>
       ) : !support.ok ? (
         <div style={{ fontSize: T.fontCaption, color: T.textSecondary, marginBottom: '0.9rem' }}>{PUSH_UNSUPPORTED[support.reason]}</div>
@@ -146,16 +146,18 @@ export default function NotificationSettings({ token }) {
         </div>
       )}
 
-      <Label T={T}>{t('notify.kindsLabel')}</Label>
-      <div style={{ display: 'flex', gap: '0.9rem', flexWrap: 'wrap' }}>
-        {KIND_TEXT.map(([k, text]) => (
-          <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.8rem', color: T.textPrimary }}>
-            <input type="checkbox" checked={settings.kinds[k]} disabled={!!busy}
-              onChange={e => run('kinds', () => notifyApi.setKinds(token, { [k]: e.target.checked }))} />
-            {text(t)}
-          </label>
-        ))}
-      </div>
+      {(deviceCanNotify || settings.feishu) && <>
+        <Label T={T}>{t('notify.kindsLabel')}</Label>
+        <div style={{ display: 'flex', gap: '0.9rem', flexWrap: 'wrap' }}>
+          {KIND_TEXT.map(([k, text]) => (
+            <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.8rem', color: T.textPrimary }}>
+              <input type="checkbox" checked={settings.kinds[k]} disabled={!!busy}
+                onChange={e => run('kinds', () => notifyApi.setKinds(token, { [k]: e.target.checked }))} />
+              {text(t)}
+            </label>
+          ))}
+        </div>
+      </>}
 
       {msg && <Note T={T} msg={msg} />}
     </Section>

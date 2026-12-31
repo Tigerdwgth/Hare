@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Icon } from '../icons';
 import { useT } from '../i18n/react';
 import { useTheme } from '../theme';
+import { NewTabLink } from './NewTabLink';
 import './folder-document.css';
 
 /** `name` is what the file or page is called, `title` what the document calls itself. */
@@ -14,7 +15,7 @@ export function FolderDocumentHeader({ name, title, url, externalLabel, onBack, 
     {historyControls}
     <strong title={title ? `${title}\n${name}` : name}>{title || name}{title && title !== name && <small> {name}</small>}</strong>
     {children}
-    <a href={url} target="_blank" rel="noopener noreferrer" aria-label={externalLabel} title={externalLabel}><Icon name="external" /></a>
+    <NewTabLink url={url} label={externalLabel}><Icon name="external" /></NewTabLink>
     {actions}
   </header>;
 }

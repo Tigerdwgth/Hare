@@ -1,11 +1,14 @@
 // 页面开在 Hare app 里：握手、登录票、外观、剪贴板、返回、换网。挂真的 MobileApp；
 // app 那一头按 packages/mobile-contract 的契约核对每条消息（tests/support/native-bridge.ts）。
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { act, type ReactElement } from 'react';
+import { act, type ContextType, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import MobileApp from '../src/mobile/MobileApp.jsx';
 import { closeTop, depth, useBackLayer } from '../src/back-stack';
 import { copyTextToClipboard, systemClipboard } from '../src/clipboard.js';
+import { Docs } from '../src/docs/FolderDocsProvider';
+import { FolderDocumentHeader } from '../src/docs/FolderDocumentHeader';
+import FeishuEmbed from '../src/FeishuEmbed';
 import { feishuRequest } from '../src/feishu-client';
 import { chooseLocale } from '../src/i18n';
 import { MOBILE_OPEN_KEY } from '../src/machine-prefs.js';
@@ -16,6 +19,7 @@ import { createAppTickets } from '../src/native/ticket';
 import { LOGIN_ID, readLoginId, readSessionToken, signIn, ticketKey } from '../src/session-ticket';
 import { DARK, LIGHT } from '../src/theme.js';
 import { FakeWebSocket, confirmDialogButton, installDashboardHost } from './support/dashboard-harness.js';
+import { $, $$, must } from './support/dom';
 import { StandInApp, installBridge, openInApp, ticketFor } from './support/native-bridge';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -444,15 +448,78 @@ describe('通知设置：不提网页推送和「添加到主屏幕」', () => {
     expect(document.body.textContent).toContain('飞书群机器人');
   });
 
-  test('app 还没有：说明现在能用什么', async () => {
+  test('app 还不会发通知：不提这台设备；配了飞书群机器人才有「推哪几种」', async () => {
     const app = signedIn('ios');
     app.capabilities = app.capabilities.filter(type => type !== 'notifications.open');
+    const feishu = { webhookTail: 'c-1234', signed: false, origin: location.origin };
+    answers['/api/notify/feishu'] = () => Response.json({ ...settings, feishu });
     await boot(app);
     await openSettings();
     await click(button('通知'));
-    expect(document.body.textContent).toContain('这个 app 还不能发系统通知');
-    expect(document.body.textContent).not.toMatch(/主屏幕|https 地址/);
+    expect(document.body.textContent).not.toMatch(/系统通知|推哪几种|主屏幕|https 地址/);
     expect(button('打开 app 的通知设置')).toBeUndefined();
+    expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+
+    await act(async () => { type(host.querySelector('[aria-label="飞书 webhook"]')!, 'https://open.feishu.cn/open-apis/bot/v2/hook/abc-1234'); });
+    await click($$(host, 'button').findLast(b => b.textContent === '保存')!);   // 「账号」页里也有一个
+    await settle();
+    expect(document.body.textContent).toContain('推哪几种');
+    expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
+  });
+});
+
+// App Store 要求能建账号的 app 也能在里面注销（docs/mobile-apps.md 第 7 节），所以只有 iOS 版不给
+describe.each([['ios', false], ['android', true]] as const)('建账号的入口（%s）', (platform, given) => {
+  test('登录页的「注册」', async () => {
+    await boot(new StandInApp(platform));
+    expect(loginShown()).toBe(true);
+    expect(!!button('注册')).toBe(given);
+    expect(host.textContent!.includes('请服务器的管理员添加')).toBe(!given);
+  });
+
+  test('管理员设置里的「添加用户」，和会跳到登录页的「新标签页」', async () => {
+    await boot(signedIn(platform));
+    const socket = await connect({ role: 'admin' });
+    await openSettings();
+    await click(button('管理'));
+    expect(button('管理开发机')).toBeTruthy();
+    expect(!!button('添加用户')).toBe(given);
+    await click(button('关闭'));
+
+    await click(button('会话操作'));
+    await click($$(host, 'button').find(b => b.textContent!.includes('项目文档'))!);
+    const sent = (type: string) => vi.waitFor(() => must(socket.sent.findLast((m: { type: string }) => m.type === type), type));
+    const list = await sent('list_project_docs');
+    await act(async () => socket.emit({ ...list, type: 'project_docs', root: list.cwd, git: true, capsHit: [], limits: {},
+      docs: [{ path: 'README.md', kind: 'md', group: 'core', pinned: false, size: 9, mtime: 1, git: 'clean' }] }));
+    await click(await vi.waitFor(() => $(host, '[data-doc-path="README.md"]')));
+    const { target, requestId } = await sent('show_open');
+    await act(async () => socket.emit({ type: 'show_result', requestId, presentationId: null, item: { target, title: 'README.md', kind: 'md', at: 1, pinned: false } }));
+    const link = host.querySelector('.show-header a');
+    expect($(host, '.show-header strong').textContent).toBe('README.md');
+    expect(link?.getAttribute('href')?.startsWith('/?machine=workbox') ?? false).toBe(given);
+  });
+
+  test('项目页里也一样；别的网站照常能开', async () => {
+    bridge = await openInApp(new StandInApp(platform));
+    const header = (url: string) => <FolderDocumentHeader name="README.md" url={url} externalLabel="新标签页" onBack={() => {}} />;
+    await show(header('/?machine=workbox&document=%2Fwork%2FREADME.md'));
+    expect(!!host.querySelector('a')).toBe(given);
+    await show(header('https://example.com/report'));
+    expect($(host, 'a').getAttribute('href')).toBe('https://example.com/report');
+  });
+
+  test('明文 http 上的飞书文档：「改用 HTTPS 打开」', async () => {
+    bridge = await openInApp(new StandInApp(platform));
+    const insecure = Object.getOwnPropertyDescriptor(window, 'isSecureContext');
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false });
+    await show(<Docs.Provider value={{ publicHttpsOrigin: 'https://hare.example.com' } as ContextType<typeof Docs>}>
+      <FeishuEmbed session={{ machineId: 'workbox', sessionId: 'notes' }} name="plan" url="https://example.feishu.cn/docx/NodeExampleToken12345" token="tok" onBack={() => {}} />
+    </Docs.Provider>);
+    if (insecure) Object.defineProperty(window, 'isSecureContext', insecure);
+    else delete (window as { isSecureContext?: boolean }).isSecureContext;
+    const links = [...host.querySelectorAll('.feishu-embed-error a')].map(a => a.textContent);
+    expect(links).toEqual(given ? ['改用 HTTPS 打开', '打开飞书文档'] : ['打开飞书文档']);
   });
 });
 
