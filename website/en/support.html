@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Help and contact — Hare</title>
+<meta name="description" content="The Hare app for iPhone and iPad: how to start, what to check when it does not connect, and how to reach the developer.">
+<link rel="canonical" href="https://tigerdwgth.github.io/Hare/en/support.html">
+<link rel="alternate" hreflang="zh-CN" href="https://tigerdwgth.github.io/Hare/support.html">
+<link rel="alternate" hreflang="en" href="https://tigerdwgth.github.io/Hare/en/support.html">
+<link rel="alternate" hreflang="x-default" href="https://tigerdwgth.github.io/Hare/en/support.html">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#f4f0e4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#13140f" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../favicon.ico" sizes="32x32">
+<link rel="icon" type="image/svg+xml" href="../assets/img/favicon.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('hare-site-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html" aria-label="Hare home">
+      <img class="logo-light" src="../assets/img/logo.svg" width="30" height="30" alt="">
+      <img class="logo-dark" src="../assets/img/logo-dark.svg" width="30" height="30" alt="">
+      Hare
+    </a>
+    <nav class="nav" aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="index.html#quickstart">Quick start</a>
+      <a href="support.html">Help</a>
+      <a href="privacy.html">Privacy</a>
+    </nav>
+    <div class="tools">
+      <a class="chip" href="../support.html" lang="zh-CN" hreflang="zh-CN" aria-label="中文版">中文</a>
+      <button class="chip theme-toggle" type="button" aria-pressed="false" aria-label="Switch to dark theme">
+        <svg class="sun" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M7 0h2v3H7zM7 13h2v3H7zM0 7h3v2H0zM13 7h3v2h-3zM5 5h6v6H5zM2 2h2v2H2zM12 2h2v2h-2zM2 12h2v2H2zM12 12h2v2h-2z"/></svg>
+        <svg class="moon" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M6 1h4v2H8v2H6v6h2v2h6v-2h1v3h-2v2H5v-2H3v-2H1V5h2V3h3z"/></svg>
+      </button>
+      <a class="chip" href="https://github.com/Tigerdwgth/Hare" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<section aria-labelledby="page-title">
+  <div class="wrap prose">
+    <h1 id="page-title">Help and contact</h1>
+    <p>For the Hare app on iPhone and iPad. Everything else about Hare is in the <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md" rel="noopener">README</a>.</p>
+
+    <h2 id="contact">Contact</h2>
+    <p>If something does not work, or you have a question or an idea, <a href="https://github.com/Tigerdwgth/Hare/issues/new" rel="noopener">write an issue on GitHub</a>, in English or Chinese. Say which device and iOS version you use. If the trouble is with the server or a computer, run <code>hare doctor</code> there and add what it prints. Issues are public: leave out addresses, passwords and what your terminals show.</p>
+
+    <h2 id="start">Getting started</h2>
+    <p>The app shows the terminal sessions of your own computers, so one of them has to run a Hare server first. macOS and Linux are supported.</p>
+    <ol>
+      <li>Set up the server as in the <a href="index.html#quickstart">quick start</a>. <code>hare server init --admin alice</code> creates the first account at the same time.</li>
+      <li>Add your computers with <code>hare invite</code>.</li>
+      <li>In the app, enter the address you open Hare with in a browser, or scan the QR code: open Hare in a browser on your computer and go to Settings → Phone.</li>
+    </ol>
+
+    <h2 id="questions">Common questions</h2>
+    <div class="faq">
+      <details open><summary>I have no account</summary><div class="a"><p>Accounts belong to the server. Its administrator adds them in a browser: Settings → Admin → Add user. Accounts cannot be created in the app.</p></div></details>
+      <details><summary>The app says “No answer”</summary><div class="a"><p>Check that the server is running and that your phone can reach it: both on the same Wi-Fi, or, if the address begins with <code>100.</code> or ends with <code>.ts.net</code>, Tailscale switched on on the phone. Try the address in Safari. If it does not open there, the app cannot open it either.</p></div></details>
+      <details><summary>The app says the certificate is not trusted</summary><div class="a"><p>The app accepts only certificates that iOS trusts, so one you signed yourself does not work. <code>tailscale serve</code> gives you a trusted one; a reverse proxy with an official certificate in front of the server works too.</p></div></details>
+      <details><summary>The app asks about an unencrypted address</summary><div class="a"><p>It asks when the address begins with <code>http://</code> and is not a Tailscale address. Others on the same network or on the way can read your password and everything in your terminals. Continue only in a network you trust, or use https.</p></div></details>
+      <details><summary>The app says the server “does not know this app”</summary><div class="a"><p>The Hare on the server is too old: run <code>hare upgrade</code> there. Or the address does not belong to a Hare server.</p></div></details>
+      <details><summary>Does the app send notifications?</summary><div class="a"><p>The app for iPhone and iPad does not yet. You can set up a Feishu group bot under Settings → Notifications, or open Hare at an https address in Safari, add it to the Home Screen, open it from there and turn notifications on.</p></div></details>
+      <details><summary>How do I send text or a picture to a session?</summary><div class="a"><p>Tap Share in another app and choose Hare, then open Hare and pick a session. What you shared is kept for a day at most.</p></div></details>
+      <details><summary>How do I delete my data?</summary><div class="a"><p>See <a href="privacy.html#delete">“Deleting data and withdrawing consent” in the privacy policy</a>.</p></div></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <p><strong>Hare</strong> — the next-generation ADE (Agentic Development Environment). One place for the Claude Code, Codex and OpenCode sessions on all your dev machines.</p>
+        <p>MIT License · Website by yijunliu</p>
+      </div>
+      <div>
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/Tigerdwgth/Hare" rel="noopener">GitHub</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/LICENSE" rel="noopener">MIT License</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/issues" rel="noopener">Issues</a></li>
+          <li><a href="support.html">Help and contact</a></li>
+          <li><a href="privacy.html">Privacy policy</a></li>
+          <li><a href="../support.html" lang="zh-CN" hreflang="zh-CN">中文版</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Docs</h2>
+        <ul>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md" rel="noopener">README (English)</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">Session messaging (Chinese)</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/machine-load-and-migration.md" rel="noopener">Load and migration (Chinese)</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">Notifications (Chinese)</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">Project docs panel (Chinese)</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">Terminal backends, zmx (Chinese)</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>For AI assistants</h2>
+        <ul>
+          <li><a href="../llms.txt">llms.txt</a></li>
+          <li><a href="../llms-full.txt">llms-full.txt</a></li>
+          <li><a href="../llms-full.zh.txt" lang="zh-CN" hreflang="zh-CN">llms-full.zh.txt (中文)</a></li>
+          <li><a href="../sitemap.xml">sitemap.xml</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="fine">Claude Code, Codex, OpenCode, zmx, tmux, Feishu and other names belong to their respective owners; Hare is an independent open-source project and is not affiliated with the providers of those products.</p>
+  </div>
+</footer>
+<script src="../assets/js/site.js" defer></script>
+</body>
+</html>

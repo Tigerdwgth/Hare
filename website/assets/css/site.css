@@ -259,6 +259,13 @@ h3 { font-size: 19px; }
 }
 .define p:last-child { margin-bottom: 0; }
 
+/* 文字页：隐私政策、帮助与联系 */
+.prose { max-width: 48em; }
+.prose h1 { font-size: clamp(30px, 5vw, 44px); margin-bottom: 20px; }
+.prose h2 { font-size: 22px; margin: 44px 0 14px; scroll-margin-top: 76px; }
+.prose li { margin: 0.7em 0; }
+.prose .define { margin: 24px 0; font-size: 16px; }
+
 /* 术语 */
 .terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin: 0; }
 .terms > div { border: 2px solid var(--line); background: var(--surface); padding: 14px 16px; }

@@ -23,6 +23,7 @@ struct ServersView: View {
           .buttonStyle(.borderless)
         }
         Button("add.title", systemImage: "plus", action: model.add).accessibilityIdentifier("add-server")
+        AboutLinks()
       }
       .navigationTitle("servers.title")
       .toolbar {

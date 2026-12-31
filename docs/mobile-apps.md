@@ -70,13 +70,16 @@
 
 ### iOS
 
+- **第一次打开**先说明 Hare 是什么、要自己先装一台服务器，「怎样装服务器」指到官网的「快速开始」。「连接」下面写着输入的内容会到哪里。
+  最后两行是「帮助与联系」和「隐私政策」，服务器列表的最后也有。
 - **添加服务器**：手输、扫码（电脑上「设置」里的二维码）或点 `hare://add?url=…` 链接。扫码和链接只填表，点「连接」才去连。系统不支持扫码的设备上没有扫码按钮。
   填进去的是实际要连的主机名，不带路径。
   - 不写协议时先试 https，再试 http。证书不受信任时停下来说明，不改用 http。自己签发的证书目前不能用。
   - 服务器让 app 转到别的地址时，先显示那个地址，同意后才用它，之后记住的也是它。已经登录过的服务器转走时，会写明登录信息将马上发到新地址。
   - 明文 http 只对 Tailscale 地址（100.64.0.0/10、fd7a:115c:a1e0::/48、`*.ts.net`）直接放行，其余先提醒「途中的人能看到你的密码」。
     `http://workbox:3000` 这样的短名字看不出是不是 tailnet，也会提醒一次。
-- **登录一次就行**：登录票存在系统钥匙串里，只有这台设备读得到，不跟着备份或 iCloud 走，也不留在网页的存储里。删掉 app 再装，要重新登录。
+- **登录一次就行**：登录票存在系统钥匙串里，只有这台设备读得到，不进 iCloud，也不能从备份恢复到别的设备；网页的存储里没有。删掉 app 再装，要重新登录。
+- **不能建账号**：没有「注册」和「添加用户」，账号由管理员在浏览器或 Android app 里添加（原因见第 7 节）。
 - **几个入口算一台服务器**：在另一个入口用同一个账号登录后，app 列出两边的完整地址，问是不是同一台。点「合并」才合成一条，从此共用一份登录信息；
   点「分开保留」就一直分开，要改主意得移除其中一条再加一次。必须问，是因为服务器的编号谁都可以照抄。当前入口打不开时，出错页列出其他入口，点一下才换，
   接着打开刚才的会话。app 不会自己换入口，也不会自己从 https 退到 http。其他打开着的标签由网页按网址各存各的，不带过去。
@@ -265,7 +268,24 @@ iOS 的 `Tests` 跑在 app 的进程里，直接看网页的内容；终端的�
 
 用别的办法重签也行，但要给 app 和分享扩展开通同一个 App Group；没有的话 app 照常用，分享时会说明存不下。
 
-## 7. 依赖版本
+## 7. App Store 的规定
+
+还没有上架，也没有提交过。下面这些已经做了，改到相关的地方时要保持住。条款号是 Apple 的 [App 审核指南](https://developer.apple.com/app-store/review/guidelines/)（2026-10-16 版）。
+
+| 规定 | 怎么做的 |
+|---|---|
+| 5.1.1(v)：能建账号的 app 必须能在里面注销 | Hare 还没有注销，所以 iOS 版不给任何建账号的入口：登录页没有「注册」，管理员设置里没有「添加用户」；会打开 relay 电脑版页面的链接（文档的「新标签页」、飞书的「改用 HTTPS 打开」）也不给，它们会开在没有登录的 Safari 视图里，那里有「注册」。页面看的是 `nativeApp.platform`，浏览器和 Android 不变 |
+| 5.1.1(i)、1.5：隐私政策和联系方式要在 app 里容易找到 | 添加服务器和服务器列表两页的最后两行（`Website.swift`），指到官网的 `privacy.html`、`support.html`。数据流向有变就要改隐私政策，见 [website/README.md](../website/README.md) |
+| 5.1.2(i)：内容会交给第三方 AI 的，要先说明并得到同意 | 「连接」下面那段话。它在所有发送之前，也管得到早就在跑的会话和分享进来的内容 |
+| 2.1：界面里不能有没做完的东西 | iOS 版还不会发通知，通知设置里就不提这台设备；没配飞书群机器人时也不列「推哪几种」 |
+| [隐私清单](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)：用到名单里的接口要申报 | `Shared/PrivacyInfo.xcprivacy`，进 app 和分享扩展两个包。现在只有一条：读共用文件夹里文件的时间。`check-ipa.sh` 核对两边都在。新用 `UserDefaults`、磁盘剩余空间、开机时间这类接口，要在这里加上 |
+| [加密申报](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) | `Info.plist` 里 `ITSAppUsesNonExemptEncryption` 是 `false`：只用系统自带的 TLS 和钥匙串。加进自己的加密代码时要重新判断 |
+
+「怎样装服务器」必须指到用 `hare server init --admin` 的步骤：它同时建好第一个账号。`hare --server start` 起的 relay 要到网页上注册第一个账号，iOS 版里没有这个入口。
+
+页面的改动随 relay 更新，不随 app 更新：连着旧 relay 时，上面靠页面做到的几条不成立。
+
+## 8. 依赖版本
 
 Android 的版本都在 `packages/android/gradle/libs.versions.toml`。几条不明显的约束：
 
@@ -275,10 +295,12 @@ Android 的版本都在 `packages/android/gradle/libs.versions.toml`。几条不
 
 iOS 没有第三方运行库。XcodeGen 的版本和 sha256 写在 `mobile.yml` 里。
 
-## 8. 待实现
+## 9. 待实现
 
 - Android：签名的正式包和发布流程。
-- iOS：通知（含 `notifications.open`）、`hare://open` 链接、签名的正式包。
+- iOS：通知（含 `notifications.open`）、`hare://open` 链接。
+- 上架 App Store：用付费的开发者账号签名、归档和上传（同一个版本再传时构建号要更大，现在只由版本号得出）；给审核员用的演示服务器和账号；
+  「帮助与联系」里除 GitHub issue 以外的联系方式。
 - 真机验收，模拟器证明不了的：
   - 两端都要：Wi-Fi 与蜂窝切换时的 Tailscale、中文输入法的直连模式、耗电、飞书登录。
   - Android 通知：锁屏过夜后还收得到吗，几点收到的（小米、华为、OPPO、vivo 各一台，先不改设置，再按设置页说的改）；

@@ -36,6 +36,8 @@
 	<!-- The only encryption is the system's own (TLS and the keychain), which needs no export papers. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
 	<!-- Relays are often plain http inside a tailnet. Only web content may load them; the app's own requests stay under ATS. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>

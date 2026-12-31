@@ -14,4 +14,32 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://tigerdwgth.github.io/Hare/en/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://tigerdwgth.github.io/Hare/en/"/>
   </url>
+  <url>
+    <loc>https://tigerdwgth.github.io/Hare/support.html</loc>
+    <lastmod>2026-12-31</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tigerdwgth.github.io/Hare/support.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tigerdwgth.github.io/Hare/en/support.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tigerdwgth.github.io/Hare/en/support.html"/>
+  </url>
+  <url>
+    <loc>https://tigerdwgth.github.io/Hare/en/support.html</loc>
+    <lastmod>2026-12-31</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tigerdwgth.github.io/Hare/support.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tigerdwgth.github.io/Hare/en/support.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tigerdwgth.github.io/Hare/en/support.html"/>
+  </url>
+  <url>
+    <loc>https://tigerdwgth.github.io/Hare/privacy.html</loc>
+    <lastmod>2026-12-31</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tigerdwgth.github.io/Hare/privacy.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tigerdwgth.github.io/Hare/en/privacy.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tigerdwgth.github.io/Hare/en/privacy.html"/>
+  </url>
+  <url>
+    <loc>https://tigerdwgth.github.io/Hare/en/privacy.html</loc>
+    <lastmod>2026-12-31</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tigerdwgth.github.io/Hare/privacy.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tigerdwgth.github.io/Hare/en/privacy.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tigerdwgth.github.io/Hare/en/privacy.html"/>
+  </url>
 </urlset>

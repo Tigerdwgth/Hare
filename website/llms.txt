@@ -40,6 +40,8 @@ Send the six-line prompt in the [English README](https://github.com/Tigerdwgth/H
 - [Full description in Chinese](llms-full.zh.txt): the same content in Chinese (中文全文)
 - [Home page, Chinese](index.html): the primary page of the site
 - [Home page, English](en/index.html): English version of the home page
+- [Privacy policy](en/privacy.html) ([Chinese](privacy.html)): what the iPhone and iPad app, the relay and the daemon send where, and how to delete it
+- [Help and contact](en/support.html) ([Chinese](support.html)): starting with the iPhone and iPad app, common connection problems, how to reach the developer
 
 ## Repository documentation
 

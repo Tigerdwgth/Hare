@@ -209,6 +209,8 @@ Registered by `hare --install-messaging` (server entry `bin/hare-mcp.js`, built 
 - Dev machine config: `~/.hare/config.json`, mode 0600 (`HARE_HOME` changes the directory).
 - Web Push uses your browser vendor’s service. Feishu notifications go to the configured bot. Tailcat pairing and file transfers use public DERP servers to establish a connection and relay encrypted traffic if a direct connection fails.
 - No public port is required. Dev machines connect out to the relay. On a Tailscale network, a dev machine can serve the dashboard on port 7383 and listen on a separate port for direct terminal connections.
+- When the dashboard is open, dev machines ask the AI providers they are signed in to for the remaining quota; once an hour they send token totals to the relay and download a public price list from GitHub.
+- The complete list of what is sent where, for the iPhone and iPad app, the relay and the daemon, is in the [privacy policy](https://tigerdwgth.github.io/Hare/en/privacy.html).
 - When an agent reads another session's output, credentials with recognisable prefixes are redacted on the target machine before the text leaves it; redaction is best-effort.
 
 ## Limitations (as of 2026-11-30)

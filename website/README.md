@@ -9,6 +9,7 @@
 |---|---|
 | `index.html` | 中文首页（`/`） |
 | `en/index.html` | 英文首页（`/en/`），与中文版互相用 hreflang 标注 |
+| `privacy.html`、`support.html`，以及 `en/` 下的同名文件 | iPhone / iPad 应用的隐私政策、帮助与联系。应用里和 App Store 的资料里都链到这里，文件名不要改 |
 | `404.html` | 404 页（样式内联，链接用绝对地址） |
 | `assets/css/site.css`、`assets/js/site.js` | 样式（深浅色变量都在文件开头）；主题切换与代码块复制 |
 | `assets/img/logo.svg`、`logo-dark.svg` | 「三窟」标志（浅底陶橙 / 深底杏橙），与 `favicon.svg`、`favicon.ico`、`favicon-32.png`、`apple-touch-icon.png`、`icon-192.png`、`icon-512.png` 一起由 `node packages/server/frontend/scripts/brand-icons.mts` 从 `docs/brand/` 导出，不要手改（见 [docs/brand/README.md](../docs/brand/README.md)） |
@@ -27,7 +28,8 @@
 website/tools/set-base-url.sh https://hare.example.com/
 ```
 
-然后手改 `README.md` / `README.zh-CN.md` 里的官网链接和仓库 About 的 homepage。
+然后手改 `README.md` / `README.zh-CN.md` 里的官网链接、仓库 About 的 homepage，以及 iOS 应用里的 `about.website`
+（`packages/ios/Hare/Localizable.xcstrings`；已经装出去的应用还会打开旧地址，旧站要留着或者跳转）。
 
 注意：`robots.txt` 只有放在域名根目录才会被爬虫读取。挂在 `tigerdwgth.github.io/Hare/` 下时它不起作用，
 换成自定义域名后才生效；`sitemap.xml` 不受这个限制，可以直接在 Google Search Console / Bing Webmaster 里提交。
@@ -37,6 +39,9 @@ website/tools/set-base-url.sh https://hare.example.com/
 - 两个首页的内容要对应着改；FAQ 的问答在页面正文和 `<script type="application/ld+json">` 的 `FAQPage` 里各有一份，文字必须一致。
 - 事实有变（功能、命令、限制、版本号）时同步 `llms-full.txt` 与 `llms-full.zh.txt`。
 - 改完更新「最近更新」一节、JSON-LD 的 `dateModified` 和 `sitemap.xml` 的 `lastmod`。
+- **数据流向有变就要改隐私政策**：多存了一样东西、多向一家公司发请求、手机上多要一项权限、删除的办法变了，都改 `privacy.html` 和
+  `en/privacy.html` 并换掉开头的日期；和收集有关的还要改 App Store Connect 里的「App 隐私」。
+- 链接、锚点、中英文是否对应由 `tests/website.test.mts` 检查。
 - 页面上写的每一条功能和命令都要能在 `README.md` / `README.zh-CN.md`、`docs/` 或代码里找到出处。
 
 ## 界面截图是怎么来的

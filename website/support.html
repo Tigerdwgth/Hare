@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>帮助与联系 — Hare（狡兔）</title>
+<meta name="description" content="Hare 的 iPhone 和 iPad 应用：怎样开始用、连不上时查什么、怎样联系开发者。">
+<link rel="canonical" href="https://tigerdwgth.github.io/Hare/support.html">
+<link rel="alternate" hreflang="zh-CN" href="https://tigerdwgth.github.io/Hare/support.html">
+<link rel="alternate" hreflang="en" href="https://tigerdwgth.github.io/Hare/en/support.html">
+<link rel="alternate" hreflang="x-default" href="https://tigerdwgth.github.io/Hare/en/support.html">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#f4f0e4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#13140f" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg">
+<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/css/site.css">
+<script>try{var t=localStorage.getItem('hare-site-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html" aria-label="Hare 首页">
+      <img class="logo-light" src="assets/img/logo.svg" width="30" height="30" alt="">
+      <img class="logo-dark" src="assets/img/logo-dark.svg" width="30" height="30" alt="">
+      Hare <small>狡兔</small>
+    </a>
+    <nav class="nav" aria-label="站点导航">
+      <a href="index.html">首页</a>
+      <a href="index.html#quickstart">快速开始</a>
+      <a href="support.html">帮助与联系</a>
+      <a href="privacy.html">隐私政策</a>
+    </nav>
+    <div class="tools">
+      <a class="chip" href="en/support.html" lang="en" hreflang="en" aria-label="English version">EN</a>
+      <button class="chip theme-toggle" type="button" aria-pressed="false" aria-label="切换到深色">
+        <svg class="sun" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M7 0h2v3H7zM7 13h2v3H7zM0 7h3v2H0zM13 7h3v2h-3zM5 5h6v6H5zM2 2h2v2H2zM12 2h2v2h-2zM2 12h2v2H2zM12 12h2v2h-2z"/></svg>
+        <svg class="moon" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M6 1h4v2H8v2H6v6h2v2h6v-2h1v3h-2v2H5v-2H3v-2H1V5h2V3h3z"/></svg>
+      </button>
+      <a class="chip" href="https://github.com/Tigerdwgth/Hare" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<section aria-labelledby="page-title">
+  <div class="wrap prose">
+    <h1 id="page-title">帮助与联系</h1>
+    <p>给 iPhone 和 iPad 上的 Hare 应用。Hare 的其他说明在 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md" rel="noopener">README</a> 里。</p>
+
+    <h2 id="contact">联系我们</h2>
+    <p>用不了、有疑问或有建议，请<a href="https://github.com/Tigerdwgth/Hare/issues/new" rel="noopener">在 GitHub 上提 issue</a>，中文、英文都可以。请写明设备和 iOS 版本；问题出在服务器或电脑上时，在那台机器上运行 <code>hare doctor</code>，把结果也贴上。issue 是公开的，请不要写服务器地址、密码和终端里的内容。</p>
+
+    <h2 id="start">开始使用</h2>
+    <p>应用显示的是你自己电脑上的终端会话，所以要先在其中一台上运行 Hare 服务器。支持 macOS 和 Linux。</p>
+    <ol>
+      <li>按<a href="index.html#quickstart">快速开始</a>装好服务器。其中的 <code>hare server init --admin alice</code> 会同时建好第一个账号。</li>
+      <li>用 <code>hare invite</code> 把你的电脑接进来。</li>
+      <li>在应用里填你在浏览器里打开 Hare 用的地址，或者扫二维码：在电脑的浏览器里打开 Hare，点“设置 → 手机”就能看到。</li>
+    </ol>
+
+    <h2 id="questions">常见问题</h2>
+    <div class="faq">
+      <details open><summary>我没有账号</summary><div class="a"><p>账号属于服务器。由服务器的管理员在浏览器里添加：“设置 → 管理 → 添加用户”。应用里不能新建账号。</p></div></details>
+      <details><summary>应用提示“没有应答”</summary><div class="a"><p>请确认服务器在运行，并且手机连得上它：要在同一个 Wi-Fi 里；地址以 <code>100.</code> 开头或以 <code>.ts.net</code> 结尾时，手机上的 Tailscale 要开着。先用 Safari 打开这个地址试试，Safari 打不开时，应用也打不开。</p></div></details>
+      <details><summary>应用提示不信任服务器的证书</summary><div class="a"><p>应用只接受 iOS 信任的证书，自己签发的不行。用 <code>tailscale serve</code> 可以得到受信任的证书，也可以在服务器前面放一层带正式证书的反向代理。</p></div></details>
+      <details><summary>应用问我要不要使用没有加密的地址</summary><div class="a"><p>地址以 <code>http://</code> 开头，又不是 Tailscale 地址时会问。同一网络里或途中的人能读到你的密码和终端内容，只在你信任的网络里继续，或者改用 https。</p></div></details>
+      <details><summary>应用提示服务器“不认识这个 app”</summary><div class="a"><p>服务器上的 Hare 太旧，在服务器上运行 <code>hare upgrade</code>；或者这个地址不是 Hare 服务器。</p></div></details>
+      <details><summary>应用会发通知吗？</summary><div class="a"><p>iPhone 和 iPad 应用还不会。可以在“设置 → 通知”里配一个飞书群机器人；也可以在 Safari 里用 https 地址打开 Hare，添加到主屏幕，再从主屏幕图标打开并开启通知。</p></div></details>
+      <details><summary>怎样把文字或图片发给会话？</summary><div class="a"><p>在别的应用里点分享，选 Hare；然后打开 Hare，挑一个会话。分享的内容最多留一天。</p></div></details>
+      <details><summary>怎样删除我的数据？</summary><div class="a"><p>见<a href="privacy.html#delete">隐私政策里的“删除数据，撤回同意”</a>。</p></div></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <p><strong>Hare（狡兔）</strong> — 下一代 ADE（Agentic Development Environment）。把多台开发机上的 Claude Code、Codex、OpenCode 会话汇到一处。</p>
+        <p>MIT 协议 · 网站作者 yijunliu</p>
+      </div>
+      <div>
+        <h2>项目</h2>
+        <ul>
+          <li><a href="https://github.com/Tigerdwgth/Hare" rel="noopener">GitHub 仓库</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/LICENSE" rel="noopener">MIT 协议</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/issues" rel="noopener">问题反馈</a></li>
+          <li><a href="support.html">帮助与联系</a></li>
+          <li><a href="privacy.html">隐私政策</a></li>
+          <li><a href="en/support.html" lang="en" hreflang="en">English</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>文档</h2>
+        <ul>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md" rel="noopener">README</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">会话间消息</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/machine-load-and-migration.md" rel="noopener">负载与跨机迁移</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">手机 / 飞书通知</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">项目文档面板</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">终端后端（zmx）</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>给 AI 助手</h2>
+        <ul>
+          <li><a href="llms.txt">llms.txt</a></li>
+          <li><a href="llms-full.zh.txt">llms-full.zh.txt（中文全文）</a></li>
+          <li><a href="llms-full.txt" lang="en" hreflang="en">llms-full.txt (English)</a></li>
+          <li><a href="sitemap.xml">sitemap.xml</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="fine">Claude Code、Codex、OpenCode、zmx、tmux、飞书等名称归各自的权利人所有；Hare 是独立的开源项目，与这些产品的提供方没有隶属关系。</p>
+  </div>
+</footer>
+<script src="assets/js/site.js" defer></script>
+</body>
+</html>

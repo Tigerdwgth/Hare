@@ -207,6 +207,8 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 - 开发机的配置：`~/.hare/config.json`，权限 0600（`HARE_HOME` 可以换目录）。
 - 手机推送经浏览器厂商的服务，飞书通知发到配置的机器人。Tailcat 配对和文件传输使用公共 DERP 服务建立连接，无法直连时通过它中继加密流量。
 - 无需开放公网端口。开发机主动连接 relay。在 Tailscale 网络中，开发机可通过 7383 端口提供看板入口，也可以为终端直连监听专用端口。
+- Dashboard 开着时，开发机会向它登录着的 AI 服务商查询剩余额度；每小时把 token 合计发到 relay，并从 GitHub 下载一份公开的价格表。
+- iPhone / iPad 应用、relay 和 daemon 会把什么发到哪里，完整的清单见[隐私政策](https://tigerdwgth.github.io/Hare/privacy.html)。
 - agent 读别的会话输出时，带识别前缀的凭据会在目标机上脱敏后才离开那台机器；脱敏是尽力而为。
 
 ## 已知限制（截至 2026-11-30）

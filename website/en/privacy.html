@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy — Hare</title>
+<meta name="description" content="Which data the Hare app for iPhone and iPad sends where, how long it is kept and how to delete it. The developer receives no data from the app.">
+<link rel="canonical" href="https://tigerdwgth.github.io/Hare/en/privacy.html">
+<link rel="alternate" hreflang="zh-CN" href="https://tigerdwgth.github.io/Hare/privacy.html">
+<link rel="alternate" hreflang="en" href="https://tigerdwgth.github.io/Hare/en/privacy.html">
+<link rel="alternate" hreflang="x-default" href="https://tigerdwgth.github.io/Hare/en/privacy.html">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#f4f0e4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#13140f" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../favicon.ico" sizes="32x32">
+<link rel="icon" type="image/svg+xml" href="../assets/img/favicon.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('hare-site-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html" aria-label="Hare home">
+      <img class="logo-light" src="../assets/img/logo.svg" width="30" height="30" alt="">
+      <img class="logo-dark" src="../assets/img/logo-dark.svg" width="30" height="30" alt="">
+      Hare
+    </a>
+    <nav class="nav" aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="index.html#quickstart">Quick start</a>
+      <a href="support.html">Help</a>
+      <a href="privacy.html">Privacy</a>
+    </nav>
+    <div class="tools">
+      <a class="chip" href="../privacy.html" lang="zh-CN" hreflang="zh-CN" aria-label="中文版">中文</a>
+      <button class="chip theme-toggle" type="button" aria-pressed="false" aria-label="Switch to dark theme">
+        <svg class="sun" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M7 0h2v3H7zM7 13h2v3H7zM0 7h3v2H0zM13 7h3v2h-3zM5 5h6v6H5zM2 2h2v2H2zM12 2h2v2h-2zM2 12h2v2H2zM12 12h2v2h-2z"/></svg>
+        <svg class="moon" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M6 1h4v2H8v2H6v6h2v2h6v-2h1v3h-2v2H5v-2H3v-2H1V5h2V3h3z"/></svg>
+      </button>
+      <a class="chip" href="https://github.com/Tigerdwgth/Hare" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<section aria-labelledby="page-title">
+  <div class="wrap prose">
+    <h1 id="page-title">Privacy policy</h1>
+    <p>For the Hare app on iPhone and iPad and the server and computer programs it works with. In effect from December 31, 2026.</p>
+    <div class="define">
+      <p><b>The developer of Hare receives no data from the app.</b> It contains no advertising, no analytics, no tracking and no crash reporting. What you enter goes to the server whose address you typed, and from there to your own computers. You, or somebody you trust, run that server. The developer runs none for users.</p>
+      <p>Some companies receive data directly from your phone, your server or your computers, depending on what you run and open there. All of them are listed below.</p>
+    </div>
+
+    <h2>Your server and your computers</h2>
+    <ul>
+      <li><b>Signing in.</b> Your user name and password go to the server. It checks the password, keeps it only as a bcrypt hash and passes it on to nobody.</li>
+      <li><b>Working.</b> What you type in terminals and the files and photos you send go through the server to your computers; messages and annotations you send to a coding agent carry your user name. If your phone and a computer are in the same Tailscale network, terminal text can go directly between them, without the server. The server keeps project notes, annotations on documents, the names of sessions and folders, and your nickname and profile picture.</li>
+      <li><b>Usage.</b> Once an hour your computers count the tokens your coding agents used and send the totals to your server. To estimate the cost they download a public price list from GitHub, which sees that computer’s IP address. Setting <code>usage.autoReport</code> to <code>false</code> in <code>~/.hare/config.json</code> on a computer stops this there.</li>
+      <li><b>Quota.</b> When you open Hare, your computers ask the AI providers they are signed in to (Anthropic, OpenAI, xAI, OpenCode, Google) how much quota is left. The request carries that computer’s sign-in and none of your text. The account’s e-mail address, plan and remaining quota are kept on your server, also after the computer has been removed from it. When you open the list of models in a Codex session, Codex on that computer may ask OpenAI for the models of your account.</li>
+    </ul>
+    <p>All of this serves only to sign you in and to show and run your sessions and documents.</p>
+
+    <h2>Who can see it</h2>
+    <p>The administrator of a server can open every session on it and read what the server keeps. Everybody with an account there can see which computers it has and which AI accounts are used on them, with e-mail address and remaining quota, and can start terminals on these computers. Such a terminal runs under the same system account as your sessions, so these people can also reach your sessions and files there. Share a server only with people you trust. If somebody else runs it, ask them what they keep and for how long.</p>
+    <p>If the address of a server begins with <code>http://</code>, the connection is not encrypted, and others on the way can read everything, your password included. Hare asks you before it opens the page of such a server for the first time. It does not ask for Tailscale addresses: Tailscale encrypts them, but only while it is switched on on your phone.</p>
+
+    <h2>Companies that receive data directly</h2>
+    <ul>
+      <li><b>The provider of your coding agent.</b> An agent running on your computer, such as Claude Code or Codex, sends what you type to it and what it reads there to its own provider, such as Anthropic or OpenAI, with your account and under that provider’s terms. Hare has no AI service of its own.</li>
+      <li><b>Feishu,</b> only if the person who runs the server has set it up and you have connected your Feishu account: the documents you sync, the Feishu documents you open or edit in Hare, and your user number at Feishu (open_id). To show such a document the app loads Feishu’s own document component, and Feishu sees your IP address.</li>
+      <li><b>Notifications,</b> only after you have set them up: your server sends them to your Feishu group. In the web version they can also go, encrypted, through the push service of your browser’s maker. They contain the name and state of the session, the name of the computer and a link, never the conversation. The iPhone app itself sends no notifications.</li>
+      <li><b>Other websites.</b> Pictures, scripts and pages of other websites inside a document you open are loaded by your phone straight from those websites, which see your IP address. Links you tap open in Apple’s Safari view.</li>
+      <li><b>Relay servers for encrypted traffic,</b> only between computers you have connected with <code>hare pair</code>: public relay servers forward the encrypted data and cannot read it.</li>
+    </ul>
+    <p>These companies receive the data from you, not from the developer, and their own privacy policies apply. The developer passes no user data on to anybody.</p>
+
+    <h2>Your iPhone or iPad</h2>
+    <ul>
+      <li>Hare keeps the addresses of your servers, the names you gave them and your user name; your sign-in, in the iOS Keychain; the settings, open tabs and cached files of the page; and text you have not sent and things you shared to Hare, for a day at most. What is older is deleted the next time Hare runs.</li>
+      <li>It saves neither your password nor what your terminals show. iOS keeps a picture of the last screen for the app switcher.</li>
+      <li>The list of servers is part of your device’s backup. The sign-in cannot be restored to another device.</li>
+      <li>The camera is used to scan the QR code of your server, for a photo you send to a session or use as your profile picture, and when a page you opened asks for a photo or video and you choose the camera. Hare reads the clipboard only when you tap Paste, and adds to your photos only when you save a picture.</li>
+    </ul>
+
+    <h2 id="delete">Deleting data and withdrawing consent</h2>
+    <ul>
+      <li><b>On the phone:</b> remove the server in Hare’s list of servers. Its address, your sign-in and everything its page stored are deleted. Do this, or sign out, before you delete the app: iOS can keep the sign-in after the app is gone. Cookies of other websites you opened in the Safari view are not cleared by Hare.</li>
+      <li><b>Signing out</b> deletes the sign-in from the phone. To end every sign-in at once, change your password; otherwise each one ends 30 days after it was last renewed.</li>
+      <li><b>On your server and your computers</b> everything stays until you or the person who runs them deletes it. This includes usage figures, the server’s log, which names the user at every connection, the transcripts your coding agents keep themselves, and files sent from the phone, which are in <code>~/.hare/uploads</code> on the computer.</li>
+      <li><b>Your account</b> belongs to the server, not to the developer. Hare has no button for deleting an account yet: the person who runs the server removes it there by hand. Accounts cannot be created in the app.</li>
+      <li><b>Withdrawing consent</b> is possible at any time: remove the server or sign out, disconnect Feishu and remove the notification bot in Hare’s settings, and switch off camera access in the iOS settings. Disconnecting deletes your Feishu sign-in from the server. Documents already in Feishu stay there, and the server keeps its copy of a synced document until you unlink it.</li>
+    </ul>
+
+    <h2>What Apple passes on to the developer</h2>
+    <ul>
+      <li><b>TestFlight:</b> if you test Hare through TestFlight, the developer gets from Apple crash logs, how often you used the app, your device model and iOS version, and the comments and screenshots you send; if you were invited by e-mail, also your name and e-mail address. Check a screenshot for what your terminal shows before you send it.</li>
+      <li><b>App Store:</b> if you share diagnostics with app developers in the iOS settings, the developer sees crash reports.</li>
+    </ul>
+    <p>They are used only to improve Hare.</p>
+
+    <h2>Questions and changes</h2>
+    <p>For questions, <a href="https://github.com/Tigerdwgth/Hare/issues" rel="noopener">write an issue on GitHub</a>. Issues are public, so leave private information out. This page is hosted by GitHub, which records the IP addresses of visitors. When this policy changes, so does the date at the top; earlier versions are in the <a href="https://github.com/Tigerdwgth/Hare/commits/main/website/en/privacy.html" rel="noopener">history of this page</a>.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <p><strong>Hare</strong> — the next-generation ADE (Agentic Development Environment). One place for the Claude Code, Codex and OpenCode sessions on all your dev machines.</p>
+        <p>MIT License · Website by yijunliu</p>
+      </div>
+      <div>
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/Tigerdwgth/Hare" rel="noopener">GitHub</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/LICENSE" rel="noopener">MIT License</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/issues" rel="noopener">Issues</a></li>
+          <li><a href="support.html">Help and contact</a></li>
+          <li><a href="privacy.html">Privacy policy</a></li>
+          <li><a href="../privacy.html" lang="zh-CN" hreflang="zh-CN">中文版</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Docs</h2>
+        <ul>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md" rel="noopener">README (English)</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">Session messaging (Chinese)</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/machine-load-and-migration.md" rel="noopener">Load and migration (Chinese)</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">Notifications (Chinese)</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">Project docs panel (Chinese)</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">Terminal backends, zmx (Chinese)</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>For AI assistants</h2>
+        <ul>
+          <li><a href="../llms.txt">llms.txt</a></li>
+          <li><a href="../llms-full.txt">llms-full.txt</a></li>
+          <li><a href="../llms-full.zh.txt" lang="zh-CN" hreflang="zh-CN">llms-full.zh.txt (中文)</a></li>
+          <li><a href="../sitemap.xml">sitemap.xml</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="fine">Claude Code, Codex, OpenCode, zmx, tmux, Feishu and other names belong to their respective owners; Hare is an independent open-source project and is not affiliated with the providers of those products.</p>
+  </div>
+</footer>
+<script src="../assets/js/site.js" defer></script>
+</body>
+</html>

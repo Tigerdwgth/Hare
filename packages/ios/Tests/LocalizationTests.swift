@@ -7,6 +7,13 @@ final class LocalizationTests: XCTestCase {
     try assertTheSameKeysInBothLanguages(of: .main)
   }
 
+  /// The pages themselves are checked by tests/website.test.mts.
+  func testTheProjectsPagesFollowTheLanguage() throws {
+    try assertText("about.website", ["en": "https://tigerdwgth.github.io/Hare/en/", "zh-Hans": "https://tigerdwgth.github.io/Hare/"])
+    let home = String(localized: "about.website")
+    XCTAssertEqual([Website.setup, Website.help, Website.privacy].map(\.absoluteString), ["#quickstart", "support.html", "privacy.html"].map { home + $0 })
+  }
+
   func testTheShareExtensionIsInEnglishAndChinese() throws {
     let plugIns = try XCTUnwrap(Bundle.main.builtInPlugInsURL)
     let bundle = try XCTUnwrap(Bundle(url: plugIns.appending(path: "ShareExtension.appex")))

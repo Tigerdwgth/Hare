@@ -32,6 +32,13 @@ struct AddServerView: View {
   private var form: some View {
     NavigationStack {
       Form {
+        // Whoever has no server yet learns here what it is and where to get one.
+        if cancel == nil {
+          Section {
+            Text("about.hint")
+            Link("about.setup", destination: Website.setup).accessibilityIdentifier("setup")
+          }
+        }
         Section {
           TextField("add.address", text: address, prompt: Text(verbatim: Self.example))
             .keyboardType(.URL)
@@ -59,7 +66,10 @@ struct AddServerView: View {
               Button("add.scan", systemImage: "qrcode.viewfinder") { Task { await scan() } }.accessibilityIdentifier("scan")
             }
           }
+        } footer: {
+          Text("add.consent").accessibilityIdentifier("consent")
         }
+        AboutLinks()
       }
       .navigationTitle("add.title")
       .toolbar {

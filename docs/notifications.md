@@ -33,7 +33,7 @@ relay 按开发机快照和状态事件生成会话状态。每次完成事件�
   - iPhone / iPad（iOS 16.4+）：Safari 打开 https 地址 → 分享 → 添加到主屏幕 → 从主屏幕图标打开 → 点顶栏的头像 → 通知 → 开启。
   - 安卓 Chrome：推送走 Google 的 FCM，relay 所在网络访问不到 `fcm.googleapis.com` 时**发不出去**（出口代理还没接，见 [roadmap.md](roadmap.md)「手机 / 飞书通知」）。
 - **在 Hare 的 iOS / Android app 里**没有浏览器推送，通知设置里也就不出现上面这些步骤。Android app 有自己的通知设置，页面给一个按钮打开它
-  （[mobile-apps.md](mobile-apps.md) 第 1 节）；iOS app 还没有，页面会说明可以改用下面的飞书群机器人。
+  （[mobile-apps.md](mobile-apps.md) 第 1 节）。iOS app 还没有，页面上就只有下面的飞书群机器人；配好了才出现「推哪几种」。
 
 ## 3. 飞书群机器人
 
