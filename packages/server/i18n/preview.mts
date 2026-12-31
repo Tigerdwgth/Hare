@@ -25,7 +25,7 @@ const zh = {
   'failed': '从开发机读取失败',
   /** reason 是开发机或 relay 说的原因，只有中文 */
   'failed.detail': '{reason}',
-  'markdown': '这是项目里的一篇 markdown 文档 {path}。在 Hare 的文档面板里会用 markdown 渲染器打开它；整页打开时可以{link}。',
+  'markdown': '{path} 是 markdown 文档，在 Hare 的文档面板里会排好版显示。整页打开时可以{link}。',
   'markdown.raw': '看原文',
 } as const;
 
@@ -49,7 +49,7 @@ const en: Translation<typeof zh> = {
   'notShown': 'This file cannot be previewed',
   'failed': 'The file could not be read from the machine',
   'failed.detail': 'The machine did not answer in time, or the connection broke off. Reload to try again.',
-  'markdown': '{path} is a Markdown document of the project. The document panel in Hare opens it formatted. Here you can {link}.',
+  'markdown': '{path} is a Markdown document. The document panel in Hare opens it formatted. Here you can {link}.',
   'markdown.raw': 'read its source',
 };
 

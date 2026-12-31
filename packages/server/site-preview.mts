@@ -33,8 +33,12 @@ const MACHINE_TYPES: ReadonlySet<string> = new Set(['site_root_result', 'site_me
 const CHUNK_BYTES = 256 * 1024;
 /** 一个响应同时在路上的块数：吞吐够用，relay 内存里每个响应最多压 1MB */
 const STREAM_WINDOW = 4;
-/** 一张凭据最多记多少个文件的 etag（刷新检测用）；再多的不记 */
+/** 一张凭据最多记多少个文件的 etag（刷新检测用）；再多的不记。路径和 etag 由开发机报，长得不像样的也不记 */
 const MAX_TRACKED_FILES = 1000;
+const MAX_PATH_LENGTH = 4096;
+const MAX_ETAG_LENGTH = 256;
+/** 开发机说的拒绝原因最多显示多长 */
+const MAX_REASON_LENGTH = 1000;
 const TOKEN_PREFIX = 'p1';
 const MARKDOWN_PATH = /\.(md|markdown|mdx)$/i;
 /** 浏览器把它当页面打开的请求（Fetch Metadata）：只有这几种才给 markdown 中转页、才记「iframe 里当前在看哪一页」 */
@@ -187,6 +191,7 @@ type PreviewRequest = IncomingMessage & { acceptsLanguages(): string[] };
  * 按它自己的顺序找：acceptsLanguages('zh', 'en') 对「en-US, zh-CN;q=0.9, en;q=0.8」答 zh，因为和 en 一字不差的那条权重最低。
  */
 function localeFor(req: PreviewRequest): Locale {
+  if (!req.headers['accept-language']) return 'zh-CN';
   const first = req.acceptsLanguages().find(language => /^(zh|en)\b|^\*$/i.test(language));
   return !first || /^en/i.test(first) ? 'en' : 'zh-CN';
 }
@@ -364,7 +369,8 @@ export class SitePreview {
       t = { exp: claims.exp, files: new Map(), page: null, machineId: claims.m, root: claims.r };
       this.tracked.set(claims.n, t);
     }
-    if (t.files.has(served) || t.files.size < MAX_TRACKED_FILES) t.files.set(served, etag);
+    const sane = typeof served === 'string' && served.length <= MAX_PATH_LENGTH && typeof etag === 'string' && etag.length <= MAX_ETAG_LENGTH;
+    if (sane && (t.files.has(served) || t.files.size < MAX_TRACKED_FILES)) t.files.set(served, etag);
     if (page !== null) t.page = page;
   }
 
@@ -454,10 +460,11 @@ export class SitePreview {
       if (!sent) throw offline(claims.m);
       requested = true;
       const meta = await this._await(stream.meta, this.opts.openTimeoutMs);
-      requested = !meta.error && !meta.redirect && !meta.notModified;
-      if (meta.error) {
+      const refused = meta.error != null;
+      requested = !refused && !meta.redirect && !meta.notModified;
+      if (refused) {
         // 开发机可能是改过的：不认识的 code 按 io 说；error 不是文字也要变成文字，出错页的转义只认文字
-        const code: SiteErrorCode = Object.hasOwn(STATUS_FOR_CODE, meta.code) ? meta.code : 'io', said = String(meta.error);
+        const code: SiteErrorCode = Object.hasOwn(STATUS_FOR_CODE, meta.code) ? meta.code : 'io', said = String(meta.error).slice(0, MAX_REASON_LENGTH);
         throw new HttpError(STATUS_FOR_CODE[code], l => [t(l, code === 'not_found' ? 'notFound' : 'notShown'), whyRefused(l, code, said)]);
       }
       if (meta.redirect) {

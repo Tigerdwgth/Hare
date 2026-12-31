@@ -2,11 +2,13 @@
 // relay 的数据目录（jwt-secret、users.db、cluster.json）不让浏览器经 daemon 读：真 relay + 真 daemon 子进程（helpers/daemon-rig.mts），
 // 浏览器发 read_file / list_dir，断言回 access_denied。开发机兼跑 relay 节点（可接任）时这些文件就在本机的 HARE_HOME 下；
 // 没配 DB_PATH 的 relay 则把它们放在代码旁的 packages/server/。同目录下普通的东西（uploads）照常能读。
-// 受保护的路径本身是软链接（搬到数据盘、账号切换器）时一样拦。
+// 受保护的路径本身是软链接（搬到数据盘、账号切换器）时一样拦。判断之前先求真实路径（realPathDeep），它单独有一条。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import fileAccess from '../lib/file-access.js';
 import { createDaemonRig, until } from './helpers/daemon-rig.mts';
 import type { BrowserMessage } from './helpers/legacy.mts';
 import { createIsolatedZmx } from './helpers/isolated-zmx.mts';
@@ -109,4 +111,25 @@ test('relay 数据目录与密钥文件：read_file / list_dir 一律 access_den
   // 代码目录本身不拦，只拦那几样数据文件
   const pkg = await ask('read_file', path.join(ROOT, 'packages', 'server', 'package.json'));
   assert.equal(pkg.code, undefined);
+});
+
+test('真实路径：解析到最深一层存在的地方，后面的原样接上；几千层都不存在也不费时间', () => {
+  const { realPathDeep } = fileAccess;
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-realpath-')));
+  try {
+    fs.mkdirSync(path.join(dir, 'disk', 'notes'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'disk', 'file.txt'), '');
+    fs.symlinkSync(path.join(dir, 'disk'), path.join(dir, 'link'));
+    fs.symlinkSync(path.join(dir, 'gone'), path.join(dir, 'dangling'));
+    for (const [asked, real] of [
+      ['link', 'disk'], ['link/notes', 'disk/notes'], ['link/notes/new/a.md', 'disk/notes/new/a.md'],
+      ['link/file.txt/below', 'disk/file.txt/below'], ['dangling/a', 'dangling/a'], ['nowhere/a', 'nowhere/a'],
+    ] as const) assert.equal(realPathDeep(path.join(dir, asked)), path.join(dir, real));
+    const deep = path.join(dir, 'link', ...Array(5000).fill('x'));
+    const started = performance.now();
+    assert.equal(realPathDeep(deep), deep.replace('/link/', '/disk/'));
+    assert.ok(performance.now() - started < 300);
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
 });

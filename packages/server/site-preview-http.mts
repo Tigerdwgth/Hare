@@ -75,10 +75,11 @@ export type RangeSpec = { start: number, end?: number } | { suffix: number };
 
 /**
  * 只认单段的 `bytes=a-b` / `bytes=a-` / `bytes=-n`；多段、格式不对的一律当没有（RFC 9110 14.2：服务端可以忽略 Range），回整份。
+ * 数字后面的空白和数字写在同一个可选组里：分开写的话，一长串空白有很多种拆法，十几 KB 的头要试一百多毫秒。
  */
 export function parseRange(header: string | undefined): RangeSpec | null {
   if (!header) return null;
-  const m = /^\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*$/i.exec(header);
+  const m = /^\s*bytes\s*=\s*(?:(\d+)\s*)?-\s*(?:(\d+)\s*)?$/i.exec(header);
   if (!m || (!m[1] && !m[2])) return null;
   if (!m[1]) return { suffix: Number(m[2]) };
   const start = Number(m[1]);

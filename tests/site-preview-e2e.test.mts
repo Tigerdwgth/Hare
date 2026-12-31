@@ -379,6 +379,12 @@ test('Range：单段、倒数 n 字节、跨块的中间一段、越界 416、�
   assert.equal(first.headers['content-range'], `bytes 0-9/${BIG.length}`);
   assert.equal(first.headers['content-length'], '10');
   assert.ok(first.body.equals(BIG.subarray(0, 10)));
+  const spaced = await get(url, { Range: 'bytes = 0 - 9' });
+  assert.equal(spaced.headers['content-range'], first.headers['content-range']);
+  const { parseRange } = await import('../packages/server/site-preview-http.mts');
+  const started = performance.now();
+  assert.equal(parseRange(`bytes=${' '.repeat(60_000)}x`), null);
+  assert.ok(performance.now() - started < 500, '一长串空白不费时间');
   const tail = await get(url, { Range: 'bytes=-5' });
   assert.equal(tail.status, 206);
   assert.ok(tail.body.equals(BIG.subarray(BIG.length - 5)));
@@ -617,7 +623,7 @@ test('提示页跟着浏览器要的语言走：英文页里没有中文；没�
     [`${base}board/nope.js`, /This file was not found/],
     [`${base}board/empty/`, /opens only if it has an index\.html/],
     [`${base}board/.env`, /Hidden files, keys and files outside the project folder are not shown/],
-    [`${base}docs/design.md`, /<code>docs\/design\.md<\/code> is a Markdown document of the project.*<a href="\?raw=1">read its source<\/a>/, { 'Sec-Fetch-Dest': 'iframe' }],
+    [`${base}docs/design.md`, /<code>docs\/design\.md<\/code> is a Markdown document\..*<a href="\?raw=1">read its source<\/a>/, { 'Sec-Fetch-Dest': 'iframe' }],
   ];
   for (const [url, text, headers] of pages) {
     const page = (await get(url, { 'Accept-Language': 'en-US,en;q=0.9', ...headers })).body.toString();
@@ -625,12 +631,13 @@ test('提示页跟着浏览器要的语言走：英文页里没有中文；没�
     assert.match(page, /<html lang="en">/);
     assert.doesNotMatch(page, /[\u4e00-\u9fff]/, url);
   }
-  const title = async (language?: string) => /<h1>(.*?)<\/h1>/.exec((await get(`/preview/${expired}/x`, language ? { 'Accept-Language': language } : {})).body.toString())?.[1];
+  const title = async (language?: string) => /<h1>(.*?)<\/h1>/.exec((await get(`/preview/${expired}/x`, language === undefined ? {} : { 'Accept-Language': language })).body.toString())?.[1];
   assert.equal(await title('zh-TW,zh;q=0.9,en;q=0.8'), '预览链接已过期');
   assert.equal(await title('en,zh;q=0.5'), 'This preview link has expired');
   assert.equal(await title('en-US,zh-CN;q=0.9,en;q=0.8'), 'This preview link has expired');
   assert.equal(await title('de-DE,de;q=0.9'), 'This preview link has expired');
   assert.equal(await title(), '预览链接已过期');
+  assert.equal(await title(''), '预览链接已过期', '空的等于没写');
 });
 
 test('改密码（token_version 变化）之后，此前签发的预览凭据立即作废；新凭据照常', { skip }, async () => {
