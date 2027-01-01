@@ -177,6 +177,15 @@ class ServerPage(
         webChromeClient = Chrome()
         setBackgroundColor(appearance?.backgroundColor ?: Color.TRANSPARENT)
         bridge.attach(this)
+        // A hardware keyboard types into what has the focus. Opened with its keys, Android gives that to the window's first view; opened with a
+        // finger, to nothing until the first letter, and while it then connects the keyboard anew it can drop the second one.
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                view.requestFocus()
+            }
+
+            override fun onViewDetachedFromWindow(view: View) = Unit
+        })
     }
 
     fun load() {

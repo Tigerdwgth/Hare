@@ -136,6 +136,42 @@ class PageTest {
         assertEquals("the document is where it was", before, live.evaluate(place))
     }
 
+    /** A tablet with a keyboard: nobody has touched the page since the app was opened, with a finger or with the keys. */
+    @Test
+    fun onATabletAKeyboardTypesIntoTheSessionWithoutATouch() {
+        device.executeShellCommand("wm size 2560x1600")
+        device.executeShellCommand("wm density 320")
+        try {
+            LivePage.open(relay) { live ->
+                live.signIn(relay)
+                live.openSession(relay)
+            }
+            for (touched in listOf(true, false)) {
+                instrumentation.setInTouchMode(touched)
+                LivePage.start { live ->
+                    live.waitForTerminal()
+                    live.type("typed")
+                    live.waitForPage("all the letters in the input box, touched: $touched", "${LivePage.COMPOSER}.value === 'typed'")
+                    device.pressHome()
+                    waitFor("the page to know it is hidden") { live.evaluate("document.visibilityState") == "\"hidden\"" }
+                    comeBackFromTheHomeScreen()
+                    waitFor("the page to be in front") { live.onPage { it.webView.hasWindowFocus() } && live.evaluate("document.visibilityState") == "\"visible\"" }
+                    live.type("more")
+                    live.waitForPage("the letters after coming back, touched: $touched", "${LivePage.COMPOSER}.value === 'typedmore'")
+                    device.pressEnter()
+                    live.waitForPage("the line to be sent, touched: $touched", "${LivePage.COMPOSER}.value === ''")
+                }
+            }
+        } finally {
+            device.executeShellCommand("wm size reset")
+            device.executeShellCommand("wm density reset")
+        }
+    }
+
+    private fun comeBackFromTheHomeScreen() = instrumentation.targetContext.startActivity(
+        checkNotNull(app.packageManager.getLaunchIntentForPackage(app.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+
     /** Android takes the web process of an app in the background when it needs the memory. */
     @Test
     fun theSessionComesBackWithTheAppWhenTheWebProcessWasTakenMeanwhile() = LivePage.open(relay) { live ->
@@ -148,9 +184,7 @@ class PageTest {
         waitFor("a new web view") { live.onPage { it.webView } !== dead }
         Thread.sleep(2000)
         assertNull("nothing is loaded out of sight", live.onPage { it.webView.url })
-        instrumentation.targetContext.startActivity(
-            checkNotNull(app.packageManager.getLaunchIntentForPackage(app.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+        comeBackFromTheHomeScreen()
         live.waitForNewDocument()
         live.waitForTerminal()
         assertEquals(session, live.onPage { it.session })
