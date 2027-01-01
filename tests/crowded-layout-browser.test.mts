@@ -161,6 +161,29 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
         await inHalf('left', '.quota-panel');
         await page.clickEl('.quota-strip');
       }
+      // the menu opens where the finger is, not at the lower edge, also after the tablet was turned; a tap beside it, in either half, only closes it
+      for (const side of ['left', 'right'] as const) for (const beside of [WIDTH / 4, WIDTH * 3 / 4]) {
+        const more = `.mobile-header[data-side=${side}] ${button('More')}`;
+        /** Two pixels below its button, and ending where that ends */
+        const hangs = (label: string) => eventually(t, async () => assert.deepEqual(await page.evaluate(`(() => {
+          const [menu, key] = ['[role=dialog]', ${JSON.stringify(more)}.replace(innerWidth < innerHeight ? '[data-side=${side}]' : '', '')]
+            .map(selector => [...document.querySelectorAll(selector)].find(el => el.checkVisibility())?.getBoundingClientRect());
+          return menu && [Math.round(menu.top - key.bottom), Math.round(menu.right - key.right)];
+        })()`), [2, 0], `${WIDTH}px, ${label}`));
+        const press = async (x: number, y: number) => { for (const type of ['mousePressed', 'mouseReleased']) await page.s('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
+        const key = await rect(page, more);
+        await press((key.left + key.right) / 2, (key.top + key.bottom) / 2);
+        await hangs(side);
+        await inHalf(side, '[role=dialog]');
+        await shot(`tablet-1-more-${side}`);
+        await page.s('Emulation.setDeviceMetricsOverride', { width: HEIGHT, height: WIDTH, screenWidth: HEIGHT, screenHeight: WIDTH, deviceScaleFactor: 1, mobile: true,
+          screenOrientation: { type: 'portraitPrimary', angle: 0 } });   // only the half in use is drawn now, and its bar has no side
+        await hangs(`${side}, upright`);
+        await sideways(HEIGHT);
+        await hangs(`${side}, sideways again`);
+        await press(beside, HEIGHT / 2);
+        await eventually(t, async () => assert.equal(await page.evaluate("document.querySelector('[role=dialog]')"), null));
+      }
 
       // the whole height of the border takes touches a little beside its line, most of them in the middle: no button has its centre there
       await page.clickEl(`.mobile-header[data-side=right] ${button('Close this side')}`);
@@ -197,12 +220,34 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
         await inHalf('left', '.quota-strip');
       }
 
-      // with the keyboard on the screen both bars are one line high
-      await sideways(HEIGHT - 300);
-      await reachable(t, page, [...bar, ...['left', 'right'].map(side => `.mobile-header[data-side=${side}] .mobile-landscape-heading`)], 'folded');
-      await slashInSight();
-      assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.mobile-header')].map(bar => bar.offsetHeight < 30)"), [true, true]);
-      await shot('tablet-4-folded');
+      // typing in a terminal with the keyboard on the screen, both headers are one line high and the bar leaves its row to the terminals: on Android the
+      // window gets lower, on an iPad only the part of it that is in sight
+      for (const keyboard of ['the window', 'what is in sight of it']) {
+        const visible = (height: number) => keyboard === 'the window' ? sideways(height)
+          : page.evaluate(`Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => ${height} }); visualViewport.dispatchEvent(new Event('resize')); true`);
+        const write = (field: string) => page.evaluate(`document.querySelector(${JSON.stringify(field)}).focus(); true`);
+        await write('.mobile-terminal[data-side=right] textarea[data-terminal-composer]');
+        await visible(HEIGHT - 300);
+        await reachable(t, page, [...hidden ? bar : [], ...['left', 'right'].map(side => `.mobile-header[data-side=${side}] .mobile-landscape-heading`)], `folded, ${keyboard}`);
+        await slashInSight();
+        assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.mobile-header')].map(bar => bar.offsetHeight < 30)"), [true, true], keyboard);
+        if (!hidden) assert.equal(await page.evaluate("document.querySelector('.quota-strip').checkVisibility()"), false, keyboard);
+        await shot('tablet-4-folded');
+        await visible(HEIGHT);
+        await reachable(t, page, [...bar, ...heads], `the keyboard is away again, ${keyboard}`);
+        // the search box of a list stays under the finger that has tapped it
+        const search = '.mobile-side[data-side=left] [data-session-search]';
+        await page.clickEl(`.mobile-header[data-side=left] ${button('Sessions')}`);
+        const before = await rect(page, search);
+        await write(search);
+        await visible(HEIGHT - 300);
+        await eventually(t, async () => assert.equal(await page.evaluate("document.documentElement.dataset.keyboard"), ''));
+        assert.deepEqual(await rect(page, search), before, keyboard);
+        await shot('tablet-5-search');
+        await visible(HEIGHT);
+        await page.clickEl(`.mobile-header[data-side=left] ${button('Sessions')}`);
+        await eventually(t, async () => assert.ok(!await page.evaluate(`document.querySelector('${search}')?.checkVisibility()`), 'the list is away'));
+      }
       await page.close();
     }
   });

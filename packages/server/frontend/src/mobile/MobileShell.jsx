@@ -187,7 +187,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
     onSignedIn: whoami => nativeApp?.signedIn(whoami),
   });
   const relayHas = feature => Array.isArray(relayFeatures) && relayFeatures.includes(feature);
-  useEffect(() => followKeyboard(), []);
+  useLayoutEffect(() => followKeyboard(), []);   // 第一次画之前就知道屏幕矮不矮
 
   useEffect(() => {
     activeSessionsRef.current = activeSessions;

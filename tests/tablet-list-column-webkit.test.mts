@@ -52,7 +52,24 @@ test('the session list beside the terminal of an iPad, in WebKit', { skip: proce
     return [top > 0, ...[...document.querySelectorAll('.cover')].map(cover => { const { y, bottom } = cover.getBoundingClientRect(); return [y - top, bottom]; })]`), [true, [0, HEIGHT], [0, HEIGHT]]));
   await evaluate(`for (const el of document.querySelectorAll('#root > [role=alert], .cover')) el.remove()`);
 
-  await click('.mobile-header button[aria-label=More]');
-  await shows('[role=dialog]');
-  await wait(async () => assert.ok(await evaluate(`const { left, right } = document.querySelector('[role=dialog]').getBoundingClientRect(); return left >= ${COLUMN} && right <= ${WIDTH}`)));
+  // the menu of a header is in the top layer, over everything: two pixels below its button and ending where that ends. Whatever one taps beside it
+  // only closes it. First with the list, a note above both, then in both halves
+  const menu = async (header: string) => {
+    await click(`${header} button[aria-label=More]`);
+    await wait(async () => assert.deepEqual(await evaluate(`
+      const [menu, key] = ['[role=dialog]', '${header} button[aria-label=More]'].map(selector => document.querySelector(selector).getBoundingClientRect());
+      return [menu.top - key.bottom, menu.right - key.right, ...[[5, 5], [${WIDTH} - 5, 5], [5, ${HEIGHT} - 5], [${WIDTH} - 5, ${HEIGHT} - 5]].map(at => !!document.elementFromPoint(...at).closest('[popover]'))]`),
+    [2, 0, true, true, true, true], header));
+    await evaluate('document.elementFromPoint(5, 400).click()');
+    await wait(async () => assert.equal(await evaluate(`return document.querySelector('[role=dialog]')`), null));
+  };
+  await menu('.mobile-header');
+  await evaluate(`
+    const note = document.createElement('div');
+    note.setAttribute('role', 'alert'); note.textContent = 'A note'; document.querySelector('#root').prepend(note)`);
+  await menu('.mobile-header');
+  await evaluate(`document.querySelector('#root > [role=alert]').remove()`);
+  await click('.mobile-header button[aria-label="Split view"]');
+  await shows('.mobile-header[data-side=right]');
+  for (const side of ['left', 'right']) await menu(`.mobile-header[data-side=${side}]`);
 });

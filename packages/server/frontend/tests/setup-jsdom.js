@@ -51,6 +51,9 @@ if (typeof window !== 'undefined') {
   // jsdom 没有声音。这里像一个还没放行的浏览器：resume() 一直等着。真的响不响由 tests/sound-browser.test.mts 在 Chrome 里测
   window.AudioContext ??= class { resume() { return new Promise(() => {}); } };
 
+  // jsdom 没有顶层；平板上顶栏的菜单放在那里（MobileSheet.jsx）
+  window.HTMLElement.prototype.showPopover ??= () => {};
+
   if (!window.ResizeObserver) {
     window.ResizeObserver = class {
       observe() {}

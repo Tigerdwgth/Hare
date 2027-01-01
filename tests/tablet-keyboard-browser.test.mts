@@ -144,10 +144,9 @@ test('A keyboard at the tablet', { skip: skipReason() }, async t => {
   });
 
   await step('with the keyboard on the screen Enter in the search only searches', async () => {
-    await blur();
+    await page.evaluate("document.querySelector('[data-session-search]').focus()");   // it comes for a field
     await device(1210, 834, 500);
     await eventually(async () => assert.equal(await page.evaluate("document.documentElement.hasAttribute('data-keyboard')"), true));
-    await page.evaluate("document.querySelector('[data-session-search]').focus()");
     await type('gam');
     await eventually(async () => assert.deepEqual(await listed(), ['gamma']));
     await key('Enter', 0, 'Enter', '\r');

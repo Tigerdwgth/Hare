@@ -138,10 +138,10 @@
 .mobile-heads:has(.mobile-header-split) + .account-quota > .quota-strip[data-hidden=true] { right: calc(94px + var(--header-right, 0px)); }
 .mobile-heads:has(+ .account-quota > .quota-strip[data-hidden=true]) .mobile-header-details { padding-right: var(--header-quota, var(--quota-room, 44px)); }
 /* A terminal on its side folds the header to one 22px line without the menu button (mobile.html); on a tablet two of them fold together. */
-@media (orientation: landscape) and (max-height: 550px) {
-  .mobile-heads:has(> .mobile-header[data-terminal=true][data-expanded=false]) + .account-quota > .quota-strip[data-hidden=true] { right: calc(4px + var(--header-right, 0px)); height: 22px; min-height: 0; }
-  .mobile-heads:has(+ .account-quota > .quota-strip[data-hidden=true]) > .mobile-header[data-terminal=true][data-expanded=false] { padding-right: calc(4px + var(--safe-right) + var(--header-right, 0px) + var(--quota-room, 44px)); }
-}
+:where([data-low]) .mobile-heads:has(> .mobile-header[data-terminal=true][data-expanded=false]) + .account-quota > .quota-strip[data-hidden=true] { right: calc(4px + var(--header-right, 0px)); height: 22px; min-height: 0; }
+:where([data-low]) .mobile-heads:has(+ .account-quota > .quota-strip[data-hidden=true]) > .mobile-header[data-terminal=true][data-expanded=false] { padding-right: calc(4px + var(--safe-right) + var(--header-right, 0px) + var(--quota-room, 44px)); }
+/* Typing in the terminal with the keyboard on the screen leaves it only a few lines then: the bar gives them its row until the keyboard is away. */
+[data-low][data-keyboard=terminal] .account-quota:has(> .quota-strip:not([data-hidden=true])) { display: none; }
 /* Two halves side by side on a tablet: the bar, its panel and the icon belong to one of them. Across the middle they would lie under the border,
    and a page that covers a half would cut them in two. It is the left one, or the right one while a page covers the left. */
 [data-split] { --quota-room-left: 44px; --quota-room-right: 0px; }

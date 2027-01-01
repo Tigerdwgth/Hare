@@ -115,7 +115,14 @@ test('Split view on a tablet: two phones side by side', { skip: skipReason() }, 
     await page.waitForEl('.mobile-half[data-side=right] [role=dialog]');
     within(await rectOf('.mobile-half[data-side=right] [role=dialog]'), 'right');
     await shot('tablet-4-menu');
-    await press('[role=dialog] button', 'Cancel', 'right');
+    // a tap beside the menu only closes it, in the other half too
+    await shows('gamma', 'beta*');
+    for (const half of [1, 0]) {
+      await tap(middle((await terminals())[half]));
+      await eventually(async () => assert.equal(await page.evaluate("document.querySelector('[role=dialog]')"), null));
+      await shows('gamma', 'beta*');
+      if (half) await press('.mobile-header button', 'More', 'right');
+    }
     await press('.mobile-terminal-keys > button', 'More', 'left');
     await page.waitForEl('.mobile-more-panel');
     await eventually(async () => assert.equal(await page.evaluate("[...document.querySelectorAll('.mobile-more-panel')].filter(el => el.checkVisibility()).length"), 1));

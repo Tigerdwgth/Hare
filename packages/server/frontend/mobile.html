@@ -99,19 +99,17 @@
       .mobile-sess-badges:has(button) ~ .mobile-sess-waits { min-width: 0; }
       .mobile-sess-waits { flex: 0 1000000000000 auto; min-width: 4.5em; margin-left: 8px; text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .mobile-landscape-heading, .mobile-landscape-state { display: none; }
-      /* 横屏时终端的顶栏收成一行。平板上并排的两条一起收、一起展开；有一条是列表的就都不收（MobileHeader.tsx 的 tall） */
-      @media (orientation: landscape) and (max-height: 550px) {
-        .mobile-header[data-terminal=true] .mobile-landscape-heading {
-          display: flex; align-items: center; gap: 4px; justify-content: flex-start;
-        }
-        .mobile-header[data-terminal=true][data-expanded=false] .mobile-landscape-heading { flex: 1; min-width: 0; max-width: calc(var(--header-title, 100vw) - 4px); }
-        .mobile-header[data-terminal=true][data-expanded=false] .mobile-landscape-state { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
-        /* 点得动的时候宽度固定：字短了让出来的地方是会话名，点上去会把顶栏展开 */
-        .mobile-landscape-state:enabled { flex: 1; min-width: 0 !important; }
-        .mobile-header[data-terminal=true][data-expanded=false] :is(.mobile-header-details, .mobile-header-more) { display: none !important; }
-        .mobile-header[data-terminal=true][data-expanded=false] .mobile-question-count { min-height: 22px !important; }
-        .mobile-header[data-terminal=true][data-expanded=true] .mobile-landscape-heading span { display: none; }
+      /* 横着又矮时（src/mobile/keyboard-focus.ts 的 data-low）终端的顶栏收成一行。平板上并排的两条一起收、一起展开；有一条是列表的就都不收（MobileHeader.tsx 的 tall） */
+      :where([data-low]) .mobile-header[data-terminal=true] .mobile-landscape-heading {
+        display: flex; align-items: center; gap: 4px; justify-content: flex-start;
       }
+      :where([data-low]) .mobile-header[data-terminal=true][data-expanded=false] .mobile-landscape-heading { flex: 1; min-width: 0; max-width: calc(var(--header-title, 100vw) - 4px); }
+      :where([data-low]) .mobile-header[data-terminal=true][data-expanded=false] .mobile-landscape-state { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+      /* 点得动的时候宽度固定：字短了让出来的地方是会话名，点上去会把顶栏展开 */
+      :where([data-low]) .mobile-landscape-state:enabled { flex: 1; min-width: 0 !important; }
+      :where([data-low]) .mobile-header[data-terminal=true][data-expanded=false] :is(.mobile-header-details, .mobile-header-more) { display: none !important; }
+      :where([data-low]) .mobile-header[data-terminal=true][data-expanded=false] .mobile-question-count { min-height: 22px !important; }
+      :where([data-low]) .mobile-header[data-terminal=true][data-expanded=true] .mobile-landscape-heading span { display: none; }
       /* 主界面。左右让开横屏时摄像头那一边：内容不能压到物理边缘之外。顶边由顶栏自己让，它的底色铺到屏幕边 */
       .mobile-shell { display: flex; flex-direction: column; width: 100%; height: var(--app-height); padding: 0 var(--safe-right) 0 var(--safe-left); overflow: hidden; }
       /* 大平板上会话列表站在左边一列（src/mobile/list-column.ts）。它右边的一切都在 .mobile-stage 里：顶栏、终端、两半，和盖住它们的整页。

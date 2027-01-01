@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTheme } from '../theme';
 import { useT } from '../i18n/react';
 import { useDialogFocus } from '../useDialogFocus';
 import { Icon } from '../icons';
 import { OVERLAY } from '../layers';
+import { onTablet } from './tablet-halves';
 
 // 手机版的底部动作面板（bottom sheet），替代桌面版的右键菜单。
 //
@@ -17,37 +18,58 @@ import { OVERLAY } from '../layers';
 
 const BACKDROP_Z = 60;
 
-/** @param {{ title?: string | null, subtitle?: string | null, onClose: () => void, children?: import('react').ReactNode, closeButton?: boolean }} props */
-function Shell({ title, subtitle, onClose, children, closeButton = true }) {
+/**
+ * hanging：挂在这个按钮下面、与它右边对齐，不从底边升起。平板上顶栏的 ⋯ 和底边隔着整个屏幕。
+ * @param {{ title?: string | null, subtitle?: string | null, onClose: () => void, children?: import('react').ReactNode, closeButton?: boolean,
+ *   hanging?: import('react').RefObject<HTMLElement | null> }} props
+ */
+function Shell({ title, subtitle, onClose, children, closeButton = true, hanging }) {
   const T = useTheme();
   const t = useT();
-  const panel = useDialogFocus(onClose);
+  const panel = useDialogFocus(onClose), layer = useRef(null);
+  useLayoutEffect(() => {
+    if (!hanging) return undefined;
+    const menu = layer.current, button = hanging.current;
+    menu.showPopover();   // 顶层：左右分屏时另一半、左边的列表也盖住，点那边同样只是关掉它
+    const observer = new ResizeObserver(() => {   // 转屏、分屏变了，还挂在按钮下面
+      const { bottom, right } = button.getBoundingClientRect();
+      Object.assign(menu.style, { paddingTop: `${bottom + 2}px`, paddingRight: `${menu.clientWidth - right}px` });
+    });
+    observer.observe(button.parentElement);
+    return () => observer.disconnect();
+  }, [hanging]);
   return (
     <div
-      className="hare-fade"
+      ref={layer} popover={hanging && 'manual'}
+      className={hanging ? undefined : 'hare-fade'}   // 整层淡入时，里面的毛玻璃透得看见底下的字
       onClick={onClose}
       style={{
         ...OVERLAY, zIndex: BACKDROP_Z,
         background: T.scrim,
         display: 'flex', flexDirection: 'column', justifyContent: 'flex-end',
+        // 大小照窗口给：顶层里的 100%、auto 在 Safari 里是它那一半的大小，--app-height 在有会话列表的那一列里也是
+        ...hanging && { right: 'auto', width: '100vw', height: '100dvh', margin: 0, border: 0, background: 'none', justifyContent: 'flex-start', alignItems: 'flex-end', paddingBottom: 'calc(8px + var(--safe-bottom))' },
       }}
     >
       {/* 面板自身吃掉点击，否则点在面板上会穿到遮罩的 onClose */}
       <div
-        className="hare-sheet-up"
+        className={hanging ? 'hare-fade' : 'hare-sheet-up'}
         ref={panel} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
         onClick={e => e.stopPropagation()}
         style={{
           background: T.material, backdropFilter: 'blur(16px)', boxShadow: T.shadow,
-          borderTopLeftRadius: T.radiusLg, borderTopRightRadius: T.radiusLg,
-          borderTop: `1px solid ${T.border}`,
-          // 底部横条区域要让位，否则最后一行按钮被系统手势条压住；横屏时摄像头那一边也一样
-          padding: '0 var(--safe-right) calc(8px + var(--safe-bottom)) var(--safe-left)',
-          maxHeight: 'min(84%, var(--app-height))', display: 'flex', flexDirection: 'column', overflowY: 'auto',
+          ...hanging ? { width: 280, maxHeight: '100%', borderRadius: T.radiusLg, border: `1px solid ${T.border}` } : {
+            borderTopLeftRadius: T.radiusLg, borderTopRightRadius: T.radiusLg,
+            borderTop: `1px solid ${T.border}`,
+            // 底部横条区域要让位，否则最后一行按钮被系统手势条压住；横屏时摄像头那一边也一样
+            padding: '0 var(--safe-right) calc(8px + var(--safe-bottom)) var(--safe-left)',
+            maxHeight: 'min(84%, var(--app-height))',
+          },
+          display: 'flex', flexDirection: 'column', overflowY: 'auto',
           outline: 'none',
         }}
       >
-        {(title || closeButton) && <header style={{ padding: '8px 12px 8px 16px', display: 'flex', gap: T.space2, alignItems: 'center', flexShrink: 0 }}>
+        {(title || closeButton) && !hanging && <header style={{ padding: '8px 12px 8px 16px', display: 'flex', gap: T.space2, alignItems: 'center', flexShrink: 0 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{
               color: T.textPrimary, fontSize: T.fontTitle, fontWeight: 600, fontFamily: T.fontSans,
@@ -74,17 +96,18 @@ function Shell({ title, subtitle, onClose, children, closeButton = true }) {
 /**
  * 动作列表面板。
  * icon 是 src/icons 的图标名：有一项带图标，就给每行留出图标那一栏（没图标的行空着），文字对齐同一列。
- * @param {{title?: string, subtitle?: string, onClose: () => void,
+ * hanging：平板上挂在这个按钮下面（见 Shell）：点旁边就关，没有标题和「取消」。
+ * @param {{title?: string, subtitle?: string, onClose: () => void, hanging?: import('react').RefObject<HTMLElement | null>,
  *   items: {key:string,label:string,icon?:import('../icons').IconName,hint?:string,danger?:boolean,checked?:boolean,indent?:number,onSelect:()=>void}[]}} props
  */
-export function MobileActionSheet({ title, subtitle, items, onClose }) {
+export function MobileActionSheet({ title, subtitle, items, onClose, hanging: button }) {
   const T = useTheme();
   const t = useT();
-  const withIcons = items.some(item => item.icon);
+  const withIcons = items.some(item => item.icon), hanging = onTablet() ? button : undefined;
   return (
-    <Shell title={title} subtitle={subtitle} onClose={onClose} closeButton={false}>
+    <Shell title={title} subtitle={subtitle} onClose={onClose} closeButton={false} hanging={hanging}>
       <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
-        {items.map(item => (
+        {items.map((item, i) => (
           <button
             key={item.key}
             type="button"
@@ -94,7 +117,7 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
               width: '100%', minHeight: '50px',
               padding: `12px 16px 12px ${16 + (item.indent || 0) * 16}px`,
               background: 'none', border: 'none',
-              borderTop: `1px solid ${T.border}`,
+              borderTop: hanging && !i ? 0 : `1px solid ${T.border}`,
               color: item.danger ? T.danger : T.textPrimary,
               fontSize: T.fontBody, fontFamily: T.fontSans, textAlign: 'left',
             }}
@@ -119,7 +142,7 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
           </button>
         ))}
       </div>
-      <button
+      {!hanging && <button
         type="button"
         onClick={onClose}
         style={{
@@ -127,7 +150,7 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
           border: `1px solid ${T.border}`, background: 'transparent',
           color: T.textSecondary, fontSize: T.fontBody, fontFamily: T.fontSans, flexShrink: 0,
         }}
-      >{t('common.cancel')}</button>
+      >{t('common.cancel')}</button>}
     </Shell>
   );
 }

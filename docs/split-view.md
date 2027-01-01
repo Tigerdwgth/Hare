@@ -91,7 +91,7 @@
 - **打字跟着手指走。** 键盘开着时点另一半，键盘不收，接着打的字进点到的那个会话。没在打字时点过去，键盘不会自己弹出来。标题更亮的那一半是当前的。
 - **文档。** 没分屏时打开一份文档，它放在终端的右边，关掉就还给终端整个屏幕。分着屏时盖住自己那一半，另一半不动，两边可以各开各的。
 - **项目页。** 从顶栏打开和文档一样：没分屏时在终端右边，分着屏时盖住自己那一半。从会话列表里点项目，它盖在列表上，关掉回到列表。分着屏时在它上面点会话，会话在另一半打开，项目页留着；没分屏时，或者点的就是它盖着的那个，它让开，按返回再回来。
-- **竖过来**只画当前那一半，横回来两半都在，另一半里开着的列表、文档、项目页也还是原来的样子。软键盘弹出来时两半一起变矮，不收起。
+- **竖过来**只画当前那一半，横回来两半都在，另一半里开着的列表、文档、项目页也还是原来的样子。软键盘弹出来时两半一起变矮，不收起；横着在终端里打字时剩下的高度不多，顶栏就收成一行（点一下展开），额度条也让出它那一行，键盘收起就都回来。
 - **会话在别处停了**，它那一半收起。正开着列表或文档的那一半先留着，等你看完。
 - **返回**（Android 返回键，iOS 从左边缘往右划）先退当前那一半里打开的东西。
 - 设置、迁移和各种对话框还是整个屏幕的，用量也是（左边放着列表时在它右边）。额度条只在一半里：平时在左边，左边盖着文档或项目页时在右边。
@@ -155,7 +155,7 @@
 测试：`tests/halves.test.ts`、`tests/doc-tabs.test.tsx`、`tests/session-drag.test.ts`、`tests/tablet-halves.test.ts`、`tests/tablet-shell.test.jsx`、
 `tests/tablet-header.test.jsx`、`tests/tablet-list-column.test.jsx`、`tests/pairs.test.ts`、`tests/pair-store.test.ts`、`tests/escape-layers.test.tsx`、`tests/back-stack.test.jsx`（前端）。
 平板的额度条、贴着分隔条的按钮、大平板的列表在 `tests/crowded-layout-browser.test.mts`，列表停在哪儿在 `tests/phone-stays-put-browser.test.mts`；
-`tests/tablet-list-column-webkit.test.mts` 在 iPad 用的网页引擎里看大平板的排版（只在 Mac 上跑）。用真实的 relay、daemon、zmx 和 Chromium 的有：
+`tests/tablet-list-column-webkit.test.mts` 在 iPad 用的网页引擎里看大平板的排版和 ⋯ 的菜单（只在 Mac 上跑）。用真实的 relay、daemon、zmx 和 Chromium 的有：
 `tests/split-view-browser.test.mts`（两个会话、分隔条、拖放、手指）、`tests/split-view-pages-browser.test.mts`（文档和项目页）、
 `tests/split-view-keyboard-browser.test.mts`（打的字进了哪个会话）、`tests/split-view-tablet-browser.test.mts` 和
 `tests/split-view-tablet-pages-browser.test.mts`（平板，按触摸屏发手指事件）、`tests/tablet-list-column-browser.test.mts`（大平板，几种 iPad 的尺寸）。
