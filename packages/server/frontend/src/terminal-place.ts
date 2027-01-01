@@ -20,7 +20,11 @@ export function createPlaceKeeper() {
       stop();
       if (!lines) return;
       above = lines;
-      const goBack = () => { stop(); term.scrollLines(-lines); };
+      const goBack = () => {
+        stop();
+        // 新的历史短了一屏以上：原来看的已经不在了，留在末尾，不要停到最顶上
+        if (lines < term.buffer.active.baseY + term.rows) term.scrollLines(-lines);
+      };
       const longest = setTimeout(goBack, LONGEST_MS);
       let quiet: ReturnType<typeof setTimeout>;
       const parsed = term.onWriteParsed(() => {

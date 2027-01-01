@@ -41,7 +41,7 @@
 `../theme.js`、`../Login.jsx` / `../Register.jsx`、`../TerminalComposer.jsx`（输入框与 IME 回车）、
 `../useTerminalSession.ts`（终端面板与 relay / 开发机的接线：打开、尺寸、输入、上传、直连）、
 `../terminal-io.js`（字节编解码 / 尺寸判据 / 写入合批）、`../clipboard.js`、`../session-merge.js`、
-`../app-height.js`、`../terminal-touch-scroll.js`、`../terminal-mouse-click.js`、`../terminal-ime.js`、
+`../app-height.js`、`../terminal-follow.ts`（没人往上翻就停在末尾）、`../terminal-touch-scroll.js`、`../terminal-mouse-click.js`、`../terminal-ime.js`、
 `../terminal-upload.js`、`../launch-config.js`、`../machine-prefs.js`、`../session-list-utils.js`、`../sound.js`、
 `../folder-tree.js`（建树 / 路径拍平 / 防环）、`../useFolderCollapse.js`（文件夹折叠状态，存 localStorage）、
 `../session-pins.js`（置顶组的切分与本地先改）、`../useStoredCollapse.js`（分组折叠状态）。

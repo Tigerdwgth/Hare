@@ -1,5 +1,7 @@
 const DEFAULT_CELL_HEIGHT = 18;
 
+/** 手指挪动不超过这么多算点了一下，终端不跟着滚 */
+export const TAP_MAX_MOVE_PX = 10;
 
 // 单个 touchmove 最多合成几个滚轮事件，防止一帧刷屏。超出的位移**留在 accum 里**
 // 下一帧接着用，不静默丢弃（丢了就会出现「划了很长却只滚一点」）。
@@ -112,6 +114,7 @@ export function attachTerminalTouchScroll(term, host, sendText, isSelecting = ()
   const edge = document.createElement('div');
   let pointerId = null;
   let lastY = 0;
+  let tapping = false;   // 还没挪出「点一下」的范围
   let remainder = 0;
   let offset = 0;
   const releaseRows = reuseHistoryRows(term, renderer, rows);
@@ -139,10 +142,19 @@ export function attachTerminalTouchScroll(term, host, sendText, isSelecting = ()
     if (e.pointerType !== 'touch' || !e.isPrimary) return;
     pointerId = e.pointerId;
     lastY = e.clientY;
+    tapping = true;
     remainder = 0;
   };
   const onMove = e => {
     if (e.pointerId !== pointerId) return;
+    if (tapping) {
+      const moved = fingerDeltaToAccum(lastY, e.clientY);
+      if (Math.abs(moved) <= TAP_MAX_MOVE_PX) return;
+      tapping = false;
+      // 画面从这里开始跟手，不一下子补上前面那段；发给程序的滚轮和方向键还从按下的地方算
+      remainder = Math.sign(moved) * TAP_MAX_MOVE_PX;
+      lastY += remainder;
+    }
     const dy = fingerDeltaToAccum(lastY, e.clientY);
     lastY = e.clientY;
     if (!dy || isSelecting(e)) return;

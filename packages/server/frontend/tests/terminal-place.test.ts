@@ -35,6 +35,18 @@ test('往回看的人还在原来那几行；一直在末尾的留在末尾', as
   expect([above(), top()]).toEqual([30, reading]);
 });
 
+test('新的历史短了一屏以上，原来看的已经不在了：留在末尾；只少几行的照样回到最顶上', async () => {
+  term.scrollToTop();
+  await replay(history(1, 50));
+  await sleep(250);
+  expect(above()).toBe(0);
+  await write(history(51, 100));
+  term.scrollToTop();
+  await replay(history(1, 95));
+  await sleep(250);
+  expect(term.buffer.active.viewportY).toBe(0);
+});
+
 test('还没回去又重放一次（relay 刚连上就升直连）：记的是最早那次', async () => {
   term.scrollLines(-30);
   await replay();

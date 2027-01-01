@@ -3,6 +3,7 @@
 
 import { ImageAddon } from '../vendor/xterm-addon-image/addon-image.mjs';
 import { alignReplays } from './replay-seam';
+import { followEnd } from './terminal-follow';
 
 // WheelEvent has no gesture-end notification. A gap separates successive
 // gestures even when the next one starts in the same direction.
@@ -10,6 +11,7 @@ const WHEEL_GESTURE_GAP_MS = 250;
 
 export function openTerminal(term, host) {
   term.open(host);
+  followEnd(term);
   alignReplays(term);
   // Codex 的图片（Kitty 协议）。尺寸查询不开：同一个会话可能有几个观众，各答一次就等于替用户多敲了字
   term.loadAddon(new ImageAddon({ enableSizeReports: false, showPlaceholder: false, sixelSupport: false, iipSupport: false, storageLimit: 64 }));

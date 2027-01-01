@@ -9,7 +9,7 @@ import { openTerminal } from '../open-terminal';
 import {
   subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT, RESIZE_SETTLE_MS,
 } from '../terminal-io';
-import { attachTerminalTouchScroll } from '../terminal-touch-scroll';
+import { attachTerminalTouchScroll, TAP_MAX_MOVE_PX } from '../terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
 import { useTerminalDocuments } from '../terminal-show-links';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '../terminal-ime';
@@ -51,7 +51,6 @@ import InHalf from '../split/InHalf';
 // 注册的 xterm 手势回调里触发，那个闭包里的 t 停在挂载那一刻的语言上。
 
 const TAP_MAX_MS = 300;        // 超过这个时长不再算「点一下」
-const TAP_MAX_MOVE_PX = 10;    // 位移超过这个距离算滑动，不是点击
 const LONG_PRESS_MS = 500;     // 长按多久开始选文字
 const UPLOAD_WAIT_MS = 15_000;     // 选完图回来时没连上：等重连等这么久再报没传
 const HIDDEN_DETACH_MS = 60_000;   // 切走这么久之后不再收这个终端的输出

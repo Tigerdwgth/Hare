@@ -4,7 +4,7 @@ import MountWhenShown from './MountWhenShown';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { attachTerminalTouchScroll } from './terminal-touch-scroll';
+import { attachTerminalTouchScroll, TAP_MAX_MOVE_PX } from './terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from './terminal-mouse-click';
 import { attachTerminalPointer } from './terminal-pointer';
 import { useTerminalDocuments } from './terminal-show-links';
@@ -288,13 +288,13 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       _tapStartY = e.touches[0].clientY;
     };
     const onTapEnd = (e) => {
-      // 只处理短按（< 300ms）且位移小（< 10px）的 tap，排除滑动和长按
+      // 只处理短按（< 300ms）且位移小的 tap，排除滑动和长按
       const dt = Date.now() - _tapStartTime;
       if (dt > 300) return;
       const ct = e.changedTouches[0];
       const dx = Math.abs(ct.clientX - _tapStartX);
       const dy = Math.abs(ct.clientY - _tapStartY);
-      if (dx > 10 || dy > 10) return;
+      if (dx > TAP_MAX_MOVE_PX || dy > TAP_MAX_MOVE_PX) return;
       // 如果有选中文本则不处理（用户在选中操作）
       if (term.hasSelection()) return;
 
