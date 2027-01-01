@@ -6,7 +6,7 @@ import type zh from '../zh-CN/mobile';
 const en: DomainShape<typeof zh> = {
   // ── top bar & connection ──
   sessionList: 'Sessions',
-  nextWaiting: { other: 'Go to the next session that needs you ({count})' },
+  nextWaiting: { other: '{count} waiting for you, go to the next' },
   projectPage: 'Project {name}',
   toggleTheme: 'Toggle theme',
   tapToReconnect: 'Tap to reconnect',

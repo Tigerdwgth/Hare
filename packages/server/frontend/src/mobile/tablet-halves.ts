@@ -26,6 +26,8 @@ function subscribe(changed: () => void) {
 }
 /** 平板横着，左右各放得下一台手机那么宽 */
 export const useRoomForHalves = () => useSyncExternalStore(subscribe, roomForHalves);
+/** 折叠屏展开、合上时会变 */
+export const useOnTablet = () => useSyncExternalStore(subscribe, onTablet);
 
 /** 盖住终端（或自己占一半）的文档页：哪个会话的，从哪个目录找。own：这一半是为它开出来的，关掉它就收起 */
 export interface DocsPage extends Ref { cwd: string; recent?: boolean; own?: boolean }

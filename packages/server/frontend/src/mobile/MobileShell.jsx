@@ -11,7 +11,7 @@ import { launchSession } from '../launch-session';
 import NoticeStack from '../NoticeStack';
 import { DefaultMachineProvider } from '../DefaultMachine';
 import MobileHalfHeader from './MobileHalfHeader';
-import { bringBehind, docsIn, DRAWER, leaveTerminal, onTablet, openProject, projectIn, renameDocs, roomForHalves, shutDrawer, uncover, useRoomForHalves, useTabletHalves, viewPage } from './tablet-halves';
+import { bringBehind, docsIn, DRAWER, leaveTerminal, openProject, projectIn, renameDocs, roomForHalves, shutDrawer, uncover, useOnTablet, useRoomForHalves, useTabletHalves, viewPage } from './tablet-halves';
 import MobileProject from './MobileProject';
 import * as split from '../split/halves';
 import { Beside } from '../split/beside';
@@ -96,8 +96,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   const t = useT();
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_KEY);
   // 屏幕上的一半或左右两半：各是哪个会话、被什么盖着（tablet-halves.ts）。手机上永远只有一半
-  const roomy = useRoomForHalves(), [tablet, setTablet] = useState(onTablet);
-  if (roomy && !tablet) setTablet(true);   // 折叠屏合着打开、后来展开了。再合上也不改回去：每一半的整页挪了框就会重新加载
+  const roomy = useRoomForHalves(), unfolded = useOnTablet(), [tablet, setTablet] = useState(unfolded);
+  if (unfolded && !tablet) setTablet(true);   // 折叠屏合着打开、后来展开了。再合上也不改回去：每一半的整页挪了框就会重新加载
   const [halves, setHalves] = useTabletHalves(openTerminals);
   const pairs = usePairs(tablet);
   const splitShown = roomy && split.isSplit(halves);
@@ -435,7 +435,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
           half={splitShown ? { side: half.side, quiet: !half.active, tall: onScreen.some(shown => !shown.terminal), onSwap: swapHalves, onClose: () => closeHalf(half.id) } : undefined}
         >{tablet && half.terminal && <LazyPanel frame={() => null}><TabletHeader id={half.id} halves={halves} roomy={roomy} onPage={startSplit}
           docs={docsPage(half.session ?? half.terminal)} folder={page && half.session?.folderId ? folderOf(half.session) : undefined}
-          sessions={activeSessions} username={username} onScreen={onScreen} onOpen={session => openTerminal(terminalOf(session), splitShown ? half.id : undefined)} /></LazyPanel>}</MobileHalfHeader>
+          sessions={activeSessions} username={username} onScreen={onScreen.map(shown => shown.docs || shown.project ? null : shown.terminal)} onOpen={session => openTerminal(terminalOf(session), splitShown ? half.id : undefined)} /></LazyPanel>}</MobileHalfHeader>
       </HalfPlace.Provider>)}</div>
       <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile onRefresh={refreshQuota}/>
 

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { togglePage, waitingElsewhere } from '../src/mobile/TabletHeader';
 import { DRAWER } from '../src/mobile/tablet-halves';
 import { whole } from '../src/split/halves';
-import { button, emit, one, open, openList, openMenu, PHONE, pickOnPage, say, seen, setUp, settle, tap, tearDown, until, UPRIGHT } from './support/tablet';
+import { back, button, emit, one, open, openList, openMenu, PHONE, pickOnPage, say, seen, setUp, settle, tap, tearDown, turn, until, UPRIGHT } from './support/tablet';
 
 const ref = sessionId => ({ machineId: 'workbox', sessionId });
 const docs = { ...ref('alpha'), cwd: '/work/alpha' };
@@ -15,7 +15,7 @@ describe('规则', () => {
     session('asks', 'question', 5), session('wants', 'permission', 3), session('finished', 'done', 9, { completionUnread: true }),
     session('busy', 'working', 8), session('seen', 'done', 7), session('hidden', 'question', 6, { hideFromNeedsYou: true }), session('of-bob', 'question', 9, { owner: 'bob' }),
   ];
-  const look = (from, ...shown) => { const { count, next } = waitingElsewhere(sessions, 'alice', ref(from), shown.map(name => ({ terminal: name && ref(name) }))); return `${count} ${next?.sessionId}`; };
+  const look = (from, ...shown) => { const { count, next } = waitingElsewhere(sessions, 'alice', ref(from), shown.map(name => name && ref(name))); return `${count} ${next?.sessionId}`; };
 
   test('等你的会话：顺序和列表里的「需要你」一样，屏幕上的不算；看着的那个还没处理完，下一个是排在它后面的，到底了从头来', () => {
     expect(look('busy', 'busy')).toBe('3 wants');
@@ -24,7 +24,7 @@ describe('规则', () => {
     expect(look('finished', 'finished')).toBe('2 wants');
     expect(look('asks', 'asks', 'finished')).toBe('1 wants');
     expect(look('busy', 'busy', null)).toBe('3 wants');
-    expect(waitingElsewhere([sessions[0]], 'alice', ref('asks'), [{ terminal: ref('asks') }])).toEqual({ count: 0, next: undefined });
+    expect(waitingElsewhere([sessions[0]], 'alice', ref('asks'), [ref('asks')])).toEqual({ count: 0, next: undefined });
   });
 
   test('「文档」：横着放在旁边，竖着盖住终端，列表让开；开着就关上，不管从哪一半点', () => {
@@ -56,7 +56,7 @@ describe('在页面上', () => {
   beforeEach(setUp);
   afterEach(tearDown);
   const docsButton = side => until(() => button('文档', side), '「文档」');
-  const next = side => button('到下一个等你的会话', side);
+  const next = side => one('.tablet-header-waiting', side);
 
   test('点「文档」，它在终端右边打开；再点一次收起来。列表开着时让开', async () => {
     await open({ tabs: ['alpha'] });
@@ -111,20 +111,44 @@ describe('在页面上', () => {
     await docsButton('left');
     expect(next()).toBeUndefined();
     await say({ gamma: 'question', beta: 'permission' });
-    expect(next('right').getAttribute('aria-label')).toBe('到下一个等你的会话（1 个）');
+    expect(next('right').getAttribute('aria-label')).toBe('1 个等你，去下一个');
     await tap(next('right'));
     await settle(10);
     expect(seen()).toBe('alpha | gamma*');
-    expect(next('left').getAttribute('aria-label')).toBe('到下一个等你的会话（1 个）');
+    expect(next('left').getAttribute('aria-label')).toBe('1 个等你，去下一个');
     await tap(next('left'));
     await settle(10);
     expect([seen(), next()]).toEqual(['beta* | gamma', undefined]);
   });
 
-  test('没在平板上：顶栏还是原来那几个按钮', async () => {
+  test('等你的会话被自己的文档盖着：看不见就算有一个，点一下它出来', async () => {
+    await open({ halves: ['alpha', 'beta'] });
+    await tap(await docsButton('right'));
+    await say({ beta: 'permission' });
+    expect(next('left').getAttribute('aria-label')).toBe('1 个等你，去下一个');
+    await tap(next('left'));
+    await settle(10);
+    expect([seen(), next()]).toEqual(['beta* | alpha', undefined]);
+  });
+
+  test('文档开在旁边，点回终端再转成竖着：文档看不见了，按钮不亮；点一下就看到它，返回是终端', async () => {
+    await open({ tabs: ['alpha'] });
+    await tap(await docsButton());
+    await tap(one('.mobile-header strong', 'left'));
+    await turn(UPRIGHT);
+    expect([seen(), (await docsButton()).getAttribute('aria-pressed')]).toEqual(['alpha*', 'false']);
+    await tap(await docsButton());
+    expect(seen()).toBe('文档/*');
+    await back();
+    expect(seen()).toBe('alpha*');
+  });
+
+  test('没在平板上：顶栏还是原来那几个按钮；折叠屏竖着展开就有了', async () => {
     await open({ screen: PHONE, tabs: ['alpha'] });
     await say({ beta: 'question' });
     await settle(50);
     expect([button('文档'), next()]).toEqual([undefined, undefined]);
+    await turn([749, 826, 749, 'portrait-primary']);
+    expect([!!await docsButton(), !!next()]).toEqual([true, true]);
   });
 });
