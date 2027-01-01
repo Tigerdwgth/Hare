@@ -18,6 +18,8 @@ export const MOBILE_ACTIVE_MACHINE_KEY = 'mobileActiveMachine';
 export const HALVES_KEY = 'splitHalves';
 /** 平板上配成一对的会话（split/pairs.ts） */
 export const PAIRS_KEY = 'splitPairs';
+/** 大平板左边那一列会话列表收起来了没有：'off' 是收起（mobile/list-column.ts）。跟着设备，退出登录不清 */
+export const LIST_COLUMN_KEY = 'listColumn';
 /** 看过的文档（docs/doc-seen.ts）：后面接 `机器\0路径`。 */
 export const SEEN_PREFIX = 'docSeen:';
 /** 项目页「现状」那一块上次有多高（project/ProjectOverview.tsx）：{ 哪份文档: 像素 }，最多记 50 份。 */

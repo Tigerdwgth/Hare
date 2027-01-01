@@ -205,16 +205,16 @@ fieldset:where(.mobile-terminal-dock *, .mobile-more-panel *) { min-width: 0; ma
   overflow-wrap: anywhere;
 }
 /* 输入框和按键并排：手机横过来（矮），或者宽得两边都放得下。平板半屏弹出键盘时也是宽大于高，但仍是上下两行，不然写着字的键就没地方了。
- * 左右分屏时窗口虽宽，每一半只有一台手机那么宽：也是上下两行 */
+ * 左右分屏时窗口虽宽，每一半只有一台手机那么宽：也是上下两行。左边站着会话列表、剩下的不够宽时也是（MobileTerminal.jsx 的 data-two-rows） */
 @media (orientation: landscape) and (max-height: 360px), (min-aspect-ratio: 7/4) and (max-height: 430px), (orientation: landscape) and (min-width: 960px) {
-  :where(:root:not([data-split])) .terminal-permission-answers.numbered { max-height: calc(var(--app-height) * .42); }
-  :where(:root:not([data-split])) .mobile-terminal-dock {
+  :where(:root:not([data-split]) .mobile-terminal:not([data-two-rows])) .terminal-permission-answers.numbered { max-height: calc(var(--app-height) * .42); }
+  :where(:root:not([data-split]) .mobile-terminal:not([data-two-rows])) .mobile-terminal-dock {
     --key-foot: 0px;
     grid-template: "permission permission" auto "composer keys" auto / minmax(8em, 1fr) minmax(0, 1.4fr);
     padding-bottom: var(--safe-bottom);
   }
-  :where(:root:not([data-split])) .mobile-terminal-composer { padding: 4px 4px 4px calc(8px + var(--safe-left)); }
-  :where(:root:not([data-split])) .mobile-terminal-keys { --key-height: 44px; --key-pad: 4px 2px; padding-left: 0; }
+  :where(:root:not([data-split]) .mobile-terminal:not([data-two-rows])) .mobile-terminal-composer { padding: 4px 4px 4px calc(8px + var(--safe-left)); }
+  :where(:root:not([data-split]) .mobile-terminal:not([data-two-rows])) .mobile-terminal-keys { --key-height: 44px; --key-pad: 4px 2px; padding-left: 0; }
   /* 横屏矮：两组并排，不用滚 */
-  :where(:root:not([data-split])) .mobile-more-panel { grid-template-columns: 1fr 1fr; width: min(100vw - 16px - var(--safe-left) - var(--safe-right), 680px); }
+  :where(:root:not([data-split]) .mobile-terminal:not([data-two-rows])) .mobile-more-panel { grid-template-columns: 1fr 1fr; width: min(var(--dock-width, 100vw) - 16px - var(--safe-left) - var(--safe-right), 680px); }
 }

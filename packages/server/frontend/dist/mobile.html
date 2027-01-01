@@ -21,8 +21,8 @@
         --safe-left: env(safe-area-inset-left, 0px);
         --safe-right: env(safe-area-inset-right, 0px);
         --header-top: var(--safe-top);
-        --header-height: max(46px, calc(var(--safe-top) - var(--header-top)));
       }
+      :root, .mobile-stage { --header-height: max(46px, calc(var(--safe-top) - var(--header-top))); }
       @supports (height: 100dvh) {
         :root { --app-height: 100dvh; }
       }
@@ -38,7 +38,7 @@
       #root:has(> [role=alert]) { display: flex; flex-direction: column; }
       #root > [role=alert] { padding: calc(var(--safe-top) + 6px) 12px 6px; background: var(--hare-panel); color: var(--hare-danger); font: 13px/1.4 var(--hare-font); }
       #root > [role=alert] ~ :is(div, main) { flex: 1; min-height: 0; height: auto !important; }
-      #root > [role=alert] ~ div .mobile-header { --header-top: 0px; }
+      #root > [role=alert] ~ div .mobile-header, [data-list-column] #root > [role=alert] ~ div :is(.mobile-column, .mobile-stage) { --header-top: 0px; --column-top: 0px; }
       .mobile-header, .page-header.page-header {
         min-height: var(--safe-top);
         margin: 0 calc(-1 * var(--safe-right)) 0 calc(-1 * var(--safe-left));
@@ -61,6 +61,7 @@
       [data-question-dock] { max-height: 42%; padding: 8px calc(8px + var(--safe-right)) 8px calc(8px + var(--safe-left)); }
       [data-keyboard] [data-question-dock]:has(:focus) { max-height: none; }
       .sess-mark { flex: none; max-width: max(45%, min(5em, 100% - 3em)); margin-left: 5px; overflow: hidden; text-overflow: ellipsis; color: var(--hare-muted); font-weight: 400; }
+      .mobile-list-head { padding: 8px 12px; }
       .mobile-sess-badges { display: contents; font-size: 12px; white-space: nowrap; }
       .mobile-sess-badges > * { margin-left: 8px; }
       .mobile-sess-badges > :not(button) { flex-shrink: 1 !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -78,6 +79,20 @@
         .mobile-header[data-terminal=true][data-expanded=false] .mobile-question-count { min-height: 22px !important; }
         .mobile-header[data-terminal=true][data-expanded=true] .mobile-landscape-heading span { display: none; }
       }
+      .mobile-shell { display: flex; flex-direction: column; width: 100%; height: var(--app-height); padding: 0 var(--safe-right) 0 var(--safe-left); overflow: hidden; }
+      .mobile-stage { display: contents; }
+      [data-list-column] { --list-column: 320px; --stage: calc(100vw - var(--safe-left) - var(--list-column)); }   [data-list-column] .mobile-shell { flex-direction: row; }
+      [data-list-column] :is(.mobile-column, .mobile-stage) { contain: layout; container-type: size; --app-height: 100cqh; }
+      .mobile-column { display: flex; flex-direction: column; flex: none; width: calc(var(--safe-left) + var(--list-column)); margin-left: calc(-1 * var(--safe-left)); border-right: 1px solid var(--hare-border); --safe-right: 0px; }
+      .mobile-column > .mobile-session-list { margin: 0; padding-top: var(--column-top, var(--safe-top)); }
+      .mobile-column .mobile-list-head { padding-block: 1px; }   [data-list-column] .mobile-stage {
+        display: flex; flex-direction: column; flex: 1; min-width: 0;
+        --safe-left: 0px; margin-right: calc(-1 * var(--safe-right)); padding-right: var(--safe-right);
+        --header-top: var(--header-top-of-stage, var(--safe-top)); --header-left: var(--header-left-of-stage); --header-right: var(--header-right-of-stage);
+        --header-title: var(--header-title-of-stage); --header-after: var(--header-after-of-stage); --header-quota: var(--header-quota-of-stage);
+      }
+      .mobile-notices { position: fixed; z-index: 1300; top: calc(var(--header-top) + var(--header-height)); left: calc(var(--safe-left) + var(--list-column)); right: 0; pointer-events: none; }
+      .mobile-empty { display: grid; place-items: center; flex: 1; margin: 0; padding: 24px; color: var(--hare-muted); text-align: center; }
       .mobile-heads, .mobile-side, .mobile-half { display: contents; }
       .mobile-content { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
       [data-split] { --halves-gap: 12px; }   [data-split] :is(.mobile-heads, .mobile-content) {
@@ -107,11 +122,11 @@
       ::-webkit-scrollbar-track { background: transparent; }
       ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 3px; }
     </style>
-    <script type="module" crossorigin src="/assets/mobile-CR897dA9.js"></script>
+    <script type="module" crossorigin src="/assets/mobile-DJjgnsC-.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/vendor-react-BkkZtiKZ.js">
-    <link rel="modulepreload" crossorigin href="/assets/shared-Cm4gpq68.js">
-    <link rel="modulepreload" crossorigin href="/assets/shared-CpWCOOWp.js">
-    <link rel="modulepreload" crossorigin href="/assets/shared-Cb-h80gA.js">
+    <link rel="modulepreload" crossorigin href="/assets/shared-CrTWd2D_.js">
+    <link rel="modulepreload" crossorigin href="/assets/shared-Bj0d3ioB.js">
+    <link rel="modulepreload" crossorigin href="/assets/shared-F5XfT3jj.js">
     <link rel="stylesheet" crossorigin href="/assets/feishu-link-Dvn-pnBf.css">
   </head>
   <body>

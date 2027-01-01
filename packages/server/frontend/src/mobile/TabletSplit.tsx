@@ -6,6 +6,7 @@ import { useSessionDrag, type OnDrop } from '../split/session-drag';
 import '../split/split-tools.css';
 import { notScrolling, useHeaderDrag, type Head } from './header-drag';
 import { KEEP_FOCUS } from './key-press';
+import { stage } from './stage';
 import { isPaired, pair, part } from './pair-store';
 import './tablet-split.css';
 
@@ -25,7 +26,7 @@ function MiddleDivider({ sessions: [left, right], notify, onClose }: { sessions:
   const [drag, setDrag] = useState<{ dx: number; closing: Side | null } | null>(null);
   function follow(event: PointerEvent<HTMLElement>): typeof drag {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return null;
-    const dx = event.clientX - start.current, quarter = window.innerWidth / 4;
+    const dx = event.clientX - start.current, quarter = stage().width / 4;
     if (!moved.current) {
       if (Math.abs(dx) < TAP_PX) return null;
       moved.current = true;
@@ -70,8 +71,8 @@ function HeldSession() {
   useEffect(() => {
     if (!dragging) return undefined;
     const follow = ({ clientX, clientY }: globalThis.PointerEvent) => {
-      const { style, offsetWidth } = chip.current!, edge = offsetWidth / 2 + 6;
-      style.transform = `translate(${Math.min(Math.max(clientX, edge), window.innerWidth - edge)}px, ${clientY}px) translate(-50%, 24px)`;
+      const { style, offsetWidth } = chip.current!, edge = offsetWidth / 2 + 6, { left, width } = stage();
+      style.transform = `translate(${Math.min(Math.max(clientX - left, edge), width - edge)}px, ${clientY}px) translate(-50%, 24px)`;
     };
     window.addEventListener('pointermove', follow);
     return () => window.removeEventListener('pointermove', follow);

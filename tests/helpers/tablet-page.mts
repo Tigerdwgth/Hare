@@ -39,7 +39,7 @@ export async function tabletPage(t: TestContext, names: string[]) {
   const halves = () => page.evaluate(`[...document.querySelectorAll('.mobile-header')].map(header => {
     const side = header.dataset.side, on = selector => [...document.querySelectorAll(selector)].some(el => el.closest('[data-side]')?.dataset.side === side && el.checkVisibility());
     const quiet = side && getComputedStyle(header.querySelector('strong')).color !== getComputedStyle(document.querySelector('.mobile-heads')).color;
-    return (on('.session-show') ? '(docs)' : on('[data-project-page]') ? '(project)' : on('.mobile-terminal') ? header.querySelector('strong').textContent : on('.mobile-session-list') ? '(list)' : '(nothing)') + (side && !quiet ? '*' : '');
+    return (on('.session-show') ? '(docs)' : on('[data-project-page]') ? '(project)' : on('.mobile-terminal') ? header.querySelector('strong').textContent : on('.mobile-side .mobile-session-list') ? '(list)' : on('.mobile-empty') ? '(empty)' : '(nothing)') + (side && !quiet ? '*' : '');
   })`) as Promise<string[]>;
   return {
     ...driver, rig, zmx, page, repo, device, touch, touchMove, lift, tap, find, halves,

@@ -45,7 +45,7 @@ test('桌面：会话行（列表与搜索结果里）都在 .session-scroller �
 
 test('手机：会话行带 content-visibility 与占位高度', () => {
   act(() => root.render(<ThemeContext.Provider value={DARK}>
-    <MobileSessionList place={createListPlace()} sessions={sessions} machines={[{ machineId: 'workbox' }]} openSessionKeys={new Set()} onOpen={() => {}} onCloseTab={() => {}} onStop={() => {}} onCreate={() => {}} token="t" />
+    <MobileSessionList place={createListPlace()} onBusy={() => {}} sessions={sessions} machines={[{ machineId: 'workbox' }]} openSessionKeys={new Set()} onOpen={() => {}} onCloseTab={() => {}} onStop={() => {}} onCreate={() => {}} token="t" />
   </ThemeContext.Provider>));
   const rows = [...host.querySelectorAll('.mobile-session-row')];
   expect(rows).toHaveLength(3);

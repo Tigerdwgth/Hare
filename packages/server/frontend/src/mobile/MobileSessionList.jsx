@@ -45,6 +45,10 @@ const ROW_MIN_HEIGHT = 56;   // 手指点得准的行高
 // 那个高度不含内边距和边框：加上它们正好是一行的 48px，和写两行时的 70px
 // 写成行内样式：手机入口没有自己的样式表，为两条规则多一次请求不划算
 const INDENT_PX = 14;        // 每层缩进。手机屏窄，比桌面版小一档，免得深层会话只剩一条缝
+const ROW_BUTTON = {
+  minWidth: 44, minHeight: 44, flexShrink: 0, background: 'none', border: 'none',
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+};
 
 const FolderRow = memo(function FolderRow({ node, total, permission, question, done, working, idle, waiting, depth, collapsed, onToggle, onOpen, onMenu, onLaunch, T }) {
   const t = useT();
@@ -79,25 +83,16 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
       <FolderNumbers panel={node.panel} counts={{ permission, question, done, working, idle }} total={total} waiting={waiting} />
       <button type="button" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
         onClick={e => { e.stopPropagation(); onLaunch(node.id); }}
-        style={{ minWidth: 44, minHeight: 44, flexShrink: 0, background: 'none', border: 'none', color: T.accent, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="plus" size={20} /></button>
+        style={{ ...ROW_BUTTON, color: T.accent }}><Icon name="plus" size={20} /></button>
       <button
         type="button"
         aria-label={t('mobile.folderActionsAria', { name: node.name })}
         onClick={(e) => { e.stopPropagation(); onMenu(node, total); }}
-        style={{
-          minWidth: 44, minHeight: 44, flexShrink: 0,
-          background: 'none', border: 'none', color: T.textMuted,
-          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        }}
+        style={{ ...ROW_BUTTON, color: T.textMuted }}
       ><Icon name="more" size={20} /></button>
     </div>
   );
 });
-
-const ROW_BUTTON = {
-  minWidth: 44, minHeight: 44, flexShrink: 0, background: 'none', border: 'none',
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-};
 
 // machineLabel：置顶组、项目文件夹里的行要标出会话在哪台开发机上（里面混着几台机器的会话）
 // needsYou：「需要你」里的行只占一行，和桌面一样：灯、名字、有才出现的标记，再是等什么或者多久以前。其余在悬停提示和 ⋯ 里
@@ -177,12 +172,8 @@ function LoadButton({ loads, onClick, style }) {
   return <button aria-label={t('settings.tabLoad')} onClick={onClick} style={style}><Icon name="monitor" size={15} /></button>;
 }
 
-const MachineLoadRow = lazyPanel(loadMachineLoad);
+const MachineLoadRows = lazyPanel(loadMachineLoad);
 prefetchChunk(loadMachineLoad);
-function MachineLoadRows({ loads, machines, onClose }) {
-  const { byMachine } = useMachineLoad(loads);
-  return <LazyPanel onClose={onClose}>{machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={byMachine[m.machineId]} />)}</LazyPanel>;
-}
 
 export default function MobileSessionList({
   token, isAdmin, selfUsername,
@@ -192,6 +183,8 @@ export default function MobileSessionList({
   onLaunch,
   // 上次收起时停在哪儿（list-place.ts 的 createListPlace）：抽屉每次打开都重新画一遍列表
   place,
+  // 大平板上站在左边那一列里（list-column.ts）。onBusy：正填着东西，这时别把列表搬走
+  standing, onBusy,
   machines, machineLoad,
   // 还没收到第一份开发机列表（首屏握手中）：显示「连接中」而不是空态
   loading = false,
@@ -200,18 +193,17 @@ export default function MobileSessionList({
   sessions, openSessionKeys, activeSessionKey,
   // 置顶的会话（来自所有开发机，已按置顶先后排好）；sessions 里不含它们
   pinnedSessions = [], onPinSession, onNeedsYouHidden,
-  onOpen, onCloseTab, onStop, onCreate, onRenameSession, onTitleSource,
+  onOpen, onCloseTab, onCreate, onTitleSource, onPinInFolder,
   // 项目文件夹：folders 是登录用户自己的整棵树（null = relay 不支持，没有文件夹这一段）；
   // folderSessions 是归进了文件夹的会话，来自所有开发机；sessions 里不含它们
   folders = null, folderSessions = [],
-  onMoveSession, onPinInFolder, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder,
   // 跨机迁移状态（只读）：relay 不支持时不给
   migrationBadges,
   rebalance,
-  // ⋯ 里的「项目文档」：打开这个会话所在项目的核心文档（docs/project-docs.md）
-  onViewDocs, onRecentShow,
   // 会话 ⋯ 里的「分屏打开」：平板横着、有会话可以并排时才给（split/beside.ts）
   splitWith,
+  // 其余的列表自己不用，原样交给 ⋯ 菜单（ListSheet.jsx）：停止、改名、项目文档、文件夹的那几个动作
+  ...forMenus
 }) {
   const T = useTheme();
   const t = useT();
@@ -261,13 +253,24 @@ export default function MobileSessionList({
     else if (wasTaken.current && !revealed) comeBackTo(scrollerRef.current, before.current);
     wasTaken.current = taken;
   }, [panel, query]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 抽屉里搜着的字也算：它只留到打开会话为止。站着的列表一直留着它，不算
+  const busy = panel === 'new' || sheet !== null || (searching && !standing);
+  useLayoutEffect(() => {
+    if (!busy) return undefined;
+    onBusy(true);
+    return () => onBusy(false);
+  }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 画出来时回到哪儿：上次收起时的地方；藏起来又回来的（Activity）是藏的时候停着的地方，浏览器不记
+  const spot = useRef(start.spot);
   const leave = useCommittedCallback(() => {
     const here = spotOf(scrollerRef.current);
+    spot.current = here;
     place.leave({ query: searching ? query : '', results: here, list: panel || searching ? before.current : here, needed });
   });
   useLayoutEffect(() => {
-    place.shown();
-    if (start.spot) comeBackTo(scrollerRef.current, start.spot);
+    // 共享、转让的对话框盖住整个窗口：从通知打开了会话，它得让开
+    place.shown(() => setSheet(now => now?.kind === 'share' || now?.kind === 'transfer' ? null : now));
+    if (spot.current) comeBackTo(scrollerRef.current, spot.current);
     return leave;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const filed = [...folderSessions, ...pinnedSessions];
@@ -365,9 +368,9 @@ export default function MobileSessionList({
     <div className="mobile-session-list" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: T.bgPanel }}>
 
 
-      <div style={{
+      <div className="mobile-list-head" style={{
         display: 'flex', alignItems: 'center', gap: '6px',
-        padding: '8px 12px', borderBottom: `1px solid ${T.border}`, flexShrink: 0,
+        borderBottom: `1px solid ${T.border}`, flexShrink: 0,
       }}>
         <span style={{
           flex: 1, minWidth: 0, fontSize: T.fontCaption, fontWeight: 600, color: T.textMuted,
@@ -400,7 +403,7 @@ export default function MobileSessionList({
 
       {panel === 'load' && <div aria-label={t('settings.tabLoad')} style={{ padding: 12 }}>
         {rebalance}
-        <MachineLoadRows loads={machineLoad} machines={machines} onClose={() => setPanel(null)} />
+        <LazyPanel onClose={() => setPanel(null)}><MachineLoadRows loads={machineLoad} machines={machines} /></LazyPanel>
       </div>}
       {panel === 'new' && (
         <LazyPanel onClose={() => setPanel(null)}><NewSessionWithFolder
@@ -489,10 +492,8 @@ export default function MobileSessionList({
       </div>
 
       {sheet && <LazyListSheet
-        sheet={sheet} setSheet={setSheet} sharedItems={sheet.kind === 'session' && sharedItems(sheet.session)} token={token} folders={folders} sessions={filed}
-        openSessionKeys={openSessionKeys}
-        {...{ onOpenProject, onLaunch, onCloseTab, onStop, onRenameSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder,
-          onPinFolder, onViewDocs, onRecentShow }}
+        sheet={sheet} setSheet={setSheet} sharedItems={sheet.kind === 'session' && sharedItems(sheet.session)} sessions={filed}
+        {...{ token, folders, openSessionKeys, onOpenProject, onLaunch, onCloseTab }} {...forMenus}
       />}
     </div>
   );

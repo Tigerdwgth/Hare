@@ -207,7 +207,7 @@ function renderMobile(sessions = SESSIONS) {
   act(() => root.render(
     <ThemeContext.Provider value={DARK}>
       <MobileSessionList
-        place={createListPlace()}
+        place={createListPlace()} onBusy={() => {}}
         machines={[{ machineId: 'workbox', defaultWorkDir: '/Users/kai', sessionCount: sessions.length }]}
 
         sessions={sessions} openSessionKeys={new Set()} activeSessionKey={null}

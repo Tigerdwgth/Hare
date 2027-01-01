@@ -3,6 +3,7 @@ import { LEFT, RIGHT, type Ref } from '../split/halves';
 import { sessionDrag } from '../split/session-drag';
 import { SIDES, type SideName } from '../split/side';
 import { useCommittedCallback } from '../useCommittedCallback';
+import { stage } from './stage';
 
 /** 手指挪出这么远才算拿起来；往旁边再挪出这么远，才算要放到那一边。往下划一下、点按钮时手抖都不会分屏 */
 const PICK_UP_PX = 16, ASIDE_PX = 64;
@@ -39,7 +40,7 @@ function press({ ref, title, side: from }: Head, { clientX, clientY }: PointerEv
     picked = true;
     notScrolling(event);
     sessionDrag.start(ref, title, ({ x }) => {
-      const side = x < window.innerWidth / 2 ? LEFT : RIGHT;
+      const { left, width } = stage(), side = x < left + width / 2 ? LEFT : RIGHT;
       return Math.abs(x - clientX) < ASIDE_PX || SIDES[side] === from ? null : side;
     });
   }, options);

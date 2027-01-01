@@ -101,6 +101,33 @@ describe('the phone page keeps its place', { skip: !existsSync(chrome) && 'Chrom
     await p.page.close();
   });
 
+  test('on a large tablet the list beside the terminal keeps its place while it is put away, and while it steps aside for two halves', async t => {
+    const p = await open(t), { page } = p;
+    await page.s('Emulation.setDeviceMetricsOverride', { width: 1210, height: 834, screenWidth: 1210, screenHeight: 834, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } });
+    await page.waitForEl('.mobile-column .mobile-session-row');
+    await p.row('job39');
+    await page.waitForEl('.mobile-terminal-screen');
+    for (let y = 0; y <= 900; y += 100) await p.scroll(y);
+    const put = await p.place();
+    assert.notEqual(put[0], 'job39');
+    await p.drawer();
+    await p.eventually(async () => assert.equal(await page.evaluate(`!!document.querySelector('.mobile-session-list')`), false));
+    await p.drawer();
+    await page.waitForEl('.mobile-column .mobile-session-row');
+    await page.evaluate(FRAMES);
+    near(await p.place(), put);
+    for (let y = 900; y <= 1600; y += 100) await p.scroll(y);
+    const aside = await p.place();
+    assert.notEqual(aside[0], put[0]);
+    await page.clickEl('button[aria-label="Split view"]');
+    await page.waitForEl('.mobile-side .mobile-session-list');
+    await page.clickEl('.mobile-header[data-side=right] button[aria-label="Close this side"]');
+    await p.eventually(async () => assert.equal(await page.evaluate(`document.querySelectorAll('.mobile-session-list').length`), 1));
+    await page.evaluate(FRAMES);
+    near(await p.place(), aside);
+    await page.close();
+  });
+
   test('the drawer opens at the top once another session needs the user', async t => {
     const p = await open(t);
     await p.row('job39');

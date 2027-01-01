@@ -240,7 +240,7 @@ function renderMobile(overrides = {}) {
   act(() => root.render(
     <ThemeContext.Provider value={DARK}>
       <MobileSessionList
-        place={createListPlace()}
+        place={createListPlace()} onBusy={() => {}}
         machines={MACHINES}
         sessions={rest}
         pinnedSessions={pinned}

@@ -145,8 +145,8 @@
 /* Two halves side by side on a tablet: the bar, its panel and the icon belong to one of them. Across the middle they would lie under the border,
    and a page that covers a half would cut them in two. It is the left one, or the right one while a page covers the left. */
 [data-split] { --quota-room-left: 44px; --quota-room-right: 0px; }
-[data-split] .account-quota { width: calc(50vw - var(--halves-gap) / 2); margin-left: calc(-1 * var(--safe-left)); padding-left: calc(8px + var(--safe-left)); --header-right: var(--header-right-of-left); }
+[data-split] .account-quota { width: calc(var(--stage, 100vw) / 2 - var(--halves-gap) / 2); margin-left: calc(-1 * var(--safe-left)); padding-left: calc(8px + var(--safe-left)); --header-right: var(--header-right-of-left); }
 [data-split] .mobile-header[data-side=left] { --quota-room: var(--quota-room-left); }
 [data-split] .mobile-header[data-side=right] { --quota-room: var(--quota-room-right); }
 [data-split]:has(.mobile-half[data-side=left] > [data-page]) { --quota-room-left: 0px; --quota-room-right: 44px; }
-[data-split]:has(.mobile-half[data-side=left] > [data-page]) .account-quota { margin-left: calc(50vw + var(--halves-gap) / 2 - var(--safe-left)); padding: 3px calc(8px + var(--safe-right)) 3px 8px; --header-right: var(--header-right-of-right); }
+[data-split]:has(.mobile-half[data-side=left] > [data-page]) .account-quota { margin-left: calc(var(--stage, 100vw) / 2 + var(--halves-gap) / 2 - var(--safe-left)); padding: 3px calc(8px + var(--safe-right)) 3px 8px; --header-right: var(--header-right-of-right); }

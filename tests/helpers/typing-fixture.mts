@@ -104,8 +104,13 @@ export async function startTypingFixture(cleanup: FixtureCleanup, sessions: stri
         return await evaluate(`${shown('[data-terminal-heading], .mobile-header')}.innerText`) as string;
       },
       received: () => fs.existsSync(path.join(rig.data, session + '.in')) ? fs.readFileSync(path.join(rig.data, session + '.in'), 'utf8') : '',
+      /** Types behind what is in the box. On the desktop it is clicked first: only then the page knows that somebody went there, and leaves the focus alone */
       write: async (text: string) => {
-        await evaluate(`document.querySelector('${BOX}').focus()`);
+        if (mobile) await evaluate(`document.querySelector('${BOX}').focus()`);
+        else {
+          const { right, bottom } = await evaluate(`document.querySelector('${BOX}').getBoundingClientRect().toJSON()`) as DOMRect;
+          for (const type of ['mousePressed', 'mouseReleased']) await page.s('Input.dispatchMouseEvent', { type, x: right - 12, y: bottom - 10, button: 'left', clickCount: 1 });
+        }
         await page.s('Input.insertText', { text });
       },
       enter: async () => {

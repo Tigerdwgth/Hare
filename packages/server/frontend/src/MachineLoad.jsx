@@ -1,6 +1,7 @@
 import { useTheme } from './theme';
 import { shortMachineId, machineTitle } from './machine-name';
 import { loadView, loadCounts, pct } from './machine-load';
+import { useMachineLoad } from './machine-load-store';
 import { useT } from './i18n/react';
 
 // 机器负载的小条（docs/machine-load-and-migration.md 6.1 / 6.2）。桌面「设置」面板（SettingsModal）每台机器一行，
@@ -84,4 +85,10 @@ export function MachineLoadRow({ machineId, entry }) {
       <LoadBars stats={entry?.stats} />
     </div>
   );
+}
+
+/** 每台开发机一行 */
+export function MachineLoadRows({ loads, machines }) {
+  const { byMachine } = useMachineLoad(loads);
+  return machines.map(({ machineId }) => <MachineLoadRow key={machineId} machineId={machineId} entry={byMachine[machineId]} />);
 }

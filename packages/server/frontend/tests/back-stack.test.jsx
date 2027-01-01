@@ -192,7 +192,7 @@ describe('一层里面还有一层', () => {
 
 describe('平板横着、左右分屏', () => {
   beforeEach(() => {
-    setScreen(1280, 800, 1280, 'landscape-primary');
+    setScreen(960, 640, 960, 'landscape-primary');
     const half = (id, sessionId) => ({ id, session: { machineId: 'workbox', sessionId }, docs: null });
     localStorage.setItem('splitHalves', JSON.stringify({ shown: [half('a', 'cc-one'), half('b', 'cc-two')], active: 'a' }));
     localStorage.setItem('mobileActiveSession', 'cc-one');

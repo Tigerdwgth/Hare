@@ -14,7 +14,7 @@ interface LastPlace {
 /** What is kept while the list is not on the page. */
 export function createListPlace() {
   let last: LastPlace = { query: '', needed: [] };
-  let opened = false;
+  let opened = false, tell: (() => void) | undefined;
   return {
     /**
      * What the list comes up with. The search stays only until a session is opened, here or from anywhere else: the list must not
@@ -24,8 +24,9 @@ export function createListPlace() {
       if (needed.some(session => !last.needed.includes(session))) return { query: '' };
       return last.query && !opened ? { query: last.query, spot: last.results, list: last.list } : { query: '', spot: last.list };
     },
-    shown() { opened = false; },
-    sessionOpened() { opened = true; },
+    /** onOpened: told when a session is opened, here or from anywhere else */
+    shown(onOpened: () => void) { opened = false; tell = onOpened; },
+    sessionOpened() { opened = true; tell?.(); },
     leave(place: LastPlace) { last = place; },
   };
 }

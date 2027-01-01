@@ -80,7 +80,7 @@ function renderList(overrides: Record<string, unknown> = {}) {
     onMoveSession: noop, onCreateFolder: noop, onRenameFolder: noop, onDeleteFolder: noop, onMoveFolder: noop,
     ...overrides,
   };
-  act(() => { root.render(<ThemeContext.Provider value={DARK}><MobileSessionList place={createListPlace()} {...props} /></ThemeContext.Provider>); });
+  act(() => { root.render(<ThemeContext.Provider value={DARK}><MobileSessionList place={createListPlace()} onBusy={() => {}} {...props} /></ThemeContext.Provider>); });
 }
 
 /** 会话行（带 borderLeft 的那层 div），按 cwd 找 */

@@ -6,7 +6,7 @@ import { useContext, useState } from 'react';
 import FeishuSettings from './FeishuSync';
 import { FeishuEnabled } from './feishu';
 import { useTheme } from './theme';
-import { MachineLoadRow } from './MachineLoad';
+import { MachineLoadRows } from './MachineLoad';
 import { useMachineLoad, type MachineLoadStore } from './machine-load-store';
 import { ProfileEditor } from './ProfileEditor';
 import NotificationSettings from './NotificationSettings';
@@ -234,12 +234,11 @@ export default function SettingsModal({
 function MachineLoadList({ machines, loads }: Pick<SettingsModalProps, 'machines' | 'loads'>) {
   const T = useTheme();
   const t = useT();
-  const { available, byMachine } = useMachineLoad(loads);
-  const hasLoad = available && machines.length > 0;
+  const hasLoad = useMachineLoad(loads).available && machines.length > 0;
   return <>
     <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '0.6rem' }}>
       {hasLoad ? t('settings.loadHint') : t('settings.noLoad')}
     </div>
-    {hasLoad && machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={byMachine[m.machineId]} />)}
+    {hasLoad && <MachineLoadRows loads={loads} machines={machines} />}
   </>;
 }

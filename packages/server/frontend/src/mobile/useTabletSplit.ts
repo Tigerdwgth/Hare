@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { sessionKey } from '../session-key';
 import type { Place } from '../split/half-place';
 import { activate, close, swap, type Half, type Halves, type Ref } from '../split/halves';
-import { isTextField, SIDES, type SideName } from '../split/side';
+import { isTextField, sideOf, SIDES, type SideName } from '../split/side';
 import { useHalfActivation } from '../split/useHalfActivation';
 import { useKeyboardPlace } from '../split/useKeyboardPlace';
 import { FOCUS_TERMINAL_EVENT } from '../terminal-input';
+import { useRootMark } from './root-mark';
 import type { Cover } from './tablet-halves';
 
 type HalfId = Half['id'];
@@ -31,10 +32,7 @@ export function useTabletSplit({ tablet, splitShown, halves, setHalves, onScreen
   const askKeyboard = useKeyboardPlace(null, splitShown ? { side, key: [current, side, terminal && sessionKey(terminal.machineId, terminal.sessionId)].join() } : null, typing => {
     if (typing && terminal && reading) window.dispatchEvent(new CustomEvent(FOCUS_TERMINAL_EVENT, { detail: { machineId: terminal.machineId, sessionId: terminal.sessionId } }));
   });
-  useLayoutEffect(() => {
-    document.documentElement.toggleAttribute('data-split', splitShown);
-    return () => document.documentElement.removeAttribute('data-split');
-  }, [splitShown]);
+  useRootMark('data-split', splitShown);
 
   // 每一半的整页放在哪个框里（split/half-place.ts）。手机上没有框
   const [frames, setFrames] = useState<Record<HalfId, HTMLElement | null>>({ a: null, b: null });
@@ -55,7 +53,7 @@ export function useTabletSplit({ tablet, splitShown, halves, setHalves, onScreen
     closeHalf(id: HalfId) {
       const [left, right] = halves.shown;
       if (left.session && right.session) pairs.current?.part(left.session, right.session);
-      if (isTextField(document.activeElement)) askKeyboard(true);   // 正在打字：键盘不收，接着打的进剩下的那个会话
+      if (isTextField(document.activeElement) && sideOf(document.activeElement)) askKeyboard(true);   // 正在一半里打字：键盘不收，接着打的进剩下的那个会话
       setHalves(now => close(now, id));
     },
   };

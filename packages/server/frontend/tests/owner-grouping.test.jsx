@@ -88,7 +88,7 @@ test('桌面：会话没有归属字段（普通用户）时平铺并逐行标�
 test('手机：项目文件夹在最上面（跨开发机），下面没归类的会话按人分段', () => {
   act(() => root.render(<ThemeContext.Provider value={DARK}>
     <MobileSessionList
-      place={createListPlace()}
+      place={createListPlace()} onBusy={() => {}}
       selfUsername="admin"
       machines={[{ machineId: 'workbox', defaultWorkDir: '/' }]}
       sessions={SESSIONS.filter(s => s.machineId === 'workbox')}

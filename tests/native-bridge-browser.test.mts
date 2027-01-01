@@ -488,6 +488,20 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     assert.equal(seen.gap, 0);
     assert.equal(seen.dockBottom, seen.height);
 
+    // On a large tablet the list stands beside the terminal. What covers either of them ends at the bottom of the screen, too, and both begin at one line
+    await p.page.s('Emulation.setDeviceMetricsOverride', { width: 1210, height: 834, screenWidth: 1210, screenHeight: 834, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } });
+    await p.eventually(async () => assert.deepEqual(await p.page.evaluate(`['.mobile-list-head', '.mobile-header', '.mobile-column', '.mobile-stage'].map(name => document.querySelector(name)?.getBoundingClientRect())
+      .map((rect, i) => Math.round(i < 2 ? rect?.top - document.querySelector('#root > [role=alert]').getBoundingClientRect().bottom : rect?.bottom))`), [0, 0, 834, 834]));
+    for (const [button, within] of [['More', '.mobile-header'], ['Session actions', '.mobile-column [data-row$="::notes"]']]) {
+      await p.tap(button, within);
+      await p.eventually(async () => assert.equal(await p.page.evaluate(`(() => {
+        const sheet = document.querySelector('[role=dialog]'), last = [...sheet.querySelectorAll('button')].at(-1).getBoundingClientRect();
+        return Math.round(sheet.getBoundingClientRect().bottom) === 834 && last.bottom <= 834 - 34 && !sheet.getAnimations().length;
+      })()`), true));
+      await p.tap('Cancel', '[role=dialog]');
+      await p.eventually(async () => assert.equal(await p.page.evaluate(`!!document.querySelector('[role=dialog]')`), false));
+    }
+
     // Nothing was ever stored, so there is nothing left to warn about
     await p.tap('More', '.mobile-header');
     await p.tap('Settings', '[role="dialog"]');

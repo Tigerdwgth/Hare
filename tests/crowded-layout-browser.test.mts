@@ -22,6 +22,7 @@ const PROMPT = ['Permission needed', '', '  git push origin fix/cart-total', '',
 
 const LONG_MACHINE = 'gpubox-with-a-very-long-machine-name-01';
 const LONG_NAME = '修复购物车合计差一分并补上三件商品的回归测试用例';
+const LONG_PATH = '/srv/projects/checkout-service/packages/payments/integrations/with-a-very-long-folder-name';
 
 describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
   const cleanup = new FixtureCleanup();
@@ -34,7 +35,7 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
     const machine = await relay.machine('workbox', ['shop-api', 'deploy'].map(name => taskRelay.S(name, { phase: 'waiting' })),
       { capabilities: ['messaging/1', 'stats/1', 'quota/1', 'migrate/2', 'agent-model/1'] });
     for (const session of ['shop-api', 'deploy']) relay.owners.setOwner('workbox', session, 'alice');
-    const second = await relay.machine(LONG_MACHINE, [taskRelay.S(LONG_NAME), taskRelay.S('nightly', { phase: 'running' })]);
+    const second = await relay.machine(LONG_MACHINE, [taskRelay.S(LONG_NAME), taskRelay.S('nightly', { phase: 'running', cwd: LONG_PATH })]);
     for (const session of [LONG_NAME, 'nightly']) relay.owners.setOwner(LONG_MACHINE, session, 'alice');
     folderId = createFolder('alice', 'Checkout service')!.id;
     for (const [id, session] of [['workbox', 'deploy'], [LONG_MACHINE, LONG_NAME], [LONG_MACHINE, 'nightly']]) assignSession('alice', id, session, folderId);
@@ -122,8 +123,8 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
       mobileOpenTerminals: JSON.stringify(refs), mobileActiveMachine: 'workbox', mobileActiveSession: 'shop-api',
       splitHalves: JSON.stringify({ shown: refs.map((session, i) => ({ id: 'ab'[i], session, docs: null })), active: 'a' }),
     };
-    // the small one is a real 8.8" tablet: 1680 x 2520 pixels at 420 dpi
-    for (const [WIDTH, HEIGHT] of [[1280, 800], [960, 640]]) for (const hidden of [false, true]) {
+    // an 11" iPad, and a real 8.8" tablet: 1680 x 2520 pixels at 420 dpi
+    for (const [WIDTH, HEIGHT] of [[1210, 834], [960, 640]]) for (const hidden of [false, true]) {
       const HALF = (WIDTH - 12) / 2;
       const page = await open('/m', HEIGHT, WIDTH, t.signal, { ...split, ...hidden && { accountQuotaHidden: JSON.stringify({ bar: true, accounts: [] }) } });
       /** windowHeight: what the keyboard on the screen leaves of it */
@@ -202,6 +203,34 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
       await slashInSight();
       assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.mobile-header')].map(bar => bar.offsetHeight < 30)"), [true, true]);
       await shot('tablet-4-folded');
+      await page.close();
+    }
+  });
+
+  test('large tablet: the list beside the terminal keeps its width whatever the names and paths are, and covers no button, with one and with two halves', async t => {
+    const refs = [['workbox', 'shop-api'], [LONG_MACHINE, LONG_NAME]].map(([machineId, sessionId]) => ({ machineId, sessionId }));
+    // two halves beside it fit from 1280 on: half a screen is then as wide as on the 8.8" tablet
+    for (const [width, height, halves] of [[1376, 1032, true], [1280, 800, true], [1280, 800, false], [1024, 768, false]] as const) {
+      const page = await open('/m', height, width, t.signal, { mobileOpenTerminals: JSON.stringify(refs), mobileActiveMachine: 'workbox', mobileActiveSession: 'shop-api',
+        ...halves && { splitHalves: JSON.stringify({ shown: refs.map((session, i) => ({ id: 'ab'[i], session, docs: null })), active: 'a' }) } });
+      await page.s('Emulation.setDeviceMetricsOverride', { width, height, screenWidth: width, screenHeight: height, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } });
+      await page.waitForEl('.mobile-column .mobile-session-row');
+      await page.waitForEl('.tablet-header-docs');
+      const label = `${width}px${halves ? ', two halves' : ''}`, sides = halves ? ['[data-side=left]', '[data-side=right]'] : [''];
+      await t.waitFor(async () => assert.deepEqual(await rect(page, '.mobile-column'), { left: 0, top: 0, right: 320, bottom: height }, label), { timeout: 5000 });
+      assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.mobile-column, .mobile-column *')].filter(el => el.checkVisibility() && el.getBoundingClientRect().right > 320.5).map(el => el.outerHTML.slice(0, 90))"), [], label);
+      const heads = sides.flatMap(side => ['More', 'Sessions', 'Docs', halves ? 'Close this side' : 'Split view'].map(name => `.mobile-header${side} ${button(name)}`));
+      await reachable(t, page, ['.quota-strip', ...heads, ...['New folder', 'Session actions', 'Folder actions: Checkout service'].map(name => `.mobile-column ${button(name)}`), '.mobile-column input'], label);
+      const strip = await rect(page, '.quota-strip');
+      assert.ok(strip.left >= 320 && strip.right <= (halves ? 320 + (width - 320 - 12) / 2 : width), `${label}: ${JSON.stringify(strip)}`);
+      if (halves) await t.waitFor(async () => assert.deepEqual(await page.evaluate(`['left', 'right'].map(side => {
+        const row = document.querySelector('.mobile-terminal[data-side=' + side + '] .mobile-key-scroll'), { right } = row.getBoundingClientRect();
+        return [...row.querySelectorAll(':scope > .mobile-key-wide')].filter(key => key.getBoundingClientRect().right <= right + .5).map(key => key.innerText);
+      })`), [['/clear', '/compact'], ['/clear', '/compact']], label), { timeout: 5000 });
+      if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `crowded-column-${width}${halves ? '-halves' : ''}.png`));
+      await page.clickEl('.quota-strip');
+      const panel = await rect(page, '.quota-panel');
+      assert.ok(panel.left >= 320 && panel.right <= width, `${label}: ${JSON.stringify(panel)}`);
       await page.close();
     }
   });

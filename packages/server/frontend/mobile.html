@@ -36,8 +36,8 @@
         --safe-right: env(safe-area-inset-right, 0px);
         /* 顶栏从哪里开始、有多高。app 里顶栏和摄像头同一行：从 0 开始，至少和那一行一样高（src/native/edges.ts） */
         --header-top: var(--safe-top);
-        --header-height: max(46px, calc(var(--safe-top) - var(--header-top)));
       }
+      :root, .mobile-stage { --header-height: max(46px, calc(var(--safe-top) - var(--header-top))); }
       @supports (height: 100dvh) {
         :root { --app-height: 100dvh; }
       }
@@ -60,7 +60,7 @@
       #root:has(> [role=alert]) { display: flex; flex-direction: column; }
       #root > [role=alert] { padding: calc(var(--safe-top) + 6px) 12px 6px; background: var(--hare-panel); color: var(--hare-danger); font: 13px/1.4 var(--hare-font); }
       #root > [role=alert] ~ :is(div, main) { flex: 1; min-height: 0; height: auto !important; }
-      #root > [role=alert] ~ div .mobile-header { --header-top: 0px; }
+      #root > [role=alert] ~ div .mobile-header, [data-list-column] #root > [role=alert] ~ div :is(.mobile-column, .mobile-stage) { --header-top: 0px; --column-top: 0px; }
       /* 主界面和每个整页（项目、文档、个人信息、迁移）的顶栏是同一种：app 里和摄像头同一行，底色铺到屏幕两边。
          整页的外壳只让左右（layers.ts），底边由最后那一条或滚动区自己让。类名写两遍：盖过各页自己样式表里的内边距 */
       .mobile-header, .page-header.page-header {
@@ -91,6 +91,7 @@
       [data-keyboard] [data-question-dock]:has(:focus) { max-height: none; }
       /* 「需要你」里的一行：等什么先让给名字，名字还放不下才省略；重名时后面那几个字留着 */
       .sess-mark { flex: none; max-width: max(45%, min(5em, 100% - 3em)); margin-left: 5px; overflow: hidden; text-overflow: ellipsis; color: var(--hare-muted); font-weight: 400; }
+      .mobile-list-head { padding: 8px 12px; }
       .mobile-sess-badges { display: contents; font-size: 12px; white-space: nowrap; }
       .mobile-sess-badges > * { margin-left: 8px; }
       /* 先缩短名字；只剩头几个字了（抽屉里开着的会话）标记才跟着变短。不折行，也不把 ⋯ 顶出去 */
@@ -111,6 +112,28 @@
         .mobile-header[data-terminal=true][data-expanded=false] .mobile-question-count { min-height: 22px !important; }
         .mobile-header[data-terminal=true][data-expanded=true] .mobile-landscape-heading span { display: none; }
       }
+      /* 主界面。左右让开横屏时摄像头那一边：内容不能压到物理边缘之外。顶边由顶栏自己让，它的底色铺到屏幕边 */
+      .mobile-shell { display: flex; flex-direction: column; width: 100%; height: var(--app-height); padding: 0 var(--safe-right) 0 var(--safe-left); overflow: hidden; }
+      /* 大平板上会话列表站在左边一列（src/mobile/list-column.ts）。它右边的一切都在 .mobile-stage 里：顶栏、终端、两半，和盖住它们的整页。
+         contain: layout 让里面 position: fixed 的都从它的边算起，不用知道左边有没有那一列。没有那一列时它不成盒子，和没有它一样 */
+      .mobile-stage { display: contents; }
+      [data-list-column] { --list-column: 320px; --stage: calc(100vw - var(--safe-left) - var(--list-column)); }   /* 和 tablet-halves.ts 的 COLUMN_PX 一样 */
+      [data-list-column] .mobile-shell { flex-direction: row; }
+      /* 两边都从窗口的边量起，不从外壳让出摄像头以后的边量起。整页在它们里面有多高，也按它们自己的高度算：上面可能还有一条登录票的说明 */
+      [data-list-column] :is(.mobile-column, .mobile-stage) { contain: layout; container-type: size; --app-height: 100cqh; }
+      /* 这一列里点开的底部面板也只盖住这一列 */
+      .mobile-column { display: flex; flex-direction: column; flex: none; width: calc(var(--safe-left) + var(--list-column)); margin-left: calc(-1 * var(--safe-left)); border-right: 1px solid var(--hare-border); --safe-right: 0px; }
+      .mobile-column > .mobile-session-list { margin: 0; padding-top: var(--column-top, var(--safe-top)); }
+      .mobile-column .mobile-list-head { padding-block: 1px; }   /* 和右边的顶栏一样高，两条底线连成一条 */
+      [data-list-column] .mobile-stage {
+        display: flex; flex-direction: column; flex: 1; min-width: 0;
+        --safe-left: 0px; margin-right: calc(-1 * var(--safe-right)); padding-right: var(--safe-right);
+        --header-top: var(--header-top-of-stage, var(--safe-top)); --header-left: var(--header-left-of-stage); --header-right: var(--header-right-of-stage);
+        --header-title: var(--header-title-of-stage); --header-after: var(--header-after-of-stage); --header-quota: var(--header-quota-of-stage);
+      }
+      .mobile-notices { position: fixed; z-index: 1300; top: calc(var(--header-top) + var(--header-height)); left: calc(var(--safe-left) + var(--list-column)); right: 0; pointer-events: none; }
+      /* 左边有列表、右边还没有会话 */
+      .mobile-empty { display: grid; place-items: center; flex: 1; margin: 0; padding: 24px; color: var(--hare-muted); text-align: center; }
       /* 平板左右分屏（src/mobile/MobileShell.jsx，docs/split-view.md）。不分屏时这三层外壳都不成盒子，和没有它们一样。
          分着屏时两半从屏幕一边排到另一边，中间空一条给分隔条；左半不管右边的摄像头，右半不管左边的 */
       .mobile-heads, .mobile-side, .mobile-half { display: contents; }

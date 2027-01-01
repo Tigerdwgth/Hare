@@ -4,7 +4,8 @@ import { linkedProject, savedDocument, saveDocument, useReturnedFromFeishu, type
 import { isSameSession } from '../session-key';
 import { activate, activeHalf, close, cover, halfOf, isSplit, leave, otherHalf, restore, split, whole, type Half, type Halves, type Ref } from '../split/halves';
 
-// 平板横着拿时左右两半（docs/split-view.md）。规则在 split/halves.ts，和桌面版共用；这里只管这一页怎么记住它们、什么时候放得下。
+// 平板横着拿时左右两半（docs/split-view.md）。规则在 split/halves.ts，和桌面版共用；这里只管这一页怎么记住它们、什么时候放得下，
+// 和大平板上左边那一列会话列表（list-column.ts）什么时候放得下。
 
 /** 两半之间空着的一条，分隔条在里面（mobile.html 的 --halves-gap） */
 export const HALVES_GAP = 12;
@@ -12,22 +13,33 @@ export const HALVES_GAP = 12;
 const HALF_MIN_PX = 360;
 /** 短边不到这么长的是手机，横过来也不分 */
 const TABLET_MIN_PX = 600;
+/** 左边那一列会话列表多宽，和 mobile.html 的 --list-column 一样 */
+export const COLUMN_PX = 320;
+/** 窗口有这么宽才有那一列。安卓 app 第一次排版之前 innerWidth 是 980，不会误认 */
+const COLUMN_WINDOW_PX = 1000;
+/** 那一列右边放着两半时，每一半至少这么宽：/clear 和 /compact 还排得进按键条（MobileKeyBar.jsx） */
+const HALF_BESIDE_COLUMN_PX = 474;
 
 /** 只看屏幕，不看这个窗口现在有多高：软键盘弹出来时窗口会变矮，那时不能把两半收起来。 */
 export const onTablet = () => Math.min(window.screen.width, window.screen.height) >= TABLET_MIN_PX;
-/** innerWidth 在安卓 app 第一次排版之前是 980；screen.width 在 iPad 上横竖都是短边。两个取小的 */
-export const roomForHalves = () => onTablet() && Math.min(window.innerWidth, window.screen.width) >= 2 * HALF_MIN_PX
+/** 窗口多宽。两指放大时不变：iPad 的 Safari 那时把 innerWidth 报成看得见的那一块（app-height.js 里的高度也是这么算的） */
+export const windowWidth = () => { const seen = window.visualViewport; return seen ? Math.round(seen.width * seen.scale) : window.innerWidth; };
+/** 窗口在安卓 app 第一次排版之前是 980；screen.width 在 iPad 上横竖都是短边。两个取小的 */
+export const roomForHalves = () => onTablet() && Math.min(windowWidth(), window.screen.width) >= 2 * HALF_MIN_PX
   && !!(window.screen.orientation as ScreenOrientation | undefined)?.type.startsWith('landscape');
-function subscribe(changed: () => void) {
+/** width 这么宽的窗口里站得下那一列。halves：它右边正放着两半 */
+export const roomForColumn = (width: number, halves: boolean) => onTablet() && width >= (halves ? COLUMN_PX + 2 * HALF_BESIDE_COLUMN_PX + HALVES_GAP : COLUMN_WINDOW_PX);
+/** 窗口大小、横竖变了 */
+export function onResize(changed: () => void) {
   const orientation = window.screen.orientation as ScreenOrientation | undefined;
   window.addEventListener('resize', changed);
   orientation?.addEventListener('change', changed);
   return () => { window.removeEventListener('resize', changed); orientation?.removeEventListener('change', changed); };
 }
 /** 平板横着，左右各放得下一台手机那么宽 */
-export const useRoomForHalves = () => useSyncExternalStore(subscribe, roomForHalves);
+export const useRoomForHalves = () => useSyncExternalStore(onResize, roomForHalves);
 /** 折叠屏展开、合上时会变 */
-export const useOnTablet = () => useSyncExternalStore(subscribe, onTablet);
+export const useOnTablet = () => useSyncExternalStore(onResize, onTablet);
 
 /** 盖住终端（或自己占一半）的文档页：哪个会话的，从哪个目录找。own：这一半是为它开出来的，关掉它就收起 */
 export interface DocsPage extends Ref { cwd: string; recent?: boolean; own?: boolean }
@@ -52,17 +64,19 @@ export const shownIn = (halves: TabletHalves, page: Page) => halves.shown.find(h
 /** 这一半是为那一页开出来的：关掉那一页它就收起 */
 const standsAlone = (half: Half<Cover> | undefined) => !!pageIn(half)?.own && !half!.session;
 const plain = ({ machineId, sessionId }: Ref) => ({ machineId, sessionId });
+/** 盖住 id 这一半。它是为原来那一页开出来的，关掉这一页也照样收起 */
+const replace = (halves: TabletHalves, id: Half['id'], page: Page) => cover(halves, id, { ...page, own: pageIn(halves.shown.find(half => half.id === id))?.own });
 
 /**
  * 打开文档页、项目页：横着、没分屏时放在会话右边的一半里；分着屏、竖着、在手机上（roomy 为假）都是盖住 id 这一半。
- * 一个会话的文档在屏幕上只有一份（标签本来就是同一组）：已经开着就换到那一半，点它的那个抽屉收起。
+ * 一个会话的文档在屏幕上只有一份（标签本来就是同一组）：已经开着就换到那一半，点它的那个抽屉收起，别的都不动。
  * 项目页也是。不过它在没画出来的那一半里盖着别的会话时，照样盖住 id 这一半：换过去的话，关掉它看到的就是那边的会话了。
  * 在会话列表里点项目不走这里：那一页盖在列表上，关掉就回到列表（openProject）。
  */
 export function viewPage(halves: TabletHalves, id: Half['id'], page: Page, roomy: boolean): TabletHalves {
   const on = shownIn(halves, page);
-  if (on && (roomy || on.id === id || !isProject(page) || standsAlone(on))) return activate(cover(on.id === id ? halves : cover(halves, id, null), on.id, { ...page, own: pageIn(on)!.own }), on.id);
-  if (!roomy || isSplit(halves) || !activeHalf(halves).session) return activate(cover(halves, id, page), id);
+  if (on && (roomy || on.id === id || !isProject(page) || standsAlone(on))) return activate(cover(on.id === id ? halves : shutDrawer(halves, id), on.id, { ...page, own: pageIn(on)!.own }), on.id);
+  if (!roomy || isSplit(halves) || !activeHalf(halves).session) return activate(replace(halves, id, page), id);
   const beside = split(halves);
   return cover(beside, beside.active, { ...page, own: true });
 }
@@ -70,7 +84,19 @@ export function viewPage(halves: TabletHalves, id: Half['id'], page: Page, roomy
 /** 列表里点了项目：盖住这一半，列表还在它下面。项目页上点了另一个项目：换成那一个，关掉时去的地方不变 */
 export function openProject(halves: TabletHalves, id: Half['id'], folderId: string): TabletHalves {
   const from = projectIn(halves.shown.find(half => half.id === id));
-  return cover(halves, id, from ? { folderId, list: from.list, own: from.own } : { folderId, list: true });
+  return replace(halves, id, { folderId, list: from ? from.list : true });
+}
+
+/** 左边那一列会话列表里点了项目：盖住当前这一半，关掉露出终端，不分屏。已经开着就换到那一半，没画出来的那一半和 viewPage 里一样 */
+export function projectFromColumn(halves: TabletHalves, folderId: string, roomy: boolean): TabletHalves {
+  const on = shownIn(halves, { folderId }), half = activeHalf(halves);
+  return on && (roomy || on === half || standsAlone(on)) ? activate(halves, on.id) : replace(halves, half.id, { folderId });
+}
+
+/** 会话列表站到左边那一列去了：盖着终端的抽屉都收起，从抽屉里打开的项目页留着，关掉它露出终端 */
+export function shutDrawers(halves: TabletHalves): TabletHalves {
+  const onDrawer = (half: Half<Cover>) => half.docs === DRAWER || !!projectIn(half)?.list;
+  return halves.shown.some(onDrawer) ? { ...halves, shown: halves.shown.map(half => onDrawer(half) ? { ...half, docs: half.docs === DRAWER ? null : { ...projectIn(half)!, list: undefined } } : half) } : halves;
 }
 
 /** 从 id 这一半的抽屉里，或者抽屉里打开的项目页上点开了会话：抽屉收起，不管会话最后在哪一半。它也许就在另一半里，两边对调或者（竖着时）换过去 */

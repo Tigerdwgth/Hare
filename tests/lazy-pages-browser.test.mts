@@ -264,16 +264,21 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
   test('tablet: the page opens without the buttons of its header when they did not load or keep it waiting, and has them once they are there', async t => {
     const buttons = f.fileWith('tablet-header-docs', '.js');
     t.after(() => f.instead.clear());
-    async function open() {
+    async function open(script = '') {
       f.asked.length = 0;
       const page = await browser.newPage({ width: 834, height: 1112, mobile: true, scale: 1, isolated: true, signal: t.signal });
       t.after(() => page.close());
       await page.goto(f.origin + '/favicon-32.png', 0);
       await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: f.relay.jwts.alice, 'hare:locale': 'en' })}); true`);
+      await page.s('Page.addScriptToEvaluateOnNewDocument', { source: `${script}; new MutationObserver((_, observer) => {
+        if (document.querySelector('.mobile-header strong')?.textContent !== 'notes') return;
+        window.atOnce = !!document.querySelector('.tablet-header-docs');
+        observer.disconnect();
+      }).observe(document, { subtree: true, childList: true, characterData: true })` });
       await page.goto(f.origin + '/m?open=workbox%3A%3Anotes', 0);
       await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelector('.mobile-header strong')?.textContent`), 'notes'), { timeout: 10_000 });
       assert.ok(f.asked.includes(buttons), 'asked for from the start');
-      return { page, shown: () => page.evaluate(`!!document.querySelector('.tablet-header-docs')`) };
+      return { page, shown: () => page.evaluate(`!!document.querySelector('.tablet-header-docs')`), atOnce: () => page.evaluate('atOnce') };
     }
     f.instead.set(buttons, drop);
     const without = await open();
@@ -291,8 +296,12 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     for (const answer of waiting) answer();
     await t.waitFor(async () => assert.equal(await late.shown(), true), { timeout: 10_000 });
 
-    const again = await open();   // not in time on a busy machine: then they come a little later
-    await t.waitFor(async () => assert.equal(await again.shown(), true), { timeout: 10_000 });
+    // a little later than the words, which every page waits for: the page waits for them, too, and has them the moment its header names the session.
+    // It would not wait longer than a second; a busy machine may take longer, so here that second lasts
+    const sent = new Promise<void>(done => { f.instead.set(f.fileWith('Touch and hold the box to paste', '.js'), (req, res) => { res.on('finish', done); f.serve(req, res); }); });
+    f.instead.set(buttons, (req, res) => { sent.then(() => sleep(500)).then(() => f.serve(req, res)); });
+    const inTime = await open('const later = setTimeout; window.setTimeout = (done, ms, ...rest) => later(done, ms === 1000 ? 30_000 : ms, ...rest)');
+    assert.equal(await inTime.atOnce(), true);
   });
 
   test('phone: a full page opened without a connection can be closed, and opens once it is back', async t => {

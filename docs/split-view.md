@@ -73,6 +73,13 @@
 
 左右永远各一半，分隔条拖了会弹回正中。
 
+**大平板的左边一直放着会话列表**，点一个会话就在它右边打开，不用先拉出抽屉。窗口不窄于 1000 px 就有：横着拿的 11 寸 iPad，横竖都算的 13 寸。
+
+- 点 ☰ 收起它，再点放回来。这台设备会记住收没收起。
+- 分屏时右边还得放下两台手机：窗口有 1280 px 宽（横着的 13 寸）它就留着，两半共用它，新分出来的那一半先空着，在它里面点一个会话就放进去；不够宽它先让开，收起一边后自己回来，还停在原来的地方。
+- 终端、文档、项目页、用量都在它右边，盖不到它。从它里面点项目，项目页盖住当前那一半；新建的会话放进空着的那一半，没有就是当前那一半。
+- 窗口不够宽时它还是抽屉。正填着新建会话、改着名字时转屏、收起一边，列表先留在原处，填完了再换。
+
 平板的终端顶栏还有几个按钮，横着竖着都有：
 
 - **「文档」**打开这个会话的项目文档，不用进 ⋯ 菜单。文档在终端旁边时再点一下收起；盖住终端时用文档页自己的返回。
@@ -87,7 +94,7 @@
 - **竖过来**只画当前那一半，横回来两半都在，另一半里开着的列表、文档、项目页也还是原来的样子。软键盘弹出来时两半一起变矮，不收起。
 - **会话在别处停了**，它那一半收起。正开着列表或文档的那一半先留着，等你看完。
 - **返回**（Android 返回键，iOS 从左边缘往右划）先退当前那一半里打开的东西。
-- 设置、用量、迁移和各种对话框还是整个屏幕的。额度条只在一半里：平时在左边，左边盖着文档或项目页时在右边。
+- 设置、迁移和各种对话框还是整个屏幕的，用量也是（左边放着列表时在它右边）。额度条只在一半里：平时在左边，左边盖着文档或项目页时在右边。
 
 要知道的：
 
@@ -113,6 +120,7 @@
 | 平板：对调、收起、每一半的整页放进哪个框 | `mobile/useTabletSplit.ts`、`split/InHalf.tsx` |
 | 平板：分隔条、拖顶栏 | `mobile/TabletSplit.tsx`、`mobile/header-drag.ts` |
 | 平板：顶栏的「文档」、项目和「等你」 | `mobile/TabletHeader.tsx` |
+| 大平板：左边那一列会话列表什么时候有，它右边那一块从哪儿到哪儿 | `mobile/list-column.ts`、`mobile/stage.ts`，`mobile.html` 的 `.mobile-stage` |
 
 改这里时守住这几条：
 
@@ -120,12 +128,15 @@
 - **键盘在哪由一处说了算**（`useKeyboardPlace.ts`）。终端被盖住就带 `inert`，浏览器保证焦点进不去。不要在别处补 `focus()`。
 - **平板上每一半的整页画在自己那一半的框里**：文档页、项目页由外壳（`MobileShell.jsx`）放进去，底部面板经 `InHalf` 放进去。框是 `position: fixed` 的参照，所以它们不用知道分没分屏。直接挂到 `body` 上的就是整个屏幕的。
 - **竖着时没画出来的那一半用 `<Activity>` 藏着**，不卸载，它登记的返回键也一起收走。挂进框里的内容 `<Activity>` 藏不到，所以连框一起藏。
+- **大平板上，列表右边的一切都画在 `.mobile-stage` 里**，`position: fixed` 也从它的左边算起。列表来去只改样式，里面的终端和 iframe 不动。
+  样式里别写 `100vw`，用 `var(--stage, 100vw)`；代码里别拿 `window.innerWidth` 当终端那一块的宽度，用 `stage.ts` 的 `stage()`。要盖住整个屏幕的画在它外面，压在它们上面的提示也是。
 - 平板分不分屏只看屏幕多大、横着还是竖着，不看窗口现在多高：软键盘弹出来时窗口会变矮。
 - 终端打开后约 100 ms 会把尺寸再报一次，测试里要等它报过再数。
 
 测试：`tests/halves.test.ts`、`tests/doc-tabs.test.tsx`、`tests/session-drag.test.ts`、`tests/tablet-halves.test.ts`、`tests/tablet-shell.test.jsx`、
-`tests/tablet-header.test.jsx`、`tests/pairs.test.ts`、`tests/pair-store.test.ts`、`tests/escape-layers.test.tsx`、`tests/back-stack.test.jsx`（前端）。
-平板的额度条和贴着分隔条的按钮在 `tests/crowded-layout-browser.test.mts`。用真实的 relay、daemon、zmx 和 Chromium 的有：
+`tests/tablet-header.test.jsx`、`tests/tablet-list-column.test.jsx`、`tests/pairs.test.ts`、`tests/pair-store.test.ts`、`tests/escape-layers.test.tsx`、`tests/back-stack.test.jsx`（前端）。
+平板的额度条、贴着分隔条的按钮、大平板的列表在 `tests/crowded-layout-browser.test.mts`，列表停在哪儿在 `tests/phone-stays-put-browser.test.mts`；
+`tests/tablet-list-column-webkit.test.mts` 在 iPad 用的网页引擎里看大平板的排版（只在 Mac 上跑）。用真实的 relay、daemon、zmx 和 Chromium 的有：
 `tests/split-view-browser.test.mts`（两个会话、分隔条、拖放、手指）、`tests/split-view-pages-browser.test.mts`（文档和项目页）、
 `tests/split-view-keyboard-browser.test.mts`（打的字进了哪个会话）、`tests/split-view-tablet-browser.test.mts` 和
-`tests/split-view-tablet-pages-browser.test.mts`（平板，按触摸屏发手指事件）。
+`tests/split-view-tablet-pages-browser.test.mts`（平板，按触摸屏发手指事件）、`tests/tablet-list-column-browser.test.mts`（大平板，几种 iPad 的尺寸）。

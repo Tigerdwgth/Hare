@@ -2,10 +2,10 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { bringBehind, docsIn, DRAWER, leaveTerminal, openProject, projectIn, renameDocs, uncover, useRoomForHalves, useTabletHalves, viewPage, type Cover, type DocsPage } from '../src/mobile/tablet-halves';
+import { bringBehind, docsIn, DRAWER, leaveTerminal, openProject, projectFromColumn, projectIn, renameDocs, roomForColumn, roomForHalves, shutDrawers, uncover, useRoomForHalves, useTabletHalves, viewPage, windowWidth, type Cover, type DocsPage } from '../src/mobile/tablet-halves';
 import { saveDocument, savedDocument } from '../src/feishu';
 import { activate, activeHalf, beside, close, cover, drop, open, RIGHT, split, swap, whole, type Halves } from '../src/split/halves';
-import { resetScreen, setScreen } from './support/device-screen';
+import { resetScreen, setScreen, zoomTo } from './support/device-screen';
 
 const ref = (sessionId: string) => ({ machineId: 'workbox', sessionId });
 const docs = (sessionId: string): DocsPage => ({ ...ref(sessionId), cwd: '/srv' });
@@ -174,6 +174,28 @@ describe('放得下两半吗', () => {
   });
 });
 
+describe('左边放得下一列会话列表吗', () => {
+  afterEach(resetScreen);
+  const room = (width: number, height: number, inner: number, halves = false) => { setScreen(width, height, inner); return roomForColumn(windowWidth(), halves); };
+
+  test('窗口 1000 起；右边放着两半时，每一半的按键条要还排得下 /clear 和 /compact', () => {
+    expect([room(834, 1210, 1210), room(834, 1210, 1210, true), room(834, 1210, 834)]).toEqual([true, false, false]);   // 11 英寸 iPad：横着、横着分屏、竖着
+    expect([room(1032, 1376, 1376), room(1032, 1376, 1376, true), room(1032, 1376, 1032)]).toEqual([true, true, true]);   // 13 英寸
+    expect([room(960, 640, 960), room(1280, 800, 1280), room(1280, 800, 1280, true)]).toEqual([false, true, true]);
+  });
+
+  test('安卓 app 第一次排版之前 innerWidth 是 980，不会误认；手机不管窗口报多宽都没有', () => {
+    expect([room(800, 1280, 980), room(412, 915, 1100)]).toEqual([false, false]);
+  });
+
+  test('两指放大看细节时排版不变：列表、左右两半都还在', () => {
+    setScreen(1032, 1376, 1376, 'landscape-primary');
+    zoomTo(2);
+    expect(window.innerWidth).toBe(688);
+    expect([roomForColumn(windowWidth(), true), roomForHalves()]).toEqual([true, true]);
+  });
+});
+
 describe('项目页', () => {
   const site = { folderId: 'site' };
 
@@ -216,6 +238,29 @@ describe('项目页', () => {
     const over = viewPage(activate(openProject(both, 'b', 'site'), 'a'), 'a', site, false);
     expect(read(over)).toBe('(a)#site*|(b)≡#site');
     expect(read(uncover(over, 'a'))).toBe('a*|(b)≡#site');
+  });
+
+  test('从左边那一列里打开：盖住当前这一半，不分屏，关掉是终端；已经开着就换到那一半；盖着的是另一个项目就换掉它，关掉时去的地方不变', () => {
+    expect(read(projectFromColumn(alone, 'site', true))).toBe('(a)#site*');
+    expect(read(uncover(projectFromColumn(alone, 'site', true), 'a'))).toBe('a*');
+    const beside = viewPage(alone, 'a', site, true);
+    expect(read(projectFromColumn(activate(beside, 'a'), 'site', true))).toBe('a|(_)#site*');
+    expect(read(uncover(projectFromColumn(beside, 'shop', true), 'b'))).toBe('a*');
+    expect(read(projectFromColumn(activate(beside, 'a'), 'shop', true))).toBe('(a)#shop*|(_)#site');
+  });
+
+  test('竖着时从那一列里打开：它在没画出来的那一半里盖着别的会话，就盖住眼前这一半；它自己占着那一半，就换过去', () => {
+    const over = projectFromColumn(activate(openProject(both, 'b', 'site'), 'a'), 'site', false);
+    expect(read(over)).toBe('(a)#site*|(b)≡#site');
+    expect(read(uncover(over, 'a'))).toBe('a*|(b)≡#site');
+    expect(read(projectFromColumn(activate(viewPage(alone, 'a', site, true), 'a'), 'site', false))).toBe('a|(_)#site*');
+  });
+
+  test('列表站到左边去了：抽屉都收起，从抽屉里打开的项目页留着，关掉它是终端', () => {
+    const shut = shutDrawers(openProject(cover(both, 'a', DRAWER), 'b', 'site'));
+    expect(read(shut)).toBe('a|(b)#site*');
+    expect(read(uncover(shut, 'b'))).toBe('a|b*');
+    expect(shutDrawers(shut)).toBe(shut);
   });
 
   test('对调时跟着走；在那一半打开会话，它就让开', () => {

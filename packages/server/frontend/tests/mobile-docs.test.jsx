@@ -74,7 +74,7 @@ describe('会话 ⋯ 里的「项目文档」', () => {
 
   test('给了 onViewDocs 才有这一项；点了把整个会话交出去，面板收起', async () => {
     const viewed = [];
-    await act(async () => { root.render(<ThemeContext.Provider value={DARK}><MobileSessionList place={createListPlace()} {...baseProps} onViewDocs={(s) => viewed.push(s)} /></ThemeContext.Provider>); });
+    await act(async () => { root.render(<ThemeContext.Provider value={DARK}><MobileSessionList place={createListPlace()} onBusy={() => {}} {...baseProps} onViewDocs={(s) => viewed.push(s)} /></ThemeContext.Provider>); });
     await click(rowByCwd('/work/alpha/pkg/web').querySelector('button[aria-label="会话操作"]'));
     const entry = sheetItem('项目文档');
     expect(entry.textContent).toContain('README、CLAUDE.md、docs/');
@@ -83,7 +83,7 @@ describe('会话 ⋯ 里的「项目文档」', () => {
     expect([viewed[0].machineId, viewed[0].sessionId, viewed[0].git.root]).toEqual(['workbox', 'cc-one', '/work/alpha']);
     expect(sheetItem('项目文档')).toBeUndefined();          // 底部面板已收起
 
-    await act(async () => { root.render(<ThemeContext.Provider value={DARK}><MobileSessionList place={createListPlace()} {...baseProps} /></ThemeContext.Provider>); });
+    await act(async () => { root.render(<ThemeContext.Provider value={DARK}><MobileSessionList place={createListPlace()} onBusy={() => {}} {...baseProps} /></ThemeContext.Provider>); });
     await click(rowByCwd('/work/alpha/pkg/web').querySelector('button[aria-label="会话操作"]'));
     expect(sheetItem('重命名')).toBeTruthy();
     expect(sheetItem('项目文档')).toBeUndefined();

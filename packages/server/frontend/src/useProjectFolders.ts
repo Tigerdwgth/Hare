@@ -154,5 +154,10 @@ export default function useProjectFolders<S extends FiledSession>(
   return {
     available: folders !== null, folders, draft,
     handleMessage, moveSession, pinInFolder, startCreateFolder, cancelCreateFolder, createFolder, renameFolder, deleteFolder, moveFolder, pinFolder,
+    /** 会话列表和它的菜单要的那几样，两个页面都原样传下去 */
+    actions: {
+      onMoveSession: moveSession, onPinInFolder: pinInFolder, onCreateFolder: createFolder, onRenameFolder: renameFolder,
+      onDeleteFolder: deleteFolder, onMoveFolder: moveFolder, onPinFolder: pinFolder,
+    },
   };
 }

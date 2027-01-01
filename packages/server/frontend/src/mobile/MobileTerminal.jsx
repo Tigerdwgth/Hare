@@ -33,6 +33,7 @@ import { t as tNow } from '../i18n';
 import { describeServerMessage } from '../i18n/server-errors';
 import { useTheme, xtermTheme } from '../theme';
 import PendingInputNotice from '../PendingInputNotice';
+import { useMediaQuery } from '../useMediaQuery';
 import InHalf from '../split/InHalf';
 
 // 手机版终端。协议部分（open/resize/release、写入合批、字节编码）与桌面版共用
@@ -55,6 +56,8 @@ const LONG_PRESS_MS = 500;     // 长按多久开始选文字
 const UPLOAD_WAIT_MS = 15_000;     // 选完图回来时没连上：等重连等这么久再报没传
 const HIDDEN_DETACH_MS = 60_000;   // 切走这么久之后不再收这个终端的输出
 const OPTIONS_GONE_MS = 150;       // 屏幕上读不到权限选项这么久才收起它们
+// 左边站着会话列表（320 px）时，右边剩下不到 808 px：输入框和按键还是上下两行。很矮的窗口里总是一行（terminal-controls.css）
+const TWO_ROWS = '(max-width: 1127px) and (min-height: 431px)';
 
 const pageHidden = () => document.visibilityState === 'hidden';
 
@@ -73,8 +76,8 @@ function MobileTerminalTab(props) {
   return <MountWhenShown visible={props.visible}><MobileTerminal {...props} /></MountWhenShown>;
 }
 
-function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: listedHarness = undefined, supportsSkills = false, supportsModel = false, asking = false, folderId = undefined, directUrls = undefined, visible, side = undefined, permissionPending: listedPermission, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, onClose }) {
-  const t = useT();
+function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: listedHarness = undefined, supportsSkills = false, supportsModel = false, asking = false, folderId = undefined, directUrls = undefined, visible, side = undefined, besideList = false, permissionPending: listedPermission, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, onClose }) {
+  const t = useT(), twoRows = useMediaQuery(TWO_ROWS) && besideList;
   // 开发机不在线时会话不在列表里：照最后知道的画，按键行和输入框就不会收起一块又长回来
   const harness = useLastKnown(listedHarness), permissionPending = useLastKnown(ended ? false : listedPermission);
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notify(message, true));
@@ -516,7 +519,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
 
   return (
     // As high as its parts need, so that a question above it gives way first (MobileShell); then the answers scroll
-    <div className="mobile-terminal" data-side={side} style={{
+    <div className="mobile-terminal" data-side={side} data-two-rows={twoRows || undefined} style={{
       flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none',
       flexDirection: 'column', background: T.termBase, overflow: 'hidden',
     }}>

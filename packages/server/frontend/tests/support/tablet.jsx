@@ -14,12 +14,14 @@ Object.assign(Element.prototype, {
   setPointerCapture(id) { captured.set(this, id); }, releasePointerCapture() { captured.delete(this); }, hasPointerCapture(id) { return captured.get(this) === id; },
 });
 
-export const SIDEWAYS = [1280, 800, 1280, 'landscape-primary'], UPRIGHT = [800, 1280, 800, 'portrait-primary'], PHONE = [412, 915, 412, 'portrait-primary'];
+export const SIDEWAYS = [960, 640, 960, 'landscape-primary'], UPRIGHT = [640, 960, 640, 'portrait-primary'], PHONE = [412, 915, 412, 'portrait-primary'];
+/** 左边放得下一列会话列表的：11、13 英寸 iPad。iPad 的 screen.width 横竖都是短边 */
+export const IPAD_11 = [834, 1210, 1210, 'landscape-primary'], IPAD_11_UPRIGHT = [834, 1210, 834, 'portrait-primary'], IPAD_13 = [1032, 1376, 1376, 'landscape-primary'];
 const FOLDERS = [{ id: 'site', name: 'Site', parentId: null, panel: { todos: [], documents: [{ id: 'plan', kind: 'web', url: 'https://example.com/plan', name: 'Plan' }] } }];
-const session = (sessionId, i) => ({ sessionId, cwd: `/work/${sessionId}`, folderId: 'site', tool: 'claude', agent: 'claude', canStop: true, owner: 'alice', mtime: new Date(Date.now() - i * 1000).toISOString(), ...phases[sessionId] });   // 刚用过：太久没动的，项目页会折起来
+const session = (sessionId, i) => ({ sessionId, cwd: `/work/${sessionId}`, folderId: 'site', tool: 'claude', agent: 'claude', canStop: true, canShare: true, owner: 'alice', mtime: new Date(Date.now() - i * 1000).toISOString(), ...phases[sessionId] });   // 刚用过：太久没动的，项目页会折起来
 const ref = sessionId => sessionId && { machineId: 'workbox', sessionId };
 
-let host, root, restoreHost, names, phases = {};
+let host, root, restoreHost, names, role, phases = {};
 export const ws = () => FakeWebSocket.instances.at(-1);
 export const settle = (ms = 5) => act(() => new Promise(resolve => setTimeout(resolve, ms)));
 /** 没画出来，或者被整页盖着不接触摸 */
@@ -66,6 +68,14 @@ export async function say(states) {
   phases = Object.fromEntries(Object.entries(states).map(([name, statusPhase], i) => [name, { statusPhase, statusAt: 1000 - i, completionUnread: statusPhase === 'done' }]));
   await emit(report());
 }
+/** 点了「在这里启动」的会话在开发机上起来了；返回它叫什么 */
+export async function launched() {
+  const { sessionId } = ws().sent.findLast(({ type, create }) => type === 'open_terminal' && create);
+  names = [...names, sessionId];
+  await emit(report());
+  await settle(10);
+  return sessionId;
+}
 /** 在别处停掉 */
 export async function stop(sessionId) { names = names.filter(name => name !== sessionId); await emit({ type: 'session_stopped', machineId: 'workbox', sessionId }, report()); }
 export async function rename(from, to) { names = names.map(name => name === from ? to : name); await emit({ type: 'session_renamed', machineId: 'workbox', oldSessionId: from, newSessionId: to }, report()); }
@@ -76,15 +86,16 @@ async function show({ foldersLate = false } = {}) {
   root = createRoot(host);
   await act(async () => { root.render(<ThemeContext.Provider value={DARK}><MobileShell token="tok" onAuthFailed={async () => null} onLogout={() => {}} onTokenRenewed={() => {}} isDark onToggleTheme={() => {}} /></ThemeContext.Provider>); });
   await act(async () => { ws().open(); });
-  await emit({ type: 'whoami', role: 'user', username: 'alice', features: ['show/1', 'project-page/1'] },
+  await emit({ type: 'whoami', role, username: 'alice', features: ['show/1', 'project-page/1'] },
     { type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/work' }] }, report());
   if (!foldersLate) await reportFolders();
   await until(() => one('.mobile-terminal .xterm') ?? one('.mobile-session-list'), '终端或列表');
 }
 /** 打开 /m。halves：左右各是哪个会话（null 是空着的）；不给就是没分屏，看 tabs 里第一个 */
-export async function open({ screen = SIDEWAYS, sessions = ['alpha', 'beta', 'gamma'], tabs = sessions, halves, active = 'a' } = {}) {
+export async function open({ screen = SIDEWAYS, sessions = ['alpha', 'beta', 'gamma'], tabs = sessions, halves, active = 'a', admin = false } = {}) {
   setScreen(...screen);
   names = sessions;
+  role = admin ? 'admin' : 'user';
   localStorage.setItem('mobileOpenTerminals', JSON.stringify(tabs.map(sessionId => ({ ...ref(sessionId), cwd: `/work/${sessionId}`, command: ['claude'] }))));
   if (halves) {
     localStorage.setItem('splitHalves', JSON.stringify({ shown: halves.map((sessionId, i) => ({ id: 'ab'[i], session: ref(sessionId), docs: null })), active }));
@@ -120,7 +131,7 @@ export function tearDown() {
 /** 「左 | 右」，每一半最上面的：终端是会话名，盖着它的写在前面，如「抽屉/alpha」；当前那一半加星号 */
 export const seen = () => all('.mobile-header').map(header => {
   const { side } = header.dataset, name = header.querySelector('strong'), below = name.textContent === 'Hare' ? '' : name.textContent;
-  const cover = one('[data-session-show]', side) ? '文档' : one('[data-project-page]', side) ? '项目页' : !below ? '' : one('.mobile-session-list', side) ? '抽屉' : '';
+  const cover = one('[data-session-show]', side) ? '文档' : one('[data-project-page]', side) ? '项目页' : !below ? '' : one('.mobile-side .mobile-session-list', side) ? '抽屉' : '';
   return (cover ? `${cover}/${below}` : below || '列表') + (name.style.color ? '' : '*');
 }).join(' | ');
 
@@ -139,8 +150,12 @@ export async function openPlan(side) {
   await tap(await until(() => all('[data-project-page] a', side).find(el => el.textContent.includes('Plan')), '项目页上的文档'));
   await until(() => one('[data-project-page] .folder-document-header', side), '文档');
 }
-export async function openDocs(sessionId, side) {
+/** 会话的 ⋯ 里的一项 */
+export async function openItem(label, sessionId, side) {
   await tap(row(sessionId, side).querySelector('[aria-label="会话操作"]'));
-  await tap(await until(() => button('项目文档', side), '会话的 ⋯'));
+  await tap(await until(() => button(label, side), '会话的 ⋯'));
+}
+export async function openDocs(sessionId, side) {
+  await openItem('项目文档', sessionId, side);
   await until(() => one('[data-session-show]'), '文档页');
 }

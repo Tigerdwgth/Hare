@@ -29,12 +29,14 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
   const directoryInput = useRef<HTMLInputElement>(null);
   const canCreate = !!cwd.trim() && !pending;
   async function submit() {
+    const field = directoryInput.current!;
     setPending(true);
     setError('');
     try {
       await onCreate(machine.machineId, cwd.trim(), command);
-      // The user can cancel or switch machines while the launch awaits confirmation.
-      if (directoryInput.current) onCancel();
+      // The user can cancel or switch machines while the launch awaits confirmation. A list that is only hidden (Activity) has lost
+      // its refs, but the field is still in the page.
+      if (field.isConnected) onCancel();
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
       directoryInput.current?.focus();

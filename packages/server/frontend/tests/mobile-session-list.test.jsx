@@ -41,7 +41,7 @@ function render(overrides = {}) {
     onRenameSession: (...a) => calls.push(['renameSession', ...a]),
     ...overrides,
   };
-  act(() => { root.render(<ConfirmHost><MobileSessionList place={createListPlace()} {...props} /></ConfirmHost>); });
+  act(() => { root.render(<ConfirmHost><MobileSessionList place={createListPlace()} onBusy={() => {}} {...props} /></ConfirmHost>); });
 }
 
 const buttons = () => Array.from(host.querySelectorAll('button'));

@@ -11,7 +11,7 @@ const en: DomainShape<typeof zh> = {
   toTerminal: 'Back to the terminal',
   otherSide: 'On the other side',
   emptyTitle: 'What goes on this side?',
-  emptyHint: 'Click a session or project to open it here',
+  emptyHint: 'Pick a session or project to open it here',
   divider: 'Width of the two sides: drag or use the Left/Right arrow keys',
   dividerTitle: 'Drag to resize, double-click for equal halves, drag to the edge to close that side',
   releaseToClose: 'Release to close this side',

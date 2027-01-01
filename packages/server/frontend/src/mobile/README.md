@@ -10,9 +10,11 @@
 |---|---|
 | `main.jsx` | 入口：装 `--app-height` 校准 + 渲染；在 Hare app 里先和 app 握手 |
 | `MobileApp.jsx` | 登录 / 注册 / 主界面切换；登录态与主题沿用桌面版的 localStorage 键 |
-| `MobileShell.jsx` | 布局：顶栏 + 会话抽屉 + 终端；已打开会话的增删与切换。平板横着时左右两半，每半各一份 |
+| `MobileShell.jsx` | 布局：顶栏 + 会话抽屉 + 终端；已打开会话的增删与切换。平板横着时左右两半，每半各一份；大平板上会话列表站在左边一列 |
 | `MobileHeader.tsx`、`MobileHalfHeader.tsx` | 一条顶栏；它显示的连接状态跟着哪个会话 |
-| `tablet-halves.ts`、`useTabletSplit.ts`、`pair-store.ts` | 平板左右分屏：放不放得下、两半各放什么、当前是哪一半、配对（[docs/split-view.md](../../../../../docs/split-view.md#7-平板)） |
+| `tablet-halves.ts`、`useTabletSplit.ts`、`pair-store.ts` | 平板左右分屏：放不放得下（左边那一列列表也在这里算）、两半各放什么、当前是哪一半、配对（[docs/split-view.md](../../../../../docs/split-view.md#7-平板)） |
+| `list-column.ts`、`stage.ts` | 大平板左边那一列会话列表：站没站在那里、收没收起、正填着东西时等一等。`stage.ts` 量它右边那一块从哪儿到哪儿 |
+| `root-mark.ts` | 网页根上给样式用的记号（`data-split`、`data-list-column` 等） |
 | `TabletSplit.tsx`、`header-drag.ts` | 正中的分隔条，拖着顶栏分屏、对调（横着拿才加载） |
 | `TabletHeader.tsx` | 平板顶栏多出来的按钮：「文档」、会话所在的项目、「等你」（只有平板加载，第一次画之前就拉好） |
 | `MobileProject.tsx` | 项目页，铺满手机的屏幕，或者平板的一半；里面是和桌面共用的 `../FolderProjectPanel.tsx` |
@@ -53,7 +55,13 @@
 盖在主界面顶栏下面的用量页也铺到屏幕两边（`mobile.html` 的 `.mobile-usage`），再用内边距让出摄像头；底部面板在 `MobileSheet.jsx` 里自己让。
 
 平板左右分屏时，属于一个会话或一份列表的整页和底部面板只盖住自己那一半。整页（文档页、项目页）由 `MobileShell.jsx` 画进那一半的框里；
-底部面板渲染时包一层 `../split/InHalf.tsx`。`position: fixed`、`--app-height`、`--safe-*` 在那一半里照常能用。设置、用量、迁移、确认框是整个屏幕的，不放进去。样式里不要用窗口的宽度判断终端有多宽（`@media (min-width)`），用容器查询。
+底部面板渲染时包一层 `../split/InHalf.tsx`。`position: fixed`、`--app-height`、`--safe-*` 在那一半里照常能用。设置、迁移、确认框是整个屏幕的，不放进去。样式里不要用窗口的宽度判断终端有多宽（`@media (min-width)`），用容器查询。
+
+大平板左边站着会话列表时，它右边的一切都在 `mobile.html` 的 `.mobile-stage` 里：整页从那一块的边算起，里面 `--safe-left` 是 0。
+`100vw` 写成 `var(--stage, 100vw)`，`window.innerWidth` 写成 `stage.ts` 的 `stage()`。没有那一列时它不成盒子。
+在那一列和那一块里，`--app-height` 是它们自己的高度；那一块里 `--header-*` 也从它自己的边算起（那一列里没有顶栏，还是窗口的），所以整页、底部面板、顶栏的样式不用分情况。
+这两块之外、盖住整个屏幕的（设置、迁移，和它们开着时的提示）用的还是窗口的那一份。
+窗口多宽用 `tablet-halves.ts` 的 `windowWidth()`：iPad 的 Safari 双指放大时 `window.innerWidth` 会变小，平板就不像平板了。
 
 ## 返回键
 

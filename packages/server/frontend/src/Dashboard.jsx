@@ -730,14 +730,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onOpen={openTerminal}
                 onClose={closeTerminal}
                 onStop={askToStop}
-                onCreateFolder={projectFolders.createFolder}
+                {...projectFolders.actions}
                 folderDraft={projectFolders.draft}
                 onStartCreateFolder={projectFolders.startCreateFolder}
                 onCancelCreateFolder={projectFolders.cancelCreateFolder}
-                onRenameFolder={projectFolders.renameFolder}
-                onDeleteFolder={projectFolders.deleteFolder}
-                onMoveFolder={projectFolders.moveFolder}
-                onPinFolder={projectFolders.pinFolder}
                 onOpenProject={openProject}
                 onLaunchFolder={setLaunchFolder}
                 waiting={waiting}

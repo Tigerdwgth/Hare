@@ -59,7 +59,7 @@ function desktop(session: object = SESSION) {
 }
 
 function phone(session: object = SESSION) {
-  mount(<MobileSessionList place={createListPlace()} {...common()} sessions={[]} folderSessions={[session]} folders={FOLDERS}
+  mount(<MobileSessionList place={createListPlace()} onBusy={() => {}} {...common()} sessions={[]} folderSessions={[session]} folders={FOLDERS}
     openSessionKeys={new Set([sessionKey('workbox', 'api')])} onViewDocs={call('docs')} />);
   return () => {
     click($(host, '.mobile-session-row button[aria-label="会话操作"]'));

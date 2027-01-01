@@ -22,7 +22,7 @@ export const loadMobileSheet = () => import('./mobile/MobileSheet');
 export const loadContextMenu = () => import('./ContextMenu');
 
 /** 手机上点开才看的开发机负载。桌面版在设置里，和设置一起加载。 */
-export const loadMachineLoad = () => import('./MachineLoad').then(({ MachineLoadRow }) => ({ default: MachineLoadRow }));
+export const loadMachineLoad = () => import('./MachineLoad').then(({ MachineLoadRows }) => ({ default: MachineLoadRows }));
 
 /** 新建会话的对话框，和手机列表里的新建面板。 */
 export const loadFolderLaunch = () => import('./FolderLaunch');
