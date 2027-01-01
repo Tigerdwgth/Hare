@@ -471,7 +471,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     t.after(() => { feishu.close(); relay.feishu = null; });
     relay.feishu = feishu;
     // What Feishu would answer: the version, and the text when that is new
-    let text = { id: 'Plan', title: '改版方案', revision: 1, markdown: '## 一、目标\n\n好看。\n\n## 二、**现状**\n\n@… 在画首页，**定价页**等文案。\n\n## 三、决定\n\n不用弹窗\n' };
+    let text = { id: 'Plan', title: '改版方案', revision: 1, markdown: '## 一、目标\n\n好看。\n\n## 二、**现状**\n\n@… 在画首页，**定价页**等文案。\n\n| 页 | 文件 | 进度 |\n|---|---|---|\n| 首页 | `design/2026/home/final_candidate_with_a_larger_headline_and_no_banner.sketch` | 已定稿 |\n\n## 三、决定\n\n不用弹窗\n' };
     void (async () => { for (;;) { const asked = await feishu.documents.next(); if (asked.kind === 'text') asked.accept(asked.known?.revision === text.revision ? null : text); } })();
     const folder = createFolder('admin', '改版')!.id, block = 'section[aria-label="现状"]', body = `${block} .pp-status-text`;
     assert.equal((await rig.relay.request('POST', `/api/project-folders/${folder}/items`, { token, body: { collection: 'documents', action: 'add', url, name: '方案' } })).status, 200);
@@ -486,7 +486,8 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
 
     const phone = await driver(true);
     await phone.openPage();
-    await phone.reads(body, /^@… 在画首页，定价页等文案。$/);
+    await phone.reads(body, /^@… 在画首页，定价页等文案。/);
+    assert.equal(await phone.page.evaluate(`(() => { const table = document.querySelector('${body} .md-table-wrap'); return table.scrollWidth - table.clientWidth; })()`), 0, 'a long name breaks, every column is seen');
     await phone.reads(block, /改版方案/);
     await phone.shot('phone-status-feishu');
     assert.deepEqual(await phone.small(), [], 'every button can be hit with a finger');

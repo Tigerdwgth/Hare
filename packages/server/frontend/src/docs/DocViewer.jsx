@@ -20,6 +20,7 @@ import { useDocChanges } from './doc-seen';
 import { prefetchDoc } from './doc-store';
 import { firstHeading, pageTitle } from '../../../../../lib/doc-heading.mts';
 import { FramePage } from './frame-page';
+import { onTablet } from '../mobile/tablet-halves';
 import { DocProgress, DocError } from './DocFeedback';
 
 // 一篇文档的查看器：读正文、渲染（markdown / HTML）、目录、盯着文件变化自动刷新、把路径交给 agent。
@@ -124,7 +125,7 @@ function Document({
   const [skippedOpen, setSkippedOpen] = useState(false);
   const scrollRef = useRef(null);
   const ready = direct || doc !== null;
-  const { scrollToAnchor, settle } = useDocScroll(scrollRef, { ready: ready && !direct, hash, seq, visit });
+  const { scrollToAnchor, grown } = useDocScroll(scrollRef, { ready: ready && !direct, hash, seq, visit });
   const { count: changes, drawn, next: nextChange, clear: clearChanges } = useDocChanges(scrollRef, { machineId, path, mtime: doc?.mtime, content: doc?.content, confirmed: verified, visible });
 
   // 键盘点开的文档：原来的焦点跟着清单一起藏起来了，由标签面板接着（SessionDocuments），正文一出来就交给它，方向键、PageDown 直接能滚
@@ -262,11 +263,11 @@ function Document({
           <HtmlDoc annotated={annotated} content={doc.content} docPath={path} root={root} search={search} hash={hash} onNavigate={navigate} loadAsset={loadAsset} onSkipped={setSkipped} />
         )}
         {!error && ready && kind !== 'html' && (
-          <div ref={scrollRef} data-doc-scroll tabIndex={0} style={{
+          <div ref={scrollRef} data-doc-scroll data-tablet={(touch && onTablet()) || undefined} tabIndex={0} style={{
             flex: 1, minWidth: 0, minHeight: 0, overflow: 'auto', WebkitOverflowScrolling: 'touch', padding: folderToolbar ? '0 12px' : touch ? '1rem' : '1.2rem 1.6rem',
-            color: T.textPrimary, fontFamily: T.fontSans, fontSize: '0.9rem', lineHeight: 1.7,
+            color: T.textPrimary, fontFamily: T.fontSans, lineHeight: 1.7,
           }}>
-            <MarkdownDoc onDocumentLink={onDocumentLink} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} onGrow={settle} onPrefetch={prefetch} onDrawn={drawn} />
+            <MarkdownDoc onDocumentLink={onDocumentLink} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} onGrow={grown} onPrefetch={prefetch} onDrawn={drawn} />
           </div>
         )}
 

@@ -77,8 +77,10 @@ function stampUnits(node: HastNode) {
   }
 }
 
-/** A column of a table takes at least this many ems of its longest text, so that Chinese does not break after every character. */
+/** A column of a table is as wide as its longest text, but not made to be wider than this, so that Chinese does not break after every character. */
 const COLUMN_EMS = 7;
+/** What a cell has around its text (MarkdownDoc.jsx), part of its width */
+const CELL_EMS = 1.7;
 /** Columns share the width there is and break their lines; only a table with too many of them is scrolled sideways. */
 function sizeColumns(node: HastNode) {
   for (const child of node.children ?? []) {
@@ -89,7 +91,7 @@ function sizeColumns(node: HastNode) {
     const cells = (row: HastNode) => row.children!.filter(cell => cell.type === 'element');
     // i18n-allow: which characters are as wide as they are high
     const ems = (text: string) => [...text.trim()].reduce((sum, c) => sum + (/[\u2e80-\u9fff\uac00-\ud7af\uff00-\uff60]/.test(c) ? 1 : 0.6), 0);
-    for (const row of rows) cells(row).forEach((cell, i) => { widths[i] = Math.max(widths[i] ?? 0, Math.min(COLUMN_EMS, ems(hastText(cell)))); });
+    for (const row of rows) cells(row).forEach((cell, i) => { widths[i] = Math.max(widths[i] ?? 0, Math.min(COLUMN_EMS, ems(hastText(cell)) + CELL_EMS)); });
     if (rows[0]) cells(rows[0]).forEach((cell, i) => { (cell.properties ??= {}).style = `min-width:${widths[i].toFixed(1)}em`; });
   }
 }

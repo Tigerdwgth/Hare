@@ -41,11 +41,11 @@ afterEach(() => {
 const onNavigate = (target) => navigated.push(target);
 const onToc = (toc) => tocs.push(toc);
 
-async function render(content, { theme = DARK, docPath = project.abs('docs/design.md') } = {}) {
+async function render(content, { theme = DARK, docPath = project.abs('docs/design.md'), loadAsset = project.loadAsset } = {}) {
   await act(async () => {
     root.render(
       <ThemeContext.Provider value={theme}>
-        <MarkdownDoc content={content} docPath={docPath} root={project.root} onNavigate={onNavigate} loadAsset={project.loadAsset} onToc={onToc} />
+        <MarkdownDoc content={content} docPath={docPath} root={project.root} onNavigate={onNavigate} loadAsset={loadAsset} onToc={onToc} />
       </ThemeContext.Provider>,
     );
   });
@@ -191,6 +191,13 @@ describe('图片', () => {
     expect(svg.getAttribute('title')).toBe('标题');
     expect(rootPng.dataset.docSrc).toBe(project.abs('assets/root-logo.png'));
     expect(project.requested.sort()).toEqual([project.abs('assets/root-logo.png'), project.abs('docs/img/arch.png'), project.abs('docs/logo.svg')].sort());
+  });
+
+  test('前面加进一段，图不缩成一行字再撑开：新读的到手之前，画着的还是原来那张', async () => {
+    await render('# 图\n\n![架构](img/arch.png)\n');
+    const { src } = await waitFor(() => host.querySelector('img'), '图加载出来');
+    await render('# 图\n\n先看这一段。\n\n![架构](img/arch.png)\n\n![标志](logo.svg)\n', { loadAsset: () => new Promise(() => {}) });
+    expect([...host.querySelectorAll('.md-block p')].map(p => p.querySelector('img')?.src ?? p.textContent)).toEqual(['先看这一段。', src, '图片加载中…']);
   });
 
   test('读不到的图片（不存在、在项目根外、类型不支持）在原位置写明原因，不留一个裂图', async () => {

@@ -4,66 +4,35 @@ import { after, before, describe, it, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { serveFrontend } from './helpers/serve-frontend.mts';
-import { startAnnotationDemo } from './helpers/annotation-demo.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { pageDriver } from './helpers/project-page.mts';
+import { active, chrome, startDocsInChrome, until, type Docs, type Page } from './fixtures/docs-in-chrome.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 
-type Page = Awaited<ReturnType<Awaited<ReturnType<typeof cdp.launch>>['newPage']>>;
-const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SECTIONS = 160;
 const long = '# Long\n\n[Next](next.md)\n\n' + Array.from({ length: SECTIONS }, (_, i) =>
   `## Part ${i + 1}\n\nPart ${i + 1} opens here. ${'Some words that wrap over a few lines. '.repeat(i % 7 + 2)}\n\n`
   + (i % 3 ? '' : '```js\n' + 'const value = 1;\n'.repeat(12) + '```\n\n')
   + (i % 5 ? '' : '| a | b |\n|---|---|\n' + '| 1 | 2 |\n'.repeat(8) + '\n')).join('');
 
-async function until(page: Page, condition: string) {
-  const deadline = Date.now() + 15000;
-  while (!(await page.evaluate(`Boolean(${condition})`))) {
-    assert.ok(Date.now() < deadline, `Timed out waiting for ${condition}`);
-    await cdp.sleep(30);
-  }
-}
-const active = (sel: string) => `document.querySelector('.docs-panel[data-active=true] .doc-tab-panel[data-active=true] ${sel}')`;
 const heading = (text: string) => `[...(${active('.md-body')}?.querySelectorAll('h2') ?? [])].find(h => h.textContent === ${JSON.stringify(text)})`;
 /** 标题离滚动框顶端多远。 */
 const offset = (page: Page, text: string) => page.evaluate(
   `${heading(text)}.getBoundingClientRect().top - ${active('[data-doc-scroll]')}.getBoundingClientRect().top`) as Promise<number>;
 
 describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chrome unavailable' }, () => {
-  let demo: Awaited<ReturnType<typeof startAnnotationDemo>>;
-  let browser: Awaited<ReturnType<typeof cdp.launch>>;
+  let demo: Docs['demo'], browser: Docs['browser'], open: Docs['open'], openOnDevice: Docs['openOnDevice'];
   let origin: string, file: string;
   const cleanup = new FixtureCleanup();
   after(() => cleanup.close());
   before(async () => {
-    demo = await startAnnotationDemo();
-    cleanup.defer(() => demo.close());
-    execFileSync('git', ['init', '-q', demo.project]);
+    ({ demo, browser, origin, open, openOnDevice } = await startDocsInChrome(cleanup, {
+      'long.md': long,
+      'next.md': '# Next\n\n[Far](long.md#part-120)\n',
+      'notes.md': '# Notes\n\nSee [the plan](docs/plan.md).\n\n' + Array.from({ length: 6 }, (_, i) => `Remark number ${i + 1} goes here.\n`).join('\n'),
+    }));
     file = path.join(demo.project, 'long.md');
-    fs.writeFileSync(file, long);
-    fs.writeFileSync(path.join(demo.project, 'next.md'), '# Next\n\n[Far](long.md#part-120)\n');
-    fs.writeFileSync(path.join(demo.project, 'notes.md'), '# Notes\n\nSee [the plan](docs/plan.md).\n\n' + Array.from({ length: 6 }, (_, i) => `Remark number ${i + 1} goes here.\n`).join('\n'));
-    await serveFrontend(demo.h.server, demo.dir);
-    origin = `http://127.0.0.1:${demo.h.port}`;
-    browser = await cdp.launch();
-    cleanup.defer(() => browser.close());
   });
-  async function open(t: TestContext, name: string) {
-    const page = await browser.newPage({ width: 1400, height: 800, scale: 1, isolated: true, signal: t.signal });
-    t.after(() => page.close());
-    await page.goto(origin + '/favicon-32.png', 0);
-    await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: demo.h.jwts.alice, 'hare:locale': 'zh-CN', viewMode: 'terminal' })})`);
-    await page.goto(`${origin}/?open=${encodeURIComponent('workbox::review')}`, 0);
-    await until(page, "document.title.includes('review') && document.querySelector('.xterm-rows')");
-    await page.clickEl('button', '文档');
-    await until(page, active(`[data-doc-path="${name}"]`));
-    await page.clickEl(`[data-doc-path="${name}"]`);
-    await until(page, active('.md-body h1'));
-    return page;
-  }
 
   it('lands exactly on an anchor far below, and returns to where the reader was', async t => {
     const page = await open(t, 'next.md');
@@ -113,6 +82,44 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
       assert.ok(Math.abs(await offset(page, 'Part 80') - before) < 2, `moved from ${before} to ${await offset(page, 'Part 80')}`);
       assert.deepEqual(await page.evaluate(`[getSelection().toString(), window.kept === ${heading('Part 80')}]`), ['Part 80', true]);
     } finally { fs.writeFileSync(file, long); }
+  });
+
+  it('does not make the text jump when the agent writes above while the wheel is turning', async t => {
+    const page = await open(t, 'long.md'), box = active('[data-doc-scroll]');
+    await until(page, heading(`Part ${SECTIONS}`));
+    await page.evaluate(`${heading('Part 80')}.scrollIntoView()`);
+    await cdp.sleep(600);
+    const [x, y] = await page.evaluate(`(() => { const { left, top, width, height } = ${box}.getBoundingClientRect(); return [left + width / 2, top + height / 2]; })()`) as number[];
+    // where a title is on the screen after every frame: looked up when the frame is done, so that looking changes nothing
+    await page.evaluate(`(() => {
+      const { port1, port2 } = new MessageChannel(), title = ${heading('Part 80')};
+      window.tops = [];
+      port1.onmessage = () => { tops.push(title.getBoundingClientRect().top); requestAnimationFrame(frame); };
+      const frame = () => port2.postMessage(0);
+      frame();
+    })()`);
+    const jumps: string[] = [];
+    try {
+      for (const [what, text] of [
+        ['twenty paragraphs far above', long.replace('## Part 5\n', 'Written one.\n\n'.repeat(20) + '## Part 5\n')],
+        ['a section right above', long.replace('## Part 79\n', `## New\n\n${'Written two. '.repeat(150)}\n\n## Part 79\n`)],
+        ['that section taken out', long],
+      ]) {
+        await page.evaluate('tops.length = 0');
+        fs.writeFileSync(file, text);
+        const is = (words: string) => `${active('.md-body')}.textContent.includes('${words}')`;
+        const arrived = text === long ? `!${is('Written')}` : is(text.includes('Written one.') ? 'Written one.' : 'Written two.');
+        for (let left = 20, i = 0; left; i++) {
+          assert.ok(i < 900, `${what} has not arrived`);
+          await page.s('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: i % 200 < 100 ? 6 : -6 });
+          if (await page.evaluate(arrived)) left--;
+        }
+        await cdp.sleep(300);
+        const most = await page.evaluate('Math.max(...tops.slice(1).map((top, i) => Math.abs(top - tops[i])))') as number;
+        if (most > 40) jumps.push(`${what}: ${Math.round(most)} px in one frame`);
+      }
+    } finally { fs.writeFileSync(file, long); }
+    assert.deepEqual(jumps, []);
   });
 
   it('shows what has changed since it was last read here, and leads from one place to the next', async t => {
@@ -170,6 +177,60 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
       await cdp.sleep(300);
       assert.equal(await page.evaluate("document.querySelectorAll('[data-doc-news]').length"), 0, 'read documents lose the mark');
     } finally { fs.writeFileSync(file, long); }
+  });
+
+  // Name, size of the screen, how wide the document is there, its type
+  for (const [device, width, height, wide, type] of [['a tablet, beside a terminal', 960, 640, 474, 16], ['an iPad, beside the list and a terminal', 1366, 1024, 517, 16],
+    ['an iPad held upright', 1024, 1366, 704, 16], ['a phone', 390, 844, 390, 14.4], ['the desktop page', 1400, 800, null, 14.4]] as const) it(`on ${device} nothing of a document is cut off, short words stay whole, a table of a few columns fits, and a wide diagram can be read`, async t => {
+    const wideDoc = path.join(demo.project, 'wide.md');
+    fs.writeFileSync(wideDoc, `# 结算服务改造
+
+配置写在 \`/home/alice/projects/checkout-service/packages/server/config/environments/production/payment-gateway-settings.json\`，每次改都要重启。
+校验值是 ${'4f9aC7'.repeat(20)}，说明见 https://example.com/docs/architecture/payment_gateway_2026_settlement_service_split_and_migration_guide_for_all_teams.html 。
+
+![流程](docs/images/checkout_flow_after_the_settlement_split_2026_12_30_final_version_for_review.png)
+
+- 改完后用 \`npm run test:integration -- --grep "settlement retries with exponential backoff" --reporter=verbose\` 跑一遍。
+
+| 接口 | 方法 | 说明 | 超时 | 重试 | 负责人 | 状态 |
+|---|---|---|---|---|---|---|
+| /api/settlements | POST | 创建结算单，按订单号去重 | 2 秒 | 3 次 | alice | 已上线 |
+| /api/settlements/:id | GET | 查询结算状态 | 1 秒 | 不重试 | bob | 开发中 |
+| /api/settlements/:id/refund | POST | 发起退款，金额不能超过实付 | 5 秒 | 人工 | kai | 待评审 |
+
+${['方案', '怎么做', '代价', '结论'].slice(0, width === 390 ? 3 : 4).map(name => `| ${name} `).join('')}|
+${'|---'.repeat(width === 390 ? 3 : 4)}|
+${'| 先写进队列，再由另一个服务慢慢处理 '.repeat(width === 390 ? 3 : 4)}|
+
+\`\`\`mermaid
+flowchart LR
+  A[下单页面] --> B[订单服务] --> C[创建结算单] --> D[结算服务] --> E[支付网关] --> F[回调入队] --> G[更新订单] --> H[通知用户]
+\`\`\`
+`);
+    t.after(() => fs.rmSync(wideDoc, { force: true }));
+    const page = wide ? await openOnDevice(t, 'wide.md', width, height) : await open(t, 'wide.md');
+    await until(page, "document.querySelector('[data-mermaid=ok] svg') && document.querySelector('.md-img-missing')");
+    if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `wide-${width}.png`));
+    const seen = await page.evaluate(`(() => {
+      const body = document.querySelector('.md-body'), box = body.closest('[data-doc-scroll]');
+      const rects = node => { const range = document.createRange(); range.selectNodeContents(node); return [...range.getClientRects()]; };
+      const cutOff = [], walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const text = walk.currentNode, block = text.parentElement.closest('.md-block');
+        if (!text.parentElement.closest('.md-table-wrap, .md-mermaid') && rects(text).some(r => r.right > block.getBoundingClientRect().right + 1)) cutOff.push(text.data.slice(0, 30));
+      }
+      // a column has room for at least seven characters of Chinese
+      const torn = [...body.querySelectorAll('th, td')].filter(cell => cell.textContent.length < 6 && new Set(rects(cell).map(r => Math.round(r.top))).size > 1).map(cell => cell.textContent);
+      const ordinary = body.querySelectorAll('.md-table-wrap')[1];
+      const svg = body.querySelector('.md-mermaid svg'), frame = svg.closest('.md-mermaid'), size = el => parseFloat(getComputedStyle(el).fontSize);
+      frame.scrollLeft = 1e5;
+      return { wide: box.clientWidth, sideways: box.scrollWidth > box.clientWidth, cutOff, torn, slides: ordinary.scrollWidth > ordinary.clientWidth, diagram: svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
+        end: svg.getBoundingClientRect().right <= frame.getBoundingClientRect().right + 1, type: size(body), table: size(body.querySelector('table')) };
+    })()`) as { wide: number; diagram: number };
+    const { wide: clientWidth, diagram, ...rest } = seen;
+    if (wide) assert.equal(clientWidth, wide);
+    assert.deepEqual(rest, { sideways: false, cutOff: [], torn: [], slides: false, end: true, type, table: 14.4 });
+    assert.ok(diagram >= 0.69 && diagram <= 1, `the diagram is drawn at ${diagram} of its size`);
   });
 
   it('copies the whole document, including parts that were never on screen', async t => {

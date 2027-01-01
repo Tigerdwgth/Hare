@@ -106,10 +106,15 @@
 }
 
 /* ── 正文（MarkdownDoc.jsx）、进度与出错提示（DocFeedback.tsx）、清单（DocList.jsx） ── */
-/* 展开到全宽时一行也不会长得读不下去 */
-.md-body { max-width: 54em; margin-inline: auto; }
+/* 展开到全宽时一行也不会长得读不下去。长路径、长网址放不下就折开：伸出去的字会被下面的 content-visibility 切掉，滑也滑不到。
+   不用 overflow-wrap: anywhere：它让表格的列以为一个字符宽就够 */
+.md-body { max-width: 54em; margin-inline: auto; overflow-wrap: break-word; }
+/* 平板拿得比电脑屏幕远，正文大一号。表格照旧，不然列多的又要横着滑 */
+[data-doc-scroll] { --doc-text: .9rem; font-size: var(--doc-text); }
+[data-doc-scroll][data-tablet] { font-size: 16px; }
+[data-doc-scroll][data-tablet] table { font-size: var(--doc-text); }
 /* 长文分段画（markdown-blocks.ts），屏幕外的段不排版：切标签、拖面板宽度、换会话时只排看得见的几段。
-   没有滚动锚定的浏览器（Safari）不开：估计高度换成真实高度时，正在看的地方会跳。 */
+   没有滚动锚定的浏览器（Safari 26 及以前）不开：估计高度换成真实高度时，正在看的地方会跳。 */
 @supports (content-visibility: auto) and (overflow-anchor: auto) {
   /* 屏幕外的段只画自己框里的东西：左边留出画竖线的地方（改过的段），字的位置不变 */
   .md-body .md-block { content-visibility: auto; margin-left: -10px; padding-left: 10px; }

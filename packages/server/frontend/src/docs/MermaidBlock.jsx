@@ -22,6 +22,9 @@ let nextId = 0;
 const drawn = new Map();
 const DRAWN_LIMIT = 60;
 
+/** 宽图最多缩到七成（字 11 像素左右），再窄就在自己的框里横着滑。mermaid 自己只写了 max-width，会一直缩到看不清 */
+const readable = svg => svg.replace(/(<svg[^>]*style="max-width: ([\d.]+)px;)/, (all, head, width) => `${head} min-width: ${Math.round(width * 0.7)}px;`);
+
 /**
  * @param {{ code: string, unit?: string }} props mermaid 图的定义；unit 见 doc-seen.ts
  */
@@ -45,7 +48,7 @@ export default function MermaidBlock({ code, unit }) {
         suppressErrorRendering: true,
       });
       const { svg } = await mermaid.render(id, code);
-      const html = { __html: svg };
+      const html = { __html: readable(svg) };
       drawn.set(key, html);
       if (drawn.size > DRAWN_LIMIT) drawn.delete(drawn.keys().next().value);
       if (!cancelled) setState({ status: 'ok', html });

@@ -59,7 +59,7 @@ function markdownCss(T) {
     .md-body details { margin: 0.6em 0; padding: 0.3em 1em; border: 1px solid ${T.border}; border-radius: 6px; }
     .md-body summary { margin: 0 -0.4em; font-weight: 600; cursor: pointer; }
     .md-body kbd { padding: 0.1em 0.45em; border: 1px solid ${T.border}; border-bottom-width: 2px; border-radius: 4px; background: ${T.bgCard}; font-family: ${T.fontMono}; font-size: ${T.fontCaption}; }
-    .md-body .md-img-note { display: inline-block; color: ${T.textMuted}; font-size: ${T.fontCaption}; border: 1px dashed ${T.border}; border-radius: 4px; padding: 0.2em 0.6em; }
+    .md-body .md-img-note { display: inline-block; color: ${T.textMuted}; font-size: ${T.fontCaption}; border: 1px dashed ${T.border}; border-radius: 4px; padding: 0.2em 0.6em; overflow-wrap: anywhere; }
     .md-body .md-img-missing { color: ${T.warning}; border-color: ${T.warning}; }
     .md-body .md-frontmatter { display: grid; grid-template-columns: max-content 1fr; gap: 0.25em 1em; margin: 0 0 1.2em; padding: 0.7em 1em; background: ${T.bgCard}; border: 1px solid ${T.border}; border-radius: 6px; font-size: 0.84em; }
     .md-body .md-frontmatter dt { color: ${T.textMuted}; font-family: ${T.fontMono}; }
@@ -124,21 +124,22 @@ function DocImage(props) {
   const t = useT();
   const { src, alt, ...rest } = domProps(props);
   const ctx = useContext(DocContext);
-  const { docPath, root, loadAsset } = ctx;
+  const { docPath, root, loadAsset, pictures } = ctx;
   const target = useMemo(() => resolveDocHref(src, { docPath, root }), [src, docPath, root]);
   const localPath = target.type === 'file' ? target.path : null;
-  const [state, setState] = useState({ status: 'loading' });
+  // 前面加进一段，React 会把后面的图重新挂一遍：先画上次读到的那张，不缩成一行字再撑开
+  const [state, setState] = useState(() => (pictures.has(localPath) ? { status: 'ok', url: pictures.get(localPath) } : { status: 'loading' }));
 
   useEffect(() => {
     if (!localPath) return undefined;
     let cancelled = false;
     // 文档刷新时重新读一遍图片，但新图到手之前旧图留着，不闪成「加载中」
     loadAsset(localPath).then(
-      (url) => { if (!cancelled) setState({ status: 'ok', url }); },
+      (url) => { if (!cancelled) { pictures.set(localPath, url); setState({ status: 'ok', url }); } },
       (err) => { if (!cancelled) setState({ status: 'error', error: err.message }); },
     );
     return () => { cancelled = true; };
-  }, [localPath, loadAsset]);
+  }, [localPath, loadAsset, pictures]);
 
   if (!localPath) return <img {...rest} src={src} alt={alt} referrerPolicy="no-referrer" />;
   if (state.status === 'ok') return <img {...rest} src={state.url} alt={alt} data-doc-src={localPath} />;
@@ -213,7 +214,8 @@ const MarkdownBlock = memo(function MarkdownBlock({ block, ids }) {
 function MarkdownDoc({ content, docPath, root, onNavigate, loadAsset, onToc, onDocumentLink, onGrow, onPrefetch, onDrawn }) {
   const T = useTheme();
   const { entries, body } = useMemo(() => splitFrontmatter(content), [content]);
-  const ctx = useMemo(() => ({ docPath, root, onNavigate, loadAsset, onDocumentLink, onPrefetch }), [docPath, root, onNavigate, loadAsset, onDocumentLink, onPrefetch]);
+  const [pictures] = useState(() => new Map());   // 这一篇里读到过的图
+  const ctx = useMemo(() => ({ docPath, root, onNavigate, loadAsset, onDocumentLink, onPrefetch, pictures }), [docPath, root, onNavigate, loadAsset, onDocumentLink, onPrefetch, pictures]);
   const css = useMemo(() => markdownCss(T), [T]);
   // Parsing and highlighting depend on the source. Links and images still read
   // current navigation and asset handlers through DocContext.
