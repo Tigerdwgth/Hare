@@ -27,6 +27,8 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
   const prompts = (name: string) => (fs.existsSync(log(name)) ? fs.readFileSync(log(name), 'utf8').trim().split('\n') : [])
     .filter(Boolean).map(line => JSON.parse(line).prompt as string | undefined).filter(text => text !== undefined);
   const todos = () => listFolders('admin').find(f => f.id === site)!.panel!.todos.map(todo => todo.text);
+  /** When this session last finished a round, 0 while it works. Each of them reports one as it starts. */
+  const finishedAt = (name: string) => (rig.sessionOf(name) as { statusHook?: { timestamp: number } } | undefined)?.statusHook?.timestamp ?? 0;
 
   /** Runs `hare …` as the agent inside a session would. */
   function hare(session: string, ...args: string[]) {
@@ -125,9 +127,11 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     assert.equal(await on.page.evaluate("document.activeElement.matches('textarea')"), false, 'the keyboard stays down');
     await on.shot('phone-pick');
     assert.deepEqual(await on.small(), [], 'every button can be hit with a finger');
+    const before = finishedAt('文案');
     await on.choose('文案');
     await until(() => prompts('文案').some(text => text.includes('写帮助页')), 'the message arrives in the terminal', 20_000, rig.logSince);
     await on.reads('.pp-fold[aria-label="待办 2"]', /发给 文案 了/);
+    await until(() => finishedAt('文案') > before, 'the round it was given is over', 20_000, rig.logSince);
     await on.rowReads('文案', /做完了，你还没看/);
     await on.shot('phone-waiting');
     assert.deepEqual(await on.small(), [], 'every button can be hit with a finger');
