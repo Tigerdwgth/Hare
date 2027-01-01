@@ -56,18 +56,19 @@ describe('在页面上', () => {
   beforeEach(setUp);
   afterEach(tearDown);
   const docsButton = side => until(() => button('文档', side), '「文档」');
+  /** 点「文档」，等那一页的分块拉到 */
+  const openDocs = async side => { await tap(await docsButton(side)); await until(() => one('[data-session-show]'), '文档页'); };
   const next = side => one('.tablet-header-waiting', side);
 
   test('点「文档」，它在终端右边打开；再点一次收起来。列表开着时让开', async () => {
     await open({ tabs: ['alpha'] });
-    await tap(await docsButton());
-    await until(() => one('[data-session-show]'), '文档页');
+    await openDocs();
     expect(seen()).toBe('alpha | 文档/*');
     expect((await docsButton('left')).getAttribute('aria-pressed')).toBe('true');
     await tap(await docsButton('left'));
     expect(seen()).toBe('alpha*');
     await openList();
-    await tap(await docsButton());
+    await openDocs();
     expect(seen()).toBe('alpha | 文档/*');
   });
 
@@ -91,18 +92,18 @@ describe('在页面上', () => {
     await openMenu();
     await tap(button('用量'));
     expect(one('.mobile-usage')).toBeTruthy();
-    await tap(await docsButton());
+    await openDocs();
     expect([one('.mobile-usage'), seen()]).toEqual([undefined, 'alpha | 文档/*']);
   });
 
   test('竖着时文档盖住终端；分着屏时只盖自己那一半', async () => {
     await open({ screen: UPRIGHT, tabs: ['alpha'] });
-    await tap(await docsButton());
+    await openDocs();
     expect(seen()).toBe('文档/alpha*');
     tearDown();
     setUp();
     await open({ halves: ['alpha', 'beta'] });
-    await tap(await docsButton('right'));
+    await openDocs('right');
     expect(seen()).toBe('alpha | 文档/beta*');
   });
 
@@ -137,7 +138,7 @@ describe('在页面上', () => {
     await tap(one('.mobile-header strong', 'left'));
     await turn(UPRIGHT);
     expect([seen(), (await docsButton()).getAttribute('aria-pressed')]).toEqual(['alpha*', 'false']);
-    await tap(await docsButton());
+    await openDocs();
     expect(seen()).toBe('文档/*');
     await back();
     expect(seen()).toBe('alpha*');
