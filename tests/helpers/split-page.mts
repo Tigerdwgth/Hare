@@ -8,7 +8,7 @@ import { assignSession, createFolder, init as initFolders } from '../../packages
 import cdp from '../../website/tools/demo-screenshots/cdp.js';
 import { createDaemonRig, sleep } from './daemon-rig.mts';
 import { FixtureCleanup } from './fixture-cleanup.mts';
-import { createIsolatedZmx, zmxSkipReason } from './isolated-zmx.mts';
+import { createIsolatedZmx, zmxSkipReason, type IsolatedZmx } from './isolated-zmx.mts';
 import { serveFrontend } from './serve-frontend.mts';
 
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -69,7 +69,7 @@ export function splitDriver(t: TestContext, page: Page) {
     sent.push(message);
   });
   const eventually = (check: () => Promise<void> | void) => t.waitFor(check, { timeout: 15_000 });
-  let broken = false, letters = 0;
+  let broken = false, letters = 0, printed = 0;
 
   /** What the two halves show, left to right; the one the keyboard belongs to is marked with *. Nothing while the screen is not split. */
   const halves = () => page.evaluate(`['left', 'right'].flatMap(side => {
@@ -95,6 +95,28 @@ export function splitDriver(t: TestContext, page: Page) {
   }
   /** What went to the terminals since `sent` was last emptied: `session:characters` */
   const typed = () => sent.filter(message => message.type === 'terminal_input').map(message => `${message.sessionId ?? subscriptions.get(message.subId)}:${Buffer.from(message.data!, 'base64')}`);
+  /** Where these words, printed after a `clear`, stand in the terminals. Until then the line with the printf has them, too */
+  const words = async (text: string) => {
+    let at: Rect | null = null;
+    await eventually(async () => {
+      at = await page.evaluate(`(() => {
+        const rows = [...document.querySelectorAll('.xterm')].filter(el => el.checkVisibility()).flatMap(el => [...el.querySelectorAll('.xterm-rows > div')]);
+        const row = rows.findLast(el => el.textContent.includes(${JSON.stringify(text)}));
+        if (!row || rows.some(el => el.textContent.includes('printf'))) return null;
+        const range = document.createRange(), walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+        let start = row.textContent.indexOf(${JSON.stringify(text)}), end = start + ${text.length}, seen = 0;
+        for (let node; (node = walker.nextNode());) {
+          if (start >= seen && start < seen + node.length) range.setStart(node, start - seen);
+          if (end > seen && end <= seen + node.length) range.setEnd(node, end - seen);
+          seen += node.length;
+        }
+        const { x, y, width, height } = range.getBoundingClientRect();
+        return { x, y, width, height };
+      })()`) as Rect | null;
+      assert.ok(at, text);
+    });
+    return at!;
+  };
   return {
     sent, eventually, halves, rectOf, row, mouse, hover, click, type, typed,
     /** Each step starts from what the one before it left: after a failure the rest says nothing */
@@ -107,27 +129,15 @@ export function splitDriver(t: TestContext, page: Page) {
     shows: (...expected: string[]) => eventually(async () => assert.deepEqual(await halves(), expected)),
     terminals: () => page.evaluate(`[...document.querySelectorAll('.xterm')].filter(el => el.checkVisibility()).map(el => {
       const { x, y, width, height } = el.getBoundingClientRect(); return { x, y, width, height, side: el.closest('[data-side]')?.dataset.side ?? null }; }).sort((a, b) => a.x - b.x)`) as Promise<(Rect & { side: string | null })[]>,
-    /** Where these words, printed after a `clear`, stand in the terminals. Until then the line with the printf has them, too */
-    words: async (text: string) => {
-      let at: Rect | null = null;
-      await eventually(async () => {
-        at = await page.evaluate(`(() => {
-          const rows = [...document.querySelectorAll('.xterm')].filter(el => el.checkVisibility()).flatMap(el => [...el.querySelectorAll('.xterm-rows > div')]);
-          const row = rows.findLast(el => el.textContent.includes(${JSON.stringify(text)}));
-          if (!row || rows.some(el => el.textContent.includes('printf'))) return null;
-          const range = document.createRange(), walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-          let start = row.textContent.indexOf(${JSON.stringify(text)}), end = start + ${text.length}, seen = 0;
-          for (let node; (node = walker.nextNode());) {
-            if (start >= seen && start < seen + node.length) range.setStart(node, start - seen);
-            if (end > seen && end <= seen + node.length) range.setEnd(node, end - seen);
-            seen += node.length;
-          }
-          const { x, y, width, height } = range.getBoundingClientRect();
-          return { x, y, width, height };
-        })()`) as Rect | null;
-        assert.ok(at, text);
-      });
-      return at!;
+    words,
+    /**
+     * The shell of this session prints these words on an empty screen, then starts something: typed at the machine, not in this page. They are
+     * numbered: the same words may still be there from the step before, and then nobody waits for the machine. Ctrl+U first: what the page has
+     * told the program of the step before about its mouse may arrive only now, at the prompt.
+     */
+    print: async (zmx: IsolatedZmx, session: string, text: string, { before = '', after = '', then = '' } = {}) => {
+      zmx.type(session, `\x15clear; printf '${before}${text} ${++printed}\\n\\n${after}'${then && `; ${then}`}`);
+      await words(`${text} ${printed}`);
     },
     /** Where the keyboard is: the side, and whether it is that side's terminal */
     keyboard: () => page.evaluate(`[document.activeElement.closest('[data-side]')?.dataset.side ?? null, !!document.activeElement.closest('.xterm')]`),

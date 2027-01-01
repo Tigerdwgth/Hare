@@ -17,7 +17,18 @@ test('A mouse or a trackpad at the tablet', { skip: skipReason() }, async t => {
   const forget = async () => { sent.length = 0; await page.evaluate("window.opened = []; navigator.clipboard.writeText('')"); };
   const opened = () => page.evaluate('window.opened') as Promise<string[]>;
   /** Typed at the machine, not in this page */
-  const run = (line: string) => zmx.type('alpha', line);
+  const run = (line: string) => zmx.type('alpha', '\x15' + line), print = tablet.print.bind(null, zmx, 'alpha');
+  /**
+   * A program that says when it runs and when it is stopped: `running 1`, `stopped 1`. What the page sends may take longer than what is typed at
+   * the machine: a Ctrl+C nobody waited for would stop the next line instead.
+   */
+  let programs = 0;
+  const program = () => `sh -c 'n=${++programs}; trap "echo stopped $n" INT; echo running $n; sleep 60'`;
+  const running = () => words(`running ${programs}`);
+  const stops = async () => {
+    await eventually(() => assert.deepEqual(typed(), ['alpha:\x03']));
+    await words(`stopped ${programs}`);
+  };
   /** What is in the input box; * = the keyboard is there */
   const box = () => page.evaluate("(() => { const box = [...document.querySelectorAll('[data-terminal-composer]')].find(el => el.checkVisibility()); return box.value + (box === document.activeElement ? '*' : ''); })()");
   const emptyBox = () => page.evaluate("(() => { const box = [...document.querySelectorAll('[data-terminal-composer]')].find(el => el.checkVisibility()); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); box.focus(); })()");
@@ -25,12 +36,13 @@ test('A mouse or a trackpad at the tablet', { skip: skipReason() }, async t => {
   const escape = async () => { for (const type of ['rawKeyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); };
   /** The first press of the key for copying copies and does not stop the program, the second one stops it */
   const copiesThenStops = async (text: string) => {
+    await running();
     await forget();
     await copyKey();
     await eventually(async () => assert.equal(await clipboard(), text));
     assert.deepEqual(typed(), []);
     await copyKey();
-    await eventually(() => assert.deepEqual(typed(), ['alpha:\x03']));
+    await stops();
   };
   await device(1210, 834);
   await tablet.open();
@@ -40,7 +52,7 @@ test('A mouse or a trackpad at the tablet', { skip: skipReason() }, async t => {
   await terminalInItsFont(t, page);
 
   await step('a link is opened with a click, once; the keyboard stays in the box', async () => {
-    run("clear; printf 'see https://example.com/notes here\\n\\n'");
+    await print('see https://example.com/notes here');
     const link = await words('https://example.com/notes');
     await forget();
     await type('h');
@@ -62,7 +74,7 @@ test('A mouse or a trackpad at the tablet', { skip: skipReason() }, async t => {
     await page.evaluate(`{ const { send } = WebSocket.prototype; window.asked = 0;
       WebSocket.prototype.send = function (data) { if (String(data).includes('"show_probe"')) { asked++; setTimeout(() => send.call(this, data), 800); } else send.call(this, data); };
       window.answerAtOnce = () => { WebSocket.prototype.send = send; }; }`);
-    run("clear; printf '\\n\\n\\nread README.md first\\n\\n'");   // on a line the mouse is not on
+    await print('read README.md first', { before: '\\n\\n\\n' });   // on a line the mouse is not on
     const file = await words('README.md');
     await hover({ x: file.x - 20, y: middle(file).y });
     await hover(middle(file));
@@ -74,7 +86,7 @@ test('A mouse or a trackpad at the tablet', { skip: skipReason() }, async t => {
   });
 
   await step('a file is opened with a click', async () => {
-    run("clear; printf 'wrote plan.md now\\n\\n'");
+    await print('wrote plan.md now');
     const file = await words('plan.md');
     await hover({ x: file.x - 20, y: middle(file).y });
     await hover(middle(file));
@@ -90,7 +102,7 @@ test('A mouse or a trackpad at the tablet', { skip: skipReason() }, async t => {
   });
 
   await step('dragging over words selects and copies them; the key for copying copies and does not stop the program', async () => {
-    run("clear; printf 'the words to take along\\n\\n'");
+    await print('the words to take along', { then: program() });
     const at = await words('words to take'), y = middle(at).y;
     await emptyBox();
     await forget();
@@ -103,16 +115,17 @@ test('A mouse or a trackpad at the tablet', { skip: skipReason() }, async t => {
     await drag({ x: at.x + 1, y }, { x: at.x + at.width - 1, y });
     await eventually(async () => assert.equal(await clipboard(), 'words to take'));
     await forget();
-    await page.s('Input.insertText', { text: 'sleep 9' });
+    await page.s('Input.insertText', { text: program() });
     for (const type of ['keyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', text: type === 'keyDown' ? '\r' : undefined, windowsVirtualKeyCode: 13 });
-    await eventually(() => assert.match(typed().join(''), /sleep 9/));
+    await running();
     await forget();
     await copyKey();
-    await eventually(() => assert.deepEqual(typed(), ['alpha:\x03']));
+    await stops();
   });
 
   await step('on a page without https, too: the browser has no clipboard there, and copying the other way takes the keyboard out of the box', async () => {
-    run("clear; printf 'the words to take along\\n\\n'");
+    await print('the words to take along', { then: program() });
+    await running();
     const at = await words('words to take'), y = middle(at).y;
     await emptyBox();
     await forget();
@@ -126,12 +139,12 @@ test('A mouse or a trackpad at the tablet', { skip: skipReason() }, async t => {
     await eventually(async () => assert.equal(await copied(), 'words to take'));
     assert.deepEqual([await box(), typed()], ['*', []]);
     await copyKey();
-    await eventually(() => assert.deepEqual(typed(), ['alpha:\x03']));
+    await stops();
     await page.evaluate('delete navigator.clipboard; true');
   });
 
   await step('a program that follows the mouse gets a click once, from the mouse and from a finger; dragging selects there too', async () => {
-    run("clear; printf 'the words to take along\\n\\n\\033[?1000h\\033[?1006h'; cat > /dev/null");
+    await print('the words to take along', { after: '\\033[?1000h\\033[?1006h', then: 'cat > /dev/null' });
     const at = await words('words to take'), y = middle(at).y;
     await sleep(300);
     await forget();
@@ -193,7 +206,7 @@ test('A mouse or a trackpad at the tablet', { skip: skipReason() }, async t => {
     assert.deepEqual([await more(), told(), await box()], [true, [], field]);
   };
   for (const [where, modes] of [['the terminal', ''], ['a program that follows the mouse', '\\033[?1003h\\033[?1006h']]) await step(`the right button in ${where} opens More; Copy there takes the word under it, or what was selected`, async () => {
-    run(`clear; printf 'the words to take along\\n\\n${modes}'; cat > /dev/null`);
+    await print('the words to take along', { after: modes, then: 'cat > /dev/null' });
     const word = await words('along'), taken = await words('words to take'), y = middle(taken).y;
     await sleep(300);
     await emptyBox();
@@ -226,7 +239,7 @@ test('A mouse or a trackpad at the tablet', { skip: skipReason() }, async t => {
   });
 
   await step('with the keyboard straight to the program: the same', async () => {
-    run("clear; printf 'the words to take along\\n\\n'");
+    await print('the words to take along', { then: program() });
     const word = await words('along');
     await press('.mobile-key', 'More');
     await press('.mobile-more-panel [role=switch]', null);

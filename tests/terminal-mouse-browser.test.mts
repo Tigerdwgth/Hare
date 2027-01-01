@@ -8,7 +8,7 @@ import { middle, skipReason, splitDriver, splitRig, type Point } from './helpers
 
 test('The mouse in a terminal of the desktop page', { skip: skipReason() }, async t => {
   const { rig, zmx, page } = await splitRig(t, ['alpha', 'beta'], { width: 1440, height: 900 });
-  const { sent, typed, eventually, rectOf, mouse, hover, click, step, drag, words, type, press, shows, shot } = splitDriver(t, page);
+  const { sent, typed, eventually, rectOf, mouse, hover, click, step, drag, words, print, type, press, shows, shot } = splitDriver(t, page);
   await page.s('Browser.grantPermissions', { origin: rig.relay.httpBase, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
   const clipboard = () => page.evaluate('navigator.clipboard.readText()') as Promise<string>;
   const forget = async () => { sent.length = 0; await page.evaluate("window.opened = []; navigator.clipboard.writeText('')"); };
@@ -19,8 +19,7 @@ test('The mouse in a terminal of the desktop page', { skip: skipReason() }, asyn
   /** A program that takes the mouse in this way, and prints this text. Typed at the machine, not in this page */
   const run = async (modes: string, text: string) => {
     zmx.send('alpha', '\x03');
-    zmx.type('alpha', `clear; printf '${text}\\n\\n\\033[?1003l\\033[?1004l\\033[?1006l${modes}'; cat > /dev/null`);
-    await words(text.split(' ')[0]);
+    await print(zmx, 'alpha', text, { after: `\\033[?1003l\\033[?1004l\\033[?1006l${modes}`, then: 'cat > /dev/null' });
     await sleep(300);
     await forget();
   };
