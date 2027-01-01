@@ -14,6 +14,7 @@ for attempt in 1 2; do
     -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/results/$1-$attempt.xcresult" \
     | tee "$log" && exit
   grep -qE '^Test Case .* started' "$log" || continue   # nothing ran: the tool itself, not a defect
+  grep -qE "$busy" "$log" || exit 1                     # it ran and failed for a real reason
   ! grep 'error: -\[' "$log" | grep -vE "$busy" || exit 1
 done
 exit 1

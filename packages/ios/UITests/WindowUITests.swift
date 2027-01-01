@@ -18,9 +18,12 @@ final class WindowUITests: HareUITestCase {
     app.buttons["close"].tap()
     signIn(to: relay)
     let menu = web.buttons["Sessions"].firstMatch
-    assertAppears(menu)
-    // The page's own menu button must not sit under the window's own row of buttons, not just be out of its way later
-    XCTAssertGreaterThan(menu.frame.minY, 20, "the menu button is at \(menu.frame), under the window's own buttons")
+    // The page's own menu button must not sit under the window's own row of buttons (measured from the window, not the
+    // screen), and it must have got there and stayed there, not just be seen past it once while still on its way.
+    let clears = XCTNSPredicateExpectation(predicate: NSPredicate { [app] _, _ in
+      MainActor.assumeIsolated { menu.frame.minY - app.windows.firstMatch.frame.minY > 20 }
+    }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [clears], timeout: patience), .completed, "the menu button is still at \(menu.frame) in window \(window)")
     screenshot("window-list")
     openSession(of: relay)
     web.buttons["Sessions"].firstMatch.tap()

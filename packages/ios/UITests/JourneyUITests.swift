@@ -4,8 +4,8 @@ final class JourneyUITests: HareUITestCase {
   override func tearDown() async throws {
     XCUIDevice.shared.orientation = .portrait
     // testInChineseAnUnreachableServerIsExplained closes this while it runs. If a timeout ends it before it opens the
-    // entry again, the next test would fail for a reason that has nothing to do with it.
-    if let relay = try? LiveRelay.fromEnvironment() { try? finish { try await relay.control("/entry/open") } }
+    // entry again, the next test would fail for a reason that has nothing to do with it. Open already is fine (serve.mts).
+    try? await (try? LiveRelay.fromEnvironment())?.control("/entry/open")
   }
 
   func testFromTheFirstStartToTyping() throws {

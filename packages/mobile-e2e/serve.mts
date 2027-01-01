@@ -146,6 +146,7 @@ class Entry {
   }
 
   async open(): Promise<void> {
+    if (this.server) return;   // already open: a second listen() on the same port would fail and leave this.server pointing at a dead one
     this.server = net.createServer((phone) => {
       const relay = net.connect(this.relayPort, host);
       for (const [socket, other] of [[phone, relay], [relay, phone]] as const) {

@@ -39,7 +39,7 @@ class HareUITestCase: XCTestCase {
   /// waits for an answer. A person would try again.
   func waitForSignInPage(line: UInt = #line) {
     let isLateEnglish = text(startingWith: "No answer: the server took too long")
-    let isLateChinese = text(startingWith: "没有应答：服务器超过")
+    let isLateChinese = text(startingWith: "没有应答：等了太久")   // Localizable.xcstrings add.unreachable + add.timeout
     for _ in 0..<4 where !english.waitForExistence(timeout: 20) {
       if isLateEnglish.exists || isLateChinese.exists { app.buttons["connect"].tap() }
     }

@@ -27,7 +27,9 @@ final class StorePictures: HareUITestCase {
   }
 
   func testThePictures() throws {
-    let state = try XCTSkipUnless(ProcessInfo.processInfo.environment["HARE_STORE"], "start packages/mobile-e2e/store.mts and pass its state file, or run through store-pictures.yml")
+    guard let state = ProcessInfo.processInfo.environment["HARE_STORE"] else {
+      throw XCTSkip("start packages/mobile-e2e/store.mts and pass its state file, or run through store-pictures.yml")
+    }
     let samples = try JSONDecoder().decode(Samples.self, from: Data(state.utf8))
     isChinese = samples.language != "en"
     let isPad = UIDevice.current.userInterfaceIdiom == .pad

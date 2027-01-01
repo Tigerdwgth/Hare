@@ -22,7 +22,7 @@ import type { Sample, SampleSession } from './store-samples.mts';
 
 /** 会话里的 agent 触发哪个 hook，relay 就认为它在哪个状态。 */
 const HOOKS: Record<string, { hook: Record<string, string>; phase: string }> = {
-  working: { hook: { hook_event_name: 'UserPromptSubmit', prompt: 'sample' }, phase: 'running' },
+  working: { hook: { hook_event_name: 'UserPromptSubmit', prompt: 'sample' }, phase: 'working' },
   question: { hook: { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion' }, phase: 'question' },
   done: { hook: { hook_event_name: 'Stop' }, phase: 'done' },
 };
