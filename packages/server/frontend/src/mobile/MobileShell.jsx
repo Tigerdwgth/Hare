@@ -301,6 +301,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   }
   /** 收起盖着这一半的抽屉、文档页或项目页 */
   const showTerminal = id => setHalves(now => uncover(now, id));
+  /** 看见的是抽屉，一下就收起。它上面也许还记着一张画不出来的项目页：刚刷新，项目还没报来 */
+  const closeDrawer = id => setHalves(now => shutDrawer(now, id));
   /** 开始分屏、点「文档」：原来那一半看的是终端，盖着它的用量收起来 */
   function startSplit(change) {
     setUsageOpen(false);
@@ -434,7 +436,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
           reading={half.reading} send={send}
           profile={profile || { username }} isDark={isDark}
           menuOpen={menuOf === half.id} onMenu={open => setMenuOf(open ? half.id : null)} expanded={expanded} onExpand={setExpanded}
-          onDrawer={() => { setUsageOpen(false); if (half.drawerOpen) showTerminal(half.id); else if (half.terminal) openDrawer(half.id); }}
+          onDrawer={() => { setUsageOpen(false); if (half.drawerOpen) (half.project ? showTerminal : closeDrawer)(half.id); else if (half.terminal) openDrawer(half.id); }}
           onSettings={() => setSettings('page')} onTheme={onToggleTheme}
           onUsage={() => { if (!splitShown) showTerminal(half.id); setUsageOpen(true); }}
           onSplit={roomy && !splitShown && half.terminal ? () => startSplit(split.split) : undefined}
@@ -474,8 +476,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
         {/* 列表铺满一半，或者从左边划出来盖着终端：是同一份，下面的会话停了它不重来。没画出来的那一半（竖着时）藏着，转回来还是原样 */}
         {inPlace.map(half => <HalfPlace.Provider key={half.id} value={placeOf(half.id)}><Activity mode={half.seen ? 'visible' : 'hidden'}>
           {(half.drawerOpen || half.listShown) && <div className="mobile-side" data-side={half.side}>
-            {half.drawerOpen && <BackLayer onBack={() => showTerminal(half.id)} />}
-            {half.drawerOpen && <div className="mobile-scrim" onClick={() => showTerminal(half.id)} style={{ background: T.scrim }} />}
+            {half.drawerOpen && <BackLayer onBack={() => closeDrawer(half.id)} />}
+            {half.drawerOpen && <div className="mobile-scrim" onClick={() => closeDrawer(half.id)} style={{ background: T.scrim }} />}
             <div className="mobile-list" data-drawer={half.drawerOpen} style={{ boxShadow: T.shadow }}>{listOf(half)}</div>
           </div>}
           {returnTo?.half === half.id && half.reading && <BackLayer onBack={() => openDrawer(half.id)} />}

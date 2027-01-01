@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { returnKey } from '../src/feishu';
 import {
   all, back, button, emit, finger, one, open, openDocs, openFromOutside, openList, openMenu,
-  openPlan, openProject, PHONE, pick, pickOnPage, reload, rename, seen, setUp, SIDEWAYS, stop, tap, tearDown, turn, type, until, UPRIGHT, ws,
+  openPlan, openProject, PHONE, pick, pickOnPage, reload, rename, reportFolders, seen, setUp, SIDEWAYS, stop, tap, tearDown, turn, type, until, UPRIGHT, ws,
 } from './support/tablet';
 
 beforeEach(setUp);
@@ -300,6 +300,24 @@ describe('竖着时往会话里给路径', () => {
 });
 
 describe('手机上和原来一样', () => {
+  test('刷新前看着项目里的文档。项目还没报来时看见的是抽屉：点旁边、按返回、按「会话列表」，一下就收起，那一页也不再冒出来', async () => {
+    for (const shut of [() => tap(one('.mobile-scrim')), back, openList]) {
+      await open({ screen: PHONE, tabs: ['alpha'] });
+      await openList();
+      await openProject();
+      await openPlan();
+      await reload({ foldersLate: true });
+      expect(seen()).toBe('抽屉/alpha*');
+      await shut();
+      expect(seen()).toBe('alpha*');
+      await reportFolders();
+      expect(seen()).toBe('alpha*');
+      tearDown();
+      setUp();
+    }
+    await open({ screen: PHONE });
+  });
+
   test('在项目的文档里连接了飞书，回来还在那份文档上，关掉是项目页、列表；地址和标签页里的记号用过就没了', async () => {
     sessionStorage.setItem(returnKey, JSON.stringify({ folderId: 'site', documentId: 'plan', url: 'https://example.com/plan' }));
     history.replaceState(null, '', '/m?feishu=connected');

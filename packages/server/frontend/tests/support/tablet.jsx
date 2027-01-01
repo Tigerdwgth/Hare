@@ -70,13 +70,15 @@ export async function say(states) {
 export async function stop(sessionId) { names = names.filter(name => name !== sessionId); await emit({ type: 'session_stopped', machineId: 'workbox', sessionId }, report()); }
 export async function rename(from, to) { names = names.map(name => name === from ? to : name); await emit({ type: 'session_renamed', machineId: 'workbox', oldSessionId: from, newSessionId: to }, report()); }
 
-async function show() {
+export const reportFolders = () => emit({ type: 'project_folders', folders: FOLDERS });
+async function show({ foldersLate = false } = {}) {
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
   await act(async () => { root.render(<ThemeContext.Provider value={DARK}><MobileShell token="tok" onAuthFailed={async () => null} onLogout={() => {}} onTokenRenewed={() => {}} isDark onToggleTheme={() => {}} /></ThemeContext.Provider>); });
   await act(async () => { ws().open(); });
   await emit({ type: 'whoami', role: 'user', username: 'alice', features: ['show/1', 'project-page/1'] },
-    { type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/work' }] }, report(), { type: 'project_folders', folders: FOLDERS });
+    { type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/work' }] }, report());
+  if (!foldersLate) await reportFolders();
   await until(() => one('.mobile-terminal .xterm') ?? one('.mobile-session-list'), '终端或列表');
 }
 /** 打开 /m。halves：左右各是哪个会话（null 是空着的）；不给就是没分屏，看 tabs 里第一个 */
@@ -91,14 +93,14 @@ export async function open({ screen = SIDEWAYS, sessions = ['alpha', 'beta', 'ga
   }
   await show();
 }
-/** 刷新：React 来不及收尾，两份存储和 history.state 都还在 */
-export async function reload() {
+/** 刷新：React 来不及收尾，两份存储和 history.state 都还在。foldersLate：项目要等 reportFolders() */
+export async function reload(options) {
   const kept = [{ ...localStorage }, { ...sessionStorage }], state = structuredClone(history.state);
   act(() => root.unmount());
   host.remove();
   [localStorage, sessionStorage].forEach((storage, i) => { storage.clear(); for (const [name, value] of Object.entries(kept[i])) storage.setItem(name, value); });
   history.replaceState(state, '');
-  await show();
+  await show(options);
 }
 export function setUp() {
   phases = {};
