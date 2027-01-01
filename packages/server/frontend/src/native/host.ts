@@ -1,9 +1,10 @@
-import { readySound } from '../sound';
 // 页面与原生 app 之间的桥。消息、字段和样例见 packages/mobile-contract/bridge-v1.json，两端的约定见 docs/mobile-apps.md 第 3 节。
 //
 // 请求、应答、事件都是 JSON 文本：
 //  · Android：注入对象 hareNative。请求经 postMessage 发出，应答和事件都从 onmessage 来，应答按 id 配对；
 //  · iOS：messageHandlers.hareNative.postMessage 返回 Promise，应答从那里来；事件由 app 在 window 上派发 hare-native，detail 是 JSON 文本。
+
+import { readySound } from '../sound';
 
 export const BRIDGE_VERSION = 1;
 /** app 发给页面的事件，在 iOS 上是 window 上的这个事件 */

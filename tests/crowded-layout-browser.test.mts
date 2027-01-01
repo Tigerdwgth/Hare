@@ -142,15 +142,10 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
         const row = document.querySelector('.mobile-terminal[data-side=' + side + '] .mobile-key-scroll'), { right } = row.getBoundingClientRect();
         return [...row.querySelectorAll(':scope > .mobile-key-wide')].filter(key => key.getBoundingClientRect().right <= right + .5).map(key => key.innerText);
       })`), [['/clear', '/compact'], ['/clear', '/compact']], `keys at ${WIDTH}px, font size ${font}`));
-      await reachable(t, page, [...bar, ...heads], 'both halves');
-      // a session that needs the user puts a third button beside Docs and Split: there is still room for all of it.
-      // shop-api is on screen in the left half already, so the wait only counts nightly, on the other machine
-      const second = relay.relay.machines.get(LONG_MACHINE)!.ws;
-      second.send(JSON.stringify({ type: 'active_sessions', sessions: [taskRelay.S(LONG_NAME), taskRelay.S('nightly', { phase: 'permission' })] }));
+      // deploy needs the user (before() leaves it waiting) and is not on screen here: a third button next to Docs and
+      // Split says so from the start, and there is room for it beside everything else
       await page.waitForEl('.tablet-header-waiting');
-      await reachable(t, page, ['.tablet-header-waiting', ...heads], 'both halves, one waiting elsewhere');
-      second.send(JSON.stringify({ type: 'active_sessions', sessions: [taskRelay.S(LONG_NAME), taskRelay.S('nightly', { phase: 'running' })] }));
-      await eventually(t, async () => assert.equal(await page.evaluate("!!document.querySelector('.tablet-header-waiting')"), false));
+      await reachable(t, page, [...bar, ...heads, '.tablet-header-waiting'], 'both halves');
       await inHalf('left', '.quota-strip');
       await slashInSight();
       await shot('tablet-1');
@@ -191,7 +186,7 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
         await page.clickEl(`.mobile-header[data-side=left] ${button('Sessions')}`);
         await open();
         await page.waitForEl(seen);
-        await reachable(t, page, [...bar, ...heads.slice(3), back], `${name} on the left`);
+        await reachable(t, page, [...bar, ...heads.slice(4), back], `${name} on the left`);
         await inHalf('right', '.quota-strip');
         assert.deepEqual(await under(), []);
         await shot(`tablet-3-${name}`);

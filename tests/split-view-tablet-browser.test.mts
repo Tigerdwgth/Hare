@@ -7,35 +7,38 @@ import { terminalInItsFont } from './helpers/eventually.mts';
 import { middle, skipReason, type Rect } from './helpers/split-page.mts';
 import { along, GAP, HALF, tabletPage, WIDTH, within } from './helpers/tablet-page.mts';
 
-test('the header: documents of the session beside it, and a jump to the next one that needs you', { skip: skipReason() }, async t => {
-  const tablet = await tabletPage(t, ['alpha', 'beta', 'gamma']);
-  const { page, press, shows, eventually, blur, rig, zmx } = tablet;
-  await tablet.open();
-  await press('.sess-name', 'alpha');
-  await shows('alpha');
-  await press('button', 'Docs');
-  await shows('alpha', '(docs)*');
-  await eventually(async () => assert.equal(await page.evaluate("document.querySelector('.mobile-header[data-side=left] .tablet-header-docs')?.getAttribute('aria-pressed')"), 'true'));
-  await press('button', 'Docs', 'left');
-  await shows('alpha*');
-  await blur();
-
-  // no session needs the user: the pill is not there
-  assert.equal(await page.evaluate("!!document.querySelector('.tablet-header-waiting')"), false);
-  await rig.hookFrom({ ZMX_SESSION: 'beta', ZMX_DIR: zmx.dir }, { hook_event_name: 'PermissionRequest', session_id: 'conversation-beta' });
-  await eventually(async () => assert.equal(await page.evaluate("document.querySelector('.tablet-header-waiting')?.textContent"), '1'));
-  await press('.tablet-header-waiting', null);
-  await shows('beta*');
-  assert.equal(await page.evaluate("!!document.querySelector('.tablet-header-waiting')"), false, 'beta is on screen now, and nothing else needs the user');
-});
-
 test('Split view on a tablet: two phones side by side', { skip: skipReason() }, async t => {
   const tablet = await tabletPage(t, ['alpha', 'beta', 'gamma']);
-  const { page, sent, eventually, rectOf, step, shot, terminals, markTerminals, sameTerminals, type, typed, offers, touch, touchMove, lift, tap, press, shows, field, focusField, blur } = tablet;
+  const { page, sent, eventually, rectOf, step, shot, terminals, markTerminals, sameTerminals, type, typed, offers, touch, touchMove, lift, tap, press, shows, field, focusField, blur, rig, zmx } = tablet;
   await tablet.open();
   await press('.sess-name', 'alpha');
   await terminalInItsFont(t, page);
   await shows('alpha');
+
+  // one file, one relay: auth.js opens its database once per process (tests/helpers/real-relay.js), so these steps
+  // cannot be a test of their own here
+  await step('the header: documents beside the session, and a jump to the one that needs you', async () => {
+    await press('button', 'Docs');
+    await shows('alpha', '(docs)*');
+    await eventually(async () => assert.equal(await page.evaluate("document.querySelector('.mobile-header[data-side=left] .tablet-header-docs')?.getAttribute('aria-pressed')"), 'true'));
+    await press('button', 'Docs', 'left');
+    await shows('alpha');
+    await blur();
+    assert.equal(await page.evaluate("!!document.querySelector('.tablet-header-waiting')"), false, 'nothing needs the user');
+    rig.hookFrom({ ZMX_SESSION: 'beta', ZMX_DIR: zmx.dir }, { hook_event_name: 'PermissionRequest', session_id: 'conversation-beta' });
+    await eventually(async () => assert.equal(await page.evaluate("document.querySelector('.tablet-header-count')?.textContent"), '1'));
+    await press('.tablet-header-waiting', null);
+    await shows('beta');
+    assert.equal(await page.evaluate("!!document.querySelector('.tablet-header-waiting')"), false, 'beta is on screen now, and nothing else needs the user');
+    await press('button', 'Sessions');
+    await press('.sess-name', 'alpha');
+    await shows('alpha');
+    await eventually(async () => assert.equal(await page.evaluate("document.querySelector('.tablet-header-count')?.textContent"), '1'));
+    // Interrupt and not Stop: a finished turn nobody has read needs the user too, and the steps below look for one row called beta
+    rig.hookFrom({ ZMX_SESSION: 'beta', ZMX_DIR: zmx.dir }, { hook_event_name: 'Interrupt', session_id: 'conversation-beta' });
+    await eventually(async () => assert.equal(await page.evaluate("!!document.querySelector('.tablet-header-waiting')"), false));
+    await blur();
+  });
   assert.equal((await terminals())[0].width, WIDTH - 8);
 
   await step('the button leaves the session on the left; the right half is a session list until one is picked there', async () => {

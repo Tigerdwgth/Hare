@@ -108,7 +108,8 @@ final class BrowserTabScriptTests: XCTestCase {
       ticks += 1
       try? await Task.sleep(for: .milliseconds(20))
     }
-    XCTAssertGreaterThan(ticks, 5)
+    // 主线程被占住时一圈都转不了；没占住时转几圈看机器快慢，慢的构建机上 0.5 秒只有 5 圈
+    XCTAssertGreaterThan(ticks, 2)
     await slow.value
     await quick.value
     XCTAssertEqual(done, ["slow", "quick"])

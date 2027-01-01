@@ -73,6 +73,13 @@
 
 左右永远各一半，分隔条拖了会弹回正中。
 
+平板的终端顶栏还有两个按钮，横着竖着、分没分屏都在：
+
+- **「文档」**打开这个会话的项目文档，再点一下收起，不用进 ⋯ 菜单。
+- **「1 个等你」**：有别的会话要你处理、又不在屏幕上时才出现。点一下去下一个，顺序和列表里的「需要你」一样；分着屏时换的是点的那一半，另一半不动。
+
+顶栏不够宽时，两个按钮只留图标和数字。
+
 - **打字跟着手指走。** 键盘开着时点另一半，键盘不收，接着打的字进点到的那个会话。没在打字时点过去，键盘不会自己弹出来。标题更亮的那一半是当前的。
 - **文档。** 没分屏时打开一份文档，它放在终端的右边，关掉就还给终端整个屏幕。分着屏时盖住自己那一半，另一半不动，两边可以各开各的。
 - **项目页**占一半。在它上面点会话，会话在另一半打开，项目页留着。
@@ -104,6 +111,7 @@
 | 平板：配对，平板上才加载 | `mobile/pair-store.ts`、`split/pairs.ts` |
 | 平板：对调、收起、每一半的整页放进哪个框 | `mobile/useTabletSplit.ts`、`split/InHalf.tsx` |
 | 平板：分隔条、拖顶栏 | `mobile/TabletSplit.tsx`、`mobile/header-drag.ts` |
+| 平板：顶栏的「文档」和「等你」 | `mobile/TabletHeader.tsx` |
 
 改这里时守住这几条：
 
@@ -115,7 +123,7 @@
 - 终端打开后约 100 ms 会把尺寸再报一次，测试里要等它报过再数。
 
 测试：`tests/halves.test.ts`、`tests/doc-tabs.test.tsx`、`tests/session-drag.test.ts`、`tests/tablet-halves.test.ts`、`tests/tablet-shell.test.jsx`、
-`tests/pairs.test.ts`、`tests/pair-store.test.ts`、`tests/escape-layers.test.tsx`、`tests/back-stack.test.jsx`（前端）。
+`tests/tablet-header.test.jsx`、`tests/pairs.test.ts`、`tests/pair-store.test.ts`、`tests/escape-layers.test.tsx`、`tests/back-stack.test.jsx`（前端）。
 平板的额度条和贴着分隔条的按钮在 `tests/crowded-layout-browser.test.mts`。用真实的 relay、daemon、zmx 和 Chromium 的有：
 `tests/split-view-browser.test.mts`（两个会话、分隔条、拖放、手指）、`tests/split-view-pages-browser.test.mts`（文档和项目页）、
 `tests/split-view-keyboard-browser.test.mts`（打的字进了哪个会话）、`tests/split-view-tablet-browser.test.mts` 和
