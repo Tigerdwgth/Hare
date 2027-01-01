@@ -122,14 +122,14 @@ describe('在页面上', () => {
     expect([seen(), next()]).toEqual(['beta* | gamma', undefined]);
   });
 
-  test('等你的会话被自己的文档盖着：看不见就算有一个，点一下它出来', async () => {
+  test('等你的会话在另一半里被自己的文档盖着：看不见就算有一个，点一下它原地露出来', async () => {
     await open({ halves: ['alpha', 'beta'] });
     await tap(await docsButton('right'));
     await say({ beta: 'permission' });
     expect(next('left').getAttribute('aria-label')).toBe('1 个等你，去下一个');
     await tap(next('left'));
     await settle(10);
-    expect([seen(), next()]).toEqual(['beta* | alpha', undefined]);
+    expect([seen(), next()]).toEqual(['alpha | beta*', undefined]);
   });
 
   test('文档开在旁边，点回终端再转成竖着：文档看不见了，按钮不亮；点一下就看到它，返回是终端', async () => {

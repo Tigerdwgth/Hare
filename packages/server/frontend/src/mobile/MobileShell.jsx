@@ -11,7 +11,7 @@ import { launchSession } from '../launch-session';
 import NoticeStack from '../NoticeStack';
 import { DefaultMachineProvider } from '../DefaultMachine';
 import MobileHalfHeader from './MobileHalfHeader';
-import { bringBehind, docsIn, DRAWER, leaveTerminal, openProject, projectIn, renameDocs, roomForHalves, shutDrawer, uncover, useOnTablet, useRoomForHalves, useTabletHalves, viewPage } from './tablet-halves';
+import { bringBehind, docsIn, DRAWER, leaveTerminal, openProject, projectIn, renameDocs, roomForHalves, shownIn, shutDrawer, uncover, useOnTablet, useRoomForHalves, useTabletHalves, viewPage } from './tablet-halves';
 import MobileProject from './MobileProject';
 import * as split from '../split/halves';
 import { Beside } from '../split/beside';
@@ -96,8 +96,9 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   const t = useT();
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_KEY);
   // 屏幕上的一半或左右两半：各是哪个会话、被什么盖着（tablet-halves.ts）。手机上永远只有一半
-  const roomy = useRoomForHalves(), unfolded = useOnTablet(), [tablet, setTablet] = useState(unfolded);
-  if (unfolded && !tablet) setTablet(true);   // 折叠屏合着打开、后来展开了。再合上也不改回去：每一半的整页挪了框就会重新加载
+  // tablet：每一半的整页都在自己的框里。折叠屏合着打开的，展开、横过来才有；再合上也不改回去：挪了框的整页会重新加载
+  const roomy = useRoomForHalves(), onTablet = useOnTablet(), [tablet, setTablet] = useState(onTablet);
+  if (roomy && !tablet) setTablet(true);
   const [halves, setHalves] = useTabletHalves(openTerminals);
   const pairs = usePairs(tablet);
   const splitShown = roomy && split.isSplit(halves);
@@ -120,7 +121,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
 
   /**
    * 收起所有盖住终端的页面（抽屉和文档页由打开会话的那一步收起）。设置里的昵称、头像有没保存的改动时留着它，关掉就丢了。
-   * id：会话打开在这一半里，另一半开着的菜单不动。
+   * id：会话打开在这一半里，另一半开着的菜单、正填着的新建会话不动。
    */
   function closeOverlays(id) {
     const elsewhere = half => splitShown && half !== id;
@@ -128,7 +129,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
     setReturnTo(now => now && elsewhere(now.half) ? now : null);
     setUsageOpen(false);
     setMigrateTarget(null);
-    setLaunching(null);
+    setLaunching(now => now && elsewhere(now.half) ? now : null);
     setConfirming(null);
     setSettings(now => now && profileDirtyRef.current ? 'page' : null);
   }
@@ -219,10 +220,10 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   /** 每一半。seen：画在屏幕上。竖着、放不下时只有键盘所在的那一半 */
   const each = halves.shown.map(({ id, session: ref, docs: over }, i) => {
     const terminal = (ref && openTerminals.find(t => isSameSession(t, ref.machineId, ref.sessionId))) ?? null, active = id === halves.active, seen = splitShown || active;
-    // 项目在别处删掉了、还没报来：那一页画不出来，露出下面的
+    // 项目在别处删掉了、刚打开页面时还没报来：那一页画不出来，露出下面的
     const docs = docsIn({ docs: over }), opened = projectIn({ docs: over }), folder = opened && folderOf(opened), project = folder ? opened : null;
     return {
-      id, seen, active, terminal, docs, project, folder, session: listed(terminal), side: splitShown ? SIDES[i] : undefined,
+      id, seen, deleted: !!opened && !folder && projectFolders.folders !== null, active, terminal, docs, project, folder, session: listed(terminal), side: splitShown ? SIDES[i] : undefined,
       // 从列表打开的项目页盖在列表上面：列表还在，关掉那一页就是它
       drawerOpen: (over === DRAWER || !!opened?.list) && !!terminal, listShown: !terminal && !(docs ?? project)?.own,
       key: terminal && sessionKey(terminal.machineId, terminal.sessionId),
@@ -234,8 +235,13 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   const inPlace = each.sort((a, b) => a.id.localeCompare(b.id));
   const seenKeys = [...onScreen].sort((a, b) => Number(a.active) - Number(b.active)).flatMap(half => half.key ?? []).join('\n');
   useEffect(() => { for (const key of seenKeys.split('\n')) if (key) lastViewed.see(key); }, [seenKeys, lastViewed]);
-  const listBack = returnTo && onScreen.some(half => half.id === returnTo.half && !half.terminal);
+  const deleted = each.find(half => half.deleted)?.id;
+  useLayoutEffect(() => { if (deleted) showTerminal(deleted); }, [deleted]);
+  const listBack = returnTo && onScreen.some(half => half.id === returnTo.half && half.listShown && !half.docs && !half.project);
   useLayoutEffect(() => { if (listBack) openDrawer(returnTo.half); }, [listBack]);   // 会话停了，露出来的是列表
+  // 那一半收起了，或者那一页就开在旁边：不用再回去
+  const noReturn = returnTo && (!halves.shown.some(half => half.id === returnTo.half) || (splitShown && !!shownIn(halves, returnTo)));
+  useEffect(() => { if (noReturn) setReturnTo(null); }, [noReturn]);
   const browsing = each.filter(half => half.drawerOpen || half.listShown || half.project).map(half => half.id).join();
   useEffect(() => { for (const id in panelHistories) if (!browsing.includes(id)) panelHistories[id].clear(); }, [browsing, panelHistories]);
   const menuGone = menuOf && !onScreen.some(half => half.id === menuOf);   // 它那一半收起了，或者转成竖着没画出来：下次有这一半时不能自己又弹出来
@@ -287,11 +293,11 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   // ── 左右分屏（平板横着）──
   const openDocs = (id, docs) => setHalves(now => viewPage(now, id, docs, roomy));
   const viewProject = (id, folderId) => setHalves(now => openProject(now, id, folderId));
-  /** 打开这一半的会话列表；从项目页来的，先回到那一页 */
+  /** 打开这一半的会话列表；从项目页来的，先回到那一页，它还开在没画出来的那一半里就换过去 */
   function openDrawer(id) {
     if (returnTo?.half !== id) { setHalves(now => split.cover(now, id, DRAWER)); return; }
     setReturnTo(null);
-    viewProject(id, returnTo.folderId);
+    setHalves(now => { const on = shownIn(now, returnTo); return on ? split.activate(now, on.id) : openProject(now, id, returnTo.folderId); });
   }
   /** 收起盖着这一半的抽屉、文档页或项目页 */
   const showTerminal = id => setHalves(now => uncover(now, id));
@@ -433,9 +439,9 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
           onUsage={() => { if (!splitShown) showTerminal(half.id); setUsageOpen(true); }}
           onSplit={roomy && !splitShown && half.terminal ? () => startSplit(split.split) : undefined}
           half={splitShown ? { side: half.side, quiet: !half.active, tall: onScreen.some(shown => !shown.terminal), onSwap: swapHalves, onClose: () => closeHalf(half.id) } : undefined}
-        >{tablet && half.terminal && <LazyPanel frame={() => null}><TabletHeader id={half.id} halves={halves} roomy={roomy} onPage={startSplit}
+        >{onTablet && half.terminal && <LazyPanel frame={() => null}><TabletHeader id={half.id} halves={halves} roomy={roomy} onPage={startSplit}
           docs={docsPage(half.session ?? half.terminal)} folder={page && half.session?.folderId ? folderOf(half.session) : undefined}
-          sessions={activeSessions} username={username} onScreen={onScreen.map(shown => shown.docs || shown.project ? null : shown.terminal)} onOpen={session => openTerminal(terminalOf(session), splitShown ? half.id : undefined)} /></LazyPanel>}</MobileHalfHeader>
+          sessions={activeSessions} username={username} onScreen={onScreen.map(shown => shown.docs || shown.project ? null : shown.terminal)} onOpen={session => openTerminal(terminalOf(session), splitShown && !split.halfOf(halves, session) ? half.id : undefined)} /></LazyPanel>}</MobileHalfHeader>
       </HalfPlace.Provider>)}</div>
       <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile onRefresh={refreshQuota}/>
 

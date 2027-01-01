@@ -9,6 +9,8 @@ import {
 beforeEach(setUp);
 afterEach(tearDown);
 const both = () => open({ halves: ['alpha', 'beta'] });
+/** 顶栏上的按钮，它那一块拉到了才有 */
+const inHeader = (label, side) => until(() => button(label, side), label);
 
 describe('各开各的', () => {
   test('一半里的抽屉、项目页开着，在另一半里换会话、开列表，它都不动', async () => {
@@ -74,6 +76,66 @@ describe('各开各的', () => {
     expect(seen()).toBe('gamma*');
   });
 
+  test('从项目页来到的会话，它那一半收起以后，那一页就忘掉：旁边点开的是文档，再分屏是列表', async () => {
+    await both();
+    await openList('right');
+    await openProject('right');
+    await pickOnPage('beta', 'right');
+    await tap(button('收起这一半', 'right'));
+    await tap(await inHeader('文档'));
+    await until(() => one('[data-session-show]'), '文档页');
+    expect(seen()).toBe('alpha | 文档/*');
+    await back();
+    await back();
+    expect(seen()).toBe('alpha*');
+    await tap(button('分屏'));
+    expect(seen()).toBe('alpha | 列表*');
+  });
+
+  test('从项目页来到的会话在别处停了：正看着它的文档就留着，不换成那个项目页', async () => {
+    await both();
+    await openList('left');
+    await openProject('left');
+    await pickOnPage('alpha', 'left');
+    await tap(await inHeader('文档', 'left'));
+    await until(() => one('[data-session-show]'), '文档页');
+    await stop('alpha');
+    expect(seen()).toBe('文档/* | beta');
+  });
+
+  test('开着的项目在别处删掉了：从列表打开的那一页回到列表，再返回一次就是终端；从顶栏打开的露出终端，它又算在看着', async () => {
+    const remove = () => emit({ type: 'project_folders', folders: [] });
+    await open({ tabs: ['alpha'] });
+    await openList();
+    await openProject();
+    await remove();
+    expect(seen()).toBe('抽屉/alpha*');
+    await back();
+    expect(seen()).toBe('alpha*');
+    tearDown();
+    setUp();
+    await both();
+    await tap(await inHeader('项目 Site', 'left'));
+    expect(seen()).toBe('项目页/alpha* | beta');
+    await remove();
+    expect(seen()).toBe('alpha* | beta');
+    ws().sent.length = 0;
+    await emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ sessionId: 'alpha', cwd: '/work/alpha', owner: 'alice', statusPhase: 'done', completionUnread: true, completionId: 'c1' }, { sessionId: 'beta', cwd: '/work/beta', owner: 'alice' }] });
+    expect(ws().sent).toContainEqual({ type: 'read_session_completion', machineId: 'workbox', sessionId: 'alpha', completionId: 'c1' });
+  });
+
+  test('左边正填着新建会话，右边打开了别的会话：填的还在；打开在左边就收起', async () => {
+    await both();
+    await openList('left');
+    await tap(button('在这里新建会话', 'left'));
+    const dialog = () => one('[role="dialog"]');
+    await until(dialog, '新建会话的对话框');
+    await openFromOutside('beta');
+    expect([!!dialog(), seen()]).toEqual([true, '抽屉/alpha | beta*']);
+    await openFromOutside('alpha');
+    expect([!!dialog(), seen()]).toEqual([false, 'alpha* | beta']);
+  });
+
   test('在设置里打着字，当前那一半的会话在别处改名：焦点不动', async () => {
     await both();
     await openMenu('left');
@@ -128,6 +190,37 @@ describe('转屏和刷新', () => {
     expect(seen()).toBe('alpha | beta*');
   });
 
+  test('竖着时从顶栏打开项目：没画出来的那一半里开着同一页也不换过去，返回还是原来的会话，那一页也还在', async () => {
+    await both();
+    await tap(await inHeader('项目 Site', 'right'));
+    await until(() => one('.project-page', 'right'), '项目页');
+    await tap(one('.mobile-header strong', 'left'));
+    await turn(UPRIGHT);
+    await tap(await inHeader('项目 Site'));
+    expect(seen()).toBe('项目页/alpha*');
+    await back();
+    expect(seen()).toBe('alpha*');
+    await turn(SIDEWAYS);
+    expect(seen()).toBe('alpha* | 项目页/beta');
+  });
+
+  test('项目页开在终端旁边，转成竖着，从它上面点那个终端：返回换回那一页，不另开一份；横回来两边都在，☰ 打开的是列表', async () => {
+    await open({ tabs: ['alpha'] });
+    await tap(await inHeader('项目 Site'));
+    const page = await until(() => one('[data-project-page]'), '项目页');
+    await turn(UPRIGHT);
+    await pickOnPage('alpha');
+    expect(seen()).toBe('alpha*');
+    await back();
+    expect(seen()).toBe('项目页/*');
+    expect(one('[data-project-page]')).toBe(page);
+    await pickOnPage('alpha');
+    await turn(SIDEWAYS);
+    expect(seen()).toBe('alpha* | 项目页/');
+    await openList('left');
+    expect(seen()).toBe('抽屉/alpha* | 项目页/');
+  });
+
   test('竖着时在抽屉里点另一半的会话：换到它，转回来左右没有对调', async () => {
     await open({ screen: UPRIGHT, halves: ['alpha', 'beta'] });
     await openList();
@@ -157,6 +250,18 @@ describe('转屏和刷新', () => {
     await tap(button('分屏'));
     expect(seen()).toBe('alpha | 列表*');
     expect(one('.folder-document-header')).toBeUndefined();
+  });
+
+  test('折叠屏合着打开、竖着展开：开着的那一页不重来，写了一半的待办还在', async () => {
+    await open({ screen: [384, 872, 384, 'portrait-primary'] });
+    await openList();
+    await openProject();
+    const page = one('[data-project-page]');
+    await turn([749, 826, 749, 'portrait-primary']);
+    expect(one('[data-project-page]')).toBe(page);
+    await back();
+    await back();
+    expect([seen(), !!await inHeader('文档')]).toEqual(['alpha*', true]);
   });
 
   test('折叠屏合着打开、展开后再分屏：文档页在自己那一半里', async () => {
