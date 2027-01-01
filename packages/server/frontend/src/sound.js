@@ -15,6 +15,18 @@ function getCtx() {
   return _ctx;
 }
 
+/**
+ * WebKit (Safari, the Hare app) only starts audio during a tap, a key press, or while the app itself runs a script in the
+ * page (native/host.ts) — not when a sound is due, which is when a relay message arrives and nobody has just touched
+ * anything. Started early on purpose here, so a tone later does not have to.
+ */
+export function readySound() {
+  if (!isSoundEnabled()) return;
+  const ctx = getCtx();
+  if (ctx.state !== 'running') ctx.resume();
+}
+for (const gesture of ['click', 'keydown', 'touchend']) window.addEventListener(gesture, readySound, { capture: true, passive: true });
+
 export function isSoundEnabled() {
   return localStorage.getItem(SOUND_PREF_KEY) === 'on';
 }
@@ -23,6 +35,7 @@ const listeners = new Set();
 
 export function setSoundEnabled(enabled) {
   localStorage.setItem(SOUND_PREF_KEY, enabled ? 'on' : 'off');
+  if (enabled) readySound();   // the switch is itself the gesture
   for (const listener of listeners) listener();
 }
 

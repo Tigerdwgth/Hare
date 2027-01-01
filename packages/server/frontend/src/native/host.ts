@@ -1,3 +1,4 @@
+import { readySound } from '../sound';
 // 页面与原生 app 之间的桥。消息、字段和样例见 packages/mobile-contract/bridge-v1.json，两端的约定见 docs/mobile-apps.md 第 3 节。
 //
 // 请求、应答、事件都是 JSON 文本：
@@ -84,7 +85,8 @@ export function connectHost(handlers: AppEventHandlers): Request {
   let post: (text: string, id: string) => Promise<Reply>;
   const ios = window.webkit?.messageHandlers?.hareNative;
   if (ios) {
-    window.addEventListener(IOS_EVENT, event => hear(JSON.parse((event as CustomEvent<string>).detail)));
+    // The app runs this to send an event, so WebKit counts it as a gesture: a sound due later needs no other one
+    window.addEventListener(IOS_EVENT, event => { readySound(); hear(JSON.parse((event as CustomEvent<string>).detail)); });
     post = async text => JSON.parse(await ios.postMessage(text));
   } else {
     const android = window.hareNative!;
