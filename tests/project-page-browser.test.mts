@@ -427,8 +427,12 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await on.shot('desktop-ask-update');
     await on.page.evaluate("document.querySelector('.pp-layer textarea').select()");
     await on.type('.pp-layer textarea', '把现状改成今天的');
+    const earlier = finishedAt('排版');
     await on.choose('排版');
     await until(() => prompts('排版').some(text => text.includes('把现状改成今天的')), 'the message is in the terminal', 20_000, rig.logSince);
+    // Then it is listed at the top. That moves the page, and a menu closes when its page moves
+    await until(() => finishedAt('排版') > earlier, 'the round it was given is over', 20_000, rig.logSince);
+    await on.rowReads('排版', /做完了，你还没看/);
     await t.waitFor(async () => assert.equal(await on.page.evaluate("!!document.querySelector('.pp-layer')"), false), { timeout: 10_000 });
     await on.click(`${block} .pp-more`, null);
     await on.click('[role=menuitem]', '不用项目文档');
