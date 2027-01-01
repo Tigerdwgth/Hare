@@ -290,6 +290,57 @@ describe('安全', () => {
 });
 
 describe('mermaid', () => {
+  // jsdom 排不了版，真的 mermaid 画不出图：这里放的是它画出来的样子。真画出来的在 tests/docs-enlarge-browser.test.mts 里点
+  describe('流程图里点到的东西', () => {
+    let opened;
+    const { open } = window;
+    beforeEach(() => { opened = []; window.open = (...args) => { opened.push(args); return null; }; });
+    afterEach(() => { window.open = open; });
+    async function drawn(inside) {
+      await render('一段字');
+      const diagram = document.createElement('div');
+      diagram.className = 'md-mermaid';
+      diagram.innerHTML = `<svg><g>${inside}</g></svg>`;
+      host.querySelector('.md-body').append(diagram);
+      return selector => diagram.querySelector(selector);
+    }
+
+    test('链接和正文里的一样开：站外的开新标签页，不给它摸回来的机会；项目里的在这里打开', async () => {
+      const find = await drawn('<a xlink:href="https://example.com/shop"><rect></rect></a><a href="notes.md"><circle></circle></a>');
+      expect((await click(find('rect'))).defaultPrevented).toBe(true);
+      expect(opened).toEqual([['https://example.com/shop', '_blank', 'noopener,noreferrer']]);
+      expect((await click(find('circle'))).defaultPrevented).toBe(true);
+      expect(navigated).toMatchObject([{ type: 'file', path: project.abs('docs/notes.md') }]);
+    });
+    test('飞书文档在面板里打开；按着 Ctrl / ⌘ 是新标签页，和正文里的一样', async () => {
+      const documents = [], link = 'https://example.feishu.cn/docx/AbCdEf';
+      const find = await drawn(`<a xlink:href="${link}"><rect></rect></a>`);
+      await act(async () => root.render(<ThemeContext.Provider value={DARK}><MarkdownDoc content="一段字" docPath={project.abs('docs/design.md')} root={project.root} onNavigate={onNavigate} loadAsset={project.loadAsset} onDocumentLink={url => documents.push(url)} /></ThemeContext.Provider>));
+      await click(find('rect'));
+      expect([documents, opened]).toEqual([[link], []]);
+      await act(async () => { find('rect').dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true })); });
+      expect([documents.length, opened.length]).toEqual([1, 1]);
+    });
+    const label = html => `<foreignObject><div>${html}</div></foreignObject>`;   // 节点的字里能写 HTML
+    test.each([
+      ['空的链接套在真的链接里：开的是外面那个，在新标签页', `<a xlink:href="https://example.com/">${label('<a><b>文档</b></a>')}</a>`, 'b', 1],
+      ['地址是空的', label('<a href=""><b>文档</b></a>'), 'b', 0],
+      ['图片热区', label('<map><area href="https://example.com/"></map>'), 'area', 0],
+      ['提交按钮', label('<form action="https://example.com/"><button>Open</button></form>'), 'button', 0],
+    ])('别的什么都不能把整页换走：%s', async (_, inside, selector, tabs) => {
+      const find = await drawn(inside);
+      expect((await click(find(selector))).defaultPrevented).toBe(true);
+      expect(opened).toHaveLength(tabs);
+      expect(navigated).toEqual([]);
+    });
+    test('表单里按回车提交也不行', async () => {
+      const find = await drawn(label('<form action="https://example.com/"><input name="q"></form>'));
+      const submit = new window.Event('submit', { bubbles: true, cancelable: true });
+      await act(async () => { find('form').dispatchEvent(submit); });
+      expect(submit.defaultPrevented).toBe(true);
+    });
+  });
+
   test('mermaid 代码块不当普通代码高亮，交给图表组件；图表库按需加载，加载完之前先给出源码', async () => {
     await render('```mermaid\ngraph TD\n  A[开始] --> B[结束]\n```\n\n```js\nconst a = 1;\n```');
     const block = host.querySelector('.md-mermaid');

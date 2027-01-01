@@ -2,6 +2,7 @@ import { feishuDocumentUrl } from '../feishu-link';
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useTheme } from '../theme';
 import { resolveDocHref } from './doc-paths';
+import { linkAt } from './enlarge';
 import { splitFrontmatter } from './frontmatter';
 import MermaidBlock from './MermaidBlock';
 import { HeadingIds, hastText, useMarkdownBlocks } from './markdown-blocks';
@@ -30,6 +31,7 @@ const SYNTAX = {
 /**
  * 正文的样式表。逗号后面的每一段都要重新带上 .md-body：写成「.md-body h1,h2」时 h2 是全局选择器，
  * 文档开着的时候会改掉页面上其它地方所有 h2–h6 / ol / td 的样式（如共享窗口弹窗的标题）。
+ * 写了宽和高的图在窄屏上只有宽被压住，高不跟着变就画扁了，所以高按比例算。
  */
 function markdownCss(T) {
   const S = SYNTAX[T.mode];
@@ -56,6 +58,8 @@ function markdownCss(T) {
     .md-body tr:nth-child(even) { background: ${T.bgCard}; }
     .md-body hr { border: none; border-top: 1px solid ${T.border}; margin: 1.5em 0; }
     .md-body img { max-width: 100%; border-radius: 4px; }
+    .md-body img[width][height] { height: auto; }
+    .md-body img[height]:not([width]) { object-fit: contain; }
     .md-body details { margin: 0.6em 0; padding: 0.3em 1em; border: 1px solid ${T.border}; border-radius: 6px; }
     .md-body summary { margin: 0 -0.4em; font-weight: 600; cursor: pointer; }
     .md-body kbd { padding: 0.1em 0.45em; border: 1px solid ${T.border}; border-bottom-width: 2px; border-radius: 4px; background: ${T.bgCard}; font-family: ${T.fontMono}; font-size: ${T.fontCaption}; }
@@ -117,6 +121,21 @@ function DocLink(props) {
       onClick={(e) => { e.preventDefault(); ctx.onNavigate(target); }}
     >{children}</a>
   );
+}
+
+/**
+ * 流程图里的链接（click A "…"）和正文里的一样开。那个 a 是 mermaid 画的，不说开在哪，照它自己的会把整个页面换掉。
+ * 节点的字里还能写别的会跳走的东西（表单、图片热区），一律不让：文档可能是别人给的。
+ */
+function onDiagramClick(e, ctx) {
+  if (!e.target.closest('.md-mermaid')) return;
+  e.preventDefault();
+  const href = linkAt(e.target);
+  if (!href) return;
+  const target = resolveDocHref(href, ctx), document = ctx.onDocumentLink && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) && feishuDocumentUrl(href);
+  if (target.type !== 'external') ctx.onNavigate(target);
+  else if (document) ctx.onDocumentLink(document.href);
+  else window.open(href, '_blank', 'noopener,noreferrer');
 }
 
 /** 图片：站外的照常加载；开发机上的经 loadAsset 读成 data: URL，读不到就把原因写在原位置。 */
@@ -227,7 +246,7 @@ function MarkdownDoc({ content, docPath, root, onNavigate, loadAsset, onToc, onD
   return (
     <>
       <style>{css}</style>
-      <div className="md-body">
+      <div className="md-body" onClick={e => onDiagramClick(e, ctx)} onSubmit={e => e.preventDefault()}>
         {entries.length > 0 && <Frontmatter entries={entries} />}
         <DocContext.Provider value={ctx}>
           {items.map(({ key, block, ids }) => <MarkdownBlock key={key} block={block} ids={ids} />)}
