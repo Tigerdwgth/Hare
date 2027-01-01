@@ -55,12 +55,30 @@ test('A mouse or a trackpad at the tablet', { skip: skipReason() }, async t => {
     assert.deepEqual([(await opened()).length, typed()], [2, []]);
   });
 
+  /** What is underlined in the terminal */
+  const underlined = () => page.evaluate("[...document.querySelectorAll('.xterm-rows span')].filter(el => getComputedStyle(el).textDecorationLine === 'underline').map(el => el.textContent).join('')") as Promise<string>;
+
+  await step('a file is underlined once the machine has said that it is there, also when the mouse has come to rest on it before', async () => {
+    await page.evaluate(`{ const { send } = WebSocket.prototype; window.asked = 0;
+      WebSocket.prototype.send = function (data) { if (String(data).includes('"show_probe"')) { asked++; setTimeout(() => send.call(this, data), 800); } else send.call(this, data); };
+      window.answerAtOnce = () => { WebSocket.prototype.send = send; }; }`);
+    run("clear; printf '\\n\\n\\nread README.md first\\n\\n'");   // on a line the mouse is not on
+    const file = await words('README.md');
+    await hover({ x: file.x - 20, y: middle(file).y });
+    await hover(middle(file));
+    assert.deepEqual([await page.evaluate('asked'), await underlined()], [1, '']);
+    await eventually(async () => assert.match(await underlined(), /README\.md/));
+    await page.evaluate('answerAtOnce()');
+    await hover({ x: file.x - 20, y: middle(file).y });
+    await eventually(async () => assert.equal(await underlined(), ''));
+  });
+
   await step('a file is opened with a click', async () => {
     run("clear; printf 'wrote plan.md now\\n\\n'");
     const file = await words('plan.md');
     await hover({ x: file.x - 20, y: middle(file).y });
     await hover(middle(file));
-    await eventually(async () => assert.match(await page.evaluate("[...document.querySelectorAll('.xterm-rows span')].filter(el => getComputedStyle(el).textDecorationLine === 'underline').map(el => el.textContent).join('')"), /plan\.md/));
+    await eventually(async () => assert.match(await underlined(), /plan\.md/));
     await click(middle(file));
     await eventually(async () => assert.match(await page.evaluate("document.querySelector('.session-show')?.textContent ?? ''"), /First the pricing page/));
     await shows('alpha', '(docs)*');

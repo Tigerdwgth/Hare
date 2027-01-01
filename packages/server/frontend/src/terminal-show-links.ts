@@ -111,6 +111,15 @@ function fileLink(term: Terminal, c: Candidate, events: Hover, activate: ILink['
   }, dispose() { mark.remove(); } };
 }
 
+interface Cell { x: number; y: number }
+interface Linkifier { _isMouseOut: boolean; _lastBufferCell?: Cell; _handleHover(cell: Cell): void }
+
+/** 让 xterm 再认一次鼠标下面是不是链接。晚到的回答它按问的那一刻鼠标的位置认，鼠标早已停在文件名上时就一直不亮。终端关了就没有 linkifier */
+function lookAgain(term: Terminal) {
+  const { linkifier } = (term as unknown as { _core: { linkifier?: Linkifier } })._core, cell = linkifier?._lastBufferCell;
+  if (cell && !linkifier!._isMouseOut) linkifier!._handleHover(cell);
+}
+
 function isFeishuDocument(uri: string) {
   const url = new URL(uri);
   return /(^|\.)(feishu\.cn|larksuite\.com)$/.test(url.hostname) && /^\/(?:drive\/)?(?:docs?|docx|wiki|sheets?|base|bitable|slides?|mindnotes?|file)\//i.test(url.pathname);
@@ -181,7 +190,7 @@ export function useTerminalDocuments(session: Session, reportError: (message: st
           // xterm 等所有 provider 都回了才认链接：先回「没有」，同一行的网址马上能点；文件查到了再补一次。
           // 这时鼠标已经去了别的行就不补，否则会盖掉那一行的结果
           callback(undefined);
-          void resolveCandidates(candidates, probe).then(links => { if (question === asked && links.length) reply(links); });
+          void resolveCandidates(candidates, probe).then(links => { if (question === asked && links.length) { reply(links); lookAgain(term); } });
         },
       });
     },
