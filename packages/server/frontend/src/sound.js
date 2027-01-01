@@ -39,8 +39,9 @@ export function readySound() {
 }
 for (const gesture of ['click', 'keydown', 'touchend']) window.addEventListener(gesture, readySound, { capture: true, passive: true });
 
+/** 浏览器不让用存储时（登录页照样能打开）当作没开：每一下点按都会来问 */
 export function isSoundEnabled() {
-  return localStorage.getItem(SOUND_PREF_KEY) === 'on';
+  try { return localStorage.getItem(SOUND_PREF_KEY) === 'on'; } catch { return false; }
 }
 
 const listeners = new Set();
