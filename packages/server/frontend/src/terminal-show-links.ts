@@ -6,6 +6,7 @@ import { readCells, webLinkAt } from './terminal-web-links';
 interface Candidate { text: string; target: string; range: IBufferRange; otherPart?: IBufferRange; singleTargets?: string[] }
 interface Session { machineId: string; sessionId: string }
 type Hover = Pick<ILink, 'hover' | 'leave'>;
+type IsClick = (event: MouseEvent) => boolean;
 
 // Join the rows xterm soft-wrapped and index matches back to terminal cells.
 function readLine(term: Terminal, row: number, joinSoftWraps: boolean) {
@@ -167,14 +168,14 @@ export function useTerminalDocuments(session: Session, reportError: (message: st
   }
   return {
     openWeb,
-    install(term: Terminal, hover: Hover) {
+    install(term: Terminal, hover: Hover, isClick: IsClick) {
       let asked = 0;
       return term.registerLinkProvider({
         provideLinks(row, callback) {
           const question = ++asked;
           const candidates = documentCandidates(term, row);
           const reply = (links: (Candidate & { path: string })[]) => callback(links.map(c =>
-            fileLink(term, c, hover, event => openFile(c.path, event))));
+            fileLink(term, c, hover, event => { if (isClick(event)) openFile(c.path, event); })));
           const known = recent(candidates);
           if (known) { reply(known); return; }
           // xterm 等所有 provider 都回了才认链接：先回「没有」，同一行的网址马上能点；文件查到了再补一次。
@@ -184,14 +185,18 @@ export function useTerminalDocuments(session: Session, reportError: (message: st
         },
       });
     },
-    tap(term: Terminal, col: number, row: number, onMiss: () => void) {
-      const y = row + term.buffer.active.viewportY;
+    /**
+     * 点了 (col, row) 那一格：上面有网址、文件就打开，没有就交给 onMiss。像文件名的要问过开发机才知道。
+     * event：鼠标点的那一下。双击的第二下不再打开一次；按着 Ctrl / ⌘ 在新标签页打开
+     */
+    tap(term: Terminal, col: number, row: number, onMiss: () => void, event?: MouseEvent) {
+      const y = row + term.buffer.active.viewportY, again = event && event.detail > 1;
       const url = webLinkAt(term, col, y);
-      if (url) { openWeb(url); return; }
+      if (url) { if (!again) openWeb(url, event); return; }
       const candidates = documentCandidates(term, y).filter(({ range: r }) =>
         (y > r.start.y || col >= r.start.x) && (y < r.end.y || col <= r.end.x));
       if (!candidates.length) { onMiss(); return; }
-      void resolveCandidates(candidates, probe).then(([link]) => link ? openFile(link.path) : onMiss());
+      void resolveCandidates(candidates, probe).then(([link]) => { if (!link) onMiss(); else if (!again) openFile(link.path, event); });
     },
   };
 }

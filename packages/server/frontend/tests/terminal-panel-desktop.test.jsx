@@ -70,6 +70,15 @@ describe('桌面版终端的输入链路', () => {
       expect(document.activeElement).toBe(other);
     } finally { other.remove(); }
   });
+  test('手指点一下终端，浏览器不再补一份鼠标事件：点在画面外那条边上时程序会收到两下', () => {
+    mount();
+    const touch = { clientX: 5, clientY: 5 }, touches = { 0: touch, length: 1, item: () => touch };
+    for (const type of ['touchstart', 'touchend']) {
+      const event = Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { touches, targetTouches: touches, changedTouches: touches });
+      act(() => { host.querySelector('.xterm').parentElement.dispatchEvent(event); });
+      if (type === 'touchend') expect(event.defaultPrevented).toBe(true);
+    }
+  });
   test('命令行会话隐藏助手命令，保留剪贴板工具', () => {
     mount({ harness: 'shell' });
     expect(host.querySelector('[role="group"][aria-label="剪贴板"]')).toBeTruthy();

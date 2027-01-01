@@ -8,7 +8,7 @@ import '@xterm/xterm/css/xterm.css';
 import { openTerminal } from '../open-terminal';
 import { installWebFontRefit, FOCUS_TERMINAL_EVENT, RESIZE_SETTLE_MS } from '../terminal-io';
 import { attachTerminalTouchScroll, TAP_MAX_MOVE_PX } from '../terminal-touch-scroll';
-import { tapInput } from '../terminal-mouse-click';
+import { cellAt, cellSize, tapInput } from '../terminal-mouse-click';
 import { useTerminalDocuments } from '../terminal-show-links';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '../terminal-ime';
 import { sendAgentCommand } from '../agent-line';
@@ -187,12 +187,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     // 不在最底下时「回到最新」亮起来。全屏程序（备用屏）里没有可滚的历史，两个数一直相等
     term.onRender(() => setScrolledUp(term.buffer.active.viewportY < term.buffer.active.baseY));
 
-    const cellSize = () => {
-      const dim = term._core?._renderService?.dimensions?.css?.cell;
-      return { w: dim?.width || 8, h: dim?.height || 18 };
-    };
-
-    const selection = createTouchSelection(term, containerRef.current, cellSize);
+    const selection = createTouchSelection(term, containerRef.current, () => cellSize(term));
     let pressedAt = 0;   // 手指按下那一刻（事件自带的时间）
     let tapStartX = 0;
     let tapStartY = 0;
@@ -240,6 +235,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     };
 
     const onTouchEnd = (e) => {
+      e.preventDefault();   // 浏览器不再补一份鼠标事件：点在最后一行下面、最后一列右边时会算两下
       cancelLongPress();
       const ct = e.changedTouches[0];
       if (isSelecting(e, ct, true)) {
@@ -252,12 +248,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
       if (e.timeStamp - pressedAt > TAP_MAX_MS || movedAway(ct)) return;
       if (term.hasSelection()) { term.clearSelection(); return; }
 
-      const { w, h } = cellSize(), rect = containerRef.current.getBoundingClientRect();
-      const screen = term.element.querySelector('.xterm-screen').getBoundingClientRect();
-      // 最后一行下面还有一点不够一行的空，点在那里算最后一行
-      documents.tap(term, Math.floor((ct.clientX - screen.left) / w) + 1, Math.min(Math.floor((ct.clientY - screen.top) / h) + 1, term.rows), () => {
+      const screen = term._core.screenElement.getBoundingClientRect(), { col, row } = cellAt(term, screen, ct);
+      documents.tap(term, col, row, () => {
         // 不 term.focus()，否则输入法会被顶出来
-        const input = tapInput(term, rect, ct);
+        const input = tapInput(term, screen, ct);
         if (input) sendText(input);
       });
     };
@@ -306,7 +300,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
 
     el.addEventListener('touchstart', onTouchStart, { passive: true });
     el.addEventListener('touchmove', onTouchMove, { passive: true });
-    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchend', onTouchEnd, { passive: false });
     el.addEventListener('touchcancel', onTouchCancel, { passive: true });
 
     return () => {

@@ -1,6 +1,6 @@
 // tests/terminal-mouse-click.test.js
-// 桌面端终端「点击 vs 拖选」的换算：位移阈值判定 + SGR 左键点击序列 + 坐标换算。
-// 应用启用鼠标上报时，短点击须送给应用，拖动须保留文字选区。
+// 终端里的鼠标是「点了一下」还是「拖着选」：位移阈值和判定状态机。
+// 应用启用鼠标上报时，短点击须送给应用，拖动须保留文字选区。点在哪一格、程序收到什么：packages/server/frontend/tests/terminal-mouse-click.test.js。
 const assert = require('node:assert');
 const { test, before } = require('node:test');
 
@@ -20,25 +20,6 @@ test('位移在阈值内（含边界）算点击，超过阈值才算拖选', ()
   assert.strictEqual(shouldTreatAsDrag(0, 0, -8, 3), true, '任意方向超过阈值都算拖选');
 });
 
-test('SGR 左键序列：按钮 0，按下+释放，位置 1-based', () => {
-  const { buildClickSequence } = mod;
-  assert.strictEqual(buildClickSequence(3, 7), '\x1b[<0;3;7M\x1b[<0;3;7m');
-  assert.strictEqual(buildClickSequence(1, 1), '\x1b[<0;1;1M\x1b[<0;1;1m');
-});
-
-test('clientXYToCell：换算到 1-based 单元格并 clamp 边界', () => {
-  const { clientXYToCell } = mod;
-  const rect = { left: 10, top: 20 };
-  // 80x24 终端，单元格 8x18，padding 4px
-  assert.deepStrictEqual(clientXYToCell(10 + 4, 20 + 4, rect, 8, 18, 80, 24), { col: 1, row: 1 });
-  assert.deepStrictEqual(clientXYToCell(10 + 4 + 8 * 4, 20 + 4 + 18 * 10, rect, 8, 18, 80, 24), { col: 5, row: 11 });
-  // 越界 clamp：点右下角之外也不会超出终端尺寸
-  assert.deepStrictEqual(clientXYToCell(99999, 99999, rect, 8, 18, 80, 24), { col: 80, row: 24 });
-  assert.deepStrictEqual(clientXYToCell(-50, -50, rect, 8, 18, 80, 24), { col: 1, row: 1 });
-  // cell 尺寸未知时用兜底（8x18），不至于除零
-  assert.deepStrictEqual(clientXYToCell(10 + 4, 20 + 4, rect, 0, 0, 80, 24), { col: 1, row: 1 });
-});
-
 // ── createPointerTracker：点击 vs 拖选 状态机（2026-08-24 抽出来单测，防止又退化）──
 
 test('tracker：不动/小抖动松开 = click（应合成 SGR 左键发给应用）', () => {
@@ -55,7 +36,10 @@ test('tracker：位移超过阈值 = 先 drag 再 select', () => {
   t.down(100, 50);
   assert.strictEqual(t.move(100, 60), 'drag', '位移超 5px 首帧返回 drag');
   assert.strictEqual(t.move(100, 90), 'none', '拖选中后续 move 不再重复返回 drag');
+  t.move(100, 50);
+  assert.strictEqual(t.dragging(), true, '拖回原处也还是拖着选');
   assert.strictEqual(t.up(0), 'select');
+  assert.strictEqual(t.dragging(), false);
 });
 
 test('tracker：没 down 过 up 返回 none；非左键松开返回 cancel', () => {

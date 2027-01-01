@@ -129,6 +129,8 @@ export function stubTerminalLayout(term, { cols = 80, rows = 24 } = {}) {
     dims.device.cell = { width: CELL_WIDTH, height: CELL_HEIGHT };
     dims.device.canvas = { width: CELL_WIDTH * cols, height: CELL_HEIGHT * rows };
   }
+  // 内边距没写时 jsdom 给的是空串，xterm 算出来的格子就成了 NaN：一次上报都没有，也选不了字
+  for (const el of [term.element, core?.screenElement]) if (el) el.style.padding = '0px';
   const rect = {
     left: 0, top: 0, right: CELL_WIDTH * cols, bottom: CELL_HEIGHT * rows,
     width: CELL_WIDTH * cols, height: CELL_HEIGHT * rows, x: 0, y: 0,
@@ -153,7 +155,7 @@ export function enableMouseReporting(term) {
 }
 
 /** 派发一个真实的 MouseEvent。 */
-export function fireMouse(target, type, { x = 0, y = 0, button = 0, altKey = false, shiftKey = false, ctrlKey = false, metaKey = false } = {}) {
+export function fireMouse(target, type, { x = 0, y = 0, button = 0, buttons = button === 0 && type !== 'mouseup' ? 1 : 0, detail = 1, altKey = false, shiftKey = false, ctrlKey = false, metaKey = false } = {}) {
   const ev = new window.MouseEvent(type, {
     bubbles: true,
     cancelable: true,
@@ -162,9 +164,9 @@ export function fireMouse(target, type, { x = 0, y = 0, button = 0, altKey = fal
     screenX: x,
     screenY: y,
     button,
-    buttons: button === 0 ? 1 : 0,
+    buttons,
     altKey, shiftKey, ctrlKey, metaKey,
-    detail: 1,
+    detail,
   });
   target.dispatchEvent(ev);
   return ev;

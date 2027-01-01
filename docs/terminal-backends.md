@@ -21,7 +21,12 @@ hare zmx attach workbox
 
 **链接。** 点一下就在新标签页打开（飞书文档在右侧面板打开）。认两种：程序自带的超链接（OSC 8，Claude Code 和 Codex 都用），悬停时提示真实地址；
 直接印出来的 `https://…`，被折成几行的会接成完整地址。程序开着鼠标上报时同样能点，在网址上拖着选字不会打开它。
-同一行里有文件路径时，网址不等开发机查文件，马上能点。代码在 `terminal-web-links.ts` 和 `terminal-pointer.js`。
+同一行里有文件路径时，网址不等开发机查文件，马上能点。代码在 `terminal-web-links.ts` 和 `terminal-show-links.ts`。
+
+**鼠标。** 按住拖过去就是选字，松手已经复制好了，程序自己要收鼠标（Claude Code、vim、htop）时也一样，不用按住 Option / Shift。
+选着的字一直在，到下一次点击、打字或发出一行为止；选着字时程序收不到鼠标的挪动和右键，不然 xterm 会把选区清掉。
+不拖、只点一下才归程序；程序不收鼠标时，点在光标那一行就把光标挪过去。报给程序用它要的那种编码：没要 SGR 的老程序（vim 8 一类）用老编码，
+第 95 列以外老编码写不出来，那里点了没有反应。代码在 `terminal-pointer.js` 和 `terminal-mouse-click.js`。
 
 **发给 Codex。** Codex 把来得太快的字当成粘贴，紧跟着的回车只换行、不提交。所以输入框里的话、「继续」和 `/clear`、`/compact` 都按粘贴发给它，再按回车。
 打断它用 Esc：空闲的 Codex 收到 Ctrl+C 会退出。

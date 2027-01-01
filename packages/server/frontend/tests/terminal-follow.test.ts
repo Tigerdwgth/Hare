@@ -173,4 +173,14 @@ describe('手指', () => {
     finger('pointermove', 200 - CELL_HEIGHT);
     expect(sent).toBe('\x1b[B');
   });
+
+  test('往下划是滚轮往上，往上划是往下，划过几行就是几次；程序没要 SGR 编码（vim 8 一类）就用它认得的老编码', async () => {
+    const swipe = (to: number) => { sent = ''; finger('pointerdown', 200); finger('pointermove', to); finger('pointerup', to); return sent; };
+    await write('\x1b[?1049h\x1b[?1000h\x1b[?1006h');
+    expect(swipe(200 + 2 * CELL_HEIGHT)).toBe('\x1b[<64;3;10M'.repeat(2));
+    expect(swipe(200 - 3 * CELL_HEIGHT)).toBe('\x1b[<65;3;9M'.repeat(3));
+    await write('\x1b[?1006l');
+    expect(swipe(200 + CELL_HEIGHT)).toBe('\x1b[M`#*');
+    expect(swipe(200 - 3 * CELL_HEIGHT)).toBe('\x1b[Ma#)'.repeat(3));
+  });
 });

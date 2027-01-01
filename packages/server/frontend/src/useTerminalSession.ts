@@ -129,6 +129,9 @@ export function useTerminalSession({
   function write(text: string, typed: boolean, settle?: Settle) {
     if (!connected || wsRef.current?.readyState !== WebSocket.OPEN) return false;
     onSend?.(text, typed);
+    // 从输入框、按键条发了东西，就不再选着字：接着按 Ctrl+C 是打断程序，不是再复制一遍。
+    // 在终端里打字时 xterm 自己会取消；它替程序回的话（有没有焦点、光标在哪）也走 typed，那不是人打的，选区要留着
+    if (!typed && termRef.current?.hasSelection()) termRef.current.clearSelection();
     return transport.sendInput(encodeInput(text), settle);
   }
   /** 输入框的一行现在还不能发：返回 true，有了结局调一次 settle */

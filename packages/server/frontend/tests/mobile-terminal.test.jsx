@@ -615,14 +615,18 @@ describe('滚动手势必须被终端独占', () => {
 describe('点终端里的网址', () => {
   withLayout();
   const ROW = 18;   // jsdom 量不出一格多大，MobileTerminal 按 8 × 18 算
+  /** @returns 抬起手指的那个事件 */
   function tapAt(x, y) {
     const touch = { clientX: x, clientY: y }, list = (...touches) => Object.assign(touches, { item: i => touches[i] });
+    let event;
     for (const type of ['touchstart', 'touchend']) {
       const down = type === 'touchstart' ? list(touch) : list();
-      act(() => { host.querySelector('.xterm').parentElement.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { touches: down, targetTouches: down, changedTouches: list(touch) })); });
+      event = Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { touches: down, targetTouches: down, changedTouches: list(touch) });
+      act(() => { host.querySelector('.xterm').parentElement.dispatchEvent(event); });
     }
+    return event;
   }
-  test('最后一行下面还有一点不够一行的空：点在那里算最后一行', async () => {
+  test('最后一行下面还有一点不够一行的空：点在那里算最后一行，只算一下', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     onTestFinished(() => open.mockRestore());
     mount();
@@ -635,7 +639,8 @@ describe('点终端里的网址', () => {
     await settled(() => expect(host.textContent).toContain('example.com/plan'));
     tapAt(20, (rows - 1) * ROW + 5);
     expect(open).toHaveBeenCalledTimes(1);
-    tapAt(20, rows * ROW + 5);
+    // xterm 只拦画面里的触摸；这里不拦的话，浏览器再补一份鼠标事件，程序又收到一下
+    expect(tapAt(20, rows * ROW + 5).defaultPrevented).toBe(true);
     expect(open).toHaveBeenCalledTimes(2);
     expect(open).toHaveBeenLastCalledWith('https://example.com/plan', '_blank', 'noopener,noreferrer');
   });
@@ -651,11 +656,10 @@ describe('点终端里的网址', () => {
       }));
     });
     await settled(() => expect(host.textContent).toContain('plan.md'));
-    const terminal = host.querySelector('.xterm').parentElement;
-    terminal.getBoundingClientRect = () => ({ left: 300, top: 60 });
-    host.querySelector('.xterm-screen').getBoundingClientRect = () => ({ left: 304, top: 64 });
+    const screen = host.querySelector('.xterm-screen');
+    screen.getBoundingClientRect = () => ({ left: 304, top: 64 });
     tapAt(304 + 5 * 8 + 4, 64 + ROW + 5);
-    terminal.getBoundingClientRect = () => ({ left: 0, top: 0 });
+    screen.getBoundingClientRect = () => ({ left: 0, top: 0 });
     mount({ visible: false }, () => docs);
     await act(async () => { answer(null); });
     expect(typed()).toEqual(['\x1b[<0;6;2M\x1b[<0;6;2m']);

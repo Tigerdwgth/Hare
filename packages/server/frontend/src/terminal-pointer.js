@@ -1,33 +1,14 @@
-// 终端鼠标与链接的事件接线（从 TerminalPanel.jsx 抽出，便于在真 DOM 上回归测试）。
+// 终端里的鼠标：点一下、拖着选、点链接。桌面版和接着鼠标的平板共用，事件接线有真 DOM 的回归测试（tests/terminal-pointer.test.js）。
 //
-// ── 背景：为什么这块特别容易坏 ──
-// Mouse-aware terminal applications receive clicks. Hare also supports drag selection.
+// 程序要了鼠标上报（Claude Code、vim、htop）时，xterm 是二选一：左键全归程序，要选字得按住 Option（Mac）/ Shift。
+// Hare 两样都要：点一下归程序，拖过去是选字并复制。所以左键由我们来报（onMouseUp），xterm 自己那一份在它上报的出口拦下（restrictMouseEvent）。
+// 事件本身一概不拦：xterm 靠按下那一下拿焦点（晚一点，输入法就接不上，点完终端打拼音没有候选框）、认链接（Linkifier 比对按下和松开是不是同一个）。
 //
-// 这看起来像「选中/点链接」和「应用点击」只能二选一，其实不是 ——
-// iTerm2 / VS Code / Windows Terminal / xterm 的通行解法是**修饰键豁免**，xterm.js 原生就实现了：
-//
-//   shouldForceSelection(e) { return isMac ? e.altKey && macOptionClickForcesSelection : e.shiftKey }
-//   mousedown: 上报激活时，若 shouldForceSelection 为真 → 不上报给应用，走本地选中
-//
-// 即「裸左键 = 点击，Option(mac)/Shift(其他) + 左键 = 选中」。左键不止一个，修饰键就是第二个。
-//
-// ── 08-25 回归的教训（这就是本模块存在的理由）──
-// 上一版把判定写在 container 的 capture 阶段 mousedown 里，无差别 `stopPropagation()` 吞掉所有
-// 左键，把 xterm 上面那条正确的路整个短路了，于是：
-//   ① Option/Shift 拖选失效（xterm 的豁免路径根本收不到事件）
-//   ② 链接点不动（Linkifier 靠 element 上的 mousedown 记 _mouseDownLink，mouseup 才 activate）
-//   ③ 补交给 selectionService.handleMouseDown 的是**裸**左键事件，而上报模式下
-//      handleMouseDown 内部 `if (!this._enabled && !shouldForceSelection(e)) return` —— 空操作，
-//      一次都没生效过。纯函数单测全绿也照样漏，因为错的是接线不是算法。
-//
-// 所以本模块的三条铁律（对应 tests/terminal-pointer.test.js 的回归用例）：
-//   1. 修饰键事件必须原样放行给 xterm；
-//   2. 鼠标停在链接上时必须原样放行给 xterm；
-//   3. 裸左键拖选补交给 handleMouseDown 的事件必须带上强制选中修饰键。
+// 拖着选用的是 xterm 的选区服务。程序要了上报时它停着，只收「按着强制选中的键」的那种按下，
+// 所以补交给它的那一下要带上这个键（withForcedSelection）；原样补交是空操作。
 
-import { isTerminalReport } from './pending-input';
-import { printedLinks, webLinkAt } from './terminal-web-links';
-import { CLICK_DRAG_THRESHOLD_PX, createPointerTracker, buildClickSequence, clientXYToCell } from './terminal-mouse-click';
+import { printedLinks } from './terminal-web-links';
+import { cellAt, createPointerTracker, LEFT, NO_BUTTON, RIGHT, sendableReport, tapInput } from './terminal-mouse-click';
 
 /**
  * 探测本平台上「强制本地选中」用哪个修饰键 —— 直接问 xterm 自己，而不是重新判定平台。
@@ -65,36 +46,36 @@ export function withForcedSelection(ev, modifier) {
 }
 
 /**
- * 给终端接上鼠标（应用点击 / 拖选复制）与可点链接。
+ * 给终端接上鼠标与可点链接。
  *
  * @param {import('@xterm/xterm').Terminal} term
  * @param {HTMLElement} container  term.open() 的宿主元素
  * @param {object} opts
  * @param {(text: string) => void} opts.sendInput   把数据送进 PTY
  * @param {(text: string) => void} opts.onCopy      复制入口（由调用方决定剪贴板策略）
- * @param {(uri: string, event: MouseEvent) => void} opts.openLink  点了网址
+ * @param {ReturnType<import('./terminal-show-links').useTerminalDocuments>} opts.documents  打开网址和文件
  * @param {() => string} opts.readSelection  取选中的文字（terminal-command-copy.js 的 selectionText）
  * @returns {{ dispose: () => void }}
  */
-export function attachTerminalPointer(term, container, { sendInput, onCopy, openLink, documents, readSelection } = {}) {
-  const core = term._core;
-  const selectionService = core?._selectionService;
+export function attachTerminalPointer(term, container, { sendInput, onCopy, documents, readSelection }) {
+  const core = term._core, screen = core.screenElement, selectionService = core._selectionService;
   const forceModifier = detectForceSelectionModifier(selectionService);
 
-  // The foreground application enables mouse tracking through terminal modes.
-  const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
+  // ── xterm 自己报给程序的 ──
+  // 左键不报。选着字时鼠标走过、按右键也不报：每报一次 xterm 都把选区清掉，还没来得及 Ctrl+C、没来得及点菜单里的「复制」
+  const mouse = core.mouseStateService, allowed = mouse.restrictMouseEvent.bind(mouse);
+  mouse.restrictMouseEvent = (event) => event.button !== LEFT
+    && !(term.hasSelection() && (event.button === NO_BUTTON || event.button === RIGHT)) && allowed(event);
+  // 程序用老编码时，滚轮和右键 xterm 从这里给出来，不走 onData
+  const oldReports = term.onBinary((report) => { if (sendableReport(report)) sendInput(report); });
 
   // ── 链接 ──
-  // hover/leave 维护「指针是否停在链接上」，避免去摸 Linkifier 私有字段。
-  let overLink = false;
-  let pressed = null;   // 最近一次左键按下的位置
-  let linkRelease = 0;   // 放开 linkPress 的定时器
-  let linkPress = false;   // 这次按下落在链接上：点击归链接，xterm 同时生成的鼠标上报不发给程序
-  const open = (event, uri) => {
-    // 在网址上拖着选字、双击选词的第二下，都不是要打开它
-    if (event.detail > 1 || (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > CLICK_DRAG_THRESHOLD_PX)) return;
-    openLink(uri, event);
-  };
+  const pointer = createPointerTracker();
+  let overLink = false;   // hover / leave 记着「指针停在链接上」，不去摸 Linkifier 的私有字段
+  let press = null;   // 最近一次左键按下的那一刻
+  /** 左键点了一下。拖着选字、双击选词的第二下、右键，都不是要打开底下的链接 */
+  const isClick = (event) => event.button === LEFT && event.detail <= 1 && !pointer.dragging();
+  const open = (event, uri) => { if (isClick(event)) documents.openWeb(uri, event); };
   // 悬停时显示真实地址：程序自带的链接，显示的文字可以和地址不一样
   const enter = (_event, uri) => { overLink = true; term.element.title = uri; };
   const leave = () => { overLink = false; term.element.title = ''; };
@@ -106,82 +87,48 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
       callback(links.length ? links.map((link) => ({ ...link, activate: open, hover: enter, leave })) : undefined);
     },
   });
-  const files = documents?.install(term, { hover: () => { overLink = true; }, leave: () => { overLink = false; } });
+  const files = documents.install(term, { hover: () => { overLink = true; }, leave: () => { overLink = false; } }, isClick);
 
   // ── 鼠标 ──
-  const pointer = createPointerTracker();
-  let downEvent = null;
-
-  const cellOf = (clientX, clientY) => {
-    const rect = container.getBoundingClientRect();
-    const dim = core?._renderService?.dimensions?.css?.cell;
-    return clientXYToCell(clientX, clientY, rect, dim?.width || 0, dim?.height || 0, term.cols, term.rows);
+  // 拖到别处松手也要收得到：另一半里的网页、窗口外面
+  const onPointerDown = (event) => {
+    if (event.pointerType === 'mouse' && event.button === LEFT) screen.setPointerCapture(event.pointerId);
   };
 
-  // capture 阶段拦截：只在「必须由我们接管」时才拦，其余一律放行给 xterm。
-  // 放行的三种情况就是上面的铁律 1、2 与「根本没开鼠标上报」。
-  const onMouseDownCapture = (ev) => {
-    if (ev.button !== 0) return;
-    pressed = { x: ev.clientX, y: ev.clientY };
-    clearTimeout(linkRelease);   // 上一次点击的定时器可能拖到这次按下之后才跑，会把这次的松键漏给程序
-    linkPress = false;
-    // 没开上报：xterm 原生选中/链接一切正常，我们不插手
-    if (!mouseActive()) return;
-    // 修饰键强制选中（mac: Option，其他: Shift）—— 与 iTerm2 一致，交回 xterm 原生路径
-    if (selectionService?.shouldForceSelection?.(ev)) return;
-    // 指针停在链接上：放行，让 Linkifier 记下 _mouseDownLink，mouseup 才能 activate
-    if (overLink) { linkPress = true; return; }
-
-    ev.preventDefault();
-    ev.stopPropagation();   // 阻止 xterm 在 mousedown 就替我们决定（上报应用 or 选中）
-    // stopPropagation 顺带把 xterm 自己那条 `ev.preventDefault(); this.focus();`
-    // （CoreBrowserTerminal.ts 的 el mousedown）也掐了，所以必须在这里原地补上 focus。
-    // 时机很要紧：mousedown 被 preventDefault 后浏览器不会再自行转移焦点，
-    // 若拖到 mouseup 才 focus，中间这段没有文本插入点，输入法上下文建立不起来 ——
-    // 表现就是「点完终端打拼音不跳输入法、切不了中英文」。
-    term.focus();
-    pointer.down(ev.clientX, ev.clientY);
-    downEvent = ev;
+  const onMouseDown = (event) => {
+    if (event.button !== LEFT) return;
+    pointer.down(event.clientX, event.clientY);
+    press = {
+      event, link: overLink, selected: term.hasSelection(),
+      program: term.modes.mouseTrackingMode !== 'none', forced: selectionService.shouldForceSelection(event),
+    };
   };
 
-  const onMouseMoveDoc = (ev) => {
-    if (pointer.move(ev.clientX, ev.clientY) !== 'drag') return;
-    // 位移过阈值 = 拖选。补交原始 mousedown 给 xterm 的选区服务，
-    // **必须带上强制选中修饰键**：上报模式下选区服务已被 disable，裸事件会被直接丢弃。
-    selectionService?.handleMouseDown?.(withForcedSelection(downEvent, forceModifier));
+  const onMouseMove = (event) => {
+    // 按着 Ctrl 点出系统菜单（Mac）之后没有松开这件事：不算还按着
+    if (!(event.buttons & 1)) { pointer.cancel(); return; }
+    if (pointer.move(event.clientX, event.clientY) !== 'drag' || !press.program || press.forced) return;
+    selectionService.handleMouseDown(withForcedSelection(press.event, forceModifier));
   };
 
-  const onMouseUpDoc = (ev) => {
-    // xterm 的松键上报晚于这里，等它生成完再放开
-    if (linkPress) linkRelease = setTimeout(() => { linkPress = false; }, 0);
-    const action = pointer.up(ev.button);
-    downEvent = null;
-    if (action === 'click') {
-      // 纯点击：合成 SGR 左键发给前台应用，随后聚焦终端以便继续输入
-      const { col, row } = cellOf(ev.clientX, ev.clientY);
-      // 鼠标没动、内容滚到了它下面：xterm 要等鼠标动了才认链接，这里按格子再认一次
-      const uri = webLinkAt(term, col, row + term.buffer.active.viewportY);
-      if (uri) { open(ev, uri); return; }
-      sendInput?.(buildClickSequence(col, row));
-      term.focus();   // 焦点在 mousedown 就给过了，这里只是兜底（放行分支下 xterm 未必 focus）
-    } else if (action === 'select') {
-      // 拖选松手：copy-on-select（保留高亮）
-      const sel = readSelection();
-      if (sel) onCopy?.(sel);
+  const onMouseUp = (event) => {
+    const action = pointer.up(event.button);
+    if (action !== 'click' && action !== 'select') return;
+    const { link, selected, program, forced } = press;
+    if (action === 'click' && program && !forced) term.clearSelection();   // 选区服务停着，不会自己清
+    if (term.hasSelection()) {   // 选好就复制（保留高亮）：拖过去的，双击选的词
+      const text = readSelection();
+      if (text) onCopy(text);
+      return;
     }
-  };
-
-  // 兜「没开鼠标上报」的普通拖选：那条路径 mousedown 没被我们截，
-  // 由 xterm 原生选中，这里只负责松手即复制。挂 document 上是因为拖到终端外松手时容器收不到 mouseup。
-  let selDragFromTerm = false;
-  const onSelectMouseDown = (ev) => {
-    selDragFromTerm = ev.button === 0 && !!container?.contains(ev.target);
-  };
-  const onSelectMouseUp = (ev) => {
-    if (ev.button !== 0 || !selDragFromTerm) return;
-    selDragFromTerm = false;
-    const sel = readSelection();
-    if (sel) onCopy?.(sel);
+    // 点在链接上归链接；点一下只为取消选区，光标不动；Option（Alt）点，xterm 自己会挪光标
+    if (action !== 'click' || link || forced || (!program && (selected || event.altKey))) return;
+    const at = screen.getBoundingClientRect(), { col, row } = cellAt(term, at, event);
+    // 鼠标没动、内容滚到了它下面，或者开发机还没说那是不是文件：xterm 还不认得这个链接，按格子再认一次
+    documents.tap(term, col, row, () => {
+      const input = tapInput(term, at, event);
+      if (input) sendInput(input);
+    }, event);
   };
 
   // ⌘C 和右键菜单的「复制」：xterm 会放进原样的选区，抢在它前面
@@ -192,24 +139,23 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
     ev.stopPropagation();
   };
 
-  container.addEventListener('mousedown', onMouseDownCapture, true);
+  screen.addEventListener('pointerdown', onPointerDown);
+  container.addEventListener('mousedown', onMouseDown, true);   // 先于 xterm：它按下就清掉选区
   container.addEventListener('copy', onCopyEvent, true);
-  document.addEventListener('mousedown', onSelectMouseDown);
-  document.addEventListener('mousemove', onMouseMoveDoc);
-  document.addEventListener('mouseup', onMouseUpDoc);
-  document.addEventListener('mouseup', onSelectMouseUp);
+  // 捕获阶段：补交了按下，xterm 才在 document 上听挪动，这样同一下挪动还轮得到它。页面忙的时候一路的挪动并成一下送来，没有第二下
+  window.addEventListener('mousemove', onMouseMove, true);
+  document.addEventListener('mouseup', onMouseUp);
 
   return {
-    /** 发往程序的数据过一遍（接在 term.onData 里）：返回空串表示不发 */
-    filterOutgoing: (data) => (linkPress && isTerminalReport(data) ? '' : data),
     dispose() {
-      files?.dispose();
-      container.removeEventListener('mousedown', onMouseDownCapture, true);
+      delete mouse.restrictMouseEvent;
+      oldReports.dispose();
+      files.dispose();
+      screen.removeEventListener('pointerdown', onPointerDown);
+      container.removeEventListener('mousedown', onMouseDown, true);
       container.removeEventListener('copy', onCopyEvent, true);
-      document.removeEventListener('mousedown', onSelectMouseDown);
-      document.removeEventListener('mousemove', onMouseMoveDoc);
-      document.removeEventListener('mouseup', onMouseUpDoc);
-      document.removeEventListener('mouseup', onSelectMouseUp);
+      window.removeEventListener('mousemove', onMouseMove, true);
+      document.removeEventListener('mouseup', onMouseUp);
       webLinks.dispose();
     },
   };

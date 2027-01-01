@@ -218,9 +218,9 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     // 断线时备用屏里的滚轮不能变成方向键进缓冲（pending-input.ts）
     term.attachCustomWheelEventHandler(() => pendingInput.allowWheel(term));
     term.onData((raw) => {
-      // 输入法退格的多余回声在这里拦下（见 terminal-ime.js ④）；两个 handle 在本效应稍后创建，
+      // 输入法退格的多余回声在这里拦下（见 terminal-ime.js ④）；那个 handle 在本效应稍后创建，
       // onData 只会在本效应跑完之后触发
-      const data = pointerHandle.filterOutgoing(imeCommitHandle.filterOutgoing(raw));
+      const data = imeCommitHandle.filterOutgoing(raw);
       if (!data) return;
       pendingInput.input(data);
     });
@@ -235,6 +235,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       _tapStartY = e.touches[0].clientY;
     };
     const onTapEnd = (e) => {
+      e.preventDefault();   // 浏览器不再补一份鼠标事件：点在最后一行下面、最后一列右边时会算两下
       // 只处理短按（< 300ms）且位移小的 tap，排除滑动和长按
       const dt = Date.now() - _tapStartTime;
       if (dt > 300) return;
@@ -281,22 +282,13 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
     const disposeTouchScroll = attachTerminalTouchScroll(term, containerRef.current, sendText);
     const tap = (point) => {
-      const input = tapInput(term, containerRef.current.getBoundingClientRect(), point);
+      const input = tapInput(term, term._core.screenElement.getBoundingClientRect(), point);
       if (input) transport.sendInput(encodeInput(input));
     };
-    // 桌面端点击定位光标（鼠标 click）。触摸设备已由 onTapEnd 处理；开启鼠标上报时，前台程序已收到这次点击
-    const onMouseClick = (ev) => {
-      if ('ontouchstart' in window || term.modes.mouseTrackingMode !== 'none' || term.hasSelection()) return;
-      tap(ev);
-    };
 
-    // ── 应用内点击、拖选复制与可点链接 ──
-    // 全部接线在 terminal-pointer.js，那里有完整的来龙去脉与三条铁律，
-    // 并配了真 DOM 回归测试（tests/terminal-pointer.test.js）。
-    // 开启鼠标上报的应用接收裸左键，Option(mac)/Shift + 左键选中，
-    // 悬停链接时放行给 xterm 才点得动链接。
+    // 鼠标：点一下归程序（它不收鼠标就把光标挪过去），拖着选字并复制，点链接和文件（terminal-pointer.js）
     const pointerHandle = attachTerminalPointer(term, containerRef.current, {
-      documents, openLink: documents.openWeb, readSelection,
+      documents, readSelection,
       sendInput: (text) => sendText(text),
       onCopy: (text) => copyTextToClipboard(text),
     });
@@ -331,8 +323,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     const el = containerRef.current;
     if (el) {
       el.addEventListener('touchstart', onTapStart, { passive: true });
-      el.addEventListener('touchend', onTapEnd, { passive: true });
-      el.addEventListener('click', onMouseClick);
+      el.addEventListener('touchend', onTapEnd, { passive: false });
     }
 
     return () => {
@@ -350,7 +341,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       if (el) {
         el.removeEventListener('touchstart', onTapStart);
         el.removeEventListener('touchend', onTapEnd);
-        el.removeEventListener('click', onMouseClick);
       }
       // 面板卸载 = 关掉这个 tab：退掉观众身份（否则 relay 一直推这个会话的输出直到重连），
       // 再释放 xterm（不 dispose 的 Terminal 连同缓冲区和 DOM 都回收不掉）。

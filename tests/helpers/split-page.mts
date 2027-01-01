@@ -107,6 +107,28 @@ export function splitDriver(t: TestContext, page: Page) {
     shows: (...expected: string[]) => eventually(async () => assert.deepEqual(await halves(), expected)),
     terminals: () => page.evaluate(`[...document.querySelectorAll('.xterm')].filter(el => el.checkVisibility()).map(el => {
       const { x, y, width, height } = el.getBoundingClientRect(); return { x, y, width, height, side: el.closest('[data-side]')?.dataset.side ?? null }; }).sort((a, b) => a.x - b.x)`) as Promise<(Rect & { side: string | null })[]>,
+    /** Where these words, printed after a `clear`, stand in the terminals. Until then the line with the printf has them, too */
+    words: async (text: string) => {
+      let at: Rect | null = null;
+      await eventually(async () => {
+        at = await page.evaluate(`(() => {
+          const rows = [...document.querySelectorAll('.xterm')].filter(el => el.checkVisibility()).flatMap(el => [...el.querySelectorAll('.xterm-rows > div')]);
+          const row = rows.findLast(el => el.textContent.includes(${JSON.stringify(text)}));
+          if (!row || rows.some(el => el.textContent.includes('printf'))) return null;
+          const range = document.createRange(), walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+          let start = row.textContent.indexOf(${JSON.stringify(text)}), end = start + ${text.length}, seen = 0;
+          for (let node; (node = walker.nextNode());) {
+            if (start >= seen && start < seen + node.length) range.setStart(node, start - seen);
+            if (end > seen && end <= seen + node.length) range.setEnd(node, end - seen);
+            seen += node.length;
+          }
+          const { x, y, width, height } = range.getBoundingClientRect();
+          return { x, y, width, height };
+        })()`) as Rect | null;
+        assert.ok(at, text);
+      });
+      return at!;
+    },
     /** Where the keyboard is: the side, and whether it is that side's terminal */
     keyboard: () => page.evaluate(`[document.activeElement.closest('[data-side]')?.dataset.side ?? null, !!document.activeElement.closest('.xterm')]`),
     /** Remembers the terminals of the page; sameTerminals() tells whether they are still in the document and never left it */

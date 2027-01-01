@@ -5,6 +5,7 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Terminal } from '@xterm/xterm';
 import TerminalPanel from '../src/TerminalPanel.jsx';
 import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
@@ -39,6 +40,7 @@ afterEach(async () => {
   delete navigator.clipboard;
   delete window.isSecureContext;
   vi.useRealTimers();
+  vi.restoreAllMocks();
   restore();
 });
 
@@ -58,6 +60,27 @@ async function wholeBuffer() {
   await act(async () => { button.click(); });
   return copied.at(-1);
 }
+
+test.each([['桌面', TerminalPanel], ['手机', MobileTerminal]])('%s：选着字时，终端自己回答程序的话不算打字，选区还在；从输入框发出一行才取消', async (_, Panel) => {
+  const ws = new FakeWebSocket('ws://relay'), opened = vi.spyOn(Terminal.prototype, 'open');
+  await render(Panel, { ws });
+  await advance(200);
+  await output(ws, '\x1b[0m\x1b[2J\x1b[Hwords to keep\x1b[0 q');
+  await advance(200);
+  const [term] = opened.mock.contexts, sent = () => ws.sent.filter(m => m.type === 'terminal_input').map(m => atob(m.data));
+  term.select(0, 0, 5);
+  await output(ws, '\x1b[6n');   // 光标在哪？
+  await advance(200);
+  expect([sent(), term.getSelection()]).toEqual([['\x1b[1;14R'], 'words']);
+  const box = host.querySelector('[data-terminal-composer]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(box, 'go on');
+    box.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+  await act(async () => { box.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  await advance(200);
+  expect([sent().slice(1).join(''), term.hasSelection()]).toEqual(['go on\r', false]);
+});
 
 describe.each([['桌面', TerminalPanel], ['手机', MobileTerminal]])('%s：重新打开', (_, Panel) => {
   test('断线重连后历史只有一份，断线前最后一刻的输出也不会留在重放前面', async () => {

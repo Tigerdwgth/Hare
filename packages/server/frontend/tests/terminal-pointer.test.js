@@ -9,6 +9,8 @@
 // 那也本就是 xterm 自己的测试职责。
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { Terminal } from '@xterm/xterm';
 import {
   stubTerminalLayout, enableMouseReporting, fireMouse, write, CELL_WIDTH, CELL_HEIGHT,
@@ -17,11 +19,30 @@ import {
   attachTerminalPointer, detectForceSelectionModifier, withForcedSelection,
 } from '../src/terminal-pointer.js';
 import { selectionText } from '../src/terminal-command-copy.js';
+import { useTerminalDocuments } from '../src/terminal-show-links';
+import { LatestDocs } from '../src/docs/latest-docs';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let term, container, restoreLayout, attached, sent, copied, opened;
+/** xterm 自己报的（term.onData、onBinary） */
+let reports;
 let linkProviders = [];
 
-async function setup({ mouseReporting = true, text = 'hello world https://example.com tail', readSelection = () => selectionText(term, 'claude') } = {}) {
+/** 程序要鼠标上报时写的：跟着每一次挪动报，用 SGR 编码。Claude Code 就是这样 */
+const FOLLOWS = '\x1b[?1003h\x1b[?1006h';
+
+/** 页面给终端的那一份真的「打开网址、文件」。是不是文件问 probeShow：开发机在网络那一头 */
+function terminalDocuments(probeShow) {
+  const docs = { features: ['show/1'], machines: [{ machineId: 'workbox', capabilities: ['show/1'] }], client: { probeShow: (_session, target) => probeShow(target), request: async () => ({}) } };
+  let documents;
+  const Reader = () => { documents = useTerminalDocuments({ machineId: 'workbox', sessionId: 's-1' }, () => {}); return null; };
+  act(() => createRoot(document.createElement('div')).render(createElement(LatestDocs.Provider, { value: () => docs }, createElement(Reader))));
+  return documents;
+}
+const onOpenFile = (event) => opened.push(event.detail.target);
+
+async function setup({ mouseReporting = true, text = 'hello world https://example.com tail', cols = 80, probeShow = async () => null } = {}) {
   container = document.createElement('div');
   document.body.appendChild(container);
   linkProviders = [];
@@ -30,13 +51,17 @@ async function setup({ mouseReporting = true, text = 'hello world https://exampl
     linkProviders.push(provider);
     return origRegister.call(this, provider);
   });
-  term = new Terminal({ cols: 80, rows: 24, macOptionClickForcesSelection: true });
+  term = new Terminal({ cols, rows: 24, macOptionClickForcesSelection: true });
   term.open(container);
-  restoreLayout = stubTerminalLayout(term);
+  restoreLayout = stubTerminalLayout(term, { cols });
   const cs = term._core?._charSizeService;
   if (cs) { cs.width = CELL_WIDTH; cs.height = CELL_HEIGHT; }
   await write(term, text);
-  if (mouseReporting) await enableMouseReporting(term);
+  if (mouseReporting === true) await enableMouseReporting(term);
+  else if (mouseReporting) await write(term, mouseReporting);
+  reports = [];
+  term.onData((data) => reports.push(data));
+  term.onBinary((data) => reports.push(data));
 
   sent = [];
   copied = [];
@@ -44,8 +69,8 @@ async function setup({ mouseReporting = true, text = 'hello world https://exampl
   attached = attachTerminalPointer(term, container, {
     sendInput: (t) => sent.push(t),
     onCopy: (t) => copied.push(t),
-    openLink: (uri) => opened.push(uri),
-    readSelection,
+    readSelection: () => selectionText(term, 'claude'),
+    documents: terminalDocuments(probeShow),
   });
   return { term, container };
 }
@@ -55,7 +80,11 @@ function screenEl() {
   return container.querySelector('.xterm-screen') || term.element;
 }
 
-beforeEach(() => { sent = []; copied = []; opened = []; linkProviders = []; });
+beforeEach(() => {
+  sent = []; copied = []; opened = []; linkProviders = [];
+  vi.spyOn(window, 'open').mockImplementation((uri) => { opened.push(uri); return null; });
+  window.addEventListener('hare-open-show', onOpenFile);
+});
 
 afterEach(() => {
   // 上报模式下 xterm 会在 mousedown 时把临时 mouseup 监听挂到 document，收到 mouseup 才自行摘除，
@@ -68,6 +97,7 @@ afterEach(() => {
   try { if (term) fireMouse(document, 'mouseup', { x: 0, y: 0 }); } catch {}
   try { restoreLayout?.(); } catch {}
   container?.remove();
+  window.removeEventListener('hare-open-show', onOpenFile);
   term = container = restoreLayout = attached = null;
   vi.restoreAllMocks();
 });
@@ -121,6 +151,9 @@ describe('基本特性：能选中', () => {
     // 「事件真的到达 xterm」的唯一可靠证据就是 handleMouseDown 被调用。
     expect(sent).toEqual([]);
     void ev;
+    // 接着拖：它已经在选了，不再补交一次（选区服务会多开一个关不掉的定时器）
+    fireMouse(document, 'mousemove', { x: 20 * CELL_WIDTH, y: 0 });
+    expect(spy).toHaveBeenCalledTimes(1);
 
     fireMouse(document, 'mouseup', { x: 2 * CELL_WIDTH, y: 0 });
   });
@@ -131,6 +164,7 @@ describe('基本特性：能选中', () => {
     const spy = vi.spyOn(ss, 'handleMouseDown');
 
     fireMouse(screenEl(), 'mousedown', { x: 0, y: 0 });
+    spy.mockClear();   // 按下那一下 xterm 自己先看过，没受理
     fireMouse(document, 'mousemove', { x: 20 * CELL_WIDTH, y: 0 });
 
     expect(spy).toHaveBeenCalledTimes(1);
@@ -147,13 +181,13 @@ describe('基本特性：能选中', () => {
   });
 
   it('拖选松手即复制（copy-on-select）', async () => {
-    await setup({ readSelection: () => 'selected text' });
+    await setup();
 
     fireMouse(screenEl(), 'mousedown', { x: 0, y: 0 });
-    fireMouse(document, 'mousemove', { x: 20 * CELL_WIDTH, y: 0 });
-    fireMouse(document, 'mouseup', { x: 20 * CELL_WIDTH, y: 0 });
+    for (const col of [5, 11]) fireMouse(document, 'mousemove', { x: col * CELL_WIDTH, y: 0 });
+    fireMouse(document, 'mouseup', { x: 11 * CELL_WIDTH, y: 0 });
 
-    expect(copied).toEqual(['selected text']);
+    expect(copied).toEqual(['hello world']);
     // 拖选不是点击，不该给 应用 发点击 序列
     expect(sent).toEqual([]);
   });
@@ -224,13 +258,13 @@ describe('基本特性：能点链接', () => {
     link.hover(new window.MouseEvent('mousemove'), link.text, link.range);
     link.leave(new window.MouseEvent('mousemove'), link.text);
 
-    fireMouse(screenEl(), 'mousedown', { x: 12 * CELL_WIDTH, y: 0 });
-    fireMouse(document, 'mouseup', { x: 12 * CELL_WIDTH, y: 0 });
+    fireMouse(screenEl(), 'mousedown', { x: 3 * CELL_WIDTH, y: 0 });
+    fireMouse(document, 'mouseup', { x: 3 * CELL_WIDTH, y: 0 });
 
     expect(sent).toHaveLength(1);
   });
 
-  it('链接激活时调用 openLink 而不是把点击当成点击', async () => {
+  it('链接激活时打开它，而不是把点击当成点击', async () => {
     await setup();
     const link = await findFirstLink();
     link.activate(new window.MouseEvent('click'), link.text);
@@ -328,8 +362,10 @@ describe('网址点击与复制', () => {
 
   it('内容滚到静止的鼠标下面、xterm 还没认出链接时，点下去照样打开', async () => {
     await setup({ text: `x ${OSC}` });
-    fireMouse(screenEl(), 'mousedown', at(4, 1));
-    fireMouse(document, 'mouseup', at(4, 1));
+    for (const detail of [1, 2]) {   // 双击也只开一次
+      fireMouse(screenEl(), 'mousedown', { ...at(4, 1), detail });
+      fireMouse(document, 'mouseup', { ...at(4, 1), detail });
+    }
     expect(opened).toEqual(['https://example.com/report?id=7']);
     expect(sent).toEqual([]);
   });
@@ -360,7 +396,7 @@ describe('网址点击与复制', () => {
  * 不去摸 Linkifier 的私有字段（那会随 xterm 版本漂移）。
  */
 function findFirstLink() {
-  const provider = linkProviders[linkProviders.length - 1];
+  const provider = linkProviders[0];   // 网址的；第二个是文件的
   if (!provider) return Promise.resolve(undefined);
   return new Promise((resolve) => {
     // 第 1 行就是我们写进去的那行文本（provideLinks 的行号是 1-based）
@@ -368,24 +404,198 @@ function findFirstLink() {
   });
 }
 
-describe('点在链接上：xterm 同时生成的鼠标上报不发给程序', () => {
-  it('上一次点击的定时器拖到下一次按下之后，第二次的松键也不漏；链接外的点击照常', async () => {
-    await setup();
-    const report = '\x1b[<0;11;2m';
-    const link = (await new Promise((r) => linkProviders[0].provideLinks(1, r)))[0];
-    vi.useFakeTimers();
-    try {
-      link.hover(new window.MouseEvent('mousemove'), link.text, link.range);
-      fireMouse(screenEl(), 'mousedown', { x: 150, y: 5 });
-      fireMouse(document, 'mouseup', { x: 150, y: 5 });
-      fireMouse(screenEl(), 'mousedown', { x: 150, y: 5 });
-      vi.runAllTimers();                       // 机器忙：第一次的定时器这时才跑
-      expect(attached.filterOutgoing(report)).toBe('');
-      expect(attached.filterOutgoing('ls')).toBe('ls');
-      fireMouse(document, 'mouseup', { x: 150, y: 5 });
-      expect(attached.filterOutgoing(report)).toBe('');
-      vi.runAllTimers();
-      expect(attached.filterOutgoing(report)).toBe(report);
-    } finally { vi.useRealTimers(); }
+describe('左键归我们报，xterm 自己一次都不报', () => {
+  /** 第 col 列、第 row 行（从 1 起）中间 */
+  const at = (col, row = 1) => ({ x: (col - 0.5) * CELL_WIDTH, y: (row - 0.5) * CELL_HEIGHT });
+  /** 没按着键挪过去 */
+  const hover = (col, row) => fireMouse(screenEl(), 'mousemove', { ...at(col, row), buttons: 0 });
+  const press = (col, row, more) => fireMouse(screenEl(), 'mousedown', { ...at(col, row), ...more });
+  const release = (col, row, more) => fireMouse(screenEl(), 'mouseup', { ...at(col, row), ...more });
+  const click = (col, row, more) => { press(col, row, more); release(col, row, more); };
+  const drag = (from, to) => {
+    hover(from);
+    press(from);
+    for (const col of [Math.round((from + to) / 2), to]) fireMouse(screenEl(), 'mousemove', at(col));
+    release(to);
+  };
+  const LINK = 14, PLAIN = 3;   // hello world https://example.com tail
+
+  it('跟着每次挪动报的程序：挪动照报；点一下报一次；在链接上点、拖都不报', async () => {
+    await setup({ mouseReporting: FOLLOWS });
+    hover(PLAIN);
+    expect(reports).toEqual(['\x1b[<35;3;1M']);
+    reports.length = 0;
+    click(PLAIN);
+    expect([sent, reports]).toEqual([['\x1b[<0;3;1M\x1b[<0;3;1m'], []]);
+    hover(LINK);
+    reports.length = sent.length = 0;
+    click(LINK);
+    expect([opened, sent, reports]).toEqual([['https://example.com'], [], []]);
+    drag(LINK, LINK + 8);
+    expect([opened.length, sent, reports.filter((data) => !data.startsWith('\x1b[<35;'))]).toEqual([1, [], []]);
+  });
+
+  it('从链接上开始拖也选得中、复制得到；拖出去又拖回来，不算点它', async () => {
+    await setup({ mouseReporting: FOLLOWS });
+    drag(LINK, LINK + 8);
+    expect([copied, opened]).toEqual([['ttps://e'], []]);
+    hover(LINK);
+    press(LINK);
+    for (const col of [LINK + 8, LINK]) fireMouse(screenEl(), 'mousemove', at(col));
+    release(LINK);
+    expect([opened, sent]).toEqual([[], []]);
+  });
+
+  it('选中之后鼠标接着挪、按右键，选区都还在；再点一下才没有，那一下也报给程序', async () => {
+    await setup({ mouseReporting: FOLLOWS });
+    drag(1, 6);
+    expect(copied).toEqual(['hello']);
+    reports.length = 0;
+    for (const col of [9, 30, 50]) hover(col, 4);
+    press(3, 1, { button: 2 });
+    release(3, 1, { button: 2 });
+    expect([term.getSelection(), reports]).toEqual(['hello', []]);
+    click(40, 6);
+    expect([term.hasSelection(), sent, copied]).toEqual([false, ['\x1b[<0;40;6M\x1b[<0;40;6m'], ['hello']]);
+    hover(41, 6);
+    press(41, 6, { button: 2 });
+    expect(reports).toEqual(['\x1b[<35;41;6M', '\x1b[<2;41;6M']);   // 没选着字：都照报
+  });
+
+  it.each([['程序收鼠标', FOLLOWS], ['程序不收鼠标', false]])('页面忙的时候，一路的挪动并成一下送来：也选得中（%s）', async (_name, mouseReporting) => {
+    await setup({ mouseReporting });
+    press(1);
+    fireMouse(screenEl(), 'mousemove', at(6));
+    release(6);
+    expect([term.getSelection(), copied, sent]).toEqual(['hello', ['hello'], []]);
+  });
+
+  it('链接只认左键单击：右键、中键、双击的第二下都不打开', async () => {
+    await setup({ mouseReporting: false });
+    hover(LINK);
+    click(LINK, 1, { button: 2 });
+    click(LINK, 1, { button: 1 });
+    expect(opened).toEqual([]);
+    click(LINK);
+    click(LINK, 1, { detail: 2 });
+    expect(opened).toEqual(['https://example.com']);
+  });
+
+  const FILE = 7;   // see plan.md now
+  const files = async (target) => (target === 'plan.md' ? '/srv/site/plan.md' : null);
+  const answered = () => new Promise((resolve) => setTimeout(resolve));
+
+  it('终端里的文件也是', async () => {
+    await setup({ text: 'see plan.md now', probeShow: files });
+    hover(FILE);
+    await answered();
+    click(FILE, 1, { button: 2 });
+    click(FILE, 1, { detail: 2 });
+    drag(FILE, FILE + 6);
+    expect(opened).toEqual([]);
+    hover(FILE);
+    click(FILE);
+    expect([opened, sent, reports.filter((data) => data.includes('<0;'))]).toEqual([['/srv/site/plan.md'], [], []]);
+  });
+
+  it('开发机还没答上来就点了：是文件就打开，不是，这一下还是归程序', async () => {
+    await setup({ text: 'see plan.md or other.md', probeShow: files });
+    click(FILE);
+    expect([opened, sent]).toEqual([[], []]);
+    await answered();
+    expect([opened, sent]).toEqual([['/srv/site/plan.md'], []]);
+    click(18);
+    await answered();
+    expect([opened.length, sent]).toEqual([1, ['\x1b[<0;18;1M\x1b[<0;18;1m']]);
+  });
+
+  it('内容滚到了没动过的鼠标下面：文件也一点就开，双击只开一次；按着 ⌘ 是新标签页', async () => {
+    await setup({ text: 'see nothing yet', probeShow: files });
+    hover(FILE);
+    await answered();
+    await write(term, '\r\x1b[Ksee plan.md now');
+    click(FILE);
+    await answered();
+    click(FILE, 1, { detail: 2 });
+    await answered();
+    expect([opened, sent]).toEqual([['/srv/site/plan.md'], []]);
+    click(FILE, 1, { metaKey: true });
+    await answered();
+    expect(opened.slice(1)).toEqual(['/?machine=workbox&session=s-1&document=%2Fsrv%2Fsite%2Fplan.md']);
+  });
+
+  it('程序没要 SGR 编码（vim 8 一类）：用它认得的老编码；第 95 列以外老编码写不出来，不报', async () => {
+    await setup({ mouseReporting: '\x1b[?1000h', cols: 120 });
+    click(3, 2);
+    click(95, 2);
+    expect(sent).toEqual(['\x1b[M #"\x1b[M##"', '\x1b[M \x7f"\x1b[M#\x7f"']);
+    click(96, 2);
+    expect(sent).toHaveLength(2);
+    // 右键、滚轮由 xterm 自己报，也送得到
+    for (const col of [3, 96]) press(col, 2, { button: 2 });
+    expect(sent.slice(2)).toEqual(['\x1b[M"#"']);
+  });
+
+  it('只收按下的程序（X10）不报松开', async () => {
+    await setup({ mouseReporting: '\x1b[?9h\x1b[?1006h' });
+    click(3, 2);
+    expect(sent).toEqual(['\x1b[<0;3;2M']);
+    click(3, 2, { button: 2, ctrlKey: true });   // 右键由 xterm 报，还是按它自己的规矩：这种程序不认 Ctrl
+    expect(reports).toEqual(['\x1b[<2;3;2M']);
+  });
+
+  it('按像素收的程序：报的是画面里的像素', async () => {
+    await setup({ mouseReporting: '\x1b[?1000h\x1b[?1016h' });
+    click(3, 2);
+    expect(sent).toEqual([`\x1b[<0;${2.5 * CELL_WIDTH};${Math.floor(1.5 * CELL_HEIGHT)}M\x1b[<0;${2.5 * CELL_WIDTH};${Math.floor(1.5 * CELL_HEIGHT)}m`]);
+  });
+
+  it('Mac 上按着 Ctrl 点出系统菜单，松开这一下不会送来：之后鼠标挪动不会自己选起字来', async () => {
+    await setup({ mouseReporting: FOLLOWS });
+    press(1, 1, { ctrlKey: true });
+    for (const col of [20, 30]) hover(col);
+    release(30);
+    expect([term.hasSelection(), copied, sent]).toEqual([false, [], []]);
+  });
+
+  it('关掉终端以后不再管它报什么', async () => {
+    await setup({ mouseReporting: FOLLOWS });
+    attached.dispose();
+    attached = null;
+    press(3, 1);
+    expect(reports).toEqual(['\x1b[<0;3;1M']);
+  });
+});
+
+describe('程序不收鼠标时，点一下把光标挪到那一格', () => {
+  const at = (col, row = 1) => ({ x: (col - 0.5) * CELL_WIDTH, y: (row - 0.5) * CELL_HEIGHT });
+  const click = (col, row, more) => {
+    fireMouse(screenEl(), 'mousemove', { ...at(col, row), buttons: 0 });
+    fireMouse(screenEl(), 'mousedown', { ...at(col, row), ...more });
+    fireMouse(screenEl(), 'mouseup', { ...at(col, row), ...more });
+  };
+  const text = '$ open https://example.com now';   // 光标在第 31 列
+
+  it('光标那一行才挪；点在链接上只打开它，光标不动', async () => {
+    await setup({ mouseReporting: false, text });
+    click(29);
+    expect(sent).toEqual(['\x1b[D\x1b[D']);
+    click(29, 3);
+    click(12);
+    expect([sent.length, opened]).toEqual([1, ['https://example.com']]);
+  });
+
+  it('双击选词、Option（Alt）点（xterm 自己会挪）、点一下只为取消选区：都不挪', async () => {
+    await setup({ mouseReporting: false, text });
+    click(4);
+    click(4, 1, { detail: 2 });
+    expect([sent.splice(0), copied]).toEqual([['\x1b[D'.repeat(27)], ['open']]);
+    click(29);
+    expect([term.hasSelection(), sent]).toEqual([false, []]);
+    click(29);
+    expect(sent.splice(0)).toEqual(['\x1b[D\x1b[D']);
+    reports.length = 0;
+    click(29, 1, { altKey: true });
+    expect([sent, reports]).toEqual([[], ['\x1b[D\x1b[D']]);
   });
 });

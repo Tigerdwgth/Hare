@@ -1,3 +1,5 @@
+import { cellAt, DOWN, mouseReport, UP, WHEEL } from './terminal-mouse-click.js';
+
 const DEFAULT_CELL_HEIGHT = 18;
 
 /** 手指挪动不超过这么多算点了一下，终端不跟着滚 */
@@ -32,19 +34,6 @@ export function takeWheelSteps(accum, cellHeight) {
   if (raw === 0) return { steps: 0, accum };
   const steps = Math.max(-MAX_WHEEL_STEPS_PER_MOVE, Math.min(MAX_WHEEL_STEPS_PER_MOVE, raw));
   return { steps, accum: accum - steps * px };
-}
-
-/**
- * SGR wheel reports carry direction (64/65) and position. A wheel has no
- * button release. Sending an extra lowercase m makes less scroll twice.
- * @param {number} steps 带符号步数，>0 滚轮上
- */
-export function buildWheelSequence(steps, col, row) {
-  const n = Math.abs(steps);
-  if (n === 0) return '';
-  const btn = steps > 0 ? 64 : 65;
-  const one = `\x1b[<${btn};${col};${row}M`;
-  return one.repeat(n);
 }
 
 // A history viewport can move one row while the DOM renderer recreates every
@@ -178,10 +167,10 @@ export function attachTerminalTouchScroll(term, host, sendText, isSelecting = ()
       const taken = takeWheelSteps(remainder + dy, cell.height);
       remainder = taken.accum;
       if (!taken.steps) return;
-      const rect = term._core.screenElement.getBoundingClientRect();
-      const col = Math.max(1, Math.min(term.cols, Math.floor((e.clientX - rect.left) / cell.width) + 1));
-      const row = Math.max(1, Math.min(term.rows, Math.floor((e.clientY - rect.top) / cell.height) + 1));
-      sendText(buildWheelSequence(taken.steps, col, row));
+      const at = cellAt(term, term._core.screenElement.getBoundingClientRect(), e);
+      // A wheel has no button release. Sending one makes less scroll twice.
+      const report = mouseReport(term, at, WHEEL, taken.steps > 0 ? UP : DOWN);
+      if (report) sendText(report.repeat(Math.abs(taken.steps)));
       return;
     }
     const pos = Math.max(0, Math.min(buffer.baseY * cell.height, buffer.viewportY * cell.height + offset - dy));

@@ -245,6 +245,7 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
         assert.deepEqual(await rect(page, search), before, keyboard);
         await shot('tablet-5-search');
         await visible(HEIGHT);
+        await eventually(t, async () => assert.equal(await page.evaluate("'keyboard' in document.documentElement.dataset"), false));   // before the next one comes
         await page.clickEl(`.mobile-header[data-side=left] ${button('Sessions')}`);
         await eventually(t, async () => assert.ok(!await page.evaluate(`document.querySelector('${search}')?.checkVisibility()`), 'the list is away'));
       }

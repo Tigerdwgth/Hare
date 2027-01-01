@@ -323,10 +323,13 @@ flowchart LR
       const second = (text: string) => `<!doctype html><title>More</title><h1>Details</h1><h2 id="end">${text}</h2><script>parent.postMessage({ probe: [], at: location.search + location.hash, text: document.body.innerText }, '*')</script>`;
       fs.writeFileSync(more, second('Second'));
       const shown = await page.evaluate("document.querySelectorAll('[role=tab]').length");
-      await page.s('Input.dispatchMouseEvent', { type: 'mousePressed', x: box[0], y: box[1], button: 'left', clickCount: 1 });
-      await page.s('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box[0], y: box[1], button: 'left', clickCount: 1 });
-      for (const type of ['keyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key: 'a', code: 'KeyA', text: type === 'keyDown' ? 'a' : undefined });
-      await until(page, "window.probe.at === '?tab=2#end'");
+      // A press is dropped as the wheel is. The key follows the link; the page it leads to takes no keys
+      await t.waitFor(async () => {
+        for (const type of ['mousePressed', 'mouseReleased']) await page.s('Input.dispatchMouseEvent', { type, x: box[0], y: box[1], button: 'left', clickCount: 1 });
+        for (const type of ['keyDown', 'keyUp']) await page.s('Input.dispatchKeyEvent', { type, key: 'a', code: 'KeyA', text: type === 'keyDown' ? 'a' : undefined });
+        await cdp.sleep(400);
+        assert.equal(await page.evaluate('window.probe.at'), '?tab=2#end');
+      }, { timeout: 15_000 });
       await page.evaluate(`${button}.click()`);
       await until(page, `[...${panel}.querySelectorAll('.doc-toc button')].map(b => b.textContent).join() === 'Details,Second'`);
       await cdp.sleep(3500);   // the relay is asked which page is open every three seconds
