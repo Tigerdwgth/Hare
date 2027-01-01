@@ -100,6 +100,7 @@ final class ShareInboxTests: XCTestCase {
     try setSize(of: picture, to: ShareInbox.largestFile)   // what follows the end of a PNG is ignored
     let before = Memory.used
     let watch = Memory.Watch()
+    watch.start()
     let share = try await inbox.add((0..<8).map { _ in provider(picture, named: "large") })
     let growth = watch.stop() - before
     XCTAssertEqual(share.items.map(\.size), Array(repeating: ShareInbox.largestFile, count: 8))
@@ -222,16 +223,14 @@ private enum Memory {
     return Int(info.phys_footprint)
   }
 
-  /// Notes the most that is used until it is stopped.
-  final class Watch: @unchecked Sendable {
+  /// Notes the most that is used until it is stopped. A thread of its own class: Swift 6.2.4 ties a closure written here to the main actor.
+  final class Watch: Thread, @unchecked Sendable {
     private let lock = NSLock()
     private var most = 0
     private var isStopped = false
 
-    init() {
-      Thread.detachNewThread { [self] in
-        while note() { usleep(500) }
-      }
+    override func main() {
+      while note() { usleep(500) }
     }
 
     private func note() -> Bool {
