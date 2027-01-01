@@ -2,7 +2,7 @@
 // 桌面版 TerminalPanel 与手机版 MobileTerminal 共用；xterm 的创建、手势、提示条和布局留在各自的组件里。
 //
 // 组件要在创建 xterm 的效应**之前**调用它：卸载时效应按声明顺序清理，上传通道、直连先收，xterm 最后收。
-// 订阅输出与第一次打开留在组件里：它们要排在创建 xterm 的效应之后，量尺寸时 xterm 才在。
+// 订阅输出与第一次打开是另一个钩子 useTerminalOutput：要在创建 xterm 的效应**之后**调用，量尺寸时 xterm 才在。
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { Terminal } from '@xterm/xterm';
@@ -11,7 +11,7 @@ import type { Settle } from './awaited-replies';
 import { getLaunchCommand } from './launch-config';
 import { usePendingInput } from './pending-input';
 import { createPasteMode } from './paste-mode';
-import { encodeInput, measureTerminalSize } from './terminal-io';
+import { encodeInput, measureTerminalSize, subscribePtyOutput } from './terminal-io';
 import { createPlaceKeeper } from './terminal-place';
 import { createTerminalTransport, type OpenOptions } from './terminal-transport';
 import { createUploadTransport, type UploadTransport } from './upload-transport';
@@ -245,4 +245,36 @@ export function useTerminalSession({
     transport, uploadRef, pendingInput, sendText, whenSendable, isOpened, isSizeSent, forgetOpen, detach, outputTerm, scrollToBottom,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   };
+}
+
+/** 收这个会话的输出，连上了就打开它；重连也在这里重新打开。 */
+export function useTerminalOutput(
+  { outputTerm, forgetOpen, measureSize, sendOpenTerminal, transport }: ReturnType<typeof useTerminalSession>,
+  { ws, machineId, sessionId, visible }: Pick<TerminalSessionOptions, 'ws' | 'machineId' | 'sessionId'> & { visible: boolean },
+) {
+  const outputRef = useRef<ReturnType<typeof subscribePtyOutput> | null>(null);
+  // 先注册 listener 再发 open_terminal，否则 zmx 刚 attach 时发的终端初始化与整屏重绘会丢，终端只剩一个光标在闪
+  useEffect(() => {
+    if (!ws) return undefined;
+    const output = subscribePtyOutput(ws, machineId, sessionId, outputTerm);
+    outputRef.current = output;
+    forgetOpen();
+    // 隐藏的面板量不到尺寸就**不开**，绝不拿猜的默认值去开：它真正显示出来时带真实尺寸开
+    const open = () => {
+      const size = measureSize();
+      if (size) sendOpenTerminal(size);
+    };
+    if (ws.readyState === WebSocket.OPEN) open();
+    else ws.addEventListener('open', open, { once: true });
+    return () => {
+      output.dispose();
+      outputRef.current = null;
+      ws.removeEventListener('open', open);
+      transport.reset();   // 还在等直连的那次打开作废，直连订阅退掉
+    };
+  }, [machineId, sessionId, ws]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    outputRef.current?.setPanelVisible(visible);
+    transport.setVisible(visible);
+  }, [machineId, sessionId, ws, visible]); // eslint-disable-line react-hooks/exhaustive-deps
 }

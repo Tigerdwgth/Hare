@@ -72,8 +72,7 @@ export default {
   ctrlCTitle: 'Ctrl+C（中断当前命令）',
   resumeTitle: '向终端发送「继续」+ 回车',
   keyClipboardFiles: '剪贴板与文件',
-  imageKey: '图片',
-  imageTitle: '从相册选图上传到这台开发机，并把路径敲进终端',
+  filesKey: '图片/文件',
   copyTitle: '复制选中的文字，未选中时复制终端内容',
   copyCommandTitle: '长按选中命令，再将它拼成一行复制',
   pasteTitle: '将剪贴板内容粘贴到终端',
@@ -85,7 +84,7 @@ export default {
   // ── 终端（MobileTerminal）：提示条、手动复制 / 粘贴面板、输入框 ──
   uploadWaiting: '连上之后就传 {name}…',
   emptySelection: '选中的地方是空的',
-  dropToUpload: '松手上传到这台开发机',
+  dropToAttach: '松手添加到输入框',
   copyBlockedTitle: '浏览器挡住了自动复制',
   copyBlockedHint: '长按下面的文字，选中后点「拷贝」。',
   copyTextAria: '待复制的内容',

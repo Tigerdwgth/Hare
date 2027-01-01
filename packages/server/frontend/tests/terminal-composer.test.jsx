@@ -13,6 +13,7 @@ import TerminalComposer from '../src/TerminalComposer.jsx';
 import { SkillMenuList } from '../src/ComposerSkillMenu';
 import { draftOf } from '../src/composer-draft';
 import { createDraftStore } from '../src/composer-drafts';
+import { NO_ATTACHMENTS } from './support/composer';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -32,6 +33,7 @@ function render(props = {}) {
         onSendText={(t) => sent.push(t)}
         onBeforeSendLine={() => {}}
         isBracketedPaste={() => true}
+        {...NO_ATTACHMENTS}
         {...props}
       />,
     );

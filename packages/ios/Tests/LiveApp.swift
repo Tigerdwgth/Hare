@@ -120,6 +120,8 @@ final class LiveApp {
   private static let sessionRow = "document.querySelector('.mobile-session-row .sess-name')"
   private static let terminal = "[...document.querySelectorAll('.xterm-rows')].find(e => e.checkVisibility())"
   static let composer = "[...document.querySelectorAll('[data-terminal-composer]')].find(e => e.checkVisibility())"
+  /// The key in the input box that sends it.
+  static let send = "document.querySelector('.mobile-terminal-dock [aria-label^=\"Send the text\"]')"
   static let moreKeys = "document.querySelector('.mobile-terminal-dock [aria-label=\"More\"]')"
 
   func openSession() async throws {
@@ -147,23 +149,21 @@ final class LiveApp {
       box.dispatchEvent(new Event('input', { bubbles: true }));
       return true
       """, ["command": command])
-    try await click("document.querySelector('.mobile-terminal-dock [aria-label^=\"Send the text\"]')")
+    try await click(Self.send)
+  }
+
+  /// A file the dev machine has, on its card above the input box. Its path goes with the next message.
+  func waitForCard(_ name: String) async throws {
+    try await waitInPage(for: "the card of \(name)", "[...document.querySelectorAll('.mobile-terminal-dock [role=listitem][data-status=ready]')].some(card => card.textContent.includes('\(name)'))")
   }
 
   func waitForOutput(_ text: String) async throws {
     try await waitInPage(for: "\(text) in the terminal", "\(Self.terminal)?.textContent.includes('\(text)')")
   }
 
-  /// Whether the shell waits for a command and nothing is typed there yet.
-  func isAtAnEmptyPrompt() async throws -> Bool {
-    let line: String = try await run("return [...\(Self.terminal).children].map(row => row.textContent.trim()).filter(Boolean).at(-1) ?? ''")
-    return line.hasSuffix("$")
-  }
-
-  /// Ctrl+C: the session outlives the test, and what is left at its prompt would become part of the next command.
-  func clearPrompt() async throws {
-    try await click("[...document.querySelectorAll('.mobile-terminal-keys button')].find(b => b.textContent === '^C')")
-    try await wait(for: "the empty prompt") { try await isAtAnEmptyPrompt() }
+  /// What the terminal shows, typed or printed.
+  func output() async throws -> String {
+    try await run("return \(Self.terminal).textContent")
   }
 
   // MARK: Waiting

@@ -87,7 +87,7 @@ const card = (i: number) => must(cards()[i], `第 ${i + 1} 张附件卡片`);
 const tray = () => host.querySelector('[aria-label="待发送的附件"]');
 
 function transfer(files: File[]) {
-  return { files, items: files.map(f => ({ kind: 'file', type: f.type, getAsFile: () => f })), types: ['Files'] };
+  return { files, items: files.map(f => ({ kind: 'file', type: f.type, getAsFile: () => f })), types: ['Files'], getData: () => '' };
 }
 /** 往输入框派发一次真的 paste / drop 事件，等文件读完、upload_file 发出去 */
 async function give(type: 'paste' | 'drop', files: File[], expected = uploads().length + files.length) {
@@ -287,7 +287,7 @@ describe('输入框粘贴 / 拖入文档', () => {
 
   test('纯文字的粘贴不接管：没有上传、没有卡片、事件留给浏览器', () => {
     const ev = new window.Event('paste', { bubbles: true, cancelable: true });
-    Object.defineProperty(ev, 'clipboardData', { value: { files: [], items: [{ kind: 'string', type: 'text/plain' }], types: ['text/plain'] } });
+    Object.defineProperty(ev, 'clipboardData', { value: { files: [], items: [{ kind: 'string', type: 'text/plain' }], types: ['text/plain'], getData: () => '你好' } });
     act(() => { input().dispatchEvent(ev); });
     expect(ev.defaultPrevented).toBe(false);
     expect(uploads()).toEqual([]);
@@ -457,6 +457,15 @@ describe('附件预览打开时，键盘归预览', () => {
     expect(document.activeElement).toBe(input());
     keyOnFocused({ key: 'Enter' });
     expect(inputs()).toEqual([b64('/up/shot.png'), b64('\r')]);
+  });
+
+  // 换会话时页面自己把焦点给了终端：还给它的话，接着敲的字直接进程序，图片留在卡片上没发出去
+  test.each([['在终端里', () => $(host, '.xterm-helper-textarea', HTMLTextAreaElement).focus()], ['哪儿都不在', () => input().blur()]])('打开前焦点%s，关掉之后也进输入框', async (_where, move) => {
+    await give('paste', [pngFile()]);
+    act(move);
+    click($(host, 'button[aria-label="预览 shot.png"]'));
+    keyOnFocused({ key: 'Escape' });
+    expect(document.activeElement).toBe(input());
   });
 });
 

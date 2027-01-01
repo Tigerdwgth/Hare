@@ -26,6 +26,12 @@ fieldset:where(.mobile-terminal-dock *, .mobile-more-panel *) { min-width: 0; ma
   min-width: 0;
   padding: 8px calc(8px + var(--safe-right)) 3px calc(8px + var(--safe-left));
 }
+/* 附件条和长高的输入框一起盖在终端上，加起来不高过它（--screen-h，MobileTerminal 量的）。附件条只有卡片那么宽，
+ * 高了先缩、里面滚，至少留得下一张卡片 */
+.mobile-terminal .composer-above { max-height: calc(var(--screen-h) + 43px - var(--composer-h, 44px)); }
+.mobile-terminal .composer-attachments { align-self: flex-start; max-width: 100%; min-height: 80px; }
+/* 直连打字时光标就在它下面 */
+.mobile-terminal[data-direct]:has(.xterm-helper-textarea:focus) .composer-attachments { display: none !important; }
 /* 提示语只占一行：右端有发送键，窄屏上放不下也不折到看不见的第二行。用界面字体，比等宽字体窄 */
 .mobile-terminal-composer textarea { text-overflow: ellipsis; }
 .mobile-terminal-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--dock-font); }
@@ -215,6 +221,9 @@ fieldset:where(.mobile-terminal-dock *, .mobile-more-panel *) { min-width: 0; ma
   }
   :where(:root:not([data-split]) .mobile-terminal:not([data-two-rows])) .mobile-terminal-composer { padding: 4px 4px 4px calc(8px + var(--safe-left)); }
   :where(:root:not([data-split]) .mobile-terminal:not([data-two-rows])) .mobile-terminal-keys { --key-height: 44px; --key-pad: 4px 2px; padding-left: 0; }
+  /* 有附件等着：回答只占按键那一侧，输入框上方的附件条盖不到它 */
+  :where(:root:not([data-split]) .mobile-terminal[data-cards]:not([data-two-rows])) .mobile-terminal-dock { grid-template-areas: ". permission" "composer keys"; }
+  :where(:root:not([data-split]) .mobile-terminal[data-cards]:not([data-two-rows])) .terminal-permission-answers { padding-left: 2px; }
   /* 横屏矮：两组并排，不用滚 */
   :where(:root:not([data-split]) .mobile-terminal:not([data-two-rows])) .mobile-more-panel { grid-template-columns: 1fr 1fr; width: min(var(--dock-width, 100vw) - 16px - var(--safe-left) - var(--safe-right), 680px); }
 }

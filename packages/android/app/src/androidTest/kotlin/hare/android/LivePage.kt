@@ -212,14 +212,11 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
         tap(SEND)
     }
 
-    /** The last line of the terminal with something in it; a lone `$` is an empty prompt. */
-    fun lastLine(): String = Json.decodeFromString(evaluate("[...$TERMINAL.children].map(row => row.textContent.trim()).filter(Boolean).at(-1) ?? ''"))
+    /** What the terminal shows, typed or printed. */
+    fun output(): String = Json.decodeFromString(evaluate("$TERMINAL.textContent"))
 
-    /** Ctrl+C: the session outlives the test, and what is left at its prompt would become part of the next command. */
-    fun clearPrompt() {
-        tap("[...document.querySelectorAll('.mobile-terminal-keys button')].find(b => b.textContent === '^C')")
-        waitFor("the empty prompt") { lastLine() == "$" }
-    }
+    /** A file the dev machine has, on its card above the input box. Its path goes with the next message. */
+    fun waitForCard(name: String) = waitForPage("the card of $name", "[...document.querySelectorAll('.mobile-terminal-dock [role=listitem][data-status=ready]')].some(card => card.textContent.includes(${JsonPrimitive(name)}))")
 
     fun waitForOutput(text: String) = waitForPage("$text in the terminal", "$TERMINAL?.textContent.includes(${JsonPrimitive(text)})")
 

@@ -5,7 +5,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { attachTerminalTouchScroll, TAP_MAX_MOVE_PX } from './terminal-touch-scroll';
-import { buildClickSequence, clientXYToCell } from './terminal-mouse-click';
+import { tapInput } from './terminal-mouse-click';
 import { attachTerminalPointer } from './terminal-pointer';
 import { useTerminalDocuments } from './terminal-show-links';
 import { clipboardKeyAction, isMacPlatform } from './terminal-clipboard-keys';
@@ -13,10 +13,8 @@ import { isTouchOnlyDevice } from './input-device';
 import { loadSessionDocuments, prefetchChunk } from './lazy-chunk';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from './terminal-ime';
 import { openTerminal } from './open-terminal';
-import {
-  encodeInput, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT, RESIZE_SETTLE_MS,
-} from './terminal-io';
-import { copyTextToClipboard as copyToClipboard } from './clipboard';
+import { encodeInput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT, RESIZE_SETTLE_MS } from './terminal-io';
+import { copyTextToClipboard as copyToClipboard, readClipboard } from './clipboard';
 import { selectionAsCommand, selectionText } from './terminal-command-copy';
 import { continueLine, sendAgentCommand } from './agent-line';
 import TerminalToolbar from './TerminalToolbar';
@@ -30,7 +28,7 @@ import { draftOf } from './composer-draft';
 import { createDraftStore } from './composer-drafts';
 import { imeTrace, buildDiagnosticReport } from './ime-trace';
 import { attachUploadHandlers, inferFileName, quotePath } from './terminal-upload';
-import { useTerminalSession } from './useTerminalSession';
+import { useTerminalOutput, useTerminalSession } from './useTerminalSession';
 import ComposerAttachments from './ComposerAttachments';
 import PendingInputNotice from './PendingInputNotice';
 import { matchSessionShortcut } from './session-shortcuts';
@@ -40,9 +38,7 @@ import { ICON_BUTTON_BOX } from './icons/icon-button';
 import { useTheme, xtermTheme } from './theme';
 import { t } from './i18n';
 import { useLocale } from './i18n/react';
-import {
-  newAttachment, withUploadResult, retryingAttachment, readTextPreview, composeLineWithAttachments,
-} from './composer-attachments';
+import { useComposerAttachments } from './useComposerAttachments';
 
 // 开着终端的人多半会点右侧的「文档」：空闲时先把那块代码拉回来，点的时候只等清单。手机上不拉，省流量
 if (!isTouchOnlyDevice()) prefetchChunk(loadSessionDocuments);
@@ -63,7 +59,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   const T = useTheme();
   const containerRef = useRef(null);
   const termRef = useRef(null);
-  const outputRef = useRef(null);
   // 换了强调色：已经建好的 xterm 换光标与选区色（建的时候用的是当时的主题）
   useEffect(() => { if (termRef.current) termRef.current.options.theme = xtermTheme(T); }, [T]);
   const fitRef = useRef(null);
@@ -76,7 +71,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     onSend: (text, typed) => imeTrace.recordSend(t(typed ? 'terminal.traceSourceTerminal' : 'terminal.traceSourceComposer'), text),
   });
   const {
-    transport, uploadRef, pendingInput, sendText, whenSendable, isOpened, isSizeSent, forgetOpen, outputTerm, scrollToBottom,
+    transport, uploadRef, pendingInput, sendText, whenSendable, isOpened, isSizeSent, scrollToBottom,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   } = session;
 
@@ -84,22 +79,12 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   const [uploadNotice, setUploadNotice] = useState(null);
   const [dragActive, setDragActive] = useState(false);
   // 没发出去的内容记在 drafts 里（composer-draft.ts），会话改名、面板重建之后还在。
-  // attachments：贴 / 拖进输入框的附件（结构见 composer-attachments.ts）
   const [draft] = useState(() => draftOf(drafts ?? createDraftStore(), machineId, sessionId));
-  const [attachments, showAttachments] = useState(draft.attachments);
-  const setAttachments = (change) => {
-    draft.attachments = change(draft.attachments);
-    showAttachments(draft.attachments);
-  };
-  // 会话改名时面板重建，上一个面板的上传通道连同等着的回执都作废了：没传完的在这里重新传。
-  // 排在 useTerminalSession 之后，新的上传通道已经建好
-  useEffect(() => {
-    for (const a of draft.attachments) if (a.status === 'uploading') startAttachment(a);
-  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const noticeTimerRef = useRef(null);
   // composer（输入框 + IME/回车/工具键透传）已抽成共用组件，与手机版同一份实现。
   // 顶栏「⏎」按钮要触发整行发送，所以留一个 ref 调它的 sendLine。
   const composerRef = useRef(null);
+  const { hasAttachments, attachFiles: addCards, line: attachmentLine, cards } = useComposerAttachments({ draft, machineId, sessionId, uploadRef, composerRef });
   // 输入框左边回形针按钮背后的文件选择框：iPad / 触屏上没法拖文件进来，粘贴也不顺手，要有个点得到的入口
   const filePickerRef = useRef(null);
   const sendLine = () => composerRef.current?.sendLine();
@@ -167,48 +152,10 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     }
   };
 
-  const updateAttachment = (id, change) => setAttachments(list => list.map(a => (a.id === id ? change(a) : a)));
-  // 卡片已被移除的话，回执到了也什么都不改
-  const uploadAttachment = (a) => uploadRef.current.upload({
-    file: a.file, name: a.name, machineId, sessionId,
-    onResult: (result) => updateAttachment(a.id, x => withUploadResult(x, result)),
-  });
-
-  const startAttachment = (a) => {
-    uploadAttachment(a);
-    // 文字预览只读开头，读不出来时上传那一路同样读不出来，卡片会标红，这里不用再报一次
-    if (a.kind === 'text') {
-      readTextPreview(a.file).then(
-        ({ text, truncated }) => updateAttachment(a.id, x => ({ ...x, text, textTruncated: truncated })),
-        () => {},
-      );
-    }
-  };
-
-  // 粘贴 / 拖进**输入框**的文件：同一条上传通路，但路径不立刻敲进终端 ——
-  // 先在输入框上方挂一张卡片（图片有缩略图）给人检查，回车时才连同文字一起发（composer-attachments.ts）。
-  // 整批卡片在读文件**之前**一次登记成「上传中」：读一张大图要几百毫秒，原来读完才登记，
-  // 这期间按回车会先把不带附件的正文发出去（2026-11-30 审查）。
+  // 粘贴 / 拖进**输入框**的文件：同一条上传通路，但路径不立刻敲进终端，先挂成卡片，回车时才连同文字一起发
   const attachFiles = (files) => {
-    const added = files.map(file => newAttachment(file, inferFileName(file)));
-    setAttachments(list => [...list, ...added]);
-    added.forEach(startAttachment);
+    addCards(files);
     composerRef.current?.focus();
-  };
-
-  // 卡片上的「重试」（连接的问题才有）：同一个文件在当前连接上再传一次
-  const retryAttachment = (id) => {
-    const a = attachments.find(x => x.id === id);
-    if (!a) return;
-    updateAttachment(id, retryingAttachment);
-    uploadAttachment(a);
-  };
-
-  // 回车时要发的那一行 = 附件路径 + 框里的字；还有附件在传、有的没传上去，就先不发
-  const composeLine = (text) => {
-    const line = composeLineWithAttachments(text, draft.attachments);
-    if (line === null) composerRef.current.notify(draft.attachments.some(a => a.status === 'error') ? 'terminal.attachmentsFailed' : 'terminal.attachmentsUploadingHint');
-    return line;
   };
 
   // 只在首次挂载时创建 xterm
@@ -298,41 +245,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       // 如果有选中文本则不处理（用户在选中操作）
       if (term.hasSelection()) return;
 
-      if (mouseActive()) {
-        const rect = containerRef.current.getBoundingClientRect();
-        const dim = term._core?._renderService?.dimensions?.css?.cell;
-        const { col, row } = clientXYToCell(
-          ct.clientX, ct.clientY, rect,
-          dim?.width || 0, dim?.height || 0,
-          term.cols, term.rows
-        );
-        transport.sendInput(encodeInput(buildClickSequence(col, row)));
-        // 手机端不 focus —— 避免弹出输入法
-        return;
-      }
-
-      const cellWidth = term._core?._renderService?.dimensions?.css?.cell?.width;
-      const cellHeight = term._core?._renderService?.dimensions?.css?.cell?.height;
-      if (!cellWidth || !cellHeight) return;
-
-      const rect = containerRef.current.getBoundingClientRect();
-      const x = ct.clientX - rect.left - 4; // 4px padding
-      const y = ct.clientY - rect.top - 4;
-      const targetCol = Math.max(0, Math.floor(x / cellWidth));
-      const targetRow = Math.floor(y / cellHeight);
-
-      // 当前光标位置（相对于 viewport）
-      const buf = term.buffer.active;
-      const cursorCol = buf.cursorX;
-      const cursorViewRow = buf.cursorY;
-      // 只处理同一行或相邻行的点击
-      if (targetRow !== cursorViewRow) return;
-
-      const diff = targetCol - cursorCol;
-      if (diff === 0) return;
-      const arrow = diff > 0 ? '\x1b[C' : '\x1b[D';
-      const count = Math.min(Math.abs(diff), 200);
-      transport.sendInput(encodeInput(arrow.repeat(count)));
+      tap(ct);   // 手机端不 focus —— 避免弹出输入法
     };
 
     // resize：display:none / 尚未布局的容器 fit 出来的尺寸一律不发（见 measureSize）
@@ -366,32 +279,15 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       sendResize(size, { declare: true });
     });
 
-    const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
     const disposeTouchScroll = attachTerminalTouchScroll(term, containerRef.current, sendText);
-    // 桌面端点击定位光标（鼠标 click）
+    const tap = (point) => {
+      const input = tapInput(term, containerRef.current.getBoundingClientRect(), point);
+      if (input) transport.sendInput(encodeInput(input));
+    };
+    // 桌面端点击定位光标（鼠标 click）。触摸设备已由 onTapEnd 处理；开启鼠标上报时，前台程序已收到这次点击
     const onMouseClick = (ev) => {
-      // 触摸设备已由 onTapEnd 处理，跳过
-      if ('ontouchstart' in window) return;
-      // 开启鼠标上报时，前台程序已收到这次点击。
-      if (mouseActive()) return;
-      if (term.hasSelection()) return;
-      const cellWidth = term._core?._renderService?.dimensions?.css?.cell?.width;
-      if (!cellWidth) return;
-      const el2 = containerRef.current;
-      if (!el2) return;
-      const cellHeight = term._core?._renderService?.dimensions?.css?.cell?.height;
-      if (!cellHeight) return;
-      const rc = el2.getBoundingClientRect();
-      const targetCol = Math.max(0, Math.floor((ev.clientX - rc.left - 4) / cellWidth));
-      const targetRow = Math.floor((ev.clientY - rc.top - 4) / cellHeight);
-      // 只处理光标所在行的点击，跨行点击不处理（避免发送错误数量的箭头键）
-      if (targetRow !== term.buffer.active.cursorY) return;
-      const cursorCol = term.buffer.active.cursorX;
-      const diff = targetCol - cursorCol;
-      if (diff === 0) return;
-      const arrow = diff > 0 ? '\x1b[C' : '\x1b[D';
-      const count = Math.min(Math.abs(diff), 200);
-      transport.sendInput(encodeInput(arrow.repeat(count)));
+      if ('ontouchstart' in window || term.modes.mouseTrackingMode !== 'none' || term.hasSelection()) return;
+      tap(ev);
     };
 
     // ── 应用内点击、拖选复制与可点链接 ──
@@ -465,39 +361,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     };
   }, []);
 
-  // 监听 ws pty_data（依赖 ws，确保 ws 从 null 变为真实对象时重新注册）
-  // 关键：先注册 listener，再发 open_terminal，保证 pty_data 不丢失
-  useEffect(() => {
-    if (!ws) return;
-    const output = subscribePtyOutput(ws, machineId, sessionId, outputTerm);
-    outputRef.current = output;
-
-    // listener 注册完成后再请求 PTY（避免 pty_data 在 listener 注册前到达丢失）。
-    // 新连接上的 relay 不认识旧连接的观众身份，重连必须重新 open。
-    forgetOpen();
-    // 重连时已挂载的后台 tab 仍然量不到尺寸，等下一次显示再开。
-    function tryOpen() {
-      const size = measureSize();
-      if (size) sendOpenTerminal(size);
-    }
-    if (ws.readyState === WebSocket.OPEN) {
-      tryOpen();
-    } else {
-      ws.addEventListener('open', tryOpen, { once: true });
-    }
-
-    return () => {
-      output.dispose();
-      outputRef.current = null;
-      ws.removeEventListener('open', tryOpen);
-      transport.reset();   // 还在等直连的那次打开作废，直连订阅退掉
-    };
-  }, [machineId, sessionId, ws]);
-
-  useEffect(() => {
-    outputRef.current?.setPanelVisible(visible);
-    transport.setVisible(visible);
-  }, [machineId, sessionId, ws, visible]);
+  useTerminalOutput(session, { ws, machineId, sessionId, visible });
 
   // visible 变化时 fit + 发 resize + focus
   // 切换 tab 或重开浏览器后，PTY 的 cols 可能与 xterm 不匹配，必须重新发送 resize
@@ -565,15 +429,16 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   async function pasteClipboard() {
     const hint = t('terminal.pasteBlocked');
     if (!navigator.clipboard?.readText) { notifyUpload(hint, true); return; }
-    let text;
+    let content;
     try {
-      text = await navigator.clipboard.readText();
+      content = await readClipboard(navigator.clipboard);
     } catch {
       if (termRef.current) notifyUpload(hint, true);
       return;
     }
-    const term = termRef.current;
+    const term = termRef.current, { text, files } = content;
     if (!term) return;
+    if (files.length) { attachFiles(files); return; }
     if (!text) { notifyUpload(t('terminal.clipboardEmpty')); return; }
     if (sendToProgram(formatTextBlock(text, term.modes.bracketedPasteMode))) {
       notifyUpload(t('terminal.pasted'));
@@ -663,17 +528,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
           onFiles={attachFiles}
-          composeLine={composeLine}
-          onLineSent={() => setAttachments(() => [])}
-          onAttachmentsReturned={back => setAttachments(list => [...back, ...list])}
-          tray={visible && attachments.length > 0 && (   // 放大的预览画在 body 上，面板藏起来时它不会跟着藏
-            <ComposerAttachments
-              attachments={attachments}
-              onRemove={(id) => setAttachments(list => list.filter(a => a.id !== id))}
-              onRetry={retryAttachment}
-              onPreviewClosed={() => composerRef.current?.focus()}
-            />
-          )}
+          {...attachmentLine}
+          tray={visible && hasAttachments && <ComposerAttachments {...cards} onPreviewClosed={isTouchOnlyDevice() ? undefined : () => composerRef.current?.focus()} />}   // 放大的预览画在 body 上，面板藏起来时它不会跟着藏
         />
       </div>
 

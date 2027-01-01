@@ -11,7 +11,7 @@
 // 正好是线上 HTTP 页面的样子，不用替。
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
-import { copyTextToClipboard } from '../src/clipboard.js';
+import { copyTextToClipboard, readClipboard } from '../src/clipboard.js';
 
 let execCalls;
 let execResult;
@@ -143,6 +143,32 @@ describe('有 navigator.clipboard 时（HTTPS）', () => {
     await Promise.resolve();
     expect(execCalls).toEqual(['copy']);
     expect(ok).toEqual([1]);
+  });
+});
+
+describe('读剪贴板', () => {
+  /** 浏览器给的每一项：几种格式都是同一份东西 */
+  const item = formats => ({ types: Object.keys(formats), getType: async type => new Blob([formats[type]], { type }) });
+  const clipboard = (...items) => ({ read: async () => items.map(item), readText: async () => { throw new Error('用不着'); } });
+
+  test('只有图片：给文件，带着类型，几张就是几个；一项里几种图片格式只要一种', async () => {
+    const { text, files } = await readClipboard(clipboard({ 'image/png': 'one' }, { 'image/webp': 'two', 'image/png': 'same as two' }));
+    expect(text).toBe('');
+    expect(files.map(({ type, size }) => [type, size])).toEqual([['image/png', 3], ['image/webp', 3]]);
+  });
+
+  test('从表格、文档里复制的既有文字又有图：要文字', async () => {
+    expect(await readClipboard(clipboard({ 'text/html': '<td>1</td>', 'text/plain': '1\t2', 'image/png': 'a picture of the cells' }))).toEqual({ text: '1\t2', files: [] });
+  });
+
+  test('空的，或者是别的东西：什么都没有', async () => {
+    expect(await readClipboard(clipboard())).toEqual({ text: '', files: [] });
+    expect(await readClipboard(clipboard({}, { 'text/html': '<br>' }))).toEqual({ text: '', files: [] });
+  });
+
+  test('app 的桥和旧浏览器只读得出文字；被拒绝了就说出来', async () => {
+    expect(await readClipboard({ readText: async () => 'hello' })).toEqual({ text: 'hello', files: [] });
+    await expect(readClipboard({ read: async () => { throw new Error('denied'); } })).rejects.toThrow('denied');
   });
 });
 

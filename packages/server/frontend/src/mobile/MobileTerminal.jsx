@@ -6,35 +6,32 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { openTerminal } from '../open-terminal';
-import {
-  subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT, RESIZE_SETTLE_MS,
-} from '../terminal-io';
+import { installWebFontRefit, FOCUS_TERMINAL_EVENT, RESIZE_SETTLE_MS } from '../terminal-io';
 import { attachTerminalTouchScroll, TAP_MAX_MOVE_PX } from '../terminal-touch-scroll';
-import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
+import { tapInput } from '../terminal-mouse-click';
 import { useTerminalDocuments } from '../terminal-show-links';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '../terminal-ime';
-import { copyTextToClipboard, systemClipboard } from '../clipboard';
-import { selectionAsCommand, selectionText } from '../terminal-command-copy';
 import { sendAgentCommand } from '../agent-line';
 import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-upload';
-import { useTerminalSession } from '../useTerminalSession';
+import { useTerminalOutput, useTerminalSession } from '../useTerminalSession';
 import TerminalComposer from '../TerminalComposer';
+import ComposerAttachments from '../ComposerAttachments';
+import { useComposerAttachments } from '../useComposerAttachments';
 import { draftOf } from '../composer-draft';
 import { createDraftStore } from '../composer-drafts';
 import { useDelivery } from '../native/share';
 import ModelPicker from '../ModelPicker';
 import { hasModelKey } from '../agent-model';
 import MobileKeyBar, { MobileSendKeys } from './MobileKeyBar';
-import { CopySheet, PasteSheet } from './ClipboardSheets';
 import { createTouchSelection } from './terminal-touch-select';
-import { listOpen, readPermissionOptions } from './permission-options';
+import { useTerminalClipboard } from './useTerminalClipboard';
+import { listOpen, usePermissionOptions } from './permission-options';
 import { useT } from '../i18n/react';
 import { t as tNow } from '../i18n';
-import { describeServerMessage } from '../i18n/server-errors';
 import { useTheme, xtermTheme } from '../theme';
 import PendingInputNotice from '../PendingInputNotice';
 import { useMediaQuery } from '../useMediaQuery';
-import InHalf from '../split/InHalf';
+import { FULL_VIEWPORT_HEIGHT } from '../mobile-layout-config';
 
 // 手机版终端。协议部分（open/resize/release、写入合批、字节编码）与桌面版共用
 // src/terminal-io.js；手势部分复用 terminal-touch-scroll / terminal-mouse-click；
@@ -46,7 +43,7 @@ import InHalf from '../split/InHalf';
 //  · 直连模式下中文输入法的候选框要跟着光标走 —— 见 terminal-ime.js（全屏 TUI 光标不动，
 //    xterm 自己不会同步 textarea 位置，候选框会被画到屏幕外）。
 //  · 触屏没有「拖选」：长按选中一行，按住接着拖选几行或一行里的一段，松手复制（terminal-touch-select.ts）。
-//  · 相册选图走 <input type="file">：手机上没有拖拽，粘贴也不顺手。
+//  · 选图片、文件走 <input type="file">：手机上没有拖拽，粘贴也不顺手。选的、拖的、贴的都先挂成卡片（useComposerAttachments.ts）。
 //
 // 界面文字：渲染里用 useT() 的 t；提示条（notify）的文字用 tNow —— 它们多半在首次挂载时
 // 注册的 xterm 手势回调里触发，那个闭包里的 t 停在挂载那一刻的语言上。
@@ -55,7 +52,8 @@ const TAP_MAX_MS = 300;        // 超过这个时长不再算「点一下」
 const LONG_PRESS_MS = 500;     // 长按多久开始选文字
 const UPLOAD_WAIT_MS = 15_000;     // 选完图回来时没连上：等重连等这么久再报没传
 const HIDDEN_DETACH_MS = 60_000;   // 切走这么久之后不再收这个终端的输出
-const OPTIONS_GONE_MS = 150;       // 屏幕上读不到权限选项这么久才收起它们
+// 长高的输入框和附件条都盖在终端上（--screen-h 是它有多高）：附件条先缩，缩到只剩一张卡片（80 px，terminal-controls.css）再轮到输入框
+const BOX_UNDER_CARDS = `min(calc(${FULL_VIEWPORT_HEIGHT} * 0.4), max(44px, calc(var(--screen-h) - 37px)))`;
 // 左边站着会话列表（320 px）时，右边剩下不到 808 px：输入框和按键还是上下两行。很矮的窗口里总是一行（terminal-controls.css）
 const TWO_ROWS = '(max-width: 1127px) and (min-height: 431px)';
 
@@ -88,7 +86,6 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
   // 换了强调色：已经建好的 xterm 换光标与选区色
   useEffect(() => { if (termRef.current) termRef.current.options.theme = xtermTheme(T); }, [T]);
   const fitRef = useRef(null);
-  const outputRef = useRef(null);
   // 打开 / 尺寸 / 输入 / 上传 / 直连的接线，与桌面版共用。
   // 整页切到后台时也当量不到尺寸：手机的窄尺寸已经撤销了（见下面的 visible 效应），这期间键盘收起、字体到货、
   // 重连、直连断开都不能再把它报上去，否则电脑上开着的同一个会话又被压窄。回到前台时补报、补开。
@@ -97,25 +94,19 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     sizeWithheld: pageHidden, uploadWaitMs: UPLOAD_WAIT_MS,
   });
   const {
-    transport, uploadRef, pendingInput, sendText, whenSendable, isOpened, isSizeSent, forgetOpen, detach, outputTerm, scrollToBottom,
+    uploadRef, pendingInput, sendText, whenSendable, isOpened, isSizeSent, detach, scrollToBottom,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   } = session;
   const composerRef = useRef(null);
   const [draft] = useState(() => draftOf(drafts ?? createDraftStore(), machineId, sessionId));
+  const { hasAttachments, attachFiles, line: attachmentLine, cards } = useComposerAttachments({ draft, machineId, sessionId, uploadRef, composerRef });
   const fileInputRef = useRef(null);
   const noticeTimerRef = useRef(null);
 
   const [notice, setNotice] = useState(null);                  // { text, error }
-  // 浏览器拒绝自动复制时，把内容摊出来让用户自己长按拷贝
-  const [copyFallback, setCopyFallback] = useState(null);      // 要手动拷贝的文本
-  const [pasteFallback, setPasteFallback] = useState(null);    // null=不显示；字符串=手动粘贴框里的内容
   const [dragActive, setDragActive] = useState(false);
   const [directKeyboard, setDirectKeyboard] = useState(false);
-  const [permissionOptions, setPermissionOptions] = useState([]);
   const [scrolledUp, setScrolledUp] = useState(false);
-
-  /** 选中的文字，屏幕折开的行拼回去（terminal-command-copy.js）。 */
-  const readSelection = useCommittedCallback(() => selectionText(termRef.current, harness));
 
   // 发送文字前将浏览器终端滚动到底部。
   function sendToProgram(text) {
@@ -130,62 +121,15 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     noticeTimerRef.current = setTimeout(() => setNotice(null), isError ? 4000 : 2000);
   }
 
-  // 手机端复制不回焦终端：focus 会把输入法顶出来。
-  // 失败必须有出口：HTTP 页面没有 navigator.clipboard，只能靠 execCommand，
-  // 而浏览器随时可能拒绝（iOS 尤其挑剔）。原来失败时一声不吭，用户看到的就是
-  // 「点了没反应」，连是没选中还是被挡了都分不出来 —— 现在兜到手动拷贝面板。
-  function copy(text, okText) {
-    copyTextToClipboard(text, {
-      onSuccess: () => notify(okText),
-      onFailure: (t) => { dropFocus(); setCopyFallback(t); },
-    });
-  }
+  // 粘贴、拖入、选来的文件挂成卡片，和输入框里的字一起发。直连模式下人在终端里打字，就把路径敲进终端
+  const takeFiles = useCommittedCallback(files => (directKeyboard ? typePaths : attachFiles)(files));
+  const { readSelection, copy, paste, copyAll, copyCommand, pasting, sheets } = useTerminalClipboard({ termRef, harness, notice, notify, sendToProgram, onFiles: takeFiles });
 
-  // 面板关掉时会把焦点还给打开前的元素。收起了键盘的输入框仍留着焦点，还给它就把键盘又顶出来了
-  function dropFocus() {
-    document.activeElement.blur();
-  }
-
-  function pasteByHand() {
-    dropFocus();
-    setPasteFallback('');
-  }
-
-  // 粘贴。和复制是一体两面：HTTP（非 secure context）页面上 navigator.clipboard 根本不存在，
-  // 存在也可能被浏览器当场拒绝 —— 两种都必须有出口，否则又是「点了没反应」
-  // （2026-09-22 复制那次栽的就是这个，见 LESSONS_LEARNED）。
-  // 兜底是弹一个真 textarea 让用户自己长按粘贴，这条路 100% 有效。
-  function paste() {
-    const clipboard = systemClipboard();
-    if (!clipboard?.readText) { pasteByHand(); return; }
-    clipboard.readText()
-      .then((text) => {
-        if (!termRef.current) return;
-        if (!text) { notify(tNow('terminal.clipboardEmpty')); return; }
-        sendPasted(text);
-      })
-      .catch(() => { if (termRef.current) pasteByHand(); });
-  }
-
-  // 粘贴进来的一段文字和输入框同一套规则：多行按 bracketed paste 发（见 terminal-io.js 的
-  // formatTextBlock），否则每个换行都等于按一次回车，Claude Code 会先把第一行提交出去。
-  function sendPasted(text) {
-    const term = termRef.current;
-    if (!term) return;
-    if (sendToProgram(formatTextBlock(text, term.modes.bracketedPasteMode))) {
-      setPasteFallback(null);
-      notify(tNow('terminal.pasted'));
-    } else {
-      setPasteFallback(text);
-      notify(tNow('mobile.notConnectedRetry'), true);
-    }
-  }
-
-  // 粘贴/拖入/相册选出的文件 → 开发机落盘 → 回执里的路径敲进终端（尾随空格，方便接着打字）。
+  // 文件 → 开发机落盘 → 回执里的路径敲进终端（尾随空格，方便接着打字）。
   // 为什么不直接把字节塞进 PTY：claude 跑在开发机上，只能读它自己的本地路径
   // （完整来龙去脉见 terminal-upload.js 顶部）。手机上读一张大图要好几百毫秒、选图时页面还可能被
   // 系统相册切到后台，期间 ws 常会重连 —— 连接现取、回执前断线都由上传通道处理。
-  function uploadFiles(files) {
+  function typePaths(files) {
     for (const file of files) {
       const name = inferFileName(file);
       notify(tNow('terminal.uploading', { name }));
@@ -193,8 +137,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
         file, name, machineId, sessionId,
         onWait: () => notify(tNow('mobile.uploadWaiting', { name })),
         onResult: (result) => {
-          // result.error 可能是开发机回执里的原文（file_uploaded.error），也可能是上传通道自己的说明
-          if (!result.ok) { notify(tNow('terminal.uploadFailed', { name, error: describeServerMessage(result) }), true); return; }
+          if (!result.ok) { notify(tNow('terminal.uploadFailed', { name, error: result.error }), true); return; }
           // 等连接时切走了：这条连接上还没打开过它，开发机那边没有 PTY 可写。先存着，打开后再敲进去
           scrollToBottom();
           pendingInput.input(`${quotePath(result.path)} `);
@@ -207,7 +150,9 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
   // 从别的 app 分享进来的内容。文件要连上了才能传，等连上再放
   useDelivery(draft, visible && connected, ({ text, files }) => {
     if (text) composerRef.current.insertText(text);
-    uploadFiles(files);
+    if (!files.length) return;
+    setDirectKeyboard(false);   // 直连打字时卡片让着光标，看不见
+    attachFiles(files);
   });
 
   // ── 创建 xterm 与全部手势接线（只在首次挂载时做一次）──
@@ -223,7 +168,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
-    openTerminal(term, containerRef.current);
+    const el = containerRef.current;
+    openTerminal(term, el);
     fitAddon.fit();
     termRef.current = term;
     fitRef.current = fitAddon;
@@ -238,7 +184,6 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     // 不在最底下时「回到最新」亮起来。全屏程序（备用屏）里没有可滚的历史，两个数一直相等
     term.onRender(() => setScrolledUp(term.buffer.active.viewportY < term.buffer.active.baseY));
 
-    const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
     const cellSize = () => {
       const dim = term._core?._renderService?.dimensions?.css?.cell;
       return { w: dim?.width || 8, h: dim?.height || 18 };
@@ -304,28 +249,14 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
       if (e.timeStamp - pressedAt > TAP_MAX_MS || movedAway(ct)) return;
       if (term.hasSelection()) { term.clearSelection(); return; }
 
-      const rect = containerRef.current.getBoundingClientRect();
-      const { w, h } = cellSize();
+      const { w, h } = cellSize(), rect = containerRef.current.getBoundingClientRect();
       const screen = term.element.querySelector('.xterm-screen').getBoundingClientRect();
       // 最后一行下面还有一点不够一行的空，点在那里算最后一行
-      documents.tap(term, Math.floor((ct.clientX - screen.left) / w) + 1, Math.min(Math.floor((ct.clientY - screen.top) / h) + 1, term.rows), () => moveCursor(ct, rect, w, h));
-    };
-    const moveCursor = (ct, rect, w, h) => {
-      if (mouseActive()) {
-        // 不 term.focus()，否则输入法会被顶出来。
-        const { col, row } = clientXYToCell(ct.clientX, ct.clientY, rect, w, h, term.cols, term.rows);
-        sendText(buildClickSequence(col, row));
-        return;
-      }
-      // 未开启应用鼠标上报时：同一行内点击 = 用左右方向键把光标挪过去
-      const targetCol = Math.max(0, Math.floor((ct.clientX - rect.left - 4) / w));
-      const targetRow = Math.floor((ct.clientY - rect.top - 4) / h);
-      const buf = term.buffer.active;
-      if (targetRow !== buf.cursorY) return;
-      const diff = targetCol - buf.cursorX;
-      if (diff === 0) return;
-      const arrow = diff > 0 ? '\x1b[C' : '\x1b[D';
-      sendText(arrow.repeat(Math.min(Math.abs(diff), 200)));
+      documents.tap(term, Math.floor((ct.clientX - screen.left) / w) + 1, Math.min(Math.floor((ct.clientY - screen.top) / h) + 1, term.rows), () => {
+        // 不 term.focus()，否则输入法会被顶出来
+        const input = tapInput(term, rect, ct);
+        if (input) sendText(input);
+      });
     };
 
     // ── 尺寸 ──
@@ -333,6 +264,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     // 变化检测，否则 write→resize→fit→write 会转成死循环，表现为花屏。
     let resizeTimer = 0;
     const ro = new ResizeObserver(() => {
+      if (el.offsetHeight) el.closest('.mobile-terminal').style.setProperty('--screen-h', `${el.offsetHeight}px`);
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         const size = measureSize();
@@ -342,7 +274,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
         if (!isSizeSent(size)) sendResize(size);
       }, RESIZE_SETTLE_MS);
     });
-    if (containerRef.current) ro.observe(containerRef.current);
+    ro.observe(el);
 
     // 网页字体晚到的自愈（见 terminal-io.js 的 installWebFontRefit）：字体一到，
     // 格子就从回退字体的尺寸变成 JetBrains Mono 的尺寸，而 xterm 只在 open() 量过一次。
@@ -360,15 +292,15 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     term.attachCustomKeyEventHandler((e) => !isImeProcessKeydown(e));
     const imeCommitHandle = attachImeCommitInput(term, containerRef.current);
 
-    // 粘贴 / 拖入文件（手机上少用，但平板接键盘、或桌面浏览器打开 /m 时是有效入口）
+    // 粘贴 / 拖入：平板上从旁边的 app 拖过来，或者接着键盘。拖来的文字放进输入框，不替人发
     const uploadHandle = attachUploadHandlers(containerRef.current, {
-      onFiles: (files) => { uploadFiles(files); },
+      onFiles: takeFiles,
+      onText: text => composerRef.current.insertText(text),
       onDragState: setDragActive,
     });
 
     const onTouchCancel = () => { cancelLongPress(); selection.stop(); };
 
-    const el = containerRef.current;
     el.addEventListener('touchstart', onTouchStart, { passive: true });
     el.addEventListener('touchmove', onTouchMove, { passive: true });
     el.addEventListener('touchend', onTouchEnd, { passive: true });
@@ -396,36 +328,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── pty_data ──
-  // 关键时序：先注册 listener 再发 open_terminal，否则 zmx 刚 attach 时发的终端初始化与整屏重绘会丢，
-  // 终端只剩一个光标在闪。
-  useEffect(() => {
-    if (!ws) return undefined;
-    const output = subscribePtyOutput(ws, machineId, sessionId, outputTerm);
-    outputRef.current = output;
-
-    forgetOpen();
-    // 隐藏的面板量不到尺寸就**不开**，绝不拿猜的默认值去开 —— visible 效应会在它
-    // 真正显示出来时带真实尺寸开。
-    function tryOpen() {
-      const size = measureSize();
-      if (size) sendOpenTerminal(size);
-    }
-    if (ws.readyState === WebSocket.OPEN) tryOpen();
-    else ws.addEventListener('open', tryOpen, { once: true });
-
-    return () => {
-      output.dispose();
-      outputRef.current = null;
-      ws.removeEventListener('open', tryOpen);
-      transport.reset();   // 还在等直连的那次打开作废，直连订阅退掉
-    };
-  }, [machineId, sessionId, ws]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    outputRef.current?.setPanelVisible(visible);
-    transport.setVisible(visible);
-  }, [machineId, sessionId, ws, visible]); // eslint-disable-line react-hooks/exhaustive-deps
+  useTerminalOutput(session, { ws, machineId, sessionId, visible });
 
   // 显示出来时把尺寸重新宣告一遍（declare 绕过 relay 的「尺寸没变就不下发」去重）；
   // 切走标签、整页切到后台都撤销它。后台要在页面被冻结之前就发出去，所以听 visibilitychange。
@@ -488,6 +391,11 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     }
   }, [directKeyboard]);
 
+  const permissionOptions = usePermissionOptions(termRef, Boolean(permissionPending && visible));
+  // 有附件等着时回答让到一边（terminal-controls.css）。附件拿掉了也等这次提问过去再铺开：✕ 点快了两下，手指下面不能是一个回答
+  const [aside, setAside] = useState(false);
+  if (aside !== (hasAttachments || (aside && Boolean(permissionPending)))) setAside(!aside);
+
   // 平板左右分屏：正在另一半打着字时点到这一半，键盘不收，接着打的字进这个会话（MobileShell）
   const takeKeyboard = useCommittedCallback(() => { if (directKeyboard) termRef.current.focus(); else composerRef.current.focus(); });
   useEffect(() => {
@@ -497,29 +405,9 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     return () => window.removeEventListener(FOCUS_TERMINAL_EVENT, onFocusRequest);
   }, [visible, machineId, sessionId, takeKeyboard]);
 
-  // 断线时选项留着（按不动）：连回来时终端先清空再重放，那一下读不到选项，过一会儿还是没有才收起，终端就不会跟着变高变矮
-  useEffect(() => {
-    if (!permissionPending || !visible) {
-      setPermissionOptions([]);
-      return;
-    }
-    const term = termRef.current;
-    const show = next => setPermissionOptions(current => next.length === current.length && next.every((label, i) => current[i] === label) ? current : next);
-    let missing = 0;
-    const refresh = () => {
-      const next = readPermissionOptions(term);
-      if (next.length) show(next);
-      else missing ||= setTimeout(() => { missing = 0; show(readPermissionOptions(term)); }, OPTIONS_GONE_MS);
-    };
-    refresh();
-    const parsed = term.onWriteParsed(refresh);
-    const resized = term.onResize(refresh);
-    return () => { clearTimeout(missing); parsed.dispose(); resized.dispose(); };
-  }, [permissionPending, visible]);
-
   return (
     // As high as its parts need, so that a question above it gives way first (MobileShell); then the answers scroll
-    <div className="mobile-terminal" data-side={side} data-two-rows={twoRows || undefined} style={{
+    <div className="mobile-terminal" data-side={side} data-two-rows={twoRows || undefined} data-direct={directKeyboard || undefined} data-cards={aside || undefined} style={{
       flex: '1 1 auto', minHeight: 0, display: visible ? 'flex' : 'none',
       flexDirection: 'column', background: T.termBase, overflow: 'hidden',
     }}>
@@ -547,22 +435,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             color: T.termAccent, fontSize: '0.9rem', fontFamily: 'monospace',
             pointerEvents: 'none',
-          }}>{t('mobile.dropToUpload')}</div>
+          }}>{t(directKeyboard ? 'terminal.dropHint' : 'mobile.dropToAttach')}</div>
         )}
         {/* 切走的终端还挂着：面板跟着收起，不然它在 display:none 里仍占着返回键和 Esc */}
-        {visible && copyFallback !== null && <InHalf><CopySheet text={copyFallback} onClose={() => setCopyFallback(null)} /></InHalf>}
-        {visible && pasteFallback !== null && <InHalf><PasteSheet value={pasteFallback} error={notice?.error ? notice.text : undefined}
-          onChange={setPasteFallback} onSend={() => sendPasted(pasteFallback)} onClose={() => setPasteFallback(null)} /></InHalf>}
-        {notice && pasteFallback === null && (
-          <div style={{
-            position: 'absolute', bottom: 8, left: 8, right: 8, zIndex: 20,
-            background: notice.error ? T.termDanger : T.termAccentFill,
-            color: notice.error ? T.termBase : T.termOnAccent, borderRadius: T.radiusSm, padding: '5px 12px',
-            fontSize: T.fontCaption, fontFamily: 'monospace',
-            display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden', overflowWrap: 'anywhere',
-            pointerEvents: 'none',
-          }}>{notice.text}</div>
-        )}
+        {visible && sheets}
       </div>
 
       <div className="mobile-terminal-dock" style={{
@@ -583,9 +459,19 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
           whenSendable={whenSendable}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
+          onFiles={attachFiles}
+          {...attachmentLine}
+          tray={visible && hasAttachments && <ComposerAttachments oneRow {...cards} />}
+          message={notice && !pasting && <div style={{
+            marginBottom: 4, background: notice.error ? T.termDanger : T.termAccentFill,
+            color: notice.error ? T.termBase : T.termOnAccent, borderRadius: T.radiusSm, padding: '5px 12px',
+            fontSize: T.fontCaption, fontFamily: 'monospace',
+            display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden', overflowWrap: 'anywhere',
+          }}>{notice.text}</div>}
           placeholder={directKeyboard ? t('mobile.composerDirect') : undefined}
-          inputStyle={{ padding: `11px ${harness === 'agy' ? 94 : 46}px 11px 12px`, minHeight: 44, background: T.termBase, borderRadius: T.radiusLg }}
-          action={hasText => <MobileSendKeys hasText={hasText} harness={harness} disabled={ended}
+          inputStyle={{ padding: `11px ${harness === 'agy' ? 94 : 46}px 11px 12px`, minHeight: '44px', background: T.termBase, borderRadius: T.radiusLg,
+            ...(hasAttachments && { maxHeight: BOX_UNDER_CARDS }) }}
+          action={hasText => <MobileSendKeys hasText={hasText || hasAttachments} harness={harness} disabled={ended}
             onSend={() => composerRef.current.sendLine()} onSendNow={() => composerRef.current.sendNow()} />}
         />
       </div>
@@ -600,51 +486,32 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
         onSendText={sendText}
         onSendToProgram={sendToProgram}
         onInsertNewline={() => composerRef.current.insertNewline()}
-        onPickImage={() => fileInputRef.current?.click()}
+        onPickFiles={() => fileInputRef.current?.click()}
         onScrollToBottom={scrollToBottom}
         scrolledUp={scrolledUp}
         onPaste={paste}
         onSlashCommand={(cmd) => sendAgentCommand(sendText, cmd, harness)}
         picker={hasModelKey({ harness, supportsModel }) ? <ModelPicker context={{ ws, machineId, sessionId, harness, supportsModel }} asking={asking} disabled={!connected} listOpen={() => listOpen(termRef.current)}
           onSend={text => { sendText(text); scrollToBottom(); }} /> : undefined}
-        onCopyAll={() => {
-          const term = termRef.current;
-          if (!term) return;
-          // 有选区（长按选的）就复制它，否则复制整个终端缓冲区，与桌面版「复制」一致
-          const sel = readSelection();
-          if (sel) { copy(sel, tNow('mobile.copiedSelection')); term.clearSelection(); return; }
-          term.selectAll();
-          const all = term.getSelection();
-          term.clearSelection();
-          if (all) copy(all.replace(/\s+$/, ''), tNow('mobile.copiedTerminal'));
-        }}
-        onCopyCommand={() => {
-          const term = termRef.current;
-          if (!term) return;
-          // 长按选中其中一行就够，selectionAsCommand 会把它所在的整条命令找全再拼成一行
-          const command = selectionAsCommand(term, harness);
-          if (!command) { notify(tNow('mobile.selectCommandFirst'), true); return; }
-          copy(command, tNow('mobile.copiedCommand'));
-          term.clearSelection();
-        }}
+        onCopyAll={copyAll}
+        onCopyCommand={copyCommand}
         directKeyboard={directKeyboard}
         onToggleDirectKeyboard={() => setDirectKeyboard(v => !v)}
       />
       </div>
 
-      {/* 相册选图：手机上没有拖拽、粘贴也不顺手，这个按钮才是主入口。
-          accept="image/*" 在 iOS 上会同时给出「照片图库 / 拍照 / 浏览文件」。 */}
+      {/* 选图片和文件：手机上没有拖拽、粘贴也不顺手，这个按钮才是主入口。
+          不写 accept：iOS 和 Hare 的 Android app 都会问是拍照、选照片还是选文件，写了 image/* 就选不了文件。 */}
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
         multiple
         style={{ display: 'none' }}
         onChange={(e) => {
           const files = Array.from(e.target.files || []);
           // 清空 value，否则连续选同一张图不会再触发 change
           e.target.value = '';
-          if (files.length) uploadFiles(files);
+          if (files.length) takeFiles(files);
         }}
       />
     </div>

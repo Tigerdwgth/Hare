@@ -1,5 +1,5 @@
 // 一个会话还没发出去的内容。存在浏览器里的那一份见 composer-drafts.ts。
-import type { ComposerAttachment } from './composer-attachments';
+import { composeLineWithAttachments, type ComposerAttachment } from './composer-attachments';
 import { readStored, writeStored, type DraftStore, type StoredDraft } from './composer-drafts';
 import { sessionKey } from './session-key';
 import { readLoginId } from './session-ticket';
@@ -10,7 +10,7 @@ export interface DraftLine {
   attachments: ComposerAttachment[];
 }
 
-/** 终端面板直接改这个对象。text 改完就算存下了，发出去的行改完要 save()。 */
+/** 终端面板直接改这个对象。text、attachments 换掉就算存下了，发出去的行改完要 save()。 */
 export interface ComposerDraft extends DraftLine {
   /** 会话改名时跟着换 */
   key: string;
@@ -32,14 +32,16 @@ const MAX_LENGTH = 50 * 1024;
 
 const stored = (key: string): StoredDraft => readStored().find(([k]) => k === key) ?? [key, '', 0, []];
 const wholeText = ([, text, , sent]: StoredDraft) => [...sent, text].filter(Boolean).join('\n');
+/** 存的是发出去的样子：文件本身存不了，已经传到开发机的留下它的路径 */
+const asText = ({ text, attachments }: DraftLine) => composeLineWithAttachments(text, attachments.filter(a => a.status === 'ready'))!;
 
 function save({ login, open }: DraftStore, draft: ComposerDraft) {
   // 关了标签、退出登录之后才等到结局的行，不能把字又存回去
   if (open.get(draft.key) !== draft || readLoginId() !== login) return;
   const others = readStored().filter(([key]) => key !== draft.key);
-  const sent = [...draft.returned, ...draft.unconfirmed].map(line => line.text).filter(Boolean);
-  const { length } = [...sent, draft.text].join('');
-  const kept = length && length <= MAX_LENGTH && writeStored([...others, [draft.key, draft.text, Date.now(), sent]]);
+  const sent = [...draft.returned, ...draft.unconfirmed].map(asText).filter(Boolean), text = asText(draft);
+  const { length } = [...sent, text].join('');
+  const kept = length && length <= MAX_LENGTH && writeStored([...others, [draft.key, text, Date.now(), sent]]);
   if (!kept) writeStored(others);
 }
 
@@ -48,12 +50,18 @@ export function draftOf(store: DraftStore, machineId: string, sessionId: string)
   const known = store.open.get(key);
   if (known) return known;
   const before = stored(key);
-  let text = wholeText(before), untouched = !!text;
+  let text = wholeText(before), attachments: ComposerAttachment[] = [], untouched = !!text;
   const draft: ComposerDraft = {
-    key, attachments: [], unconfirmed: [], returned: [], doubtful: before[3].length > 0,
+    key, unconfirmed: [], returned: [], doubtful: before[3].length > 0,
     get text() { return text; },
     set text(next) {
       text = next;
+      untouched = false;
+      draft.save();
+    },
+    get attachments() { return attachments; },
+    set attachments(next) {
+      attachments = next;
       untouched = false;
       draft.save();
     },

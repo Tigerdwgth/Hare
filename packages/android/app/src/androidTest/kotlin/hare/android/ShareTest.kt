@@ -18,7 +18,6 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -85,19 +84,20 @@ class ShareTest {
     fun aPictureArrivesByteForByteAndNothingIsSent() = LivePage.open(relay) { live ->
         val bytes = picture(1)
         assertTrue("several pieces: ${bytes.size}", bytes.size > 2 * 1024 * 1024)
+        val name = "hare-shared-${Random.nextBits(28).toString(16)}"
         live.signIn(relay)
-        share(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, inGallery("hare-shared.png", bytes)))
+        share(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, inGallery("$name.png", bytes)))
         live.waitForPage("the list of sessions to share with", "document.querySelector('[data-share-session]')")
         Thread.sleep(1000)   // the sheet slides in
         screenshot("share")
         live.choose(relay.sessionId)
-        // The dev machine has the file, and its path is typed into the terminal.
-        live.waitForOutput("hare-shared")
-        assertArrived("hare-shared.png", bytes)
-        Thread.sleep(2000)
-        assertNotEquals("the path still waits at the prompt; after an Enter there would be an empty one", "$", live.lastLine())
+        live.waitForCard(name)
+        assertArrived("$name.png", bytes)
         waitFor("the app's copy to be deleted") { unfinished().isEmpty() }
-        live.clearPrompt()
+        Thread.sleep(2000)
+        assertFalse("nothing is sent until the user says so", live.output().contains(name))
+        live.tap(LivePage.SEND)
+        live.waitForOutput(name)
     }
 
     @Test
@@ -107,9 +107,10 @@ class ShareTest {
         val addresses = ArrayList(files.map { (name, bytes) -> inGallery(name, bytes) })
         share(Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, addresses))
         live.choose(relay.sessionId)
-        live.waitForOutput("hare-two")
-        files.forEach { (name, bytes) -> assertArrived(name, bytes) }
-        live.clearPrompt()
+        files.forEach { (name, bytes) ->
+            live.waitForCard(name.removeSuffix(".png"))
+            assertArrived(name, bytes)
+        }
     }
 
     @Test

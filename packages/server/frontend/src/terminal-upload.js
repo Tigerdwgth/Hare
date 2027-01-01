@@ -67,6 +67,16 @@ export function filesFromDataTransfer(dt) {
 }
 
 /**
+ * 粘贴进输入框的文件。从表格、网页里复制一段时，剪贴板里除了文字还有它的一张图：人要的是文字，返回空，留给浏览器粘。
+ * 复制文件时文字是文件名，复制图片时有 HTML、没有文字：这两种还是文件。
+ */
+export function filesFromClipboard(dt) {
+  const files = filesFromDataTransfer(dt);
+  const picturesOfText = dt.types.includes('text/html') && dt.getData('text/plain') && files.every(file => inferFileName(file) !== file.name);
+  return picturesOfText ? [] : files;
+}
+
+/**
  * 截图这类剪贴板文件在多数浏览器里叫 "image.png"，一次贴多张会互相覆盖不好认。
  * 给它按内容类型补一个带时间戳的名字；用户自己的文件保留原名。
  */
@@ -102,15 +112,16 @@ export function fileToBase64(file) {
 export { quotePath } from './terminal-input';
 
 /**
- * 接上「粘贴 / 拖入文件」两条入口。
+ * 接上「粘贴 / 拖入」两条入口。粘贴的文字归 xterm 自己。
  *
  * @param {HTMLElement} container            term.open() 的宿主元素
  * @param {object}   handlers
  * @param {(files: File[]) => void} handlers.onFiles    收到文件（已过滤掉目录）
+ * @param {(text: string) => void} [handlers.onText]     拖来的是一段文字或一个链接
  * @param {(active: boolean) => void} [handlers.onDragState] 拖拽悬停态，用于画高亮边框
  * @returns {{ dispose: () => void }}
  */
-export function attachUploadHandlers(container, { onFiles, onDragState } = {}) {
+export function attachUploadHandlers(container, { onFiles, onText, onDragState } = {}) {
   if (!container || typeof onFiles !== 'function') return { dispose() {} };
 
   // 拖拽进/出会在子元素边界上反复触发 enter/leave，用计数器才不会闪
@@ -118,8 +129,7 @@ export function attachUploadHandlers(container, { onFiles, onDragState } = {}) {
   const setDrag = (active) => { onDragState?.(active); };
 
   const onPaste = (e) => {
-    const dt = e.clipboardData;
-    const files = filesFromDataTransfer(dt);
+    const files = filesFromDataTransfer(e.clipboardData);
     if (!files.length) return;          // 纯文本：放行给 xterm 的原生粘贴
     e.preventDefault();
     e.stopPropagation();                // 别让 xterm 再把 text/plain 敲一遍
@@ -148,7 +158,9 @@ export function attachUploadHandlers(container, { onFiles, onDragState } = {}) {
     dragDepth = 0;
     setDrag(false);
     const files = filesFromDataTransfer(e.dataTransfer);
-    if (files.length) onFiles(files);
+    if (files.length) { onFiles(files); return; }
+    const text = e.dataTransfer?.getData('text/plain') || e.dataTransfer?.getData('text/uri-list');
+    if (text) onText?.(text);
   };
 
   container.addEventListener('paste', onPaste, true);

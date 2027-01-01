@@ -18,6 +18,21 @@ import { nativeApp } from './native/app';
 /** app 里经桥读写系统剪贴板；浏览器的在 http 页面上不存在，用之前要探测。 */
 export const systemClipboard = () => nativeApp?.clipboard ?? navigator.clipboard;
 
+/**
+ * 读剪贴板，要在用户点按时调用。有文字就给文字：从表格、文档里复制时，浏览器同时还给一份图。只有图片时给文件。
+ * app 的桥只给得出文字。iPad、iPhone 上这是把图片粘进来唯一的路：那里的输入框只收文字，长按菜单里没有「粘贴」，Cmd+V 也没反应。
+ * @returns {Promise<{ text: string, files: File[] }>}
+ */
+export async function readClipboard(clipboard) {
+  if (!clipboard.read) return { text: await clipboard.readText(), files: [] };
+  const items = await clipboard.read();
+  const blobs = wanted => Promise.all(items.flatMap(item => item.types.filter(wanted).slice(0, 1).map(type => item.getType(type))));
+  const texts = await blobs(type => type === 'text/plain');
+  const text = (await Promise.all(texts.map(blob => blob.text()))).join('\n');
+  const pictures = text ? [] : await blobs(type => type.startsWith('image/'));
+  return { text, files: pictures.map(blob => new File([blob], '', { type: blob.type })) };
+}
+
 /** iPadOS 13+ 的 UA 伪装成 Mac，靠触摸点数量补判。 */
 function isIOS() {
   const ua = navigator.userAgent || '';

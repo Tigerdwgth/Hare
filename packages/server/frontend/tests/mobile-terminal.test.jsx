@@ -12,6 +12,8 @@ import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
 import { closeTop, depth } from '../src/back-stack';
 import { draftOf } from '../src/composer-draft';
 import { createDraftStore } from '../src/composer-drafts';
+import { LatestDocs } from '../src/docs/latest-docs';
+import { deliver } from '../src/native/share';
 import { EMPTY_BOX } from '../src/agent-line';
 import { installDashboardHost } from './support/dashboard-harness.js';
 
@@ -45,14 +47,16 @@ afterEach(() => {
   sessionStorage.clear();   // 没得到确认的行留在这里
 });
 
-function mount(props = {}) {
+function mount(props = {}, docs = undefined) {
   act(() => {
     root.render(
-      <MobileTerminal
-        machineId="workbox" sessionId="s-1" ws={ws}
-        command={['claude']} cwd="/work" visible
-        {...props}
-      />
+      <LatestDocs value={docs ?? (() => null)}>
+        <MobileTerminal
+          machineId="workbox" sessionId="s-1" ws={ws}
+          command={['claude']} cwd="/work" visible
+          {...props}
+        />
+      </LatestDocs>
     );
   });
 }
@@ -106,9 +110,7 @@ describe('基本构件都在', () => {
     expect(host.querySelector('textarea[aria-label="终端输入框"]')).toBeTruthy();
     const picker = host.querySelector('input[type="file"]');
     expect(picker).toBeTruthy();
-    // 手机上没有拖拽、粘贴也不顺手，相册选图是主入口，必须能直接调起图库
-    expect(picker.accept).toBe('image/*');
-    expect(picker.multiple).toBe(true);
+    expect([picker.accept, picker.multiple]).toEqual(['', true]);   // 写了 image/* 就选不了别的文件
     for (const label of ['Esc', 'Tab', '上方向键', '下方向键', '^C', SEND, '继续']) {
       expect(byText(label), `工具条缺少「${label}」`).toBeTruthy();
     }
@@ -287,162 +289,270 @@ describe('输出链路', () => {
   });
 });
 
-describe('相册选图 → 上传 → 路径敲进终端', () => {
+/** 选文件、拖拽、剪贴板里的那一份 */
+const shot = (name = 'shot.png') => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], name, { type: 'image/png' });
+const pick = (...files) => {
+  const picker = host.querySelector('input[type="file"]');
+  Object.defineProperty(picker, 'files', { value: files, configurable: true });
+  return act(async () => { picker.dispatchEvent(new window.Event('change', { bubbles: true })); });
+};
+const uploads = () => ws.sent.filter(m => m.type === 'upload_file');
+const uploaded = (upload, answer) => act(() => {
+  ws.dispatchEvent(new window.MessageEvent('message', { data: JSON.stringify({ type: 'file_uploaded', uploadId: upload.uploadId, ...answer }) }));
+});
+/** 异步读来的东西画出来了 */
+const settled = check => vi.waitFor(async () => { await act(async () => { await new Promise(r => setTimeout(r)); }); check(); });
+/** 读文件是异步的（FileReader），等它发出去 */
+const sentUploads = (count) => act(async () => { await vi.waitFor(() => expect(uploads()).toHaveLength(count), { timeout: 10_000 }); });
+/** 输入框上方的卡片：名字、到哪一步了 */
+const cards = () => [...host.querySelectorAll('[role=listitem][data-status]')].map(card => [card.children[1].firstElementChild.textContent, card.dataset.status]);
+const box = () => host.querySelector('textarea[aria-label="终端输入框"]');
+const write = text => act(() => { box().value = text; box().dispatchEvent(new window.Event('input', { bubbles: true })); });
+const typed = () => inputs().map(m => decode(m.data));
+const goDirect = () => act(() => host.querySelector('[role=switch]').click());
+/** 一次真的 paste / drop */
+async function give(target, type, { files = [], items = files.map(file => ({ kind: 'file', type: file.type, getAsFile: () => file })), texts = {} }) {
+  const ev = new window.Event(type, { bubbles: true, cancelable: true });
+  const transfer = { files, items, types: [...files.length ? ['Files'] : [], ...Object.keys(texts)], getData: kind => texts[kind] ?? '' };
+  Object.defineProperty(ev, type === 'paste' ? 'clipboardData' : 'dataTransfer', { value: transfer });
+  await act(async () => { target.dispatchEvent(ev); });
+  return ev;
+}
+
+describe('选来的图片和文件先挂成卡片，和文字一起发', () => {
   withLayout();
-  test('选中的图片走 upload_file，回执里的路径被敲进终端', async () => {
+  test('选中就有卡片，传完不往终端里敲；框里没字时发送键也亮着，按它，路径和字一起发，卡片清空', async () => {
     mount();
-    const picker = host.querySelector('input[type="file"]');
-    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'IMG_0042.PNG', { type: 'image/png' });
-    Object.defineProperty(picker, 'files', { value: [file], configurable: true });
-    act(() => { picker.dispatchEvent(new window.Event('change', { bubbles: true })); });
-
-    // 读文件是异步的（FileReader），等它落地
-    const upload = await vi.waitFor(() => {
-      const sent = ws.sent.find(m => m.type === 'upload_file');
-      expect(sent).toBeTruthy();
-      return sent;
-    });
-    expect(upload.name).toBe('IMG_0042.PNG');
-    expect(upload.machineId).toBe('workbox');
-    expect(upload.sessionId).toBe('s-1');
-    expect(upload.data.length).toBeGreaterThan(0);
-
-    // 开发机落盘后回执带回绝对路径 —— 它必须被当文本敲进终端，claude 才读得到
-    act(() => {
-      ws.dispatchEvent(new window.MessageEvent('message', {
-        data: JSON.stringify({ type: 'file_uploaded', uploadId: upload.uploadId, path: '/home/kai/.hare/uploads/20260921/IMG_0042.PNG' }),
-      }));
-    });
-    expect(inputs().map(m => decode(m.data))).toEqual([
-      '/home/kai/.hare/uploads/20260921/IMG_0042.PNG ',
-    ]);
+    await pick(shot('IMG_0042.PNG'));
+    expect(cards()).toEqual([['IMG_0042.PNG', 'uploading']]);
+    await sentUploads(1);
+    expect(uploads()[0]).toMatchObject({ name: 'IMG_0042.PNG', machineId: 'workbox', sessionId: 's-1' });
+    expect(uploads()[0].data.length).toBeGreaterThan(0);
+    uploaded(uploads()[0], { path: '/home/kai/.hare/uploads/20260921/IMG_0042.PNG' });
+    expect([cards(), typed()]).toEqual([[['IMG_0042.PNG', 'ready']], []]);
+    expect(host.querySelector('.mobile-send.has-text')).toBeTruthy();
+    write('看一下这张');
+    click(SEND);
+    expect(typed()).toEqual(['/home/kai/.hare/uploads/20260921/IMG_0042.PNG 看一下这张', '\r']);
+    expect([cards(), box().value, !!host.querySelector('.mobile-send.has-text')]).toEqual([[], '', false]);
   });
 
-  // 读图是异步的；选图时页面被系统相册切到后台，ws 常在这段时间里重连。
-  // 拿旧连接 send 会被浏览器静默丢掉，用户只看到「上传中」然后什么都没有。
-  test('读文件期间 ws 重连了：上传走新连接，回执从新连接回来照样敲进终端', async () => {
+  test('还在传就按发送：什么都不发，字留着，说一句', async () => {
     mount();
-    const picker = host.querySelector('input[type="file"]');
-    const files = [
-      new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' }),
-      new File([new Uint8Array([4, 5, 6])], 'b.png', { type: 'image/png' }),
-    ];
-    Object.defineProperty(picker, 'files', { value: files, configurable: true });
-    act(() => { picker.dispatchEvent(new window.Event('change', { bubbles: true })); });
+    await pick(shot());
+    write('看一下');
+    click(SEND);
+    expect([typed(), box().value]).toEqual([[], '看一下']);
+    expect(host.querySelector('[data-composer-notice]').textContent).toBe('上传中，传完再按回车');
+  });
 
-    // FileReader 还没读完，旧连接断了、新连接顶上来
+  // 选图时页面被系统相册切到后台，ws 常在这段时间里重连。拿旧连接 send 会被浏览器静默丢掉
+  test('读文件期间 ws 重连了：上传走新连接，回执从新连接回来', async () => {
+    mount();
+    await pick(shot('a.png'), shot('b.png'));
     const oldWs = ws;
     oldWs.readyState = 3;   // WebSocket.CLOSED
     ws = fakeWs();
     mount();
-
-    await new Promise(r => setTimeout(r, 50));
+    await sentUploads(2);
     expect(oldWs.sent.filter(m => m.type === 'upload_file')).toEqual([]);
-    const uploads = ws.sent.filter(m => m.type === 'upload_file');
-    expect(uploads.map(u => u.name)).toEqual(['a.png', 'b.png']);
-
-    act(() => {
-      ws.dispatchEvent(new window.MessageEvent('message', {
-        data: JSON.stringify({ type: 'file_uploaded', uploadId: uploads[0].uploadId, path: '/up/a.png' }),
-      }));
-    });
-    expect(inputs().map(m => decode(m.data))).toEqual(['/up/a.png ']);
-  });
-
-  test('读文件期间 ws 断了还没连上：明说没传，不留一条永远等不到的「上传中」', async () => {
-    mount();
-    const picker = host.querySelector('input[type="file"]');
-    const file = new File([new Uint8Array([1, 2, 3])], 'c.png', { type: 'image/png' });
-    Object.defineProperty(picker, 'files', { value: [file], configurable: true });
-    act(() => { picker.dispatchEvent(new window.Event('change', { bubbles: true })); });
-    await act(async () => {});
-    ws.readyState = 3;      // 已经在读了才断，重连还没成功
-
-    await act(async () => { await new Promise(r => setTimeout(r, 50)); });
-    expect(ws.sent.filter(m => m.type === 'upload_file')).toEqual([]);
-    expect(host.textContent).toContain('没传上去：未连接到服务器（c.png）');
+    expect(uploads().map(u => u.name)).toEqual(['a.png', 'b.png']);
+    uploaded(uploads()[0], { path: '/up/a.png' });
+    expect(cards()).toEqual([['a.png', 'ready'], ['b.png', 'uploading']]);
   });
 
   describe('刚拍完照回来，连接正在重连', () => {
-    const pick = async (...names) => {
-      const picker = host.querySelector('input[type="file"]');
-      Object.defineProperty(picker, 'files', { value: names.map(name => new File(['x'], name, { type: 'image/png' })), configurable: true });
-      await act(async () => { picker.dispatchEvent(new window.Event('change', { bubbles: true })); });
-    };
     const advance = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-    const names = () => ws.sent.filter(m => m.type === 'upload_file').map(m => m.name);
     beforeEach(() => { vi.useFakeTimers(); ws.readyState = 3; });
     afterEach(() => { vi.useRealTimers(); });
 
-    test('先等着，连上就传，路径照样敲进终端', async () => {
+    test('先等着，连上就传', async () => {
       mount({ connected: false });
-      await pick('a.png', 'b.png');
-      expect(host.textContent).toContain('连上之后就传 a.png');
+      await pick(shot('a.png'), shot('b.png'));
       await advance(9000);
       ws = fakeWs();
       ws.readyState = 0;
       mount({ connected: false });
       await advance(1000);
-      expect(names()).toEqual([]);
+      expect([uploads(), cards()]).toEqual([[], [['a.png', 'uploading'], ['b.png', 'uploading']]]);
       ws.readyState = 1;
       await act(async () => { ws.dispatchEvent(new window.Event('open')); });
       mount({ connected: true });
       await advance(100);
-      expect(names()).toEqual(['a.png', 'b.png']);
-      const { uploadId } = ws.sent.find(m => m.type === 'upload_file');
-      act(() => { ws.dispatchEvent(new window.MessageEvent('message', { data: JSON.stringify({ type: 'file_uploaded', uploadId, path: '/up/a.png' }) })); });
-      expect(inputs().map(m => decode(m.data))).toEqual(['/up/a.png ']);
+      expect(uploads().map(u => u.name)).toEqual(['a.png', 'b.png']);
     });
 
-    test('15 秒还没连上就报没传；这一批一起到点，不是一个一个再等 15 秒；之后连上也不再传', async () => {
+    test('15 秒还没连上就报没传；这一批一起到点，不是一个一个再等 15 秒；之后连上不自己再传，点「重试」才传', async () => {
       mount({ connected: false });
-      await pick('a.png', 'b.png', 'c.png');
+      await pick(shot('a.png'), shot('b.png'), shot('c.png'));
       await advance(14_900);
-      expect(host.textContent).not.toContain('未连接到服务器');
+      expect(cards().map(([, status]) => status)).toEqual(['uploading', 'uploading', 'uploading']);
       await advance(200);
-      expect(host.textContent).toContain('没传上去：未连接到服务器（c.png）');
+      expect(cards().map(([, status]) => status)).toEqual(['error', 'error', 'error']);
+      expect(host.textContent).toContain('失败：未连接到服务器');
       ws = fakeWs();
       mount({ connected: true });
       await advance(1000);
-      expect(names()).toEqual([]);
+      expect(uploads()).toEqual([]);
+      act(() => host.querySelector('button[aria-label="重试 c.png"]').click());
+      await advance(100);
+      expect(uploads().map(u => u.name)).toEqual(['c.png']);
     });
   });
 
   // 回执只会从发出请求的那条连接回来；那条连接一关就再也等不到了，要当场说出来（upload-transport.ts）
-  test('发出去之后、回执之前连接断了：明说没等到回执，新连接上迟到的同号回执也不再敲路径', async () => {
+  test('发出去之后、回执之前连接断了：卡片说没等到回执，新连接上迟到的同号回执不算', async () => {
     mount();
-    const picker = host.querySelector('input[type="file"]');
-    const file = new File([new Uint8Array([1, 2, 3])], 'd.png', { type: 'image/png' });
-    Object.defineProperty(picker, 'files', { value: [file], configurable: true });
-    act(() => { picker.dispatchEvent(new window.Event('change', { bubbles: true })); });
-    await act(async () => { await new Promise(r => setTimeout(r, 50)); });
-    const upload = ws.sent.find(m => m.type === 'upload_file');
-    expect(upload).toBeTruthy();
-
-    const oldWs = ws;
+    await pick(shot('d.png'));
+    await sentUploads(1);
+    const [upload] = uploads(), oldWs = ws;
     act(() => {
       oldWs.readyState = 3;
       oldWs.dispatchEvent(new window.Event('close'));
     });
-    expect(host.textContent).toContain('没传上去：连接中断，无法确认上传结果（d.png）');
+    expect(cards()).toEqual([['d.png', 'error']]);
+    expect(host.textContent).toContain('失败：连接中断，无法确认上传结果');
     ws = fakeWs();
     mount();
-    act(() => {
-      ws.dispatchEvent(new window.MessageEvent('message', {
-        data: JSON.stringify({ type: 'file_uploaded', uploadId: upload.uploadId, path: '/up/d.png' }),
-      }));
-    });
-    expect(inputs()).toEqual([]);
+    uploaded(upload, { path: '/up/d.png' });
+    expect([cards(), typed()]).toEqual([[['d.png', 'error']], []]);
   });
 
-  test('别人发起的上传回执不会被当成自己的', () => {
+  test('会话改了名：没传完的接着传，传完的还在', async () => {
+    const drafts = createDraftStore();
+    mount({ drafts });
+    await pick(shot('a.png'), shot('b.png'));
+    await sentUploads(2);
+    uploaded(uploads()[0], { path: '/up/a.png' });
+    drafts.open.set('workbox::s-2', drafts.open.get('workbox::s-1'));
+    act(() => root.render(null));
+    ws.sent = [];
+    mount({ drafts, sessionId: 's-2' });
+    await sentUploads(1);
+    expect([cards(), uploads()[0].name, uploads()[0].sessionId]).toEqual([[['a.png', 'ready'], ['b.png', 'uploading']], 'b.png', 's-2']);
+  });
+
+  test('没送到的一行，到正在打拼音时点了发送才放回框里：它的卡片也跟着回来', async () => {
     mount();
-    act(() => {
-      ws.dispatchEvent(new window.MessageEvent('message', {
-        data: JSON.stringify({ type: 'file_uploaded', uploadId: 'someone-else', path: '/tmp/x.png' }),
-      }));
+    await pick(shot('a.png'));
+    await sentUploads(1);
+    uploaded(uploads()[0], { path: '/up/a.png' });
+    write('看图');
+    click(SEND);
+    const { requestId } = inputs().at(-1);
+    act(() => { box().dispatchEvent(new window.CompositionEvent('compositionstart', { bubbles: true })); });
+    write('下一句');
+    await act(async () => { ws.dispatchEvent(new window.MessageEvent('message', { data: JSON.stringify({ type: 'terminal_input_lost', requestId }) })); });
+    ws.sent.length = 0;
+    click(SEND);
+    expect([typed(), box().value, cards()]).toEqual([['下一句', '\r'], '看图', [['a.png', 'ready']]]);
+  });
+
+  test('点卡片放大看，返回键关掉；键盘本来没开，关掉之后也不弹', async () => {
+    mount();
+    await pick(shot());
+    const layers = depth();
+    act(() => host.querySelector('button[aria-label="预览 shot.png"]').click());
+    expect(document.querySelector('[role=dialog][aria-label="预览 shot.png"] img')).toBeTruthy();
+    expect(depth()).toBe(layers + 1);
+    act(() => { closeTop(); });
+    expect([document.querySelector('[role=dialog]'), depth(), document.activeElement === box()]).toEqual([null, layers, false]);
+  });
+});
+
+describe('粘贴和拖入', () => {
+  withLayout();
+  const screen = () => host.querySelector('.xterm').parentElement;
+
+  // 2026-09-22 线上 bug：粘一张图传两份。items 和 files 两个来源都取，而 item.getAsFile() 每次都现造新 File，
+  // 剪贴板图片的 lastModified 取造对象那一刻的时间，「按 name|size|lastModified 去重」挡不住
+  test.each(['输入框', '终端'])('粘一张图到%s：一张卡片，只上传一次', async (where) => {
+    mount();
+    const make = lastModified => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'image.png', { type: 'image/png', lastModified });
+    const ev = await give(where === '终端' ? screen() : box(), 'paste', {
+      files: [make(1700000000007)],
+      items: [{ kind: 'file', type: 'image/png', getAsFile: () => make(1700000000001), webkitGetAsEntry: () => ({ isDirectory: false }) }],
     });
-    expect(inputs()).toEqual([]);
+    expect(ev.defaultPrevented).toBe(true);
+    await sentUploads(1);
+    await new Promise(r => setTimeout(r, 50));
+    expect([uploads().length, cards().length, typed()]).toEqual([1, 1, []]);
+  });
+
+  test('往输入框里粘文字归浏览器自己', async () => {
+    mount();
+    const ev = await give(box(), 'paste', { texts: { 'text/plain': 'hello' } });
+    expect([ev.defaultPrevented, cards()]).toEqual([false, []]);
+  });
+
+  test('从表格、网页里复制的一段，剪贴板里还有它的一张图：粘的是文字，归浏览器自己。复制来的图片和文件仍是卡片', async () => {
+    mount();
+    const texts = { 'text/plain': 'a\tb', 'text/html': '<table><tr><td>a<td>b</table>' };
+    const ev = await give(box(), 'paste', { files: [shot('image.png')], texts });
+    expect([ev.defaultPrevented, cards()]).toEqual([false, []]);
+    await give(box(), 'paste', { files: [shot('image.png')], texts: { 'text/plain': '', 'text/html': '<img src="https://example.com/a.png">' } });
+    await give(box(), 'paste', { files: [shot('chart.png')], texts: { 'text/plain': 'chart.png' } });
+    await give(box(), 'paste', { files: [shot('plan.png')], texts });
+    expect(cards().map(([name]) => name.replace(/\d+/g, 'n'))).toEqual(['pasted-n-n.png', 'chart.png', 'plan.png']);
+  });
+
+  test('从旁边的 app 拖来：文件挂成卡片；文字、链接放进输入框，接在光标处，不发送，也不抢焦点', async () => {
+    mount();
+    await give(screen(), 'drop', { files: [shot('chart.png')] });
+    expect(cards()).toEqual([['chart.png', 'uploading']]);
+    write('看一下 ');
+    await give(screen(), 'drop', { texts: { 'text/plain': 'line 1\nline 2 ' } });
+    await give(screen(), 'drop', { texts: { 'text/uri-list': 'https://example.com/a' } });
+    expect([box().value, typed(), document.activeElement === box()]).toEqual(['看一下 line 1\nline 2 https://example.com/a', [], false]);
+  });
+});
+
+describe('直连模式：人在终端里打字，选来的文件把路径敲进终端', () => {
+  withLayout();
+  test('传完敲进去，不发回车，没有卡片；拖来的文字还是进输入框', async () => {
+    mount();
+    goDirect();
+    await pick(shot('a.png'));
+    await sentUploads(1);
+    expect(host.textContent).toContain('上传中 a.png');
+    uploaded(uploads()[0], { path: '/up/a b.png' });
+    expect([typed(), cards()]).toEqual([["'/up/a b.png' "], []]);
+    await give(host.querySelector('.xterm').parentElement, 'drop', { texts: { 'text/plain': 'rm -rf build\n' } });
+    expect([typed().length, box().value]).toEqual([1, 'rm -rf build\n']);
+  });
+
+  test('没连上：先说连上就传，15 秒还没连上就说没传', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    mount();
+    goDirect();
+    ws.readyState = 3;
+    mount({ connected: false });
+    await pick(shot('a.png'));
+    expect(host.textContent).toContain('连上之后就传 a.png');
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
+    expect(host.textContent).toContain('没传上去：未连接到服务器（a.png）');
+  });
+
+  test('等着自己的回执时，别人发起的上传回执不会被当成自己的', async () => {
+    mount();
+    goDirect();
+    await pick(shot('a.png'));
+    await sentUploads(1);
+    uploaded({ uploadId: 'someone-else' }, { path: '/tmp/x.png' });
+    expect(typed()).toEqual([]);
+    uploaded(uploads()[0], { path: '/up/a.png' });
+    expect(typed()).toEqual(['/up/a.png ']);
+  });
+
+  test('从别的 app 分享来的文件总是成为卡片：直连就此关掉，不然卡片要让着正在打的字、看不见', async () => {
+    const drafts = createDraftStore();
+    mount({ drafts });
+    goDirect();
+    await act(async () => { deliver(draftOf(drafts, 'workbox', 's-1'), { text: '看这段', files: [] }); });
+    expect([box().value, host.querySelector('[role=switch]').ariaChecked]).toEqual(['看这段', 'true']);
+    await act(async () => { deliver(draftOf(drafts, 'workbox', 's-1'), { text: '', files: [shot('a.png')] }); });
+    expect([cards(), host.querySelector('[role=switch]').ariaChecked]).toEqual([[['a.png', 'uploading']], 'false']);
   });
 });
 
@@ -488,6 +598,14 @@ describe('滚动手势必须被终端独占', () => {
 // 用户看到的就是「点了没反应」—— 这里锁住「失败必须给出口」。
 describe('点终端里的网址', () => {
   withLayout();
+  const ROW = 18;   // jsdom 量不出一格多大，MobileTerminal 按 8 × 18 算
+  function tapAt(x, y) {
+    const touch = { clientX: x, clientY: y }, list = (...touches) => Object.assign(touches, { item: i => touches[i] });
+    for (const type of ['touchstart', 'touchend']) {
+      const down = type === 'touchstart' ? list(touch) : list();
+      act(() => { host.querySelector('.xterm').parentElement.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { touches: down, targetTouches: down, changedTouches: list(touch) })); });
+    }
+  }
   test('最后一行下面还有一点不够一行的空：点在那里算最后一行', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     onTestFinished(() => open.mockRestore());
@@ -497,22 +615,34 @@ describe('点终端里的网址', () => {
       ws.dispatchEvent(new window.MessageEvent('message', {
         data: JSON.stringify({ type: 'pty_data', machineId: 'workbox', sessionId: 's-1', data: b64('\r\n'.repeat(rows - 1) + 'https://example.com/plan') }),
       }));
-      await new Promise(r => setTimeout(r, 100));
     });
-    const terminal = host.querySelector('.xterm').parentElement;
-    const tapAt = y => {
-      const touch = { clientX: 20, clientY: y }, list = (...touches) => Object.assign(touches, { item: i => touches[i] });
-      for (const type of ['touchstart', 'touchend']) {
-        const down = type === 'touchstart' ? list(touch) : list();
-        act(() => { terminal.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { touches: down, targetTouches: down, changedTouches: list(touch) })); });
-      }
-    };
-    const ROW = 18;   // jsdom 量不出一行多高，MobileTerminal 按 18 算
-    tapAt((rows - 1) * ROW + 5);
+    await settled(() => expect(host.textContent).toContain('example.com/plan'));
+    tapAt(20, (rows - 1) * ROW + 5);
     expect(open).toHaveBeenCalledTimes(1);
-    tapAt(rows * ROW + 5);
+    tapAt(20, rows * ROW + 5);
     expect(open).toHaveBeenCalledTimes(2);
     expect(open).toHaveBeenLastCalledWith('https://example.com/plan', '_blank', 'noopener,noreferrer');
+  });
+
+  test('像文件名的词要问过开发机才知道点的是不是文件；等它的时候会话已经切走了，报给程序的还是点的那一格', async () => {
+    let answer;
+    const docs = { features: ['show/1'], machines: [{ machineId: 'workbox', capabilities: ['show/1'] }], client: { probeShow: () => new Promise(resolve => { answer = resolve; }) } };
+    mount({}, () => docs);
+    await vi.waitFor(() => expect(ws.sent.find(m => m.type === 'open_terminal')).toBeTruthy());
+    await act(async () => {
+      ws.dispatchEvent(new window.MessageEvent('message', {
+        data: JSON.stringify({ type: 'pty_data', machineId: 'workbox', sessionId: 's-1', data: b64('\x1b[?1000h\x1b[?1006h\r\nsee plan.md') }),
+      }));
+    });
+    await settled(() => expect(host.textContent).toContain('plan.md'));
+    const terminal = host.querySelector('.xterm').parentElement;
+    terminal.getBoundingClientRect = () => ({ left: 300, top: 60 });
+    host.querySelector('.xterm-screen').getBoundingClientRect = () => ({ left: 304, top: 64 });
+    tapAt(304 + 5 * 8 + 4, 64 + ROW + 5);
+    terminal.getBoundingClientRect = () => ({ left: 0, top: 0 });
+    mount({ visible: false }, () => docs);
+    await act(async () => { answer(null); });
+    expect(typed()).toEqual(['\x1b[<0;6;2M\x1b[<0;6;2m']);
   });
 });
 
@@ -645,48 +775,7 @@ describe('复制命令', () => {
   });
 });
 
-// ── 粘贴图片只能算一次（2026-09-22 线上 bug：粘一张图传两份、敲进两条路径）──
-//
-// 根因在 filesFromDataTransfer：items 和 files 两个来源都取，而 item.getAsFile()
-// 每次调用都现造新 File，剪贴板图片的 lastModified 取造对象那一刻的时间，
-// 于是「按 name|size|lastModified 去重」挡不住。这里从组件这一端把症状钉死。
-describe('粘贴图片', () => {
-  withLayout();
-  /** 按真实浏览器的样子造剪贴板：items 与 files 各给一个**不同的** File 对象。 */
-  function clipboardWithImage() {
-    const make = (lastModified) => new File(
-      [new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'image.png',
-      { type: 'image/png', lastModified },
-    );
-    return {
-      items: [{ kind: 'file', type: 'image/png', getAsFile: () => make(1700000000001), webkitGetAsEntry: () => ({ isDirectory: false }) }],
-      files: [make(1700000000007)],
-    };
-  }
-
-  test('粘一张图只上传一次，终端里只出现一条路径', async () => {
-    mount();
-    const target = host.querySelector('.xterm').parentElement;
-    const ev = new window.Event('paste', { bubbles: true, cancelable: true });
-    Object.defineProperty(ev, 'clipboardData', { value: clipboardWithImage(), configurable: true });
-    act(() => { target.dispatchEvent(ev); });
-
-    const sent = () => ws.sent.filter(m => m.type === 'upload_file');
-    await vi.waitFor(() => expect(sent()).not.toHaveLength(0), { timeout: 10_000 });   // 读文件要多久看机器忙不忙
-    await new Promise(r => setTimeout(r, 50));
-    const uploads = sent();
-    expect(uploads).toHaveLength(1);           // ← 线上是 2
-
-    act(() => {
-      ws.dispatchEvent(new window.MessageEvent('message', {
-        data: JSON.stringify({ type: 'file_uploaded', uploadId: uploads[0].uploadId, path: '/tmp/up/a.png' }),
-      }));
-    });
-    expect(inputs().map(m => decode(m.data))).toEqual(['/tmp/up/a.png ']);
-  });
-});
-
-// 「粘贴」是手机上把外部文本送进终端的唯一按钮（相册那个只管文件）。
+// 「粘贴」是手机上把剪贴板里的东西送进来的唯一按钮。
 // 它必然会在 HTTP 页面上被浏览器挡下来 —— 复制那次（2026-09-22）就是栽在「挡下来之后
 // 一声不吭」，所以这里的重点是：挡下来时必须有一条用户能走通的路。
 describe('粘贴', () => {
@@ -726,6 +815,21 @@ describe('粘贴', () => {
     click('粘贴');
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(inputs().map(m => decode(m.data))).toEqual(['\x1b[200~line1\rline2\x1b[201~']);
+  });
+
+  test('剪贴板里是一张图片：挂成卡片；同时有文字（从表格里复制的）就是文字', async () => {
+    const item = blobs => ({ types: Object.keys(blobs), getType: async type => blobs[type] });
+    const picture = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' });
+    stubClipboard({ readText: async () => '', read: async () => [item({ 'text/html': new Blob(['<img>']), 'image/png': picture })] });
+    mount();
+    click('粘贴');
+    await settled(() => expect(cards()).toHaveLength(1));
+    expect(cards()[0][0]).toMatch(/^pasted-\d{8}-\d{6}\.png$/);
+    expect(typed()).toEqual([]);
+    stubClipboard({ readText: async () => '', read: async () => [item({ 'text/plain': new Blob(['1\t2']), 'image/png': picture })] });
+    click('粘贴');
+    await settled(() => expect(typed()).toEqual(['1\t2']));
+    expect(cards()).toHaveLength(1);
   });
 
   test('手动粘贴框里的多行内容同样按粘贴发', () => {

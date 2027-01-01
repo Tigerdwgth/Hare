@@ -10,6 +10,7 @@ import ContextMenu from '../src/ContextMenu.jsx';
 import type { ComposerDraft } from '../src/composer-draft';
 import { draftOf } from '../src/composer-draft';
 import { createDraftStore } from '../src/composer-drafts';
+import { NO_ATTACHMENTS } from './support/composer';
 import { ELSEWHERE, HalfPlace, HERE } from '../src/split/half-place';
 import { useDialogFocus, useEscape } from '../src/useDialogFocus';
 import { ThemeContext, DARK } from '../src/theme.js';
@@ -56,7 +57,7 @@ describe('Escape while an input method is composing', () => {
 describe('Escape closes only the layer on top', () => {
   test('interrupting an agent from the composer leaves the drawer open', () => {
     const sent: string[] = [], onClose = vi.fn();
-    render(<><Drawer onClose={onClose} /><TerminalComposer draft={draftOf(createDraftStore(), 'workbox', 'notes')} onSendText={(text: string) => { sent.push(text); return true; }} onBeforeSendLine={() => {}} isBracketedPaste={() => true} /></>);
+    render(<><Drawer onClose={onClose} /><TerminalComposer draft={draftOf(createDraftStore(), 'workbox', 'notes')} onSendText={(text: string) => { sent.push(text); return true; }} onBeforeSendLine={() => {}} isBracketedPaste={() => true} {...NO_ATTACHMENTS} /></>);
     press(must([...host.querySelectorAll('textarea')].at(-1), 'composer'));
     expect(sent).toEqual(['\x1b']);
     expect(onClose).not.toHaveBeenCalled();

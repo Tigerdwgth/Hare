@@ -47,7 +47,7 @@ function MorePanel({ open, picker, children }) {
   return picking ? picker : children(() => setPicking(true));
 }
 
-/** 输入框右端的发送键；AGY 的会话左边多一个 Alt M（不排队，立刻发）。框里有没有字决定它的样子，点了都是同一件事 */
+/** 输入框右端的发送键；AGY 的会话左边多一个 Alt M（不排队，立刻发）。有没有字或附件决定它的样子，点了都是同一件事 */
 export function MobileSendKeys({ hasText, harness, disabled, onSend, onSendNow }) {
   const t = useT();
   return <div className="mobile-send-keys">
@@ -62,7 +62,7 @@ export function MobileSendKeys({ hasText, harness, disabled, onSend, onSendNow }
 
 /** disabled：发不出去（断线、开发机不在线）。换行只改框里的字，这时照样能用；会话结束了（ended）就全都不能用 */
 export default function MobileKeyBar({
-  onSendText, onSendToProgram, onInsertNewline, onPickImage, onCopyAll, onCopyCommand,
+  onSendText, onSendToProgram, onInsertNewline, onPickFiles, onCopyAll, onCopyCommand,
   onPaste, onSlashCommand, onScrollToBottom, scrolledUp = false, directKeyboard, onToggleDirectKeyboard,
   permissionPending, options, picker, disabled = false, ended = false, visible = true, harness,
 }) {
@@ -129,7 +129,7 @@ export default function MobileKeyBar({
           <PanelKey icon="copy" label={t('common.copy')} title={t('mobile.copyTitle')} onClick={onCopyAll} />
           <PanelKey icon="terminal" label={t('terminal.copyCommand')} title={t('mobile.copyCommandTitle')} onClick={onCopyCommand} />
           <PanelKey icon="clipboard" label={t('terminal.paste')} title={t('mobile.pasteTitle')} onClick={onPaste} />
-          <PanelKey icon="image" label={t('mobile.imageKey')} title={t('mobile.imageTitle')} onClick={onPickImage} />
+          <PanelKey icon="image" label={t('mobile.filesKey')} title={t('terminal.attachTitle')} onClick={onPickFiles} />
         </PanelGroup>
         <button type="button" {...KEY_PRESS} role="switch" aria-checked={directKeyboard} disabled={disabled} className="mobile-key mobile-direct"
           title={directKeyboard ? t('mobile.directOnTitle') : t('mobile.directOffTitle')} onClick={onToggleDirectKeyboard}>

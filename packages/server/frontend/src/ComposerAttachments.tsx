@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { useBackLayer } from './back-stack';
 import { formatSize } from './composer-attachments';
 import type { AttachmentStatus, ComposerAttachment } from './composer-attachments';
 import type { PlainMessageKey } from './i18n';
 import { useT } from './i18n/react';
 import { KEEP_FOCUS } from './mobile/key-press';
+import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { useTheme } from './theme';
 import { Icon } from './icons';
 
@@ -18,7 +20,9 @@ import { Icon } from './icons';
 // 图片的缩略图和大图都用原 File 的对象 URL：画出来时才建，卡片 / 预览卸下时释放 ——
 // 移除、发送（附件条整个卸下）、终端面板卸载都会走到卸下这一步。
 //
-// 预览是模态对话框：打开时焦点移进去并被限制在里面，关掉后还给输入框。原来焦点一直留在输入框里，
+// 预览是模态对话框：打开时焦点移进去并被限制在里面。关掉后桌面版把焦点给输入框：打开前它常在终端里（换会话时页面自己给的），
+// 还回去的话接着敲的字直接进了程序，图片留在卡片上。手机上还给原来的地方：键盘本来没开就还是没开。
+// 返回键、返回手势也关它。原来焦点一直留在输入框里，
 // 预览开着按回车照样把附件和草稿发了出去，空框里的方向键、Ctrl+C 也透传给终端（2026-11-30 审查）。
 // 它画在 document.body 上：终端面板自成一层（isolation），留在里面会被旁边展开的文档盖住。
 //
@@ -29,8 +33,10 @@ interface ComposerAttachmentsProps {
   onRemove: (id: string) => void;
   /** 点「重试」：参数是那张卡片的 id */
   onRetry: (id: string) => void;
-  /** 预览关掉之后：把焦点还给输入框 */
-  onPreviewClosed: () => void;
+  /** 卡片排成一行，多了横着滑，下面不写说明。手机、平板上终端本来就矮，不再往上摞 */
+  oneRow?: boolean;
+  /** 预览关掉之后。不给就把焦点还给打开前的地方 */
+  onPreviewClosed?: () => void;
 }
 
 /**
@@ -47,44 +53,35 @@ function useObjectUrlSrc(blob: Blob) {
   }, [blob]);
 }
 
-export default function ComposerAttachments({ attachments, onRemove, onRetry, onPreviewClosed }: ComposerAttachmentsProps) {
+export default function ComposerAttachments({ attachments, onRemove, onRetry, oneRow = false, onPreviewClosed }: ComposerAttachmentsProps) {
   const t = useT();
   const T = useTheme();
   const [openId, setOpenId] = useState<string | null>(null);
   const open = attachments.find(a => a.id === openId) || null;
-  // 焦点等预览真正卸下之后再还：它还挂着时，往输入框 focus 会被它的焦点限制拉回去
-  const previewWasOpen = useRef(false);
-  useEffect(() => {
-    if (open) { previewWasOpen.current = true; return; }
-    if (!previewWasOpen.current) return;
-    previewWasOpen.current = false;
-    onPreviewClosed();
-  }, [open, onPreviewClosed]);
 
   if (!attachments.length) return null;
 
   return (
     <>
-      <div
-        role="list" aria-label={t('terminal.attachmentsLabel')}
-        style={{
-          display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'flex-end',
-          padding: '6px', borderRadius: '8px',
-          background: T.termPanel, border: `1px solid ${T.termBorder}`,
-          boxShadow: '0 -4px 16px rgba(0,0,0,0.35)',
-          maxHeight: '40vh', overflowY: 'auto',
-        }}
-      >
-        {attachments.map(a => (
-          <AttachmentCard key={a.id} a={a} onOpen={() => setOpenId(a.id)} onRemove={() => onRemove(a.id)} onRetry={() => onRetry(a.id)} />
-        ))}
-        <span style={{ flexBasis: '100%', fontSize: T.fontCaption, color: T.termMuted }}>
+      <div className="composer-attachments" style={{
+        display: 'flex', flexDirection: 'column', gap: '6px', padding: '6px', borderRadius: '8px', pointerEvents: 'auto',
+        background: T.termPanel, border: `1px solid ${T.termBorder}`, boxShadow: '0 -4px 16px rgba(0,0,0,0.35)',
+      }}>
+        <div role="list" aria-label={t('terminal.attachmentsLabel')} style={{
+          display: 'flex', gap: '6px', minHeight: 0, overflow: 'auto', overscrollBehavior: 'contain',
+          ...(oneRow ? { alignItems: 'flex-start' } : { flexWrap: 'wrap', alignItems: 'flex-end', maxHeight: `calc(${FULL_VIEWPORT_HEIGHT} * 0.4)` }),
+        }}>
+          {attachments.map(a => (
+            <AttachmentCard key={a.id} a={a} onOpen={() => setOpenId(a.id)} onRemove={() => onRemove(a.id)} onRetry={() => onRetry(a.id)} />
+          ))}
+        </div>
+        {!oneRow && <span style={{ fontSize: T.fontCaption, color: T.termMuted }}>
           {t(attachments.some(a => a.status === 'uploading') ? 'terminal.attachmentsUploadingHint'
             : attachments.some(a => a.status === 'error') ? 'terminal.attachmentsFailed'
             : 'terminal.attachmentsReadyHint')}
-        </span>
+        </span>}
       </div>
-      {open && <AttachmentPreview a={open} onClose={() => setOpenId(null)} />}
+      {open && <AttachmentPreview a={open} onClose={() => setOpenId(null)} onClosed={onPreviewClosed} />}
     </>
   );
 }
@@ -112,8 +109,8 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
       role="listitem" data-status={a.status}
       title={a.status === 'error' ? t('terminal.uploadFailed', { name: a.name, error: a.error ?? '' }) : (a.path || a.name)}
       style={{
-        position: 'relative', display: 'flex', alignItems: 'center', gap: '8px',
-        padding: '4px calc(var(--hare-control-size,28px) + 4px) 4px 4px', borderRadius: T.radiusSm, maxWidth: '260px',
+        position: 'relative', display: 'flex', alignItems: 'center', gap: '8px', marginTop: 'auto',   // 矮的靠下；高过这一条的从头露起，✕ 在上面
+        padding: '4px calc(var(--hare-control-size,28px) + 4px) 4px 4px', borderRadius: T.radiusSm, flexShrink: 0, maxWidth: '100%',
         background: T.termBase, border: `1px solid ${a.status === 'error' ? T.termDanger : T.termBorder}`,
       }}
     >
@@ -132,7 +129,8 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
           ? <ImageOf file={a.file} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           : <Icon name={a.kind === 'text' ? 'file-text' : 'paperclip'} size={24} />}
       </button>
-      <div style={{ minWidth: 0, fontSize: T.fontCaption, lineHeight: '16px', color: T.termText }}>
+      {/* 整张卡片最宽 260px。写在这里而不是卡片上：附件条跟着卡片一样宽，要先知道它们有多宽 */}
+      <div style={{ minWidth: 0, maxWidth: 'calc(186px - var(--hare-control-size,28px))', fontSize: T.fontCaption, lineHeight: '16px', color: T.termText }}>
         <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</div>
         <div style={{ color: T.termMuted }}>{formatSize(a.size)}</div>
         <div style={{ color: statusColor(a.status, T) }}>{a.status === 'error' ? t('terminal.attachmentFailed', { error: a.error ?? '' }) : t(STATUS_TEXT[a.status])}</div>
@@ -151,13 +149,14 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
       <button
         type="button" onClick={onRemove} aria-label={t('terminal.removeName', { name: a.name })}
         {...KEEP_FOCUS}
-        style={{
-          position: 'absolute', top: '2px', right: '2px', width: T.controlSize, height: T.controlSize,
-          padding: 0, border: 'none', borderRadius: '50%', cursor: 'pointer',
-          background: T.termKey, color: T.termText,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
+        style={{   // 点的地方按手指的大小，看得见的圆小一点
+          position: 'absolute', top: 0, right: 0, width: T.controlSize, height: T.controlSize,
+          padding: 0, border: 'none', cursor: 'pointer', background: 'none', color: T.termText,
+          display: 'grid', placeItems: 'center',
         }}
-      ><Icon name="close" size={11} strokeWidth={2.25} /></button>
+      ><span style={{ display: 'grid', placeItems: 'center', width: '24px', height: '24px', borderRadius: '50%', background: T.termKey }}>
+        <Icon name="close" size={11} strokeWidth={2.25} />
+      </span></button>
     </div>
   );
 }
@@ -171,23 +170,30 @@ function focusablesIn(el: HTMLElement): HTMLElement[] {
   return [...el.querySelectorAll<HTMLElement>('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')];
 }
 
-function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () => void }) {
+function AttachmentPreview({ a, onClose, onClosed }: { a: ComposerAttachment; onClose: () => void; onClosed?: () => void }) {
   const t = useT();
   const T = useTheme();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
+  useBackLayer(true, onClose);
+
   // 焦点移进来，并且不许被别处拿走（终端面板显示 / 文档面板回焦都会主动 focus 终端）
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return undefined;
+    const opener = document.activeElement;
     closeRef.current?.focus();
     const onFocusIn = (e: FocusEvent) => {
       if (e.target instanceof Node && !dialog.contains(e.target)) closeRef.current?.focus();
     };
     document.addEventListener('focusin', onFocusIn);
-    return () => document.removeEventListener('focusin', onFocusIn);
-  }, []);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      if (onClosed) onClosed();
+      else if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // 焦点在对话框里，按键本来就到不了输入框；这里只管 Esc 关掉、Tab 在对话框内转圈
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -216,7 +222,7 @@ function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () 
         <button
           ref={closeRef} type="button" onClick={onClose}
           style={{
-            padding: '4px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: T.fontCaption,
+            flexShrink: 0, minHeight: T.controlSize, padding: '4px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: T.fontCaption,
             background: 'transparent', border: `1px solid ${T.termBorder}`, color: T.termText,
           }}
         >{t('common.close')}</button>

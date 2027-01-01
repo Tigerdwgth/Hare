@@ -1,5 +1,6 @@
 // 没发出去的字在刷新之后还在：每个会话一份，跟着改名走，关标签、发出、退出登录、换人之后没有。真草稿 + 浏览器存储。
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { newAttachment, withUploadResult, type ComposerAttachment } from '../src/composer-attachments';
 import { draftOf } from '../src/composer-draft';
 import { clearStoredDrafts, createDraftStore } from '../src/composer-drafts';
 
@@ -7,6 +8,8 @@ const DAY = 24 * 60 * 60 * 1000;
 const page = (path: string) => history.replaceState(null, '', path);
 /** 刷新：新的 store 只看得到浏览器存着的 */
 const reload = (session = 'build') => draftOf(createDraftStore(), 'workbox', session).text;
+const uploading = (name: string): ComposerAttachment => newAttachment(new File(['x'], name), name);
+const uploaded = (path: string) => withUploadResult(uploading('x'), { ok: true, path });
 
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('signInId', 'alice-1'); });
 afterEach(() => { page('/'); vi.useRealTimers(); });
@@ -68,6 +71,28 @@ describe.each([['桌面', '/', () => sessionStorage, () => localStorage], ['手�
     draft.text = '';
     expect([reload(), draftOf(createDraftStore(), 'workbox', 'build').doubtful]).toEqual(['', false]);
     expect(JSON.stringify(own())).not.toContain('第一句');
+  });
+
+  test('附件传到开发机的那一刻起，刷新后是它的路径，排在字前面，和发出去的一样；没传完的、移除了的不在', () => {
+    const draft = draftOf(createDraftStore(), 'workbox', 'build');
+    draft.text = '看图';
+    draft.attachments = [uploading('c.png')];
+    expect(reload()).toBe('看图');
+    draft.attachments = [uploaded('/up/a b.png'), ...draft.attachments];
+    expect([reload(), draft.text]).toEqual(["'/up/a b.png' 看图", '看图']);
+    draft.text = '';
+    expect(reload()).toBe("'/up/a b.png'");
+    draft.attachments = [];
+    expect(JSON.stringify(own())).not.toContain('/up/a b.png');
+  });
+
+  test('只有附件的一行没得到确认，刷新后也放回来', () => {
+    const draft = draftOf(createDraftStore(), 'workbox', 'build');
+    draft.unconfirmed.push({ text: '', attachments: [uploaded('/up/a.png')] });
+    draft.returned.push({ text: '第一句', attachments: [uploaded('/up/b.png')] });
+    draft.save();
+    const again = draftOf(createDraftStore(), 'workbox', 'build');
+    expect([again.text, again.doubtful]).toEqual(['/up/b.png 第一句\n/up/a.png', true]);
   });
 
   test('关了标签、退出登录、换了人之后才等到结局：不把字又存回去', () => {
@@ -137,4 +162,15 @@ test('手机上两页共用一份：各写各的会话；没动过的字跟着�
   same.text = '这边自己打的';
   draftOf(first, 'workbox', 'build').text = '';
   expect([same.reread(), same.text]).toEqual([false, '这边自己打的']);
+});
+
+test('手机上取回来的字旁边又挂了附件：算自己动过的，另一页变了也不跟，路径不在框里再出现一遍', () => {
+  page('/m');
+  const first = draftOf(createDraftStore(), 'workbox', 'build');
+  first.text = '没发的';
+  const same = draftOf(createDraftStore(), 'workbox', 'build');
+  same.attachments = [uploaded('/up/a.png')];
+  expect([same.reread(), same.text]).toEqual([false, '没发的']);
+  first.text = '';
+  expect([same.reread(), same.text]).toEqual([false, '没发的']);
 });

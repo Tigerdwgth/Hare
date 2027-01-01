@@ -238,19 +238,19 @@ class PageTest {
         // The system's picker is another app; its answer is a file like this one.
         Outgoing.capture(MediaStore.ACTION_PICK_IMAGES, { Instrumentation.ActivityResult(Activity.RESULT_OK, picked) }) { opened ->
             live.tap(MORE_KEYS)
-            live.tap("document.querySelector('[aria-label^=\"Pick a photo\"]')")
+            live.tap(PICK_FILES)
             live.assertShown("Add a picture or file")
             screenshot("file-chooser")
             live.tapText("Cancel")
             // The page can ask again after the user changed their mind.
             live.tap(MORE_KEYS)
-            live.tap("document.querySelector('[aria-label^=\"Pick a photo\"]')")
+            live.tap(PICK_FILES)
             live.tapText("Choose photos")
             assertEquals("image/*", opened.next().type)
         }
-        // The dev machine has the file, and its path is typed into the terminal.
+        live.waitForCard("hare-picked")
+        live.tap(LivePage.SEND)
         live.waitForOutput("hare-picked")
-        live.clearPrompt()
     }
 
     @Test
@@ -266,12 +266,11 @@ class PageTest {
         }
         Outgoing.capture(MediaStore.ACTION_IMAGE_CAPTURE, camera) { opened ->
             live.tap(MORE_KEYS)
-            live.tap("document.querySelector('[aria-label^=\"Pick a photo\"]')")
+            live.tap(PICK_FILES)
             live.tapText("Take a photo")
             opened.next()
         }
-        live.waitForOutput("photo-")
-        live.clearPrompt()
+        live.waitForCard("photo-")
     }
 
     /** packages/mobile-e2e/page/dialogs.html: each button asks one question and writes down the answer. */
@@ -336,6 +335,9 @@ class PageTest {
 
     private companion object {
         const val MORE_KEYS = "document.querySelector('.mobile-terminal-dock [aria-label=\"More\"]')"
+
+        /** In the panel of that key. */
+        const val PICK_FILES = "document.querySelector('[aria-label^=\"Add images or files\"]')"
 
         /** A link in front of the page, to an address and a window. */
         const val LINK = "document.getElementById('hare-link')?.remove(); { const a = document.createElement('a'); a.id = 'hare-link'; a.href = '%s'; a.target = '%s';" +

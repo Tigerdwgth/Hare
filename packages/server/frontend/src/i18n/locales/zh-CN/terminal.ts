@@ -65,7 +65,7 @@ export default {
   attachmentsLabel: '待发送的附件',
   attachmentsUploadingHint: '上传中，传完再按回车',
   attachmentsFailed: '有文件没传上去，重试或移除后再发',
-  attachmentsReadyHint: '回车时路径会和输入框里的文字一起发出；点卡片可以放大检查',
+  attachmentsReadyHint: '发送时路径和文字一起发出；点开可以检查',
   attachmentUploading: '上传中…',
   attachmentReady: '已上传',
   attachmentError: '失败',

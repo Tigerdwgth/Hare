@@ -37,12 +37,14 @@ function makeDataTransfer(entries) {
       }
       : { kind: 'string', type: e.type || 'text/plain', getAsFile: () => null }
   ));
+  const getData = type => entries.find(e => e.kind === 'string' && e.type === type)?.data ?? '';
   // 浏览器里目录不出现在 .files 中，只在 items 里；照此还原。
   // .files 里的 File 同样是独立对象，和 getAsFile() 给的不是同一个。
   const files = entries
     .filter((e) => e.kind === 'file' && !e.directory && e.inFiles !== false)
     .map((e) => mint(e.file));
-  return { items, files };
+  const types = [...entries.filter(e => e.kind === 'string').map(e => e.type), ...files.length ? ['Files'] : []];
+  return { items, files, types, getData };
 }
 
 function pngFile(name = 'image.png') {
@@ -165,7 +167,7 @@ describe('fileToBase64', () => {
 });
 
 describe('attachUploadHandlers', () => {
-  let container; let xtermSink; let handle; let received; let dragStates;
+  let container; let xtermSink; let handle; let received; let texts; let dragStates;
 
   beforeEach(() => {
     container = document.createElement('div');
@@ -175,9 +177,11 @@ describe('attachUploadHandlers', () => {
     container.appendChild(xtermSink);
     document.body.appendChild(container);
     received = [];
+    texts = [];
     dragStates = [];
     handle = attachUploadHandlers(container, {
       onFiles: (files) => received.push(files),
+      onText: text => texts.push(text),
       onDragState: (active) => dragStates.push(active),
     });
   });
@@ -218,6 +222,17 @@ describe('attachUploadHandlers', () => {
 
     expect(received).toHaveLength(1);
     expect(ev.defaultPrevented).toBe(true);
+  });
+
+  test('拖入文字、链接：交给 onText，浏览器不打开它；同时带着文件的只要文件', () => {
+    const string = (type, data) => ({ kind: 'string', type, data }), drop = (...entries) => dispatchWithData(container, 'drop', 'dataTransfer', makeDataTransfer(entries));
+    expect(drop(string('text/plain', 'two\nlines')).defaultPrevented).toBe(true);
+    drop(string('text/uri-list', 'https://example.com/a'));
+    drop(string('text/plain', 'Example'), string('text/uri-list', 'https://example.com/b'));
+    expect(texts).toEqual(['two\nlines', 'https://example.com/a', 'Example']);
+    drop({ kind: 'file', file: pngFile('shot.png') }, string('text/uri-list', 'https://example.com/shot.png'));
+    drop(string('text/html', '<hr>'));
+    expect([texts.length, received.length]).toEqual([3, 1]);
   });
 
   test('dragover 必须 preventDefault，否则 drop 根本不会触发', () => {

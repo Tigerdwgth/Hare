@@ -20,7 +20,7 @@ function render(overrides = {}) {
     onSendText: (t) => calls.push(['text', t]),
     onSendToProgram: (text) => calls.push(['program', text]),
     onInsertNewline: () => calls.push(['newline']),
-    onPickImage: () => calls.push(['image']),
+    onPickFiles: () => calls.push(['files']),
     onCopyAll: () => calls.push(['copy']),
     onCopyCommand: () => calls.push(['copyCommand']),
     onScrollToBottom: () => calls.push(['bottom']),
@@ -92,7 +92,7 @@ describe('按键发出的字节', () => {
     const groups = () => Object.fromEntries(Array.from(host.querySelectorAll('[popover] [role=group]')).map(group =>
       [document.getElementById(group.getAttribute('aria-labelledby')).textContent, Array.from(group.querySelectorAll('button')).map(b => b.textContent)]));
     render();
-    expect(groups()).toEqual({ 控制键: ['Shift ←', '换行'], 助手命令: ['继续', '/clear', '/compact'], 剪贴板与文件: ['复制', '复制命令', '粘贴', '图片'] });
+    expect(groups()).toEqual({ 控制键: ['Shift ←', '换行'], 助手命令: ['继续', '/clear', '/compact'], 剪贴板与文件: ['复制', '复制命令', '粘贴', '图片/文件'] });
     for (const key of host.querySelectorAll('[popover] button')) expect(key.querySelector('svg')).toBeTruthy();
     render({ harness: 'shell' });
     expect(Object.keys(groups())).toEqual(['控制键', '剪贴板与文件']);
@@ -134,10 +134,10 @@ describe('按键发出的字节', () => {
 });
 
 describe('非字节类的动作', () => {
-  test('＋图片 打开相册选图', () => {
+  test('「图片/文件」打开选择框', () => {
     render();
-    click('图片');
-    expect(calls).toEqual([['image']]);
+    click('图片/文件');
+    expect(calls).toEqual([['files']]);
   });
 
   test('复制 调的是复制入口', () => {

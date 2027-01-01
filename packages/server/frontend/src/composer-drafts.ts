@@ -1,6 +1,6 @@
 // 输入框里没发出去的字，浏览器里存着的那一份和页面主体用到的几件事。草稿本身在 composer-draft.ts，和终端一起加载。
 //
-// 刷新页面、手机系统把页面收掉之后还在；附件不存。桌面存在标签页自己的 sessionStorage 里，手机的页面随时会被系统收掉，
+// 刷新页面、手机系统把页面收掉之后还在；传完了的附件那时是字里的一段路径，没传完的没有。桌面存在标签页自己的 sessionStorage 里，手机的页面随时会被系统收掉，
 // 和打开的标签一样存 localStorage，一天作废。手机上同一个浏览器开着两页时共用这一份，所以每次只改一个会话的，别的原样留着。
 import type { ComposerDraft } from './composer-draft';
 import { sessionKey } from './session-key';

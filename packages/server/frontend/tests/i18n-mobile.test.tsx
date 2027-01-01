@@ -160,7 +160,7 @@ function renderKeyBar(directKeyboard = false) {
   act(() => {
     root.render(
       <MobileKeyBar
-        onSendText={noop} onSendToProgram={noop} onInsertNewline={noop} onPickImage={noop}
+        onSendText={noop} onSendToProgram={noop} onInsertNewline={noop} onPickFiles={noop}
         onCopyAll={noop} onCopyCommand={noop} onPaste={noop} onSlashCommand={noop} onScrollToBottom={noop}
         directKeyboard={directKeyboard} onToggleDirectKeyboard={noop}
       />
@@ -177,7 +177,7 @@ describe('键盘条', () => {
 
     act(() => chooseLocale('en'));
     expect(button('Newline').title).toBe('Insert a line break in the input box (does not send)');
-    for (const label of ['Esc', '^C', 'Continue', 'Image', 'Copy', 'Copy cmd', 'Paste']) {
+    for (const label of ['Esc', '^C', 'Continue', 'Image/file', 'Copy', 'Copy cmd', 'Paste']) {
       expect(button(label)).toBeTruthy();
     }
     for (const name of ['Tab', 'Left arrow', 'Down arrow', 'Up arrow', 'Right arrow', 'Jump to the latest output', 'More']) expect($(host, `button[title="${name}"]`).getAttribute('aria-label')).toBe(name);

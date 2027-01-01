@@ -211,7 +211,7 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     await p.eventually(() => assert.deepEqual(last(app, 'back.state'), { depth: 0 }));
     await p.eventually(() => assert.deepEqual(last(app, 'session.visible'), { machineId: 'workbox', sessionId: 'notes' }));
 
-    // A share: the text waits in the input box, the file (more than one chunk) is uploaded and its path typed, no Enter
+    // A share: the text waits in the input box, the file (more than one chunk) is uploaded and waits above it. Nothing is typed
     const photo = Uint8Array.from({ length: 1_500_000 }, (_, i) => (i * 7) % 256);
     await p.emit(app.share('share-1', [
       { kind: 'text', name: 'note.txt', mime: 'text/plain', text: 'What is wrong here?\nhttps://example.com' },
@@ -223,15 +223,15 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
       return !!row;
     })()`), true));
     await p.eventually(async () => assert.equal(await composer(p), 'What is wrong here?\nhttps://example.com'));
-    await p.eventually(() => assert.match(typed('site'), /\/tmp\/photo\.jpg/));
+    await p.eventually(async () => assert.equal(await p.page.evaluate(`document.querySelector('[role=listitem][data-status=ready]')?.textContent.startsWith('photo.jpg')`), true));
     const upload = machine.msgs.find(m => m.type === 'upload_file');
     assert.ok(Buffer.from(upload.data, 'base64').equals(Buffer.from(photo)), 'the file arrived whole');
     assert.deepEqual(app.payloads('share.read').map(({ offset }) => offset), [0, 1024 * 1024]);
     assert.deepEqual(app.pendingShares(), []);
-    assert.doesNotMatch(typed('site'), /[\r\n]/);
-    // The same look at the machine's input does see an Enter: the person sends the text
+    assert.equal(typed('site'), '');
+    // The person sends both as one line
     await p.tap('Send the text in the box, or press Enter if it is empty');
-    await p.eventually(() => assert.match(typed('site'), /What is wrong here\?[^]*\r/));
+    await p.eventually(() => assert.match(typed('site'), /^[^\r\n]*\/tmp\/photo\.jpg What is wrong here\?[^]*\r$/));
 
     const renewed = app.ticket.token;
     await p.tap('More', '.mobile-header');

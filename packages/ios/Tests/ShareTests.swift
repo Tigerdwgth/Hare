@@ -55,14 +55,14 @@ final class ShareTests: XCTestCase {
     try await share([provider])
     try await app.click(Self.choice)
     try await app.waitForTerminal()
-    // The dev machine has the file, and its path is typed into the terminal.
-    try await app.waitForOutput(provider.suggestedName!)
+    try await app.waitForCard(provider.suggestedName!)
     try await assertArrived(content, as: "\(provider.suggestedName!).png", on: app.relay)
-    try await Task.sleep(for: .seconds(2))
-    let wasSent = try await app.isAtAnEmptyPrompt()
-    XCTAssertFalse(wasSent, "the path still waits at the prompt; after an Enter there would be an empty one")
     try await app.wait(for: "the app's copy to be deleted") { inbox.unfinished().isEmpty }
-    try await app.clearPrompt()
+    try await Task.sleep(for: .seconds(2))
+    let output = try await app.output()
+    XCTAssertFalse(output.contains(provider.suggestedName!), "nothing is sent until the user says so: \(output)")
+    try await app.click(LiveApp.send)
+    try await app.waitForOutput(provider.suggestedName!)
   }
 
   func testPicturesAndTextTogether() async throws {
@@ -71,12 +71,12 @@ final class ShareTests: XCTestCase {
     let (one, two) = (try picture("hare-one-\(suffix)"), try picture("hare-two-\(suffix)"))
     try await share([one.provider, NSItemProvider(object: "What is on these?" as NSString), two.provider, NSItemProvider(object: NSURL(string: "https://example.com/a?b=1")!)])
     try await app.click(Self.choice)
-    try await app.waitForOutput("hare-two-\(suffix)")
-    try await assertArrived(one.content, as: "hare-one-\(suffix).png", on: app.relay)
-    try await assertArrived(two.content, as: "hare-two-\(suffix).png", on: app.relay)
+    for (name, content) in [("hare-one-\(suffix)", one.content), ("hare-two-\(suffix)", two.content)] {
+      try await app.waitForCard(name)
+      try await assertArrived(content, as: "\(name).png", on: app.relay)
+    }
     let text: String = try await app.run("return \(LiveApp.composer).value")
     XCTAssertEqual(text, "What is on these?\nhttps://example.com/a?b=1")
-    try await app.clearPrompt()
   }
 
   func testSharedTextWaitsInTheInputBox() async throws {
@@ -87,7 +87,7 @@ final class ShareTests: XCTestCase {
     try await Task.sleep(for: .seconds(2))
     let text: String = try await app.run("return document.body.innerText")
     XCTAssertFalse(text.contains("typed-5"), text)
-    try await app.click("document.querySelector('.mobile-terminal-dock [aria-label^=\"Send the text\"]')")
+    try await app.click(LiveApp.send)
     try await app.waitForOutput("typed-5")
   }
 

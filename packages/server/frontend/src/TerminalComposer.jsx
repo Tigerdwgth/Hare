@@ -7,7 +7,7 @@ import { FULL_VIEWPORT_HEIGHT, TERMINAL_INPUT_FONT_SIZE } from './mobile-layout-
 import { agentLine } from './agent-line';
 import { isMacPlatform } from './terminal-clipboard-keys';
 import { createBackspacePress } from './terminal-ime';
-import { filesFromDataTransfer } from './terminal-upload';
+import { filesFromClipboard, filesFromDataTransfer } from './terminal-upload';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
 import { useCommittedCallback } from './useCommittedCallback';
@@ -62,9 +62,9 @@ import { useCommittedCallback } from './useCommittedCallback';
 // Enter 发送，Shift+Enter 换行（手机软键盘没有 Shift，工具条上有换行键，走 insertNewline）。
 //
 // ── 附件：粘贴 / 拖进来的图片、文档 ──
-// 调用方给了 onFiles 时，往框里粘贴或拖入文件由它接管（上传到开发机），并通过 tray 把「待发送的附件」
+// 往框里粘贴或拖入文件由 onFiles 接管（上传到开发机），tray 把「待发送的附件」
 // 画在框的正上方（和框一样盖在终端上，不改终端高度）；回车时 composeLine 把附件路径拼进这一行，
-// 返回 null 表示还有附件没传好、这次不发。纯文字的粘贴不受影响。没给 onFiles（手机版）时行为不变。
+// 返回 null 表示还有附件没传好、这次不发。纯文字的粘贴不受影响。这几样都来自 useComposerAttachments.ts。
 //
 // ── Esc ──
 // 有菜单时先关菜单，否则发给程序（打断 Claude Code 等），框里的字原样保留。
@@ -121,13 +121,14 @@ function awaitOutcome(draft, line) {
  *   或者还不知道几行字该怎么发）：返回 true，有结局时调 settle
  * @param {() => void} props.onBeforeSendLine 发送非空整行之前调用：查看最新输出
  * @param {() => boolean} props.isBracketedPaste 程序此刻是否开了 bracketed paste，决定多行内容怎么发
- * @param {object} [props.inputStyle]   叠加在默认样式上（手机版调大内边距/换主题色）
+ * @param {object} [props.inputStyle]   叠加在默认样式上（手机版调大内边距/换主题色）。minHeight 要带单位：框空着时附件条和提示按它让开
  * @param {string} [props.placeholder]
- * @param {(files: File[]) => void} [props.onFiles] 粘贴 / 拖进输入框的文件（已滤掉目录）
- * @param {(text: string) => string|null} [props.composeLine] 回车时把框里的字变成真正要发的一行；null = 这次不发
- * @param {() => void} [props.onLineSent] 一行非空内容发出去之后
- * @param {(attachments: object[]) => void} [props.onAttachmentsReturned] 没送到的行带着的附件
- * @param {React.ReactNode} [props.tray] 画在输入框正上方的内容（附件条）
+ * @param {(files: File[]) => void} props.onFiles 粘贴 / 拖进输入框的文件（已滤掉目录）
+ * @param {(text: string) => string|null} props.composeLine 回车时把框里的字变成真正要发的一行；null = 这次不发
+ * @param {() => void} props.onLineSent 一行非空内容发出去之后
+ * @param {(attachments: object[]) => void} props.onAttachmentsReturned 没送到的行带着的附件
+ * @param {React.ReactNode} [props.tray] 画在输入框正上方的附件条
+ * @param {React.ReactNode} [props.message] 终端自己要说的话，和这里的提示一样放在附件条上面（手机版）
  * @param {(hasText: boolean) => React.ReactNode} [props.action] 画在框里右端的按键（手机版的发送键），框里有没有字变了就重画；给它让出的位置由 inputStyle 的右内边距定
  * @param {React.Ref} ref 暴露 { sendLine, sendNow, insertNewline, insertText, notify, focus, clear }，供外部的发送、换行键调用
  */
@@ -144,6 +145,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   onLineSent,
   onAttachmentsReturned,
   tray,
+  message,
   action,
   skillContext,
   visible = true,
@@ -197,7 +199,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     if (document.activeElement === el) el.setSelectionRange(selectionStart + shift, selectionEnd + shift);
     setMenuToken(null);
     onValueChanged();
-    onAttachmentsReturned?.(lines.flatMap(line => line.attachments));
+    onAttachmentsReturned(lines.flatMap(line => line.attachments));
     notify('terminal.lineReturned');
   });
   // 框高跟内容走。隐藏的面板量不出高度（scrollHeight=0），等它显示时由下面的 ResizeObserver 补量。
@@ -232,12 +234,12 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     return () => window.removeEventListener('storage', follow);
   }, [draft, showDraft]);
 
-  // 宽度变了（旋转屏幕、拖分栏、面板从隐藏切回来）折行就变了，要重量
+  // 宽度变了（旋转屏幕、拖分栏、面板从隐藏切回来）折行就变了，要重量。只是高度变了（键盘弹出收起，框的上限跟着变）：附件条跟着挪
   useEffect(() => {
     const el = inputRef.current;
     let lastWidth = el.clientWidth;
     const ro = new ResizeObserver(() => {
-      if (el.clientWidth === lastWidth) return;
+      if (el.clientWidth === lastWidth) { syncTrayOffset(el); return; }
       lastWidth = el.clientWidth;
       fitHeight();
     });
@@ -304,7 +306,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     const el = inputRef.current;
     if (!el || ended) return;
     if (offline) { notify('terminal.sendOffline'); return; }
-    const val = composeLine ? composeLine(el.value) : el.value;
+    const val = composeLine(el.value);
     if (val === null) return;   // 还有附件没传好：字留在框里，传好了再按一次
     if (!val) { onSendText(submit); return; }
     if (heldRef.current) return;
@@ -314,8 +316,8 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     if (onSendText(agentLine(val, isBracketedPaste(), skillContext?.harness)) === false) { notify('terminal.sendOffline'); return; }
     onSendText(submit, awaitOutcome(draft, { text: el.value, attachments: draft.attachments }));
     setNotice(null);
+    onLineSent();   // 先收走这一行的附件：清空框的时候，没送到的上一行会带着它的附件放回来
     setValue('');
-    onLineSent?.();
   }
 
   const releaseHeld = useCommittedCallback((held, outcome) => {
@@ -325,10 +327,8 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     else if (outcome === 'lost') notify('terminal.sendOffline');
   });
 
-  // 粘贴 / 拖入：有文件就交给调用方，纯文字走浏览器默认
-  function takeFiles(e, dt) {
-    if (!onFiles) return;
-    const files = filesFromDataTransfer(dt);
+  // 粘贴 / 拖入：有文件就交给调用方，文字走浏览器默认
+  function takeFiles(e, files) {
     if (!files.length) return;
     // 不接的时候也要拦下默认动作：不拦的话浏览器会把拖进来的文件当页面打开
     e.preventDefault();
@@ -344,7 +344,8 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     const end = el.selectionEnd ?? el.value.length;
     el.value = el.value.slice(0, start) + text + el.value.slice(end);
     endComposition();
-    el.setSelectionRange(start + text.length, start + text.length);
+    // 没在打字就别碰光标：iOS 会因为设选区而得到焦点，把键盘弹出来
+    if (document.activeElement === el) el.setSelectionRange(start + text.length, start + text.length);
     onValueChanged();
     syncMenu();
   }
@@ -448,16 +449,23 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   const mergedStyle = { ...BASE_INPUT_STYLE, background: T.termPanel, color: T.termText, '--hare-placeholder': T.termMuted,
     border: `1px solid ${T.termBorder}`, borderRadius: T.radiusMd, fontFamily: T.fontMono, ...inputStyle };
 
+  // 摞在框上沿、盖着终端的：说的话、附件条。旁边空着的地方照样是终端的。手机上终端矮，有多高的上限（terminal-controls.css）：
+  // 不够高时说的话不占地方、压在附件条上，附件条不因为它来了又走而挪动
   const aboveBox = { position: 'absolute', left: 0, right: 0, bottom: `calc(var(--composer-h, ${mergedStyle.minHeight}) + 4px)`,
-    display: 'grid', gap: 4 };
+    display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', pointerEvents: 'none' };
   return (
-    // 占位层只占单行高度；zIndex 让长高的框压在 xterm 的画布上面
-    <div ref={wrapRef} style={{ position: 'relative', flex: 1, minWidth: 0, height: mergedStyle.minHeight, zIndex: 30 }}>
-      {(tray || notice) && <div style={aboveBox}>
+    // 占位层只占单行高度；zIndex 让长高的框压在 xterm 的画布上面。文件放在框上、附件条上都收
+    <div ref={wrapRef} style={{ position: 'relative', flex: 1, minWidth: 0, height: mergedStyle.minHeight, zIndex: 30 }}
+      onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }}
+      onDrop={(e) => takeFiles(e, filesFromDataTransfer(e.dataTransfer))}>
+      {(tray || message || notice) && <div className="composer-above" style={aboveBox}>
+        {(message || notice) && <div style={{ flex: '0 9999 auto', minHeight: 0, position: 'relative', zIndex: 1 }}>
+          {notice && <div role="alert" data-composer-notice style={{ width: 'fit-content', marginBottom: 4, padding: '6px 12px',
+            background: T.termPanel, color: T.termText, border: `1px solid ${T.termBorder}`, borderRadius: T.radiusSm,
+            fontSize: T.fontCaption, fontFamily: T.fontSans }}>{t(notice.key)}</div>}
+          {message}
+        </div>}
         {tray}
-        {notice && <div role="alert" data-composer-notice style={{ justifySelf: 'start', padding: '6px 12px', pointerEvents: 'none',
-          background: T.termPanel, color: T.termText, border: `1px solid ${T.termBorder}`, borderRadius: T.radiusSm,
-          fontSize: T.fontCaption, fontFamily: T.fontSans }}>{t(notice.key)}</div>}
       </div>}
       {skillContext && menuToken && !offline && !ended && <ComposerSkillMenu ref={menuRef} context={skillContext} token={menuToken}
         id={menuId} onInsert={insertSkill} onClose={() => { targetTail.current = ''; setMenuToken(null); }} />}
@@ -482,9 +490,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
         onBlur={(e) => { e.target.style.borderColor = T.termBorder; targetTail.current = ''; setMenuToken(null); }}
         onInput={() => { onValueChanged(); syncMenu(); }}
         onClick={syncMenu}
-        onPaste={(e) => takeFiles(e, e.clipboardData)}
-        onDragOver={(e) => { if (onFiles && e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }}
-        onDrop={(e) => takeFiles(e, e.dataTransfer)}
+        onPaste={(e) => takeFiles(e, filesFromClipboard(e.clipboardData))}
         onCompositionStart={() => { composingRef.current = true; }}
         onCompositionEnd={(e) => {
           composingRef.current = false;

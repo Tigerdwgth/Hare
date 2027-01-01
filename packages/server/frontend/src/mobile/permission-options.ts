@@ -1,5 +1,33 @@
 // i18n-allow-file: These patterns match terminal output in its original language.
+import { useEffect, useState, type RefObject } from 'react';
 import type { Terminal } from '@xterm/xterm';
+
+/** Options that cannot be read for this long are gone */
+const GONE_MS = 150;
+
+/**
+ * The options on the screen while the agent asks for a permission and the terminal is in sight.
+ * They stay while the connection is down. Once it is back the terminal is cleared and replayed, and for a moment nothing can be
+ * read: they go only if that lasts, so that the terminal does not get higher and lower again.
+ */
+export function usePermissionOptions(terminal: RefObject<Terminal | null>, asked: boolean): string[] {
+  const [options, setOptions] = useState<string[]>([]);
+  useEffect(() => {
+    if (!asked) { setOptions([]); return; }
+    const term = terminal.current!;
+    const show = (next: string[]) => setOptions(current => next.length === current.length && next.every((label, i) => current[i] === label) ? current : next);
+    let missing = 0;
+    const refresh = () => {
+      const next = readPermissionOptions(term);
+      if (next.length) show(next);
+      else missing ||= window.setTimeout(() => { missing = 0; show(readPermissionOptions(term)); }, GONE_MS);
+    };
+    refresh();
+    const parsed = term.onWriteParsed(refresh), resized = term.onResize(refresh);
+    return () => { clearTimeout(missing); parsed.dispose(); resized.dispose(); };
+  }, [asked]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return options;
+}
 
 // Read the live screen, independent of the user's scroll position. A wrapped row
 // continues the same label, including any spaces written at the right margin.

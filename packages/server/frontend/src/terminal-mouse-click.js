@@ -29,6 +29,19 @@ export function clientXYToCell(cx, cy, rect, cellW, cellH, cols, rows) {
 }
 
 /**
+ * 点了一下终端要发的字节。程序开着鼠标上报就报给它一次点击；否则点在光标那一行，用左右方向键把光标挪过去。
+ * 点在别的行是空串：跨行会发出错误数量的箭头。正往回翻着时光标那一行不在屏幕上，也是空串。
+ * @param rect 点的那一刻终端容器在哪：先问了开发机再来的，这时终端可能已经挪了、收起来了
+ */
+export function tapInput(term, rect, { clientX, clientY }) {
+  const cell = term._core?._renderService?.dimensions?.css?.cell;
+  const { col, row } = clientXYToCell(clientX, clientY, rect, cell?.width, cell?.height, term.cols, term.rows);
+  if (term.modes.mouseTrackingMode !== 'none') return buildClickSequence(col, row);
+  const { cursorX, cursorY, viewportY, baseY } = term.buffer.active, steps = col - 1 - cursorX;
+  return row - 1 === cursorY && viewportY === baseY ? (steps > 0 ? '\x1b[C' : '\x1b[D').repeat(Math.min(Math.abs(steps), 200)) : '';
+}
+
+/**
  * 点击 vs 拖选 的判定状态机（供桌面鼠标与手机 tap 共用，逻辑可单测）。
  * 调用序：down(x,y) → move(x,y)* → up(button)，任意时刻可 cancel()。
  *

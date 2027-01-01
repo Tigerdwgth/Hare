@@ -116,6 +116,7 @@ describe.each([['桌面', TerminalPanel], ['手机', MobileTerminal]])('%s：重
 });
 
 describe('手机：隐藏的终端', () => {
+  const typeDirectly = () => act(() => host.querySelector('[role=switch]').click());
   async function openAndHide() {
     const ws = new FakeWebSocket('ws://relay');
     await render(MobileTerminal, { ws });
@@ -159,10 +160,11 @@ describe('手机：隐藏的终端', () => {
     expect(types(ws).filter(type => type === 'open_terminal')).toHaveLength(1);
   });
 
-  test('有上传在等回执：等到路径敲进终端之后再断开', async () => {
+  test.each([['直连模式：路径敲进终端', true], ['挂成卡片', false]])('有上传在等回执：等传完之后再断开（%s）', async (_, direct) => {
     const ws = new FakeWebSocket('ws://relay');
     await render(MobileTerminal, { ws });
     await advance(200);
+    if (direct) typeDirectly();
     const input = host.querySelector('input[type="file"]');
     Object.defineProperty(input, 'files', { value: [new File(['x'], 'shot.png', { type: 'image/png' })], configurable: true });
     await act(async () => { input.dispatchEvent(new window.Event('change', { bubbles: true })); });
@@ -174,15 +176,18 @@ describe('手机：隐藏的终端', () => {
 
     const { uploadId } = ws.sent.find(m => m.type === 'upload_file');
     await act(async () => { ws.emit({ type: 'file_uploaded', uploadId, path: '/work/shot.png' }); });
-    expect(ws.sent.at(-1)).toMatchObject({ type: 'terminal_input', data: b64('/work/shot.png ') });
+    expect(ws.sent.filter(m => m.type === 'terminal_input').map(m => m.data)).toEqual(direct ? [b64('/work/shot.png ')] : []);
     await advance(60_000);
     expect(types(ws).at(-1)).toBe('close_terminal');
+    await render(MobileTerminal, { visible: true });
+    expect(!!host.querySelector('[data-status=ready]')).toBe(!direct);
   });
 
-  test('等连接的上传在切走之后才传完：路径留到终端重新打开才敲进去', async () => {
+  test('直连模式下等连接的上传，在切走之后才传完：路径留到终端重新打开才敲进去', async () => {
     const first = new FakeWebSocket('ws://relay');
     await render(MobileTerminal, { ws: first });
     await advance(200);
+    typeDirectly();
     first.close();
     await render(MobileTerminal, { connected: false });
     const input = host.querySelector('input[type="file"]');

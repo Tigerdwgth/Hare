@@ -134,7 +134,7 @@ describe('输入框上方的附件条（英文）', () => {
     const failed = withUploadResult(newAttachment(file('big.bin', 'application/octet-stream', 300 * 1024), 'big.bin'),
       { ok: false, error: 'Not connected to the server', retryable: true });
     const render = (list: ComposerAttachment[]) => act(() => {
-      root.render(<ComposerAttachments attachments={list} onRemove={() => {}} onRetry={() => {}} onPreviewClosed={() => {}} />);
+      root.render(<ComposerAttachments attachments={list} onRemove={() => {}} onRetry={() => {}} />);
     });
     render([uploading, ready, failed]);
     expect($(host, '[role="list"]').getAttribute('aria-label')).toBe('Attachments to send');
@@ -149,7 +149,7 @@ describe('输入框上方的附件条（英文）', () => {
     expect(host.textContent).not.toMatch(HAN);
 
     render([ready]);
-    expect(host.textContent).toContain('Paths are sent with your text when you press Enter. Click a card to inspect it');
+    expect(host.textContent).toContain('Paths are sent with your text. Open a card to check it');
   });
 });
 

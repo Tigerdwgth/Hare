@@ -62,7 +62,7 @@ const en: DomainShape<typeof zh> = {
   attachmentsLabel: 'Attachments to send',
   attachmentsUploadingHint: 'Uploading. Press Enter once it finishes',
   attachmentsFailed: 'A file did not upload. Retry or remove it, then send',
-  attachmentsReadyHint: 'Paths are sent with your text when you press Enter. Click a card to inspect it',
+  attachmentsReadyHint: 'Paths are sent with your text. Open a card to check it',
   attachmentUploading: 'Uploading…',
   attachmentReady: 'Uploaded',
   attachmentError: 'Failed',

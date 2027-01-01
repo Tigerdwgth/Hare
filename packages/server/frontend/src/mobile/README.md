@@ -25,6 +25,7 @@
 | `list-place.ts` | 会话列表停在哪儿：抽屉关了再开、新建和负载面板收起、搜索清空后回到原处；搜的字留到打开一个会话为止 |
 | `keyboard-focus.ts` | 软键盘收起时让输入框失去焦点 |
 | `MobileTerminal.jsx` | xterm + 手势 + 上传 + composer + 工具条 |
+| `useTerminalClipboard.tsx`、`ClipboardSheets.tsx` | 终端的复制和粘贴；浏览器不让时，把文字摊开自己拷、给个框自己贴 |
 | `terminal-touch-select.ts` | 长按选一行，按住接着拖选几行或一行里的一段 |
 | `MobileKeyBar.jsx` | 输入框里的发送键、下面的一排按键、「更多」里的内容、权限确认的回答 |
 | `terminal-controls.css` | 上面这些的样子和排法：竖屏、横屏、底部安全区 |
@@ -41,7 +42,8 @@
 `../useRelay.js`（一条 WebSocket + 它带来的全部会话状态和操作：whoami、机器 / 会话列表、停止、改名、置顶、迁移、项目文件夹；
 只有一个页面要做的事用回调传进去）、`../relay-reconnect.ts`（建连与断线重连）、`../last-viewed.ts`（关掉标签后回到上次看的那个）、
 `../theme.js`、`../Login.jsx` / `../Register.jsx`、`../TerminalComposer.jsx`（输入框与 IME 回车）、
-`../useTerminalSession.ts`（终端面板与 relay / 开发机的接线：打开、尺寸、输入、上传、直连）、
+`../useTerminalSession.ts`（终端面板与 relay / 开发机的接线：打开、尺寸、输入、输出、上传、直连）、
+`../useComposerAttachments.ts`（选的、拖的、贴的文件在输入框上面成为卡片，回车时路径和文字一起发）、
 `../terminal-io.js`（字节编解码 / 尺寸判据 / 写入合批）、`../clipboard.js`、`../session-merge.js`、
 `../app-height.js`、`../terminal-follow.ts`（没人往上翻就停在末尾）、`../terminal-touch-scroll.js`、`../terminal-mouse-click.js`、`../terminal-ime.js`、
 `../terminal-upload.js`、`../launch-config.js`、`../machine-prefs.js`、`../session-list-utils.js`、`../sound.js`、
@@ -76,6 +78,12 @@
 - 按钮一格挨一格、一直铺到屏幕底边，看得见的键帽（`.mobile-key-cap`）画在里面，所以键之间没有点不中的缝。
 - 新加的键展开 `KEY_PRESS`（`key-press.ts`），图标用 `../icons`，20px。放进「更多」的用 `PanelKey`，归到一个 `PanelGroup` 里。
 - 两个 app 的真机测试按 `.mobile-terminal-dock`、`.mobile-terminal-keys` 和按钮的英文名字找键，改名要一起改。
+
+## 盖在终端上的
+
+长高的输入框、附件条和提示都盖在终端上，不改终端的大小（一改，程序就要重画一遍）。`--screen-h` 是终端有多高（`MobileTerminal.jsx` 量的），
+它们加起来不高过它：附件条先缩、里面滚，缩到只剩一张卡片再轮到输入框；提示没地方放时压在附件条上，附件条不挪。
+输入框和按键并排时，有附件等着，权限提问的回答就只占按键那一侧。`tests/mobile-attachments-layout-browser.test.mts` 在几种窗口里逐个量它们互不遮挡、都点得到。
 
 ## 在 Hare app 里
 

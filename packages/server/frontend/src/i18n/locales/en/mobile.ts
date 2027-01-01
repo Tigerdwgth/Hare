@@ -73,8 +73,7 @@ const en: DomainShape<typeof zh> = {
   ctrlCTitle: 'Ctrl+C (interrupt the current command)',
   resumeTitle: 'Continue: send "continue" + Enter to the terminal',
   keyClipboardFiles: 'Clipboard and files',
-  imageKey: 'Image',
-  imageTitle: 'Pick a photo, upload it to this dev machine, and type its path into the terminal',
+  filesKey: 'Image/file',
   copyTitle: 'Copy the selection, or the terminal contents if nothing is selected',
   copyCommandTitle: 'Long-press a command, then copy it as a single line',
   pasteTitle: 'Paste clipboard contents into the terminal',
@@ -86,7 +85,7 @@ const en: DomainShape<typeof zh> = {
   // ── terminal ──
   uploadWaiting: 'Will upload {name} once connected…',
   emptySelection: 'Nothing to copy here',
-  dropToUpload: 'Drop to upload to this dev machine',
+  dropToAttach: 'Drop to add to your message',
   copyBlockedTitle: 'Automatic copying is blocked',
   copyBlockedHint: 'Touch and hold the text below, select it, and tap Copy.',
   copyTextAria: 'Text to copy',

@@ -59,7 +59,7 @@ async function connect() {
 /** 发往会话的按键，解码后连起来 */
 const typed = () => socket().sent.filter(m => m.type === 'terminal_input').map(m => new TextDecoder().decode(Uint8Array.from(atob(m.data), c => c.charCodeAt(0)))).join('');
 
-test('冷启动时就分享：登录进来、有了会话才挑；文字进输入框，文件上传后敲进路径，全程没有回车', async () => {
+test('冷启动时就分享：登录进来、有了会话才挑；文字进输入框，文件上传后挂在它上面，什么都不发，等用户自己发', async () => {
   const photo = Uint8Array.from({ length: 2500 }, (_, i) => i % 256);
   app.chunkBytes = 1000;   // 真 app 一块 1 MiB；这里让一个文件也要分三次
   await receive(app.share('share-1', [
@@ -84,9 +84,8 @@ test('冷启动时就分享：登录进来、有了会话才挑；文字进输�
   expect(upload).toMatchObject({ machineId: 'workbox', sessionId: 'notes', name: 'photo.jpg' });
   expect(Uint8Array.from(atob(upload.data), c => c.charCodeAt(0))).toEqual(photo);
   act(() => socket().emit({ type: 'file_uploaded', uploadId: upload.uploadId, path: '/tmp/up load/photo.jpg' }));
-  await until(() => expect(typed()).toContain('photo.jpg'));
-  expect(typed()).not.toMatch(/[\r\n]/);
-  expect(composer().value).toBe('看看这个\nhttps://example.com');   // 还在框里，等用户自己发
+  await until(() => expect(document.querySelector('[role=listitem][data-status=ready]')?.textContent).toContain('photo.jpg'));
+  expect([typed(), composer().value]).toEqual(['', '看看这个\nhttps://example.com']);
 });
 
 test('分享给开着的会话：接在草稿的光标处；断线时等连上再放', async () => {
