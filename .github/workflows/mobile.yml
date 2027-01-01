@@ -39,7 +39,7 @@ jobs:
 
   apple-core:
     name: 菜单栏与登录票的 Swift 测试
-    # 用 Intel 版的原因见 ios 任务
+    # Intel 版 macOS 26：arm64 的 macos-26 常常排不上机器，等满 15 分钟任务就被取消（2026-12-23 连着两个多小时）
     runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
@@ -48,17 +48,18 @@ jobs:
 
   ios:
     name: iOS（模拟器测试与安装包）
-    # Intel 版 macOS 26：arm64 的 macos-26 常常排不上机器，等满 15 分钟任务就被取消（2026-12-23 连着两个多小时）。
-    # 两种镜像的 Xcode 与模拟器版本相同；Intel 上慢一些，超时放宽
-    runs-on: macos-26-intel
-    timeout-minutes: 180
+    # ARM 的镜像。Intel 的那种一轮要一个半小时，机器忙不过来时系统自己的界面也会一分钟不出来，没过的多半是这个。
+    # Xcode 26.3 就是打上架包用的那一版
+    runs-on: macos-15
+    timeout-minutes: 120
     env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       XCODEGEN_VERSION: '2.49.1'
       XCODEGEN_SHA256: '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b'
       # 100.64.0.0/10 是 Tailscale 用的网段。127.0.0.1 证明不了 ATS 对这种地址的行为
       RELAY_HOST: 100.64.0.10
       SIMULATOR: iPhone 17
-      SIMULATOR_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
+      SIMULATOR_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-2
     steps:
       - uses: actions/checkout@v6
 
@@ -76,11 +77,11 @@ jobs:
         env:
           ZMX_VERSION: '1.0.2'
           ZMX_SHA256_LINUX_X86_64: '2b749b04da1f09a60d08b296b0cb530408f45673bd1e26d6c004b7d96d36f4dd'
-          ZMX_SHA256_MACOS_X86_64: '9c892d925f02de960ad29e81a8cd1d0ecab68d81178b7179bf8e8648cac12199'
+          ZMX_SHA256_MACOS_AARCH64: '340732b4c4251162487e7865af05b29c45b5ebb667647452916f37253c5e6565'
         run: |
           case "$(uname -sm)" in
             'Linux x86_64') target=linux-x86_64; sum="$ZMX_SHA256_LINUX_X86_64" ;;
-            'Darwin x86_64') target=macos-x86_64; sum="$ZMX_SHA256_MACOS_X86_64" ;;
+            'Darwin arm64') target=macos-aarch64; sum="$ZMX_SHA256_MACOS_AARCH64" ;;
             *) echo "没有登记 $(uname -sm) 的 zmx 校验和"; exit 1 ;;
           esac
           tarball="zmx-${ZMX_VERSION}-${target}.tar.gz"
@@ -163,7 +164,7 @@ jobs:
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 \
             -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/results/unit.xcresult"
 
-      # 单元测试没过也跑：一轮要一个多小时，两边的问题一次看全。
+      # 单元测试没过也跑：两边的问题一次看全。
       # 只有测试工具自己超时才再来一次：模拟器的辅助功能服务一分钟内没起来（一个测试都还没开始），
       # 或者没过的全是「读界面超时」「被测的 app 半分钟没空应答」「辅助功能服务没应答」，机器忙的时候会这样（负载到过 395）。别的失败不重来。
       # 深色只再跑一遍服务器列表：网页有自己的主题，跟手机设置走的只有 app 自己的界面
