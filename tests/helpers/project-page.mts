@@ -13,14 +13,14 @@ export async function pageDriver(t: TestContext, browser: Browser, { origin, tok
   await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token, 'hare:locale': 'zh-CN', 'sidebar-width': '260', theme: light ? 'light' : 'dark', ...storage })}); true`);
   await page.goto(origin + (phone ? '/m' : '/'), 0);
   const js = JSON.stringify;
-  const eventually = (check: () => Promise<void>) => t.waitFor(check, { timeout: 20_000, interval: 60 })
+  const eventually = (check: () => Promise<void>, timeout = 20_000) => t.waitFor(check, { timeout, interval: 60 })
     .catch(async error => {
       if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, 'failed.png'));
       throw new Error(`${error.message}; the page says:\n${await page.evaluate("document.querySelector('.project-page')?.innerText")}`, { cause: error.cause });
     });
   const text = (selector: string) => page.evaluate(`[...document.querySelectorAll(${js(selector)})].filter(el => el.checkVisibility({ visibilityProperty: true })).map(el => el.innerText).join('\\n')`) as Promise<string>;
   /** Clicks what is on top at the middle of the only visible match, so a covered button fails the test. */
-  const click = (selector: string, label: string | null, within?: string) => eventually(async () => {
+  const click = (selector: string, label: string | null, within?: string, timeout?: number) => eventually(async () => {
     const problem = await page.evaluate(`(async () => {
       const areas = ${within ? within : '[document]'};
       const found = areas.flatMap(area => [...area.querySelectorAll(${js(selector)})])
@@ -33,11 +33,18 @@ export async function pageDriver(t: TestContext, browser: Browser, { origin, tok
       found[0].click();
     })()`);
     assert.equal(problem ?? null, null, `${selector} / ${label}`);
-  });
+  }, timeout);
+  /** Opens the menu of this button and takes the entry. A menu closes when the page moves under it, for one because a file has gone from a list: it is opened again. */
+  const pick = async (selector: string, entry: string, within?: string) => {
+    for (let left = 2; ; left--) {
+      await click(selector, null, within);
+      try { return await click(phone ? '.hare-sheet-up button' : '[role=menuitem]', entry, undefined, left ? 3_000 : undefined); } catch (error) { if (!left) throw error; }
+    }
+  };
   const row = (area: string, title: string) => `[...document.querySelectorAll(${js(area + ' article')})]
     .filter(el => el.checkVisibility() && [...el.querySelectorAll('.pp-title, .project-todo-edit')].some(name => (name.value || name.innerText) === ${js(title)}))`;
   return {
-    page, click, shot: async (name: string) => {
+    page, click, pick, shot: async (name: string) => {
       if (!process.env.SHOTS) return;
       await cdp.sleep(600);
       await page.shot(path.join(process.env.SHOTS, `${name}.png`));
@@ -58,10 +65,7 @@ export async function pageDriver(t: TestContext, browser: Browser, { origin, tok
     /** Presses a button of the row with this title; without a title, a button of the area. */
     press: (area: string, title: string | null, label: string) => click('button', label, title === null ? `[...document.querySelectorAll(${js(area)})]` : row(area, title)),
     choose: (name: string) => click('.pp-layer .pp-child > span', name),
-    async menu(title: string, entry: string) {
-      await click('.pp-more', null, row('.project-page', title));
-      await click(phone ? '.hare-sheet-up button' : '[role=menuitem]', entry);
-    },
+    menu: (title: string, entry: string) => pick('.pp-more', entry, row('.project-page', title)),
     async type(selector: string, value: string) {
       await page.waitForEl(selector);
       await page.evaluate(`document.querySelector(${js(selector)}).focus()`);

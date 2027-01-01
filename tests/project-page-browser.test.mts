@@ -223,8 +223,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await on.click('.folder-doc-viewer button[aria-label="返回列表"]', null);
     await on.menu('想法草稿', '从这里拿掉');
     await t.waitFor(async () => assert.equal(await on.page.evaluate("document.querySelector('.project-page').innerText.includes('想法草稿')"), false), { timeout: 10_000 });
-    await on.click(section + ' .pp-more', null);
-    await on.click('[role=menuitem]', '从这里拿掉');
+    await on.pick(section + ' .pp-more', '从这里拿掉');
     await until(() => listed().length === 0, 'the directory is off the page');
     await on.finish();
 
@@ -286,8 +285,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await on.click('[role=dialog] button', '取消');
 
     // Taken off, it stays off: also when the daemon starts again and the session works on there
-    await on.click('section[aria-label="片场"] .pp-more', null);
-    await on.click('[role=menuitem]', '从这里拿掉');
+    await on.pick('section[aria-label="片场"] .pp-more', '从这里拿掉');
     await until(() => listed().join() === '素材', 'the directory is off the page');
     await rig.stopDaemon();
     await rig.startDaemon();
@@ -408,8 +406,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await on.reads(body, /第三章的样子/);
 
     // An HTML file from the whole list: its text only
-    await on.click(`${block} .pp-more`, null);
-    await on.click('[role=menuitem]', '换一份…');
+    await on.pick(`${block} .pp-more`, '换一份…');
     await on.click('.pp-layer .pp-child > span', '从 纪念册 里选');
     await on.click(`.pp-layer [data-doc-path="看板.html"]`, null);
     await on.reads(body, /^印刷厂已经排期。$/);
@@ -421,8 +418,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await on.reads(block, /进度看板[^]*文件不存在[^]*印刷厂已经排期/);
 
     // A session keeps it current: what it is told can be read and changed first
-    await on.click(`${block} .pp-more`, null);
-    await on.click('[role=menuitem]', '让会话更新现状…');
+    await on.pick(`${block} .pp-more`, '让会话更新现状…');
     assert.match(await on.page.evaluate("document.querySelector('.pp-layer textarea').value"), new RegExp(`${report}（在 workbox 上）里的「现状」一节`));
     await on.shot('desktop-ask-update');
     await on.page.evaluate("document.querySelector('.pp-layer textarea').select()");
@@ -434,8 +430,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     await until(() => finishedAt('排版') > earlier, 'the round it was given is over', 20_000, rig.logSince);
     await on.rowReads('排版', /做完了，你还没看/);
     await t.waitFor(async () => assert.equal(await on.page.evaluate("!!document.querySelector('.pp-layer')"), false), { timeout: 10_000 });
-    await on.click(`${block} .pp-more`, null);
-    await on.click('[role=menuitem]', '不用项目文档');
+    await on.pick(`${block} .pp-more`, '不用项目文档');
     await on.reads('section[aria-label="项目文档"]', /还没有项目文档/);
     await on.finish();
 
@@ -486,8 +481,7 @@ describe('working on a project page', { skip: zmxSkipReason() || (!fs.existsSync
     const driver = (phone: boolean) => pageDriver(t, browser, { origin: rig.relay.httpBase, token, phone, folder: '改版' });
     const on = await driver(false);
     await on.openPage();
-    await on.click('section[aria-label="文档"] .pp-more', null);
-    await on.click('[role=menuitem]', '设为项目文档');
+    await on.pick('section[aria-label="文档"] .pp-more', '设为项目文档');
     await on.reads(block, /方案[^]*飞书授权失效/);
     store.connect('admin', { access: 'a', refresh: 'r', expiresAt: later, refreshExpiresAt: later });
     await on.finish();
