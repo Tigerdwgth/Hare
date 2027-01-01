@@ -18,6 +18,7 @@
 | `TabletSplit.tsx`、`header-drag.ts` | 正中的分隔条，拖着顶栏分屏、对调（横着拿才加载） |
 | `TabletHeader.tsx` | 平板顶栏多出来的按钮：「文档」、会话所在的项目、「等你」 |
 | `TabletKeys.tsx` | 平板接着键盘：打的字归谁、换会话和搜索的键、Esc 收起抽屉 |
+| `tablet-mouse.ts` | 平板接着鼠标、触控板：右键就是那里的 ⋯（`data-more`），指着的亮一点。终端里点链接、拖着选是 `../terminal-pointer.js` |
 | `tablet.ts` | 上面两个合成一个分块：只有平板加载，第一次画之前就拉好 |
 | `MobileProject.tsx` | 项目页，铺满手机的屏幕，或者平板的一半；里面是和桌面共用的 `../FolderProjectPanel.tsx` |
 | `MobileSettings.jsx` | 设置和从它里面打开的对话框（懒加载） |

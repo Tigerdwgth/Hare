@@ -96,7 +96,8 @@ function reuseHistoryRows(term, renderer, rows) {
 // normally paints whole rows. While a finger is down, render the one extra
 // exposed row with the same renderer (colors, wide cells and selection).
 // isSelecting(pointermove): a finger that is selecting text neither scrolls nor sends wheel reports or arrow keys.
-export function attachTerminalTouchScroll(term, host, sendText, isSelecting = () => false) {
+// pen: a pencil scrolls too. Tablets send touches for it; a computer sends a mouse that selects.
+export function attachTerminalTouchScroll(term, host, sendText, isSelecting = () => false, pen = false) {
   const renderer = term._core._renderService._renderer.value;
   const rows = host.querySelector('.xterm-rows');
   const selection = host.querySelector('.xterm-selection');
@@ -128,7 +129,7 @@ export function attachTerminalTouchScroll(term, host, sendText, isSelecting = ()
   }
 
   const onDown = e => {
-    if (e.pointerType !== 'touch' || !e.isPrimary) return;
+    if (!(e.pointerType === 'touch' || (pen && e.pointerType === 'pen')) || !e.isPrimary) return;
     pointerId = e.pointerId;
     lastY = e.clientY;
     tapping = true;

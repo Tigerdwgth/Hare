@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import MobileKeyBar, { MobileSendKeys } from '../src/mobile/MobileKeyBar.jsx';
 import { REPEAT_DELAY_MS, REPEAT_EVERY_MS } from '../src/mobile/useKeyRepeat';
 import { KEY_SEQUENCES } from '../src/mobile/key-sequences.js';
+import TerminalMoreKeys from '../src/TerminalMoreKeys';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -376,5 +377,25 @@ describe('与桌面版对齐的那几个键', () => {
     for (const expected of ['上方向键', '下方向键', '左方向键', '右方向键', '回到最新输出', '换行', '继续', '^C', 'Tab', 'Esc', '/clear', '/compact', '复制', '复制命令', '粘贴']) {
       expect(labels).toContain(expected);
     }
+  });
+});
+
+describe('「更多」开着时按 Esc', () => {
+  test.each([['手机版', true], ['桌面版', false]])('%s：只收起它，不给还拿着键盘的输入框，不然会打断 agent；输入法在用的那一下、收起以后的都照常', (_name, mobile) => {
+    act(() => { root.render(<div className="mobile-terminal-dock"><textarea data-terminal-composer /><TerminalMoreKeys mobile={mobile}>{() => null}</TerminalMoreKeys></div>); });
+    const panel = host.querySelector('[popover]'), field = host.querySelector('textarea');
+    const turn = (newState) => act(() => { panel.dispatchEvent(Object.assign(new window.Event('toggle'), { newState })); });   // jsdom 没有 popover
+    panel.hidePopover = vi.fn();
+    const heard = vi.fn(), page = vi.fn();
+    field.addEventListener('keydown', heard);
+    window.addEventListener('keydown', page);
+    const escape = (more) => { const event = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...more }); field.dispatchEvent(event); return event.defaultPrevented; };
+    try {
+      turn('open');
+      expect([escape(), heard.mock.calls.length, page.mock.calls.length, panel.hidePopover.mock.calls.length]).toEqual([true, 0, 0, 1]);
+      expect([escape({ isComposing: true }), heard.mock.calls.length, panel.hidePopover.mock.calls.length]).toEqual([false, 1, 1]);
+      turn('closed');
+      expect([escape(), heard.mock.calls.length, panel.hidePopover.mock.calls.length]).toEqual([false, 2, 1]);
+    } finally { window.removeEventListener('keydown', page); }
   });
 });

@@ -141,8 +141,8 @@ test('窗口变宽，折成两行的并回一行，翻看的人正好落在末�
 });
 
 describe('手指', () => {
-  const finger = (type: 'pointerdown' | 'pointermove' | 'pointerup', y: number) =>
-    host.dispatchEvent(new PointerEvent(type, { pointerId: 1, isPrimary: true, pointerType: 'touch', clientX: 20, clientY: y }));
+  const finger = (type: 'pointerdown' | 'pointermove' | 'pointerup', y: number, pointerType = 'touch') =>
+    host.dispatchEvent(new PointerEvent(type, { pointerId: 1, isPrimary: true, pointerType, clientX: 20, clientY: y }));
 
   test('挪动不超过 10px 是点一下，终端不动；再往外，画面从那里开始跟手', async () => {
     finger('pointerdown', 200);
@@ -182,5 +182,18 @@ describe('手指', () => {
     await write('\x1b[?1006l');
     expect(swipe(200 + CELL_HEIGHT)).toBe('\x1b[M`#*');
     expect(swipe(200 - 3 * CELL_HEIGHT)).toBe('\x1b[Ma#)'.repeat(3));
+  });
+
+  test('手写笔：平板上和手指一样；电脑上它是用来选字的鼠标，终端不跟着滚', async () => {
+    const drag = () => {
+      finger('pointerdown', 200, 'pen');
+      for (const y of [215, 210 + 3 * CELL_HEIGHT]) finger('pointermove', y, 'pen');
+      finger('pointerup', 210 + 3 * CELL_HEIGHT, 'pen');
+      return above();
+    };
+    expect(drag()).toBe(0);
+    release();
+    release = attachTerminalTouchScroll(term, host, () => {}, undefined, true);
+    expect(drag()).toBe(3);
   });
 });

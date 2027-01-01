@@ -9,6 +9,7 @@ import { FOCUS_TERMINAL_EVENT } from '../terminal-input';
 import { useCommittedCallback } from '../useCommittedCallback';
 import { ignoreKey, useEscape } from '../useDialogFocus';
 import { waitingElsewhere } from './TabletHeader';
+import { useTabletMouse } from './tablet-mouse';
 
 // 平板接着键盘（docs/split-view.md 第 7 节）：键盘不在哪个输入框里时，打的字进眼前的会话；会话快捷键；Esc 收起会话列表。
 // 网页问不到有没有接着键盘，所以一概等按下了键才动：自己去占着输入框的话，键盘拔掉以后软键盘会自己弹出来。
@@ -56,6 +57,7 @@ interface TabletKeysProps<S extends Ref> {
 }
 
 export default function TabletKeys<S extends Ref>({ current, seen, tabs, standing, fits, sessions, username, onScreen, onOpen, onShowList, onCloseList, onTypeHere }: TabletKeysProps<S>) {
+  useTabletMouse();
   const { side } = current;
   /** 打的字进哪一半的会话：当前这一半的。它是文档、项目页，下面没有会话时，是旁边看得见的那个。正挑着会话时哪个都不进 */
   const into = current.terminal ? (current.reading ? current : undefined) : current.docs || current.project ? seen.find(half => half.reading && half.terminal) : undefined;

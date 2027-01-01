@@ -9,6 +9,7 @@ import { openTerminal } from '../open-terminal';
 import { installWebFontRefit, FOCUS_TERMINAL_EVENT, RESIZE_SETTLE_MS } from '../terminal-io';
 import { attachTerminalTouchScroll, TAP_MAX_MOVE_PX } from '../terminal-touch-scroll';
 import { cellAt, cellSize, tapInput } from '../terminal-mouse-click';
+import { attachTerminalPointer } from '../terminal-pointer';
 import { useTerminalDocuments } from '../terminal-show-links';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '../terminal-ime';
 import { sendAgentCommand } from '../agent-line';
@@ -164,6 +165,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
       cursorBlink: true,
       // 平板接着键盘时，要看得见方向键把光标移到了哪。不写的话等它的隐藏输入框得到过焦点才画，平板上平时不会有（下面「⌨ 直连」）
       showCursorImmediately: onTablet(),
+      macOptionClickForcesSelection: true,   // terminal-pointer.js
+      rightClickSelectsWord: true,           // 右键打开「更多」（tablet-mouse.ts），里面的「复制」就是复制这个词
       // 手机屏窄，13px 能多放几列
       fontSize: 13,
       fontFamily: '"JetBrains Mono", monospace',
@@ -203,7 +206,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
       }
       return selection.isActive();
     };
-    const disposeTouchScroll = attachTerminalTouchScroll(term, containerRef.current, sendText, e => isSelecting(e, e));
+    const disposeTouchScroll = attachTerminalTouchScroll(term, containerRef.current, sendText, e => isSelecting(e, e), true);
 
     const cancelLongPress = () => {
       if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = 0; }
@@ -298,10 +301,28 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
 
     const onTouchCancel = () => { cancelLongPress(); selection.stop(); };
 
+    // 鼠标、触控板：点链接和文件、拖着选（松手就复制）、点进程序，和桌面版同一份接线
+    const pointer = attachTerminalPointer(term, el, {
+      documents, readSelection, sendInput: sendText, menu: onTablet(),
+      onCopy: text => copy(text, tNow('mobile.copiedSelection')),
+    });
+    // 终端里选着字时按 Ctrl+C、⌘C 是复制，不是打断程序，和桌面一样。输入框里自己也选着字时归它；
+    // xterm 隐藏的输入框不算：右键之后、Android 上每次选完，它自己把选中的字放进去选着
+    const onCopyKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'c' || !term.hasSelection()) return;
+      if (!e.target.closest('.xterm') && e.target.selectionStart !== e.target.selectionEnd) return;
+      e.preventDefault();
+      e.stopPropagation();
+      copy(readSelection(), tNow('mobile.copiedSelection'));
+      term.clearSelection();
+    };
+    const panel = el.closest('.mobile-terminal');
+
     el.addEventListener('touchstart', onTouchStart, { passive: true });
     el.addEventListener('touchmove', onTouchMove, { passive: true });
     el.addEventListener('touchend', onTouchEnd, { passive: false });
     el.addEventListener('touchcancel', onTouchCancel, { passive: true });
+    panel.addEventListener('keydown', onCopyKey, true);
 
     return () => {
       cancelLongPress();
@@ -313,11 +334,13 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
       imeHandle.dispose();
       imeCommitHandle.dispose();
       uploadHandle.dispose();
+      pointer.dispose();
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', onTouchEnd);
       el.removeEventListener('touchcancel', onTouchCancel);
+      panel.removeEventListener('keydown', onCopyKey, true);
       closeViewer();
       term.dispose();
       termRef.current = null;

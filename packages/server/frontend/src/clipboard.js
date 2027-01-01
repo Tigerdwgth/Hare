@@ -73,7 +73,8 @@ function selectAll(ta, length) {
  *        浏览器拒绝了复制。**必须处理**：不给出口的话用户看到的就是「点了没反应」，
  *        无从判断是没选中、还是被浏览器挡了。手机版用它弹出可手动长按拷贝的面板。
  * @param {() => void} [handlers.onRestoreFocus] 回退路径里选中会抢走焦点，
- *                                               桌面端用它把焦点还给终端；手机端**不要**传
+ *                                               桌面端用它把焦点还给终端；手机端只在软键盘没开着时
+ *                                               还给原来的输入框（接着键盘在打字），**不要**还给终端
  *                                               （focus 终端会弹出输入法）。
  */
 export function copyTextToClipboard(text, { onSuccess, onFailure, onRestoreFocus } = {}) {

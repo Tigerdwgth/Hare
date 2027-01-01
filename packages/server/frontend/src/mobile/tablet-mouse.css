@@ -1,0 +1,5 @@
+/* 鼠标、触控板停在上面时亮一点（tablet-mouse.ts）。叠在原来的底色上：选中的、正开着的还认得出来。会话名和它那一行是同一回事，只亮那一行。
+   文档页、项目页、用量页有自己的样子 */
+[data-mouse] :is(.mobile-session-row, [data-folder-id], .mobile-key:enabled > span:only-child, .mobile-more-panel .mobile-key:enabled,
+  button:enabled:not(.sess-open, .mobile-key, :is(.session-show, .project-page, .usage-panel) *)):hover { box-shadow: inset 0 0 0 999px color-mix(in srgb, currentColor 7%, transparent); }
+:where([data-mouse] button:hover) { border-radius: 8px; }

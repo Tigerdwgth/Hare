@@ -34,7 +34,10 @@ export function useTerminalClipboard({ termRef, harness, notice, notify, sendToP
   // 失败必须有出口：HTTP 页面没有 navigator.clipboard，只能靠 execCommand，而浏览器随时可能拒绝（iOS 尤其挑剔）。
   // 原来失败时一声不吭，用户看到的就是「点了没反应」，连是没选中还是被挡了都分不出来。
   function copy(text: string, okText: string) {
+    const field = document.activeElement as HTMLElement;
     copyTextToClipboard(text, {
+      // execCommand 那条路会拿走焦点。软键盘没开着，输入框却有焦点，是接着键盘在打字：还给它，接着打的字、Ctrl+C 才有地方去
+      onRestoreFocus: () => { if (!('keyboard' in document.documentElement.dataset)) field.focus({ preventScroll: true }); },
       onSuccess: () => notify(okText),
       onFailure: (blocked: string) => { dropFocus(); setCopyFallback(blocked); },
     });

@@ -86,7 +86,7 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
         style={{ ...ROW_BUTTON, color: T.accent }}><Icon name="plus" size={20} /></button>
       <button
         type="button"
-        aria-label={t('mobile.folderActionsAria', { name: node.name })}
+        aria-label={t('mobile.folderActionsAria', { name: node.name })} data-more
         onClick={(e) => { e.stopPropagation(); onMenu(node, total); }}
         style={{ ...ROW_BUTTON, color: T.textMuted }}
       ><Icon name="more" size={20} /></button>
@@ -142,7 +142,7 @@ const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou
         )}
         {/* 「停止会话」挪进了这个面板：它会杀掉里面跑的进程，不该在手指常扫过的行尾
             放一个一碰就中的按钮。「移动到文件夹」也在这里。 */}
-        <button type="button" aria-label={t('mobile.sessionActionsAria')}
+        <button type="button" aria-label={t('mobile.sessionActionsAria')} data-more
           onClick={(e) => { e.stopPropagation(); onMenu(session); }}
           style={{ ...ROW_BUTTON, color: T.textMuted }}><Icon name="more" size={20} /></button>
       </div>

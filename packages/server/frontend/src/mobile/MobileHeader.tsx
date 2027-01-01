@@ -73,7 +73,7 @@ export default function MobileHeader({ title, machineId, session, link, profile,
       </div>
       {onSplit && <button className="mobile-header-more mobile-header-split" type="button" onClick={onSplit} title={t('split.startTitle')} aria-label={t('split.start')} style={button}><Icon name="split" size={20}/></button>}
       {half && <button className="mobile-header-more mobile-header-split" type="button" onClick={half.onClose} title={t('split.closeTitle')} aria-label={t('split.close')} style={button}><Icon name="close" size={20}/></button>}
-      <button className="mobile-header-more" type="button" onClick={() => onMenu(true)} aria-label={t('common.more')} ref={more} style={button}><Icon name="more" size={20}/></button>
+      <button className="mobile-header-more" type="button" onClick={() => onMenu(true)} aria-label={t('common.more')} data-more ref={more} style={button}><Icon name="more" size={20}/></button>
     </header>
     {menuOpen && <LazySheet title={t('common.more')} hanging={more} items={items.map(item => ({
       ...item, onSelect: () => { onMenu(false); item.onSelect(); },

@@ -55,16 +55,17 @@ export function withForcedSelection(ev, modifier) {
  * @param {(text: string) => void} opts.onCopy      复制入口（由调用方决定剪贴板策略）
  * @param {ReturnType<import('./terminal-show-links').useTerminalDocuments>} opts.documents  打开网址和文件
  * @param {() => string} opts.readSelection  取选中的文字（terminal-command-copy.js 的 selectionText）
+ * @param {boolean} [opts.menu]  右键打开 Hare 自己的菜单（平板的「更多」，mobile/tablet-mouse.ts）：程序从不收到右键
  * @returns {{ dispose: () => void }}
  */
-export function attachTerminalPointer(term, container, { sendInput, onCopy, documents, readSelection }) {
+export function attachTerminalPointer(term, container, { sendInput, onCopy, documents, readSelection, menu = false }) {
   const core = term._core, screen = core.screenElement, selectionService = core._selectionService;
   const forceModifier = detectForceSelectionModifier(selectionService);
 
   // ── xterm 自己报给程序的 ──
   // 左键不报。选着字时鼠标走过、按右键也不报：每报一次 xterm 都把选区清掉，还没来得及 Ctrl+C、没来得及点菜单里的「复制」
   const mouse = core.mouseStateService, allowed = mouse.restrictMouseEvent.bind(mouse);
-  mouse.restrictMouseEvent = (event) => event.button !== LEFT
+  mouse.restrictMouseEvent = (event) => event.button !== LEFT && !(menu && event.button === RIGHT)
     && !(term.hasSelection() && (event.button === NO_BUTTON || event.button === RIGHT)) && allowed(event);
   // 程序用老编码时，滚轮和右键 xterm 从这里给出来，不走 onData
   const oldReports = term.onBinary((report) => { if (sendableReport(report)) sendInput(report); });
@@ -73,6 +74,7 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, docu
   const pointer = createPointerTracker();
   let overLink = false;   // hover / leave 记着「指针停在链接上」，不去摸 Linkifier 的私有字段
   let press = null;   // 最近一次左键按下的那一刻
+  let before;   // 按下之前选着哪里
   /** 左键点了一下。拖着选字、双击选词的第二下、右键，都不是要打开底下的链接 */
   const isClick = (event) => event.button === LEFT && event.detail <= 1 && !pointer.dragging();
   const open = (event, uri) => { if (isClick(event)) documents.openWeb(uri, event); };
@@ -96,6 +98,7 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, docu
   };
 
   const onMouseDown = (event) => {
+    before = term.getSelectionPosition();
     if (event.button !== LEFT) return;
     pointer.down(event.clientX, event.clientY);
     press = {
@@ -131,6 +134,13 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, docu
     }, event);
   };
 
+  // 右键时 xterm 选中那里的词（rightClickSelectsWord）。那里没有词，原来选着的还选着：菜单里的「复制」是复制它
+  const onContextMenu = () => {
+    if (!menu || !before || term.hasSelection()) return;
+    const { start, end } = before;
+    term.select(start.x, start.y, (end.y - start.y) * term.cols + end.x - start.x);
+  };
+
   // ⌘C 和右键菜单的「复制」：xterm 会放进原样的选区，抢在它前面
   const onCopyEvent = (ev) => {
     if (!term.hasSelection()) return;
@@ -141,6 +151,7 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, docu
 
   screen.addEventListener('pointerdown', onPointerDown);
   container.addEventListener('mousedown', onMouseDown, true);   // 先于 xterm：它按下就清掉选区
+  container.addEventListener('contextmenu', onContextMenu);
   container.addEventListener('copy', onCopyEvent, true);
   // 捕获阶段：补交了按下，xterm 才在 document 上听挪动，这样同一下挪动还轮得到它。页面忙的时候一路的挪动并成一下送来，没有第二下
   window.addEventListener('mousemove', onMouseMove, true);
@@ -153,6 +164,7 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, docu
       files.dispose();
       screen.removeEventListener('pointerdown', onPointerDown);
       container.removeEventListener('mousedown', onMouseDown, true);
+      container.removeEventListener('contextmenu', onContextMenu);
       container.removeEventListener('copy', onCopyEvent, true);
       window.removeEventListener('mousemove', onMouseMove, true);
       document.removeEventListener('mouseup', onMouseUp);

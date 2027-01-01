@@ -4,6 +4,7 @@ import { Icon } from './icons';
 import { KEEP_FOCUS, KEY_PRESS } from './mobile/key-press';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
+import { ignoreKey } from './useDialogFocus';
 
 type Props = {
   /** A function gets whether the popover is open: what asks the machine is mounted only then */
@@ -62,9 +63,21 @@ export default function TerminalMoreKeys({ children, label, title, mobile = fals
     for (const el of [button.current!.closest('.mobile-terminal-dock')!.parentElement!, ...dockParts()]) observer.observe(el);
     return () => observer.disconnect();
   }, [mobile, open]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 键盘还在输入框、终端里：Esc 只收起这一层，不给它们，不然会打断 agent
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || ignoreKey(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      popup.current!.hidePopover();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [open]);
   const content = typeof children === 'function' ? children(open) : children;
   return <>
-    <button ref={button} type="button" popoverTarget={id} title={name} aria-label={name}
+    <button ref={button} type="button" popoverTarget={id} title={name} aria-label={name} data-more={label ? undefined : ''}
       className={mobile ? 'mobile-key' + (label ? ' mobile-key-wide' : '') + (open ? ' on' : '') : undefined}
       style={mobile ? undefined : { minWidth: 36, minHeight: 36, flexShrink: 0, cursor: 'pointer', display: 'grid',
         placeItems: 'center', color: T.termText, ...(label && { padding: '0 7px', fontFamily: T.fontMono, fontSize: T.fontCaption, whiteSpace: 'nowrap' as const }), border: `1px solid ${T.termBorder}`,

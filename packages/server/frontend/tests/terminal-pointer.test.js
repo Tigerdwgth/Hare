@@ -42,7 +42,7 @@ function terminalDocuments(probeShow) {
 }
 const onOpenFile = (event) => opened.push(event.detail.target);
 
-async function setup({ mouseReporting = true, text = 'hello world https://example.com tail', cols = 80, probeShow = async () => null } = {}) {
+async function setup({ mouseReporting = true, text = 'hello world https://example.com tail', cols = 80, probeShow = async () => null, menu = false } = {}) {
   container = document.createElement('div');
   document.body.appendChild(container);
   linkProviders = [];
@@ -51,7 +51,7 @@ async function setup({ mouseReporting = true, text = 'hello world https://exampl
     linkProviders.push(provider);
     return origRegister.call(this, provider);
   });
-  term = new Terminal({ cols, rows: 24, macOptionClickForcesSelection: true });
+  term = new Terminal({ cols, rows: 24, macOptionClickForcesSelection: true, rightClickSelectsWord: menu });
   term.open(container);
   restoreLayout = stubTerminalLayout(term, { cols });
   const cs = term._core?._charSizeService;
@@ -71,6 +71,7 @@ async function setup({ mouseReporting = true, text = 'hello world https://exampl
     onCopy: (t) => copied.push(t),
     readSelection: () => selectionText(term, 'claude'),
     documents: terminalDocuments(probeShow),
+    menu,
   });
   return { term, container };
 }
@@ -468,6 +469,36 @@ describe('左键归我们报，xterm 自己一次都不报', () => {
     fireMouse(screenEl(), 'mousemove', at(6));
     release(6);
     expect([term.getSelection(), copied, sent]).toEqual(['hello', ['hello'], []]);
+  });
+
+  describe.each(['程序收鼠标', '程序不收鼠标'])('右键打开 Hare 自己的菜单（平板），%s', (name) => {
+    const text = 'hello world\r\nsecond line';
+    // 菜单在按下时要；Windows 上在松开以后
+    const orders = [['mousedown', 'contextmenu', 'mouseup'], ['mousedown', 'mouseup', 'contextmenu']];
+    const rightClick = (col, row, order) => {
+      for (const type of order) fireMouse(type === 'mouseup' ? document : screenEl(), type, { ...at(col, row), button: 2, buttons: type === 'mousedown' ? 2 : 0 });
+    };
+
+    it.each(orders)('选中的是右键那里的词，程序收不到右键（%s、%s、%s）', async (...order) => {
+      await setup({ mouseReporting: name === '程序收鼠标' && FOLLOWS, text, menu: true });
+      rightClick(8, 1, order);
+      expect([term.getSelection(), reports, sent]).toEqual(['world', [], []]);
+      drag(1, 6);
+      rightClick(3, 1, order);   // 在选着的里面：不变
+      expect(term.getSelection()).toBe('hello');
+    });
+
+    it.each(orders)('那里没有词，原来选着的还选着，折成几行的也是（%s、%s、%s）', async (...order) => {
+      await setup({ mouseReporting: name === '程序收鼠标' && FOLLOWS, text, menu: true });
+      rightClick(40, 1, order);
+      expect(term.hasSelection()).toBe(false);
+      press(7, 1);
+      for (const col of [8, 9]) fireMouse(screenEl(), 'mousemove', at(col, 2));
+      release(9, 2);
+      expect(term.getSelection()).toBe('world\nsecond l');
+      rightClick(40, 2, order);   // 第一行后面空着的算在选区里面，第二行的不算
+      expect([term.getSelection(), reports, sent]).toEqual(['world\nsecond l', [], []]);
+    });
   });
 
   it('链接只认左键单击：右键、中键、双击的第二下都不打开', async () => {
