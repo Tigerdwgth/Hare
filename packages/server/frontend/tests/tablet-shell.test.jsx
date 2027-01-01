@@ -1,10 +1,12 @@
 // 平板左右分屏时，外壳里各样东西各归各的一半（docs/split-view.md 第 7 节）：抽屉、项目页、文档页、菜单、返回键，转屏和刷新之后还在哪儿。
 // 规则本身在 tablet-halves.test.ts，真浏览器里的手势和排版在 tests/split-view-tablet-*.test.mts。
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { depth } from '../src/back-stack';
 import { returnKey } from '../src/feishu';
 import {
-  all, back, button, emit, finger, one, open, openDocs, openFromOutside, openList, openMenu,
-  openPlan, openProject, PHONE, pick, pickOnPage, reload, rename, reportFolders, seen, setUp, SIDEWAYS, stop, tap, tearDown, turn, type, until, UPRIGHT, ws,
+  all, back, button, emit, finger, IPAD_13, launched, one, open, openDocs, openFromOutside, openList, openMenu,
+  openPlan, openProject, openReadme, PHONE, pick, pickOnPage, reload, rename, reportFolders, seen, setUp, SIDEWAYS, stop, tap, tearDown, turn, type, until, UPRIGHT, ws,
 } from './support/tablet';
 
 beforeEach(setUp);
@@ -301,15 +303,7 @@ describe('竖着时往会话里给路径', () => {
   test('会话在没画出来的那一半里：它的终端打开，在文档页下面', async () => {
     await open({ screen: UPRIGHT, halves: ['alpha', 'beta'] });
     await openList();
-    await openDocs('beta');
-    const ask = await until(() => ws().sent.findLast(message => message.type === 'list_project_docs' && message.cwd === '/work/beta'), '要文档清单');
-    await emit({ type: 'project_docs', machineId: 'workbox', requestId: ask.requestId, cwd: ask.cwd, root: ask.cwd, git: true, capsHit: [], limits: {},
-      docs: [{ path: 'README.md', kind: 'md', group: 'core', pinned: true, size: 10, mtime: 1_700_000_000_000, git: null }] });
-    await tap(await until(() => one('[data-doc-path="README.md"]'), '清单里的文档'));
-    const shown = await until(() => ws().sent.findLast(message => message.type === 'show_open'), '打开文档');
-    await emit({ type: 'show_result', requestId: shown.requestId, presentationId: null, item: { target: shown.target, title: 'README.md', kind: 'md', at: 1, pinned: false } });
-    const read = await until(() => ws().sent.findLast(message => message.type === 'read_file' && message.path === '/work/beta/README.md'), '读文档');
-    await emit({ ...read, type: 'file_content', content: '# Site', mtime: 1, size: 6 });
+    await openReadme('beta', '# Site');
     const before = ws().sent.length;
     await tap(await until(() => button('把路径给'), '「把路径给 agent」'));
     await until(() => ws().sent.slice(before).some(message => message.type === 'open_terminal' && message.sessionId === 'beta'), 'beta 的终端打开');
@@ -317,6 +311,80 @@ describe('竖着时往会话里给路径', () => {
     await back();
     await back();
     expect(seen()).toBe('beta*');
+  });
+});
+
+describe('文档里的图放大了，盖着整个屏幕', () => {
+  const shown = () => document.querySelector('.enlarged');
+  /** alpha 的终端在左，它的文档在右，里面的图放大着 */
+  async function enlarge(options) {
+    await open({ tabs: ['alpha'], ...options });
+    if (!one('.mobile-column')) await openList();
+    await openReadme('alpha', '# Site\n\n![地图](https://example.com/map.png)');
+    expect(seen()).toBe('alpha | 文档/*');
+    one('[data-doc-scroll]').focus();   // 手指点在文档上，浏览器就把焦点给它
+    await tap(one('.md-body img'));
+    expect(shown()).not.toBeNull();
+  }
+  beforeEach(() => {
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(640);
+    vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(400);
+    // jsdom 没有这两样
+    Element.prototype.animate = () => ({ cancel() {} });
+    vi.stubGlobal('visualViewport', Object.defineProperties(new EventTarget(), { scale: { value: 1 }, width: { get: () => innerWidth }, height: { get: () => innerHeight } }));
+  });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); delete Element.prototype.animate; });
+
+  test('从通知点进旁边那个会话：图让开，当前的是它，不是文档', async () => {
+    await enlarge();
+    await openFromOutside('alpha');
+    expect([shown(), seen()]).toEqual([null, 'alpha* | 文档/']);
+  });
+  test('竖着，只画着文档：从通知点进会话，图也让开，返回键归下面的', async () => {
+    await enlarge();
+    await turn(UPRIGHT);
+    expect(seen()).toBe('文档/*');
+    await openFromOutside('alpha');
+    expect([shown(), seen(), depth()]).toEqual([null, 'alpha*', 0]);
+  });
+  test('盖着的时候，旁边做完的那一轮不算看过；关掉图才算', async () => {
+    const done = () => emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ sessionId: 'alpha', cwd: '/work/alpha', owner: 'alice', statusPhase: 'done', completionUnread: true, completionId: 'c1' }] });
+    const receipts = () => ws().sent.filter(message => message.type === 'read_session_completion');
+    await enlarge();
+    await done();
+    expect(receipts()).toEqual([]);
+    await back();
+    expect([shown(), receipts().length]).toEqual([null, 1]);
+  });
+  test('Esc 只关图：旁边开着的目录、下面的文档都还在', async () => {
+    await open({ tabs: ['alpha'] });
+    await openList();
+    await openReadme('alpha', '# Site\n\n## 地图\n\n![地图](https://example.com/map.png)');
+    await tap(await until(() => button('目录'), '目录'));
+    await tap(one('.md-body img'));
+    const esc = () => act(async () => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+    await esc();
+    expect([shown(), !!one('.doc-toc')]).toEqual([null, true]);
+    one('.doc-toc button').focus();
+    await esc();
+    expect([!!one('.doc-toc'), seen()]).toEqual([false, 'alpha | 文档/*']);
+  });
+  test('左边站着会话列表：这时来的提示画在图的上面', async () => {
+    await enlarge({ screen: IPAD_13 });
+    await openFromOutside('ghost');
+    await until(() => document.querySelector('.mobile-notices').textContent.includes('ghost'), '「正在等 ghost」');
+    expect(shown()).not.toBeNull();   // 它还没来，哪儿也没去
+  });
+  test('等了几秒才起来的新会话不打断正看着的图', async () => {
+    await open({ screen: IPAD_13, halves: ['alpha', 'beta'] });
+    await tap(button('新建'));
+    await tap(await until(() => button('在这里启动'), '在这里启动'));
+    await tap(one('.mobile-header strong', 'right'));
+    await openReadme('beta', '![地图](https://example.com/map.png)');
+    await tap(one('.md-body img'));
+    const name = await launched();
+    expect(seen()).toBe(`${name} | 文档/beta*`);
+    expect(shown()).not.toBeNull();
   });
 });
 

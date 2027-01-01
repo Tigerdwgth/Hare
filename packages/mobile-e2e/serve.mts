@@ -208,6 +208,11 @@ async function start(cleanup: FixtureCleanup, daemonLog: string): Promise<ServeS
   const project = path.join(rig.data, 'board');
   fs.mkdirSync(project);
   fs.writeFileSync(path.join(project, 'index.html'), probePage('Preview'));
+  // 图要滚一段才看得见：关掉放大的图以后，看得出文档还在不在原处。图是方的：平板横着放大它，两边还空着。
+  // 从左到右由黑变白：手指底下有多亮，就是图上的哪一处
+  const lines = Array.from({ length: 30 }, (_, i) => `Line ${i + 1} of the board.\n\n`).join('');
+  fs.writeFileSync(path.join(project, 'README.md'), `# Board\n\n${lines}![A map](map.svg)\n\n${lines}`);
+  fs.writeFileSync(path.join(project, 'map.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><linearGradient id="g"><stop/><stop offset="1" stop-color="#fff"/></linearGradient><rect width="600" height="600" fill="url(#g)"/></svg>');
   zmx.start(SESSION, ['/bin/sh'], { cwd: project });
   rig.writeConfig();
   await rig.startDaemon();

@@ -21,6 +21,7 @@ import { prefetchDoc } from './doc-store';
 import { firstHeading, pageTitle } from '../../../../../lib/doc-heading.mts';
 import { FramePage } from './frame-page';
 import { onTablet } from '../mobile/tablet-halves';
+import Enlarged from './Enlarged';
 import { DocProgress, DocError } from './DocFeedback';
 
 // 一篇文档的查看器：读正文、渲染（markdown / HTML）、目录、盯着文件变化自动刷新、把路径交给 agent。
@@ -205,7 +206,7 @@ function Document({
   </>;
   return (
     <div data-doc-viewer={path} onKeyDown={e => {
-      if (e.key !== 'Escape' || !tocOpen) return;
+      if (e.key !== 'Escape' || !tocOpen || !e.currentTarget.contains(e.target)) return;   // 从这里打开的对话框画在 body 上，React 仍把它的按键送过来
       e.preventDefault();   // 只收起目录，不退出展开
       setTocOpen(false);
       scrollRef.current?.focus({ preventScroll: true });
@@ -262,14 +263,15 @@ function Document({
         {!error && ready && !direct && kind === 'html' && (
           <HtmlDoc annotated={annotated} content={doc.content} docPath={path} root={root} search={search} hash={hash} onNavigate={navigate} loadAsset={loadAsset} onSkipped={setSkipped} />
         )}
-        {!error && ready && kind !== 'html' && (
+        {!error && ready && kind !== 'html' && <>
           <div ref={scrollRef} data-doc-scroll data-tablet={(touch && onTablet()) || undefined} tabIndex={0} style={{
             flex: 1, minWidth: 0, minHeight: 0, overflow: 'auto', WebkitOverflowScrolling: 'touch', padding: folderToolbar ? '0 12px' : touch ? '1rem' : '1.2rem 1.6rem',
             color: T.textPrimary, fontFamily: T.fontSans, lineHeight: 1.7,
           }}>
             <MarkdownDoc onDocumentLink={onDocumentLink} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} onGrow={grown} onPrefetch={prefetch} onDrawn={drawn} />
           </div>
-        )}
+          {touch && visible && <Enlarged within={scrollRef} />}
+        </>}
 
         {tocOpen && ready && toc.length > 0 && (
           <nav aria-label={t('docs.tocLabel')} className="doc-toc">

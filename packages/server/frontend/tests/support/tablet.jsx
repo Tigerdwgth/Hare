@@ -159,3 +159,17 @@ export async function openDocs(sessionId, side) {
   await openItem('项目文档', sessionId, side);
   await until(() => one('[data-session-show]'), '文档页');
 }
+/** 从这个会话的文档清单里打开它的 README.md，开发机给回 content */
+export async function openReadme(sessionId, content, side) {
+  await openDocs(sessionId, side);
+  const cwd = `/work/${sessionId}`, asked = (type, wanted) => until(() => ws().sent.findLast(message => message.type === type && Object.entries(wanted).every(([name, value]) => message[name] === value)), type);
+  const { requestId } = await asked('list_project_docs', { cwd });
+  await emit({ type: 'project_docs', machineId: 'workbox', requestId, cwd, root: cwd, git: true, capsHit: [], limits: {},
+    docs: [{ path: 'README.md', kind: 'md', group: 'core', pinned: true, size: 10, mtime: 1_700_000_000_000, git: null }] });
+  await tap(await until(() => one('[data-doc-path="README.md"]'), '清单里的文档'));
+  const shown = await asked('show_open', {});
+  await emit({ type: 'show_result', requestId: shown.requestId, presentationId: null, item: { target: shown.target, title: 'README.md', kind: 'md', at: 1, pinned: false } });
+  const read = await asked('read_file', { path: `${cwd}/README.md` });
+  await emit({ ...read, type: 'file_content', content, mtime: 1, size: content.length });
+  await until(() => one('.md-body'), '正文');
+}

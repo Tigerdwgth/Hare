@@ -79,6 +79,75 @@ final class JourneyUITests: HareUITestCase {
     app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.4)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4)))
   }
 
+  /// Two fingers on a picture in a document: the picture grows, nothing around it does, and the document is where it was.
+  func testAPictureInADocumentIsEnlarged() throws {
+    let relay = try LiveRelay.fromEnvironment()
+    launch()
+    submit(address: relay.origin)
+    signIn(to: relay)
+    web.buttons["Session actions"].firstMatch.tap()
+    for words in ["Project docs", "Board README"] {
+      let button = web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
+      assertAppears(button)
+      button.tap()
+    }
+    let picture = web.images["A map"].firstMatch
+    assertAppears(picture)
+    // To the middle of the window, a little at a time: a flick could carry it past.
+    for _ in 0..<20 where picture.frame.midY > app.frame.midY + 20 {
+      drag(from: CGPoint(x: app.frame.width * 0.75, y: app.frame.height * 0.75), by: CGVector(dx: 0, dy: -min(picture.frame.midY - app.frame.midY, app.frame.height / 4)))
+    }
+    Thread.sleep(forTimeInterval: 1)
+    let inTheDocument = picture.frame
+    picture.tap()
+    let close = web.buttons["Close"].firstMatch
+    assertAppears(close)
+    Thread.sleep(forTimeInterval: 1)
+    let (whole, button) = (picture.frame, close.frame)
+    XCTAssertTrue(app.frame.insetBy(dx: -1, dy: -1).contains(whole), "\(whole) is outside \(app.frame)")
+    screenshot("picture")
+
+    // Two taps: what was under the finger stays there. The picture gets brighter from its left edge to its right one, and that
+    // says what is where: XCTest gives no place to the left of the window.
+    let tapped = CGPoint(x: whole.minX + whole.width * 0.7, y: whole.midY)
+    let spot = try brightness(at: tapped)
+    XCTAssertEqual(spot, 0.7, accuracy: 0.05)
+    coordinate(tapped).doubleTap()
+    Thread.sleep(forTimeInterval: 1)
+    screenshot("picture-tapped-twice")
+    XCTAssertEqual(picture.frame.width, whole.width * 2.5, accuracy: 3)
+    XCTAssertEqual(try brightness(at: tapped), spot, accuracy: 0.03)
+    coordinate(tapped).doubleTap()
+    Thread.sleep(forTimeInterval: 1)
+    XCTAssertEqual(picture.frame.width, whole.width, accuracy: 1)
+
+    picture.pinch(withScale: 2.5, velocity: 3)
+    Thread.sleep(forTimeInterval: 1)
+    let large = picture.frame
+    XCTAssertGreaterThan(large.width, whole.width * 1.4, "\(large) after \(whole)")
+    XCTAssertEqual(close.frame, button, "the page itself has been zoomed")
+    screenshot("picture-pinched")
+
+    // One finger moves it about.
+    let middle = CGPoint(x: app.frame.midX, y: app.frame.midY)
+    let before = try brightness(at: middle)
+    drag(from: middle, by: CGVector(dx: -app.frame.width * 0.3, dy: 0))
+    Thread.sleep(forTimeInterval: 1)
+    XCTAssertGreaterThan(try brightness(at: middle), before + 0.05)
+    coordinate(middle).doubleTap()
+    Thread.sleep(forTimeInterval: 1)
+    XCTAssertEqual(picture.frame.width, whole.width, accuracy: 1)
+
+    close.tap()
+    assertGoes(close)
+    XCTAssertEqual(picture.frame, inTheDocument)
+  }
+
+  /// With a rest at the end, so that nothing glides on: a tap on what still moves only stops it.
+  private func drag(from start: CGPoint, by way: CGVector) {
+    coordinate(start).press(forDuration: 0.05, thenDragTo: coordinate(start).withOffset(way), withVelocity: .slow, thenHoldForDuration: 0.3)
+  }
+
   func testTheScreenTurns() throws {
     _ = try startInTheSession()
     XCUIDevice.shared.orientation = .landscapeLeft
@@ -124,7 +193,7 @@ final class JourneyUITests: HareUITestCase {
   private func assertTheListFollowsThePhonesLook() throws {
     let isDark = ProcessInfo.processInfo.environment["HARE_PHONE_IS_DARK"] != nil
     screenshot(isDark ? "servers-dark" : "servers-light")
-    let brightness = try brightness()
+    let brightness = try brightness(at: CGPoint(x: 2, y: app.frame.midY))
     XCTAssertTrue(isDark ? brightness < 0.2 : brightness > 0.8, "dark: \(isDark), brightness \(brightness)")
   }
 

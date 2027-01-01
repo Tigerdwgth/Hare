@@ -145,13 +145,22 @@ class HareUITestCase: XCTestCase {
     app.staticTexts.element(matching: NSPredicate(format: "label BEGINSWITH %@", text))
   }
 
-  /// How bright the screen is, from 0 to 1, at the left edge halfway down.
-  func brightness() throws -> Double {
-    let screen = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
-    let spot = try XCTUnwrap(screen.cropping(to: CGRect(x: 4, y: screen.height / 2, width: 1, height: 1)))
+  func coordinate(_ place: CGPoint) -> XCUICoordinate {
+    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.x, dy: place.y))
+  }
+
+  /// How bright the screen is at a place, from 0 to 1.
+  func brightness(at place: CGPoint) throws -> Double {
+    let (screen, size) = (XCUIScreen.main.screenshot().image, app.frame.size)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    // Drawn, not cut out of its bitmap: that one stays upright when the device is held sideways.
+    let spot = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in
+      screen.draw(in: CGRect(origin: CGPoint(x: -place.x, y: -place.y), size: size))
+    }
     let context = try XCTUnwrap(CGContext(
       data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
-    context.draw(spot, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    context.draw(try XCTUnwrap(spot.cgImage), in: CGRect(x: 0, y: 0, width: 1, height: 1))
     return Double(try XCTUnwrap(context.data).load(as: UInt8.self)) / 255
   }
 

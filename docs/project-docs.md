@@ -121,9 +121,14 @@ relay 没有声明 `show/1` 时，文档直接在「清单」标签里打开。
 - GFM（表格、任务列表、删除线、自动链接）、代码高亮（highlight.js 常用语言集）、标题锚点 + 目录。
 - 开头的 frontmatter（`---` 包住的 `键: 值`）显示成一块元数据，不当正文。
 - 文内链接：`#锚点` 在本篇里滚过去；指向项目里 `.md` / `.html` 的相对链接**在面板里打开**（可以「←」退回，带 `#锚点` 的打开后滚到那里）；
-  站外链接开新标签页；指向别的文件的链接不打开，改为复制它的路径并提示。
+  站外链接开新标签页；指向别的文件的链接不打开，改为复制它的路径并提示。流程图里的链接（`click A "…"`）一样，图里的别的东西（表单、图片热区）点了都不会离开这一页。
 - 相对路径的图片经开发机读回来显示（png / jpg / gif / webp / svg）；读不到的原地写明「图片未加载：路径（原因）」。
 - ```` ```mermaid ```` 代码块画成图。mermaid 很大，只在文档里真有图时才动态加载；画失败时显示错误和原文。
+- 手机和平板上点一张图或流程图，盖住整个窗口看：点两下放大点中的那一处，再点两下回到打开时的大小；两指捏着缩放，手指滑着看别处。
+  打开时整张看得见；流程图缩到整张字就比文档里小了、长截图缩成一条的，先撑满窄的那一边，两指捏小看整张。
+  ✕、Esc 关掉它，在 app 里返回键和返回手势也行，文档还停在原处。看着时 agent 改了文档，看着的这张不变；从通知点进一个会话，它让开。
+  链接、折叠块标题里的图照旧打开链接、折叠块；徽章、表情那样的小图，正拖着鼠标选字，点的是标着评论的字，浏览器里正两指放大着整页：都不接。
+  桌面版不接，浏览器自己能缩放；在新标签页里单独打开的文档，窗口窄到 700 像素以内时按手机排，也接。
 - 表格的列在面板宽度里分，格子里的字折行，短的格子不折，长的每列至少留 5 个字的宽度；列太多放不下时表格自己横向滚动。长代码行横向滚动。
   正文里的长路径、长网址放不下就折开。宽的流程图最多缩到原来的七成，再窄就自己横向滚动。
 - 正文一行最宽 54 个字，展开后也不拉长。正文 14.4 像素，平板的 `/m` 上 16 像素（表格仍是 14.4）。浅色 / 深色主题各一套配色。
@@ -302,6 +307,7 @@ relay 为每次向 daemon 发出的读取分配独立编号，向浏览器返回
 | 前端：右侧面板与标签 | `src/docs/SessionDocuments.tsx` `doc-tabs.ts` |
 | 前端：清单、文档、布局 | `src/docs/ProjectDocsPanel.jsx` `DocList.jsx` `DocViewer.jsx` `useDocsPanelLayout.js`；定时重读清单（带 `knownHash`）在 `useProjectDocs.js` |
 | 前端：markdown / mermaid 渲染 | `src/docs/MarkdownDoc.jsx` `MermaidBlock.jsx`；切段在 `markdown-split.ts`，分批解析与沿用节点在 `markdown-blocks.ts` |
+| 前端：手机、平板上放大看图 | `src/docs/Enlarged.tsx`、`enlarge.ts`（多大、手势）；盖住整个窗口的那一层 `src/PreviewDialog.tsx` 和附件预览共用 |
 | 前端：HTML 直接浏览 | `src/docs/SiteFrame.tsx`、`site-preview.ts`（走哪条路、地址、iframe 消息） |
 | 前端：HTML 单文件方式（新旧版本混用时） | `src/docs/HtmlDoc.jsx` `html-inline.js` |
 | 前端：手机版文档页 | `src/mobile/MobileDocs.jsx` |
@@ -310,7 +316,9 @@ relay 为每次向 daemon 发出的读取分配独立编号，向浏览器返回
 
 测试：`frontend/tests/doc-open.test.tsx`（打开、缓存、重试、键盘）、`markdown-split.test.js`（分段与整篇解析结果一致）、
 `markdown-blocks.test.tsx`（刷新时沿用节点）、`tests/docs-reading-browser.test.mts`（真浏览器里的锚点、退回、选区、全选复制，各种宽度下的长路径、表格、流程图）、
-`tests/docs-reading-place-browser.test.mts`（转屏、agent 改写时正在读的那一行动不动）、`tests/docs-reading-webkit.test.mts`（在 Mac 上用 WebKit 看同样的改写）。
+`tests/docs-reading-place-browser.test.mts`（转屏、agent 改写时正在读的那一行动不动）、
+`doc-enlarge.test.tsx` 和 `tests/docs-enlarge-browser.test.mts`（放大看图：哪些接、多大、手指底下的不挪、四个边都滚得到）、
+`tests/docs-reading-webkit.test.mts`（在 Mac 上用 WebKit 看同样的改写和放大）。
 
 量流畅度：`node website/tools/perf/docs.mts --rtt 200 --cpu 4 --output <文件>`。它起一套真 relay + 真 daemon + 无头 Chrome，
 在示例项目里走一遍打开、切换、刷新、拖宽、批注、重连，报告每一步的耗时、长任务、空白时间和跳动；`--rtt` 是模拟的网络往返毫秒数，

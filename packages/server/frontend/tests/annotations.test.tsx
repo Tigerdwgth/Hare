@@ -218,6 +218,45 @@ test('同一篇文档开在两个面板里：关掉一个，另一个照样收�
   }
 });
 
+test('点标着评论的字是去看那条评论，底下的流程图不再接这一下；字里的链接、折叠块照常', async () => {
+  const ws = await demo.h.browser('alice');
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host), { getClientRects } = Range.prototype, { scrollIntoView } = Element.prototype;
+  // jsdom 没有这两样
+  Range.prototype.getClientRects = () => [{ left: 0, right: 50, top: 0, bottom: 20 }] as unknown as DOMRectList;
+  Element.prototype.scrollIntoView = () => {};
+  /** taken：到了正文那儿，别人已经接过这一下；thread：焦点到了哪条评论 */
+  const click = (selector: string, clientX: number) => {
+    let taken: boolean | undefined;
+    (document.activeElement as HTMLElement).blur();
+    host.querySelector('.md-body')!.addEventListener('click', e => { taken = e.defaultPrevented; e.preventDefault(); }, { once: true });
+    host.querySelector(selector)!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY: 10 }));
+    return { taken, thread: (document.activeElement as HTMLElement).dataset.thread };
+  };
+  try {
+    await act(async () => root.render(
+      <AnnotationPanel online ws={ws} machineId="workbox" path={demo.md} folderId={null} sessions={[]}>
+        <div className="md-body">
+          <div className="md-mermaid"><svg><text>Place an order</text></svg></div>
+          <p><a href="notes.md">Notes</a></p><details><summary>More</summary></details>
+        </div>
+      </AnnotationPanel>,
+    ));
+    await act(async () => { await ws.req('doc_annotation', { machineId: 'workbox', path: demo.md, action: 'create', quote: { exact: 'Place an order', prefix: '', suffix: '', start: 0 }, text: 'Which one?' }, ['doc_annotation_result']); });
+    await until(() => !!host.textContent?.includes('Which one?'));
+    const { taken, thread } = click('text', 10);
+    expect([taken, typeof thread]).toEqual([true, 'string']);
+    for (const selector of ['a', 'summary']) expect(click(selector, 10)).toEqual({ taken: false, thread });
+    expect(click('text', 90)).toEqual({ taken: false, thread: undefined });
+  } finally {
+    Object.assign(Range.prototype, { getClientRects });
+    Object.assign(Element.prototype, { scrollIntoView });
+    await act(async () => root.unmount());
+    host.remove();
+    ws.close();
+  }
+});
+
 test('换过来的连接还在握手（手机版重连）：连上了才订阅，不报断线', async () => {
   const ws = new FakeWebSocket('ws://relay.example.com/ws');
   ws.readyState = FakeWebSocket.CONNECTING;

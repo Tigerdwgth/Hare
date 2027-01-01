@@ -155,3 +155,17 @@
   .doc-reading > div:first-child { flex-direction: row; }
   .doc-toc { position: static; flex: none; width: 250px; max-height: none; border-width: 0 0 0 1px; border-radius: 0; box-shadow: none; }
 }
+
+/* 放大看文档里的一张图（Enlarged.tsx）。框自己滚；图比框小时靠 margin 居中：用 flex 居中的话，放大以后左边、上边滚不到 */
+.enlarged {
+  flex: 1; min-height: 0; display: flex; overflow: auto; overscroll-behavior: contain;
+  padding: calc(var(--safe-top, 0px) + 12px) calc(var(--safe-right, 0px) + 12px) calc(var(--safe-bottom, 0px) + 12px) calc(var(--safe-left, 0px) + 12px);
+  touch-action: pan-x pan-y;   /* 两个手指的归 enlarge.ts；也就没有「点两下放大整页」，每一下都立刻到 */
+  -webkit-user-select: none; user-select: none;
+}
+.enlarged > div { flex: none; margin: auto; }
+.enlarged > div > * { display: block; transform-origin: 0 0; width: 100% !important; height: 100% !important; min-width: 0 !important; max-width: none !important; }   /* mermaid 把宽度写在 svg 自己身上 */
+.enlarged-close {
+  position: absolute; z-index: 1; top: calc(var(--safe-top, 0px) + 8px); right: calc(var(--safe-right, 0px) + 8px); display: grid; place-items: center;
+  width: 44px; height: 44px; padding: 0; border: 1px solid var(--hare-border); border-radius: 50%; color: inherit; background: var(--hare-panel);
+}

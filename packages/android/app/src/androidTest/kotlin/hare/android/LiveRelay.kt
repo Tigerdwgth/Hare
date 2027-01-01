@@ -99,22 +99,33 @@ fun screenshot(name: String) {
 }
 
 /**
- * Flicks sideways as a finger does, in a fifth of a second. UiDevice.swipe waits until every touch has been dealt with: on a slow
- * emulator it creeps along for seconds and stops before it lets go, and Android puts a notification back that is let go like that.
+ * What a finger that came down at [down] does [after] so many milliseconds. UiDevice waits until every touch has been dealt with: on a
+ * slow emulator a swipe creeps along for seconds and stops before it lets go, and two taps come too far apart.
  */
+private fun touch(action: Int, down: Long, after: Long, x: Float, y: Int) {
+    val at = down + after
+    SystemClock.sleep(maxOf(0, at - SystemClock.uptimeMillis()))
+    val event = MotionEvent.obtain(down, at, action, x, y.toFloat(), 0)
+    event.source = InputDevice.SOURCE_TOUCHSCREEN
+    check(instrumentation.uiAutomation.injectInputEvent(event, false))
+    event.recycle()
+}
+
+/** Flicks sideways as a finger does, in a fifth of a second. Android puts a notification back that is let go at the end of a slow swipe. */
 fun flick(from: Int, to: Int, y: Int) {
     val start = SystemClock.uptimeMillis()
-    fun touch(action: Int, part: Int) {
-        val at = start + part * 10L
-        SystemClock.sleep(maxOf(0, at - SystemClock.uptimeMillis()))
-        val event = MotionEvent.obtain(start, at, action, from + (to - from) * part / 20f, y.toFloat(), 0)
-        event.source = InputDevice.SOURCE_TOUCHSCREEN
-        check(instrumentation.uiAutomation.injectInputEvent(event, false))
-        event.recycle()
+    touch(MotionEvent.ACTION_DOWN, start, 0, from.toFloat(), y)
+    for (part in 1..20) touch(MotionEvent.ACTION_MOVE, start, part * 10L, from + (to - from) * part / 20f, y)
+    touch(MotionEvent.ACTION_UP, start, 200, to.toFloat(), y)
+}
+
+/** Two taps at one place, as quick as a person's. */
+fun tapTwice(x: Int, y: Int) {
+    val start = SystemClock.uptimeMillis()
+    for (down in listOf(start, start + 150)) {
+        touch(MotionEvent.ACTION_DOWN, down, 0, x.toFloat(), y)
+        touch(MotionEvent.ACTION_UP, down, 50, x.toFloat(), y)
     }
-    touch(MotionEvent.ACTION_DOWN, 0)
-    for (part in 1..20) touch(MotionEvent.ACTION_MOVE, part)
-    touch(MotionEvent.ACTION_UP, 20)
 }
 
 /** Whether [condition] gets true within [time] milliseconds. */

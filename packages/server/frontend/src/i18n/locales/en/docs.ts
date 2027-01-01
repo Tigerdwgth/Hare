@@ -83,6 +83,7 @@ const en: DomainShape<typeof zh> = {
   notInlined: "References like this aren't inlined (only images, stylesheets and scripts are)",
   imageNotLoaded: 'Image not loaded: {src} ({error})',
   imageLoading: 'Loading image…',
+  enlarged: 'Enlarged picture',
   mermaidFailed: "Couldn't render the diagram: {error}",
   disconnected: 'Connection lost',
   notConnected: 'Not connected to the server yet',

@@ -86,6 +86,7 @@ export default {
   // ── markdown（MarkdownDoc.jsx / MermaidBlock.jsx） ──
   imageNotLoaded: '图片未加载：{src}（{error}）',
   imageLoading: '图片加载中…',
+  enlarged: '放大的图',
   mermaidFailed: '图表渲染失败：{error}',
   // ── 与开发机通信（doc-client.js） ──
   disconnected: '连接已断开',

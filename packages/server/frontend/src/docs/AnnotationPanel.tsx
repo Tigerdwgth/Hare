@@ -424,17 +424,19 @@ export function AnnotationPanel({
           )
         ) {
           focusThread(id);
+          // 点的是标着评论的字，底下的流程图就不再放大（Enlarged.tsx）。链接、折叠块照常
+          if (!(e.target as Element).closest('a, summary')) e.preventDefault();
           break;
         }
     }
     document.addEventListener('selectionchange', selection);
-    container.addEventListener('click', click);
+    container.addEventListener('click', click, true);
     window.addEventListener('message', frame);
     return () => {
       observer.disconnect();
       clearTimeout(repaint);
       document.removeEventListener('selectionchange', selection);
-      container.removeEventListener('click', click);
+      container.removeEventListener('click', click, true);
       window.removeEventListener('message', frame);
       framePort.current?.close();
       framePort.current = null;

@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.uiautomator.By
 import androidx.webkit.WebViewCompat
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,6 +24,7 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.io.OutputStream
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import kotlin.math.ceil
 
 /** The relay's page inside the app, used like a person does. */
@@ -103,6 +105,35 @@ class PageTest {
         assertEquals(session, live.onPage { it.session })
         device.pressBack()
         waitFor("the launcher") { device.currentPackageName != app.packageName }
+    }
+
+    @Test
+    fun aPictureInADocumentIsEnlargedAndBackClosesIt() = LivePage.open(relay) { live ->
+        live.signIn(relay)
+        live.tap("document.querySelector('[aria-label=\"Session actions\"]')")
+        live.tap("[...document.querySelectorAll('[role=dialog] button')].find(e => e.textContent.startsWith('Project docs'))")
+        live.tap("document.querySelector('[data-doc-path=\"README.md\"]')")
+        val (inTheDocument, place) = "document.querySelector('.md-body img')" to "document.querySelector('[data-doc-scroll]').scrollTop"
+        live.box(inTheDocument)
+        val before = live.evaluate(place)
+        assertTrue("$before is further down than the top", before.toDouble() > 100)
+        live.tap(inTheDocument)
+        val picture = "document.querySelector('.enlarged img')"
+        val (x, y) = live.box(picture).let { (it.left + it.right) / 2 to (it.top + it.bottom) / 2 }
+        // Not live.box: it brings an element into view, and that moves a picture which is larger than the window or still growing.
+        fun place() = live.evaluate("(({ width, left, top, height }) => [width, left + width / 2, top + height / 2])($picture.getBoundingClientRect())")
+            .let { Json.decodeFromString<List<Double>>(it) }
+        val (whole, middleX, middleY) = place()
+        fun isEnlarged(times: Double) = place().let { (width, nowX, nowY) -> abs(width - whole * times) < 1 && abs(nowX - middleX) < 1 && abs(nowY - middleY) < 1 }
+        tapTwice(x, y)
+        waitFor("two taps to enlarge what is under the finger") { isEnlarged(2.5) }
+        tapTwice(x, y)
+        waitFor("two more to bring it back") { isEnlarged(1.0) }
+        live.spread(picture, 240)
+        waitFor("two fingers to enlarge it") { place().first() > whole * 1.5 }
+        device.pressBack()
+        live.waitForPage("the document without it", "!document.querySelector('.enlarged') && $inTheDocument?.checkVisibility()")
+        assertEquals("the document is where it was", before, live.evaluate(place))
     }
 
     /** Android takes the web process of an app in the background when it needs the memory. */
