@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import relayHelper from '../../packages/server/tests/helpers/test-relay.js';
 import { createIsolatedZmx } from './isolated-zmx.mts';
 import { FixtureCleanup } from './fixture-cleanup.mts';
+import { removeDir } from './remove-dir.mts';
 import { stopChild } from './stop-child.mts';
 import * as folders from '../../packages/server/session-folders.mts';
 
@@ -32,7 +33,7 @@ async function start(cleanup: FixtureCleanup) {
   });
   cleanup.defer(() => h.stop());
   const dir = fs.mkdtempSync(path.join(os.platform() === 'win32' ? os.tmpdir() : '/tmp', 'hare-docs-'));
-  cleanup.defer(() => fs.rmSync(dir, { recursive: true, force: true }));
+  cleanup.defer(() => removeDir(dir));
   const iso = createIsolatedZmx('hare-review-');
   if (!iso) throw new Error('The annotation demo needs zmx');
   cleanup.defer(() => iso.kill());
