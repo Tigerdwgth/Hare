@@ -9,21 +9,33 @@
 
 const SOUND_PREF_KEY = 'hare:soundEnabled';
 
-let _ctx = null;
-function getCtx() {
-  if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)();
-  return _ctx;
+/** 过了这么久才放行的提示音不补响 */
+const LATE_MS = 2000;
+
+let ctx = null, users = 0, ready = false;
+
+/**
+ * 要响的时候才让 AudioContext 开着，响完就停：一直开着费电，Chrome 还会因此不让电脑睡眠。
+ * 页面还没被碰过时浏览器不放行，resume() 一直等到 readySound 在一次点按里叫它；放行过一次，以后随时能开。
+ */
+async function withAudio(run) {
+  ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+  users++;
+  try {
+    await ctx.resume();
+    ready = true;
+    await run();
+  } finally {
+    if (--users === 0) ctx.suspend();
+  }
 }
 
 /**
- * WebKit (Safari, the Hare app) only starts audio during a tap, a key press, or while the app itself runs a script in the
- * page (native/host.ts) — not when a sound is due, which is when a relay message arrives and nobody has just touched
- * anything. Started early on purpose here, so a tone later does not have to.
+ * 浏览器只在点按、按键时放行声音，WebKit 还认 app 在页面里跑的脚本（native/host.ts）。提示音是 relay 来消息时响的，
+ * 那时没有人在点，所以趁第一下点按先放行。
  */
 export function readySound() {
-  if (!isSoundEnabled()) return;
-  const ctx = getCtx();
-  if (ctx.state !== 'running') ctx.resume();
+  if (!ready && isSoundEnabled()) withAudio(() => {});
 }
 for (const gesture of ['click', 'keydown', 'touchend']) window.addEventListener(gesture, readySound, { capture: true, passive: true });
 
@@ -35,7 +47,7 @@ const listeners = new Set();
 
 export function setSoundEnabled(enabled) {
   localStorage.setItem(SOUND_PREF_KEY, enabled ? 'on' : 'off');
-  if (enabled) readySound();   // the switch is itself the gesture
+  if (enabled) readySound();   // 点开关就是那一下点按
   for (const listener of listeners) listener();
 }
 
@@ -45,32 +57,28 @@ export function subscribeSound(listener) {
   return () => { listeners.delete(listener); };
 }
 
-function playTone(freq, startTime, duration, gainVal, ctx) {
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
+/** [频率 Hz, 晚多少秒响, 长度, 音量] */
+const TONES = {
+  Stop: [[523, 0, 0.18, 0.3], [659, 0.15, 0.25, 0.25]],   // 上升双音调：C5 → E5
+  Notification: [[440, 0, 0.35, 0.25]],                   // 单音 A4，稍长
+};
+
+/** 响完了才算完 */
+const playTone = ([freq, after, duration, volume]) => new Promise(ended => {
+  const osc = ctx.createOscillator(), gain = ctx.createGain(), start = ctx.currentTime + after;
   osc.connect(gain);
   gain.connect(ctx.destination);
   osc.type = 'sine';
-  osc.frequency.setValueAtTime(freq, startTime);
-  gain.gain.setValueAtTime(0, startTime);
-  gain.gain.linearRampToValueAtTime(gainVal, startTime + 0.01);
-  gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
-  osc.start(startTime);
-  osc.stop(startTime + duration + 0.05);
-}
+  osc.frequency.setValueAtTime(freq, start);
+  gain.gain.setValueAtTime(0, start);
+  gain.gain.linearRampToValueAtTime(volume, start + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+  osc.addEventListener('ended', ended);
+  osc.start(start);
+  osc.stop(start + duration + 0.05);
+});
 
 export function playSound(hookEvent) {
-  if (!isSoundEnabled()) return;
-  try {
-    const ctx = getCtx();
-    const now = ctx.currentTime;
-    if (hookEvent === 'Stop') {
-      // 上升双音调：C5(523Hz) → E5(659Hz)
-      playTone(523, now, 0.18, 0.3, ctx);
-      playTone(659, now + 0.15, 0.25, 0.25, ctx);
-    } else if (hookEvent === 'Notification') {
-      // 单音 A4(440Hz)，稍长
-      playTone(440, now, 0.35, 0.25, ctx);
-    }
-  } catch {}
+  const tones = TONES[hookEvent], due = performance.now();
+  if (tones && isSoundEnabled()) withAudio(() => performance.now() - due < LATE_MS && Promise.all(tones.map(playTone)));
 }
