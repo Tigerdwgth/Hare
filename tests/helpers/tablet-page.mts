@@ -31,8 +31,10 @@ export async function tabletPage(t: TestContext, names: string[]) {
       && (side === null || el.closest('[data-side]')?.dataset.side === side));
     if (found.length !== 1) return null;
     found[0].scrollIntoView({ block: 'nearest' });
-    const { x, y, width, height } = found[0].getBoundingClientRect(); return { x, y, width, height };
-  })()`) as Promise<Rect | null>;
+    const { x, y, width, height } = found[0].getBoundingClientRect();
+    const moving = document.getAnimations().some(({ playState, effect }) => playState === 'running' && effect.target?.contains(found[0]) && effect.getComputedTiming().iterations !== Infinity);
+    return { x, y, width, height, moving };
+  })()`) as Promise<Rect & { moving: boolean } | null>;
   /** What the halves show, left to right, or the one thing that fills the screen; * marks the half the keyboard belongs to */
   const halves = () => page.evaluate(`[...document.querySelectorAll('.mobile-header')].map(header => {
     const side = header.dataset.side, on = selector => [...document.querySelectorAll(selector)].some(el => el.closest('[data-side]')?.dataset.side === side && el.checkVisibility());
@@ -45,12 +47,13 @@ export async function tabletPage(t: TestContext, names: string[]) {
     cancelTouch: () => page.s('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] }),
     swipe: async (from: Point, to: Point) => { await touch(...along(from, to)); await lift(); },
     async press(selector: string, name: string | null, side?: SideName) {
-      let at: Rect | null = null;
-      // sheets slide up: touched on their way they would not be where they were measured
+      let at: Awaited<ReturnType<typeof find>> = null;
+      // sheets slide up: touched on their way they would not be where they were measured. A busy machine can stand still in between
       await eventually(async () => {
         const before = at;
         at = await find(selector, name, side);
         assert.ok(at, `${name ?? selector} on the ${side ?? 'page'}`);
+        assert.ok(!at.moving, 'it has arrived');
         assert.deepEqual(at, before, 'it rests');
       });
       await tap(middle(at!));

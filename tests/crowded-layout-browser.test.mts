@@ -207,18 +207,21 @@ describe('crowded pages', { skip: !existsSync(chrome) && 'Chrome unavailable' },
   });
 
   test('tablet: in a window of 320px beside another app the header shows which session waits, and offers to reconnect in full', async t => {
-    const page = await open('/m?open=workbox%3A%3Ashop-api', 480, 640, t.signal, { accountQuotaHidden: JSON.stringify({ bar: true, accounts: [] }) });
-    await page.s('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, screenWidth: 960, screenHeight: 640, deviceScaleFactor: 1, mobile: true });
-    await page.waitForEl('.xterm-rows');
-    const fixed = [button('Sessions'), '.quota-strip', button('More')];
-    await reachable(t, page, ['.tablet-header-waiting', ...fixed]);
-    await disconnect(page, '.terminal-reconnect');
-    await reachable(t, page, ['.mobile-header-details .terminal-reconnect span:last-child', '.tablet-header-waiting', ...fixed], 'offline');
-    // the whole text, not only its middle
-    const words = await rect(page, '.mobile-header-details .terminal-reconnect span:last-child');
-    for (const x of [words.left + 2, words.right - 2]) assert.equal(await page.evaluate(`!!document.elementFromPoint(${x}, ${(words.top + words.bottom) / 2}).closest('.terminal-reconnect')`), true, `${x}`);
-    if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, 'crowded-tablet-320-offline.png'));
-    await page.close();
+    // the icon of a hidden quota bar takes the place of Docs
+    for (const bar of [true, false]) {
+      const page = await open('/m?open=workbox%3A%3Ashop-api', 480, 640, t.signal, { accountQuotaHidden: JSON.stringify({ bar, accounts: [] }) });
+      await page.s('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, screenWidth: 960, screenHeight: 640, deviceScaleFactor: 1, mobile: true });
+      await page.waitForEl('.xterm-rows');
+      const buttons = [button('Sessions'), '.tablet-header-waiting', bar ? '.quota-strip' : '.tablet-header-docs', button('More')];
+      await reachable(t, page, buttons, `hidden bar: ${bar}`);
+      await disconnect(page, '.terminal-reconnect');
+      await reachable(t, page, ['.mobile-header-details .terminal-reconnect span:last-child', ...buttons], `offline, hidden bar: ${bar}`);
+      // the whole text, not only its middle
+      const words = await rect(page, '.mobile-header-details .terminal-reconnect span:last-child');
+      for (const x of [words.left + 2, words.right - 2]) assert.equal(await page.evaluate(`!!document.elementFromPoint(${x}, ${(words.top + words.bottom) / 2}).closest('.terminal-reconnect')`), true, `${x}, hidden bar: ${bar}`);
+      if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, `crowded-tablet-320-offline${bar ? '-icon' : ''}.png`));
+      await page.close();
+    }
   });
 
   test('desktop: the quota bar has the top bar to itself, in a narrow window with the view buttons', async t => {

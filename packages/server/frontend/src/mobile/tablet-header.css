@@ -12,7 +12,7 @@
   color: var(--hare-primary); font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .tablet-header-word { display: none; }
-@container (max-width: 300px) { .tablet-header-docs { display: none; } }
+@container (max-width: 240px) { .tablet-header-docs { display: none; } }
 @container (min-width: 500px) {
   .tablet-header-word { display: inline; }
   .tablet-header-word + .tablet-header-count { display: none; }

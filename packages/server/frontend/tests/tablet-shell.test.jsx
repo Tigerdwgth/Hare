@@ -1,6 +1,7 @@
 // 平板左右分屏时，外壳里各样东西各归各的一半（docs/split-view.md 第 7 节）：抽屉、项目页、文档页、菜单、返回键，转屏和刷新之后还在哪儿。
 // 规则本身在 tablet-halves.test.ts，真浏览器里的手势和排版在 tests/split-view-tablet-*.test.mts。
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { returnKey } from '../src/feishu';
 import {
   all, back, button, emit, finger, one, open, openDocs, openFromOutside, openList, openMenu,
   openPlan, openProject, PHONE, pick, pickOnPage, reload, rename, seen, setUp, SIDEWAYS, stop, tap, tearDown, turn, type, until, UPRIGHT, ws,
@@ -299,6 +300,18 @@ describe('竖着时往会话里给路径', () => {
 });
 
 describe('手机上和原来一样', () => {
+  test('在项目的文档里连接了飞书，回来还在那份文档上，关掉是项目页、列表；地址和标签页里的记号用过就没了', async () => {
+    sessionStorage.setItem(returnKey, JSON.stringify({ folderId: 'site', documentId: 'plan', url: 'https://example.com/plan' }));
+    history.replaceState(null, '', '/m?feishu=connected');
+    await open({ screen: PHONE, tabs: ['alpha'] });
+    await until(() => one('.folder-document-header'), '连接飞书之前看着的文档');
+    expect([seen(), location.search, sessionStorage.getItem(returnKey)]).toEqual(['项目页/alpha*', '', null]);
+    await back();
+    expect([seen(), one('.folder-document-header')]).toEqual(['项目页/alpha*', undefined]);
+    await back();
+    expect(seen()).toBe('抽屉/alpha*');
+  });
+
   test('看着文档页，下面的会话在别处停了：文档页不关，只换下面的会话', async () => {
     await open({ screen: PHONE });
     await openList();
