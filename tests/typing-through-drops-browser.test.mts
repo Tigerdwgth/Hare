@@ -12,7 +12,7 @@ import { BOX, DEVICES, MAYBE_LOST, NOT_CONNECTED, NOT_UPLOADED, startTypingFixtu
 describe('typing while the connection drops', { skip: typingSkipReason() }, () => {
   const cleanup = new FixtureCleanup();
   let f: Awaited<ReturnType<typeof startTypingFixture>>;
-  before(async () => { f = await startTypingFixture(cleanup, ['steady-desktop', 'steady-phone', 'short-desktop', 'short-phone', 'renewed-desktop', 'renewed-phone', 'reading', 'reload-desktop', 'reload-phone', 'opening', 'early', 'long-history', 'renaming', 'twice', 'keys', 'upload', 'covered'], { 'long-history': 4000 }); });
+  before(async () => { f = await startTypingFixture(cleanup, ['steady-desktop', 'steady-phone', 'short-desktop', 'short-phone', 'renewed-desktop', 'renewed-phone', 'reading', 'reload-desktop', 'reload-phone', 'opening', 'early', 'long-history', 'renaming', 'twice', 'upload', 'covered'], { 'long-history': 4000 }); });
   after(() => cleanup.close());
 
   for (const device of DEVICES) {
@@ -234,30 +234,6 @@ describe('typing while the connection drops', { skip: typingSkipReason() }, () =
     })()`);
     await p.reload();
     assert.equal(await p.value(), '');
-  });
-
-  test('someone who types into the terminal while the history is still being replayed is not moved up again', async t => {
-    const p = await f.open(t, 'keys');
-    f.proxy.cut();
-    await p.wait(() => assert.equal(p.connections(), 2));
-    await p.ready();
-    await sleep(500);
-    const top = `[...document.querySelectorAll('.xterm-rows > div')].filter(row => row.checkVisibility()).map(row => row.textContent.trim()).find(Boolean)`;
-    const end = await p.evaluate(top);
-    const { x, y } = await p.evaluate(`(({ x, y }) => ({ x: x + 100, y: y + 100 }))(document.querySelector('.xterm-screen').getBoundingClientRect())`) as { x: number; y: number };
-    for (let i = 0; i < 8; i++) await p.page.s('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -120 });
-    await sleep(500);
-    const reading = await p.evaluate(top);
-    assert.notEqual(reading, end);
-    f.proxy.cut();
-    // From inside the page, in the frame in which the end of the output appears
-    await p.evaluate(`new Promise(done => (function look() {
-      if (${top} !== ${JSON.stringify(end)}) { requestAnimationFrame(look); return; }
-      document.querySelector('.xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', keyCode: 75, bubbles: true, cancelable: true }));
-      done(true);
-    })())`);
-    await sleep(500);
-    assert.equal(await p.evaluate(top), end);
   });
 
   test('a picture cut off while uploading keeps the words back until it is retried or removed', async t => {

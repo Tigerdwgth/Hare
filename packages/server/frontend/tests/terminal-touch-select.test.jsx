@@ -36,6 +36,7 @@ beforeEach(async () => {
     root.render(<MobileTerminal machineId="workbox" sessionId="s-1" ws={ws} command={['claude']} visible connected onClose={() => {}} />);
   });
   await advance(200);
+  await output('\x1bc\x1b[0 q');   // 打开时的重放：还什么都没打印过
 });
 
 afterEach(async () => {

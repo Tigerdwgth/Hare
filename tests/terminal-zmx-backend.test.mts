@@ -198,6 +198,25 @@ test('attaching to a session that exits between lookup and attach leaves no repl
   assert.deepEqual(iso.names(), []);
 });
 
+// 网页靠它认出重放放完了（frontend/src/terminal-place.ts）：放完之前留着原来的画面，放完才回到往回看的地方
+test('重放总以光标的样式结尾，前面没有别的：有历史、没有历史、程序换过样式、全屏程序都是', { skip }, async () => {
+  const STYLE = /\x1b\[\d* q/g;
+  for (const [name, script, style] of [
+    ['long', 'seq 1 200; printf ready', '\x1b[0 q'],
+    ['short', 'printf ready', '\x1b[0 q'],
+    ['styled', `printf '\\033[6 q'; seq 1 200; printf ready`, '\x1b[6 q'],
+    ['full', `seq 1 200; printf '\\033[?1049h\\033[2J\\033[Hready'`, '\x1b[0 q'],
+  ] as const) {
+    iso.start(name, ['/bin/sh', '-c', `${script}; exec cat`]);
+    await until(() => iso.zmx(['history', name]).stdout.includes('ready'), `${name} 打印完`);
+    let text = '';
+    const client = new ZmxClient((await named(name))!.real, { cols: 80, rows: 24 }, { onReplay() { text = ''; }, onData(data) { text += data; }, onSwitch() {}, onClose() {} });
+    await until(() => text.endsWith(style), `${name} 的重放以光标的样式结尾`);
+    assert.deepEqual([name, text.match(STYLE), text.includes('ready')], [name, [style], true]);
+    client.close();
+  }
+});
+
 test('createShellSession：不经网页终端建一个登录 shell 会话（迁移目标机），同名拒绝', { skip }, async () => {
   const cwd = fs.realpathSync(fs.mkdtempSync(path.join(work, 'shell-')));
   assert.deepEqual(await zmx.createShellSession('mig-target', { cwd, env: { ...process.env, SHELL: '/bin/sh' } }), { ok: true });

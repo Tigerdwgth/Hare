@@ -1,6 +1,6 @@
 // 终端面板重新打开时的画面，以及手机上隐藏久了的终端不再收输出。挂真面板、真 xterm；
 // relay 用 FakeWebSocket 扮演，开发机的回放按 zmx 的真实格式给：最后一个观众走后再附着时，
-// 开头只有 ESC[0m ESC[2J ESC[H，后面是整份历史，没有 ESC c（还有别的观众时开发机才会先发它）。
+// 开头只有 ESC[0m ESC[2J ESC[H，后面是整份历史，没有 ESC c（还有别的观众时开发机才会先发它）；最后总是光标的样式。
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
@@ -13,7 +13,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const b64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 const HISTORY = Array.from({ length: 60 }, (_, i) => `line-${i + 1};`);
-const REPLAY = '\x1b[0m\x1b[2J\x1b[H' + HISTORY.join('\r\n');
+const REPLAY = '\x1b[0m\x1b[2J\x1b[H' + HISTORY.join('\r\n') + '\x1b[0 q';
 
 let host;
 let root;

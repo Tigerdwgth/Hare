@@ -45,6 +45,8 @@ const URL_A = 'ws://100.64.0.7:41234/';
 const b64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 /** 开发机每次重放之前先发的清屏（lib/terminal/zmx-client.mts） */
 const CLEAR = '\x1bc';
+/** zmx 的重放以光标的位置和样式结尾 */
+const END = '\x1b[1;1H\x1b[0m\x1b[0 q';
 const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
 /** relay：签票（或拒）。 */
@@ -601,12 +603,12 @@ describe('TerminalPanel 的直连接线', () => {
     await act(flush);
     await act(flush);
     expect(opens(relay).at(-1)).toMatchObject({ direct: 'sub-1' });
-    await output(daemon.sockets[0], CLEAR + 'the whole of it');
+    await output(daemon.sockets[0], CLEAR + 'the whole of it' + END);
     expect(shown()).toBe('the whole of it');
     await output(relay, CLEAR + 'first');
     expect(shown()).toBe('the whole of it');
     await act(async () => { daemon.sockets[0].close(); });   // 直连断了，重新经 relay 打开：从这里起又算数
-    await output(relay, CLEAR + 'over the relay again');
+    await output(relay, CLEAR + 'over the relay again' + END);
     expect(shown()).toBe('over the relay again');
   });
 

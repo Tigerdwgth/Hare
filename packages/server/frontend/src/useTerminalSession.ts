@@ -12,7 +12,7 @@ import { getLaunchCommand } from './launch-config';
 import { usePendingInput } from './pending-input';
 import { createPasteMode } from './paste-mode';
 import { encodeInput, measureTerminalSize, subscribePtyOutput } from './terminal-io';
-import { createPlaceKeeper } from './terminal-place';
+import { createReplayKeeper } from './terminal-place';
 import { createTerminalTransport, type OpenOptions } from './terminal-transport';
 import { createUploadTransport, type UploadTransport } from './upload-transport';
 import { useCommittedCallback } from './useCommittedCallback';
@@ -66,27 +66,27 @@ export function useTerminalSession({
   // 会话已经结束、开发机离线时没有重放，提前清掉就把最后一屏弄丢了。
   // 走 ESC c 而不是 term.reset()：旧连接剩下的输出可能还排在 xterm 的写入队列里，要清在它们后面。
   const clearFirstRef = useRef(false);
-  const [place] = useState(createPlaceKeeper);
+  const [replay] = useState(createReplayKeeper);
   const [pasteMode] = useState(createPasteMode);
   const outputTerm = useCallback(() => {
     const term = termRef.current;
     if (clearFirstRef.current && term) {
       clearFirstRef.current = false;
-      place.beforeClear(term);
+      replay.expect(term);
       pasteMode.beforeClear(term);
       term.write(CLEAR_TERMINAL);
     }
     return term;
-  }, [termRef, place, pasteMode]);
+  }, [termRef, replay, pasteMode]);
   const expectReplay = useCallback(() => {
     clearFirstRef.current = true;
     pasteMode.reopening(termRef.current);
   }, [termRef, pasteMode]);
-  useEffect(() => place.forget, [place]);
+  useEffect(() => replay.dispose, [replay]);
   useEffect(() => pasteMode.dispose, [pasteMode]);
   useEffect(() => { if (!connected) pasteMode.disconnected(); }, [connected, pasteMode]);
   function scrollToBottom() {
-    place.forget();
+    replay.toEnd();
     termRef.current?.scrollToBottom();
   }
   // 开发机回来后由 relay 替所有观众重新打开，这个页面不会再发 open_terminal
