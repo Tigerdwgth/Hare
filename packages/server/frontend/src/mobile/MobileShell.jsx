@@ -51,7 +51,7 @@ import { SessionShowProvider, ShowBanner } from '../docs/ShowIndicators';
 import { useDocTabs } from '../docs/doc-tabs';
 import { insertPathIntoSession } from '../docs/insert-path';
 import { useT } from '../i18n/react';
-import { BackLayer } from '../back-stack';
+import { BackLayer, leavePreviews, usePreviewing } from '../back-stack';
 import { nativeApp } from '../native/app';
 import { DIRECT_FEATURE, directUrlsOf } from '../direct-urls';
 import { useProjectPage } from '../project/page-source';
@@ -222,8 +222,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
 
   const listed = ref => ref && activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
   const folderOf = ({ folderId }) => folderId === UNFILED ? UNFILED_FOLDER : projectFolders.folders?.find(({ id, panel }) => id === folderId && panel);
-  /** 用量、迁移、设置盖着两半 */
-  const away = usageOpen || !!migrateTarget || !!settings;
+  /** 用量、迁移、设置、放大的图和附件的预览盖着两半 */
+  const previewing = usePreviewing(), away = usageOpen || !!migrateTarget || !!settings || previewing;
   /** 每一半。seen：画在屏幕上。竖着、放不下时只有键盘所在的那一半 */
   const each = halves.shown.map(({ id, session: ref, docs: cover }, i) => {
     const over = column.shown && cover === DRAWER ? null : cover;
@@ -279,6 +279,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
     const [machineId, sessionId] = terminal, ref = { machineId, sessionId }, at = split.halfOf(place(halves, ref, into), ref).id;
     selectTerminal(terminal, into, place);
     closeOverlays(at);
+    if (place !== split.openLater) leavePreviews();   // 等了几秒才起来的会话，不打断正看着的图
     return at;
   }
   // 会话起来要等几秒，人也许已经去用另一半、收起了分屏：按那时的样子放
@@ -420,7 +421,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
       } : undefined} /></Beside.Provider>;
   };
   // 提示排在顶栏、额度条、断线说明的下面。左边有那一列时，右边那一块里的都在设置、迁移这些盖满整个窗口的下面：它们开着时放到外面来
-  const noticeStack = <NoticeStack notices={notices} onDismiss={dismiss} mobile />, noticesOutside = column.shown && (settings || migrateTarget || confirming || launching);
+  const noticeStack = <NoticeStack notices={notices} onDismiss={dismiss} mobile />, noticesOutside = column.shown && (settings || migrateTarget || confirming || launching || previewing);
   const pageOf = ({ id, docs, project, folder }) => project ? <MobileProject folder={folder} initialVisit={project.visit} page={page} token={token} panelHistories={panelHistories[id]}
     onClose={() => showTerminal(id)} onLaunch={folderId => setLaunching({ half: id, folderId })} /> : docs && <LazyPage onBack={() => showTerminal(id)} style={{ background: T.bgBase }}>
     <MobileDocsSheet

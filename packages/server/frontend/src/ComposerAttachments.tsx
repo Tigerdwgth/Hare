@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { createPortal } from 'react-dom';
-import { useBackLayer } from './back-stack';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { formatSize } from './composer-attachments';
 import type { AttachmentStatus, ComposerAttachment } from './composer-attachments';
 import type { PlainMessageKey } from './i18n';
 import { useT } from './i18n/react';
 import { KEEP_FOCUS } from './mobile/key-press';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
+import PreviewDialog from './PreviewDialog';
 import { useTheme } from './theme';
 import { Icon } from './icons';
 
@@ -22,9 +21,8 @@ import { Icon } from './icons';
 //
 // 预览是模态对话框：打开时焦点移进去并被限制在里面。关掉后桌面版把焦点给输入框：打开前它常在终端里（换会话时页面自己给的），
 // 还回去的话接着敲的字直接进了程序，图片留在卡片上。手机上还给原来的地方：键盘本来没开就还是没开。
-// 返回键、返回手势也关它。原来焦点一直留在输入框里，
+// 返回键、返回手势也关它（PreviewDialog）。原来焦点一直留在输入框里，
 // 预览开着按回车照样把附件和草稿发了出去，空框里的方向键、Ctrl+C 也透传给终端（2026-11-30 审查）。
-// 它画在 document.body 上：终端面板自成一层（isolation），留在里面会被旁边展开的文档盖住。
 //
 // attachments 的结构见 composer-attachments.ts 的 ComposerAttachment。
 interface ComposerAttachmentsProps {
@@ -177,62 +175,17 @@ function ImageOf({ file, alt, style }: { file: File; alt: string; style: CSSProp
   return <img ref={useObjectUrlSrc(file)} alt={alt} style={style} />;
 }
 
-/** 对话框里能拿到焦点的元素（Tab 在它们之间转圈） */
-function focusablesIn(el: HTMLElement): HTMLElement[] {
-  return [...el.querySelectorAll<HTMLElement>('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')];
-}
-
 function AttachmentPreview({ a, onClose, onClosed }: { a: ComposerAttachment; onClose: () => void; onClosed?: () => void }) {
   const t = useT();
   const T = useTheme();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
-
-  useBackLayer(true, onClose);
-
-  // 焦点移进来，并且不许被别处拿走（终端面板显示 / 文档面板回焦都会主动 focus 终端）
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return undefined;
-    const opener = document.activeElement;
-    closeRef.current?.focus();
-    const onFocusIn = (e: FocusEvent) => {
-      if (e.target instanceof Node && !dialog.contains(e.target)) closeRef.current?.focus();
-    };
-    document.addEventListener('focusin', onFocusIn);
-    return () => {
-      document.removeEventListener('focusin', onFocusIn);
-      if (onClosed) onClosed();
-      else if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
-    };
-  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-
-  // 焦点在对话框里，按键本来就到不了输入框；这里只管 Esc 关掉、Tab 在对话框内转圈
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
-    if (e.key !== 'Tab') return;
-    const items = focusablesIn(e.currentTarget);
-    const i = items.indexOf(document.activeElement as HTMLElement);
-    const next = items[(i + (e.shiftKey ? items.length - 1 : 1)) % items.length];
-    e.preventDefault();
-    next?.focus();
-  };
-
-  return createPortal(
-    <div
-      ref={dialogRef}
-      role="dialog" aria-modal="true" aria-label={t('terminal.previewName', { name: a.name })} tabIndex={-1}
-      onClick={e => e.target === e.currentTarget && onClose()}
-      onKeyDown={onKeyDown}
-      style={{
-        position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,0.8)',
-        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '24px', gap: '10px',
-      }}
-    >
+  return (
+    <PreviewDialog label={t('terminal.previewName', { name: a.name })} onClose={onClose} onClosed={onClosed} closeOutside style={{
+      background: 'rgba(0,0,0,0.8)', alignItems: 'center', justifyContent: 'center', padding: '24px', gap: '10px',
+    }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', color: T.termText, fontSize: '13px', maxWidth: '90vw' }}>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name} · {formatSize(a.size)}</span>
         <button
-          ref={closeRef} type="button" onClick={onClose}
+          type="button" onClick={onClose}
           style={{
             flexShrink: 0, minHeight: T.controlSize, padding: '4px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: T.fontCaption,
             background: 'transparent', border: `1px solid ${T.termBorder}`, color: T.termText,
@@ -248,7 +201,6 @@ function AttachmentPreview({ a, onClose, onClosed }: { a: ComposerAttachment; on
           fontSize: '13px', lineHeight: '19px', fontFamily: T.fontMono, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
         }}>{a.text}{a.textTruncated ? `\n\n${t('terminal.previewTruncated')}` : ''}</pre>
       )}
-    </div>,
-    document.body,
+    </PreviewDialog>
   );
 }

@@ -47,6 +47,7 @@
 `../theme.js`、`../Login.jsx` / `../Register.jsx`、`../TerminalComposer.jsx`（输入框与 IME 回车）、
 `../useTerminalSession.ts`（终端面板与 relay / 开发机的接线：打开、尺寸、输入、输出、上传、直连）、
 `../useComposerAttachments.ts`（选的、拖的、贴的文件在输入框上面成为卡片，回车时路径和文字一起发）、
+`../PreviewDialog.tsx`（盖住整个窗口看一样东西：附件的预览、文档里放大的图）、
 `../terminal-io.js`（字节编解码 / 尺寸判据 / 写入合批）、`../clipboard.js`、`../session-merge.js`、
 `../app-height.js`、`../terminal-follow.ts`（没人往上翻就停在末尾）、`../terminal-touch-scroll.js`、`../terminal-mouse-click.js`、`../terminal-ime.js`、
 `../terminal-upload.js`、`../launch-config.js`、`../machine-prefs.js`、`../session-list-utils.js`、`../sound.js`、
@@ -74,6 +75,9 @@
 `useDialogFocus` 的自动登记；`MobileShell.jsx` 里的整页用 `LazyPage` 的 `onBack`，或在内容前面放一个 `<BackLayer onBack>`；整页里的二级页用
 `useBackLayer(open, close)`。新加一层时别漏了登记。它不写浏览器历史，浏览器自己的返回键照旧离开页面；`closeTop()` 由 Hare app 发来的 `back` 事件调用。
 左右分屏时先退当前那一半里的，那里没有了再退另一半的；在哪一半由 `../split/half-place.ts` 自己认，登记时不用说。
+
+盖住整个窗口的预览（`../PreviewDialog.tsx`）画在 `body` 上，外壳的哪个状态里都没有它，要从这份登记里问：`usePreviewing()` 是有没有，
+开着时下面的终端不算在看，提示画到它上面；别的会话要到前面来时用 `leavePreviews()` 请它让开。
 
 ## 终端下面的按键
 

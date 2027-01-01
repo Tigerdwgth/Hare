@@ -2,11 +2,14 @@
 // 每一层打开时登记自己怎么关，关掉或卸载时撤走。原生壳按 depth 决定要不要接管返回，按下时调 closeTop()。
 // 不写浏览器历史：那里存着正在看的文件夹文档，菜单栏和通知的链接也会改 hash。
 
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { useKeysHere } from './split/half-place';
 
-/** here：平板左右分屏时，它是不是在当前那一半里；整页的（设置、用量、确认框）总是算 */
-const layers: { close(): void; here: ReturnType<typeof useKeysHere> }[] = [];
+/**
+ * here：平板左右分屏时，它是不是在当前那一半里；整页的（设置、用量、确认框）总是算。
+ * preview：盖住整个窗口的预览（PreviewDialog.tsx）。它画在外壳外面，外壳只能从这里知道
+ */
+const layers: { close(): void; here: ReturnType<typeof useKeysHere>; preview: boolean }[] = [];
 const listeners = new Set<() => void>();
 
 function changed() {
@@ -29,20 +32,31 @@ export function closeTop(): boolean {
   return top !== undefined;
 }
 
+/** 有没有预览盖着整个窗口 */
+export const usePreviewing = () => useSyncExternalStore(subscribe, () => layers.some(layer => layer.preview));
+
+/** 别的会话要到前面来了：预览让开。先放掉焦点，它就不会还给打开前的地方，把当前的那一半又抢回去 */
+export function leavePreviews() {
+  for (const { close } of layers.filter(layer => layer.preview)) {
+    (document.activeElement as HTMLElement).blur();
+    close();
+  }
+}
+
 /** open 期间登记一层。close 总是用最近一次渲染给的那个 */
-export function useBackLayer(open: boolean, close: () => void) {
+export function useBackLayer(open: boolean, close: () => void, preview = false) {
   const latest = useRef(close), here = useKeysHere();
   useLayoutEffect(() => { latest.current = close; });
   useLayoutEffect(() => {
     if (!open) return undefined;
-    const layer = { close: () => latest.current(), here };
+    const layer = { close: () => latest.current(), here, preview };
     layers.push(layer);
     changed();
     return () => {
       layers.splice(layers.indexOf(layer), 1);
       changed();
     };
-  }, [open, here]);
+  }, [open, here, preview]);
 }
 
 /**

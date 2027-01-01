@@ -448,6 +448,14 @@ describe('附件预览打开时，键盘归预览', () => {
     expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
+  test('点在图外面关掉，点在图上不关', async () => {
+    const dialog = await openPreview();
+    click($(dialog, 'img'));
+    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+    click(dialog);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   test('Esc / 点「关闭」关掉之后焦点还给输入框，回车照常发', async () => {
     await openPreview();
     keyOnFocused({ key: 'Escape' });
