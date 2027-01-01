@@ -125,6 +125,22 @@ describe('a picture of a document over the whole window', { skip: !fs.existsSync
     near([await page.evaluate(`document.querySelector('[data-doc-scroll]').scrollTop`) as number], [place as number], 2, 'where the document was');
   });
 
+  it('is enlarged where the finger is, at once, when the system asks for less motion', async t => {
+    const page = await openOnDevice(t, 'pictures.md', 390, 844), { box, openAt, tap, spot, spread, touch, show } = fingers(page);
+    await page.s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await until(page, `${MAP}?.complete`);
+    const before = await show(MAP), whole = await openAt(before.x + before.width / 2, before.y + before.height / 2), at = [whole.x + whole.width * 0.6, whole.y + whole.height * 0.4] as const;
+    const [there] = await spot(...at);
+    await tap(...at);
+    await tap(...at);
+    near([(await box(SHOWN)).width], [whole.width * 2.5], 1, 'the size after two taps');
+    near((await spot(...at)).slice(0, 1), [there!], 0.01, 'the spot that was tapped twice');
+    await spread([155, 422], [235, 422], [35, 422], [355, 422]);
+    const [between] = await spot(195, 422);
+    await touch('touchEnd', []);
+    near((await spot(195, 422)).slice(0, 1), [between!], 0.01, 'the spot between the fingers when they let go');
+  });
+
   it('opens a diagram too long for the window larger than in the document, where it was tapped', async t => {
     const page = await openOnDevice(t, 'shapes.md', 390, 844), { box, spot, show, openAt, close, shot, spread, touch } = fingers(page);
     await until(page, `document.querySelectorAll('[data-mermaid=ok] svg').length === 4`);

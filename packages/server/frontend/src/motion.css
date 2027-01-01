@@ -98,12 +98,13 @@ body { font-family: var(--hare-font); }
 }
 .hare-slide-in-right { animation: hare-slide-in-right var(--hare-dur) var(--hare-ease-out); }
 
-/* 系统设置了「减弱动态效果」：所有动画和过渡一律瞬间完成 */
+/* 系统设置了「减弱动态效果」：所有动画和过渡一律瞬间完成。
+   过渡要整个关掉，不能只把时长改成 0.01ms：没写过渡的元素默认每个属性都过渡，有了时长，改一下宽度，接着量到的还是旧的 */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
