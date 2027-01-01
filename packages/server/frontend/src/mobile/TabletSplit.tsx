@@ -5,6 +5,7 @@ import { LEFT, RIGHT, type Ref, type Side } from '../split/halves';
 import { useSessionDrag, type OnDrop } from '../split/session-drag';
 import '../split/split-tools.css';
 import { notScrolling, useHeaderDrag, type Head } from './header-drag';
+import { KEEP_FOCUS } from './key-press';
 import { isPaired, pair, part } from './pair-store';
 import './tablet-split.css';
 
@@ -41,8 +42,9 @@ function MiddleDivider({ sessions: [left, right], notify, onClose }: { sessions:
   return <>
     <button type="button" className="tablet-divider" data-paired={!!paired} data-dragging={!!drag} style={{ '--moved': `${drag?.dx ?? 0}px` } as CSSProperties}
       aria-pressed={paired ?? undefined} aria-label={t(paired === null ? 'split.tabletDivider' : paired ? 'split.unpairTitle' : 'split.pairTitle')}
+      {...KEEP_FOCUS}
       onPointerDown={event => {
-        event.preventDefault();   // 不拿走焦点：键盘开着就还开着
+        KEEP_FOCUS.onPointerDown(event);
         start.current = event.clientX;
         moved.current = false;
         event.currentTarget.setPointerCapture(event.pointerId);

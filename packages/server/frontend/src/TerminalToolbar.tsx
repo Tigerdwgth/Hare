@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
+import { KEEP_FOCUS } from './mobile/key-press';
 import { KEY_SEQUENCES } from './mobile/key-sequences';
 import { SLASH_COMMANDS } from './slash-commands';
 import TerminalMoreKeys from './TerminalMoreKeys';
@@ -83,7 +84,7 @@ export default function TerminalToolbar(props: Props) {
     fontFamily: T.fontMono, fontSize: T.fontCaption, border: `1px solid ${T.termBorder}`,
     borderRadius: T.radiusSm, background: T.termPanel, color: T.termText };
   const button = (key: typeof keys[number]) => <button key={key.rank} type="button" title={key.title}
-    style={{ ...keyStyle, cursor: props.disabled ? 'default' : 'pointer' }} onPointerDown={e => e.preventDefault()} onClick={key.run}>{key.label}</button>;
+    style={{ ...keyStyle, cursor: props.disabled ? 'default' : 'pointer' }} {...KEEP_FOCUS} onClick={key.run}>{key.label}</button>;
   const inRow = (key: typeof keys[number]) => key.rank === MODEL_RANK
     ? <TerminalMoreKeys key={key.rank} label={key.label} title={key.title}>{open => open && props.picker}</TerminalMoreKeys> : button(key);
   const overflow = keys.filter(key => key.rank > priority);

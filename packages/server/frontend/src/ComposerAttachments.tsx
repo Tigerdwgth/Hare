@@ -5,6 +5,7 @@ import { formatSize } from './composer-attachments';
 import type { AttachmentStatus, ComposerAttachment } from './composer-attachments';
 import type { PlainMessageKey } from './i18n';
 import { useT } from './i18n/react';
+import { KEEP_FOCUS } from './mobile/key-press';
 import { useTheme } from './theme';
 import { Icon } from './icons';
 
@@ -119,7 +120,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
       <button
         type="button" onClick={onOpen} disabled={!canOpen}
         aria-label={canOpen ? t('terminal.previewName', { name: a.name }) : a.name}
-        onPointerDown={e => e.preventDefault()}   // 别抢走输入框的焦点
+        {...KEEP_FOCUS}
         style={{
           width: '56px', height: '56px', flexShrink: 0, padding: 0, overflow: 'hidden',
           borderRadius: '4px', border: 'none', background: T.termKey, color: T.termMuted,
@@ -138,7 +139,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
         {a.status === 'error' && a.retryable && (
           <button
             type="button" onClick={onRetry} aria-label={t('terminal.retryName', { name: a.name })}
-            onPointerDown={e => e.preventDefault()}   // 别抢走输入框的焦点
+            {...KEEP_FOCUS}
             style={{
               marginTop: '2px', padding: '0 8px', minWidth: T.controlSize, minHeight: T.controlSize, lineHeight: '18px', fontSize: T.fontCaption,
               borderRadius: '4px', cursor: 'pointer', background: 'transparent',
@@ -149,7 +150,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
       </div>
       <button
         type="button" onClick={onRemove} aria-label={t('terminal.removeName', { name: a.name })}
-        onPointerDown={e => e.preventDefault()}
+        {...KEEP_FOCUS}
         style={{
           position: 'absolute', top: '2px', right: '2px', width: T.controlSize, height: T.controlSize,
           padding: 0, border: 'none', borderRadius: '50%', cursor: 'pointer',

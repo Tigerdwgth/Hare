@@ -4,6 +4,7 @@ import { describeServerMessage } from '../i18n/server-errors';
 import { useTheme } from '../theme';
 import ErrorText from '../ErrorText';
 import SessionHarnessBadge from '../SessionHarnessBadge';
+import { KEEP_FOCUS } from '../mobile/key-press';
 import { sessionKey } from '../session-key';
 import { distinctSessionTitles, sessionAddress } from '../session-list-utils';
 import { parseWsMessage } from '../ws-message';
@@ -471,7 +472,7 @@ export function AnnotationPanel({
       {quote && !composing && !(closed && subscriptionError) && (
         <button
           className="annotation-float"
-          onPointerDown={(e) => e.preventDefault()}
+          {...KEEP_FOCUS}
           onClick={() => {
             const chosen = quote === 'selection' ? quoteOf(view.current!.querySelector('.md-body')!, selected.current!) : quote;
             setQuote(null);

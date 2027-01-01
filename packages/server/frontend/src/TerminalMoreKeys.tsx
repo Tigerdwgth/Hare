@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useBackLayer } from './back-stack';
 import { Icon } from './icons';
-import { KEY_PRESS } from './mobile/key-press';
+import { KEEP_FOCUS, KEY_PRESS } from './mobile/key-press';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
 
@@ -69,12 +69,11 @@ export default function TerminalMoreKeys({ children, label, title, mobile = fals
       style={mobile ? undefined : { minWidth: 36, minHeight: 36, flexShrink: 0, cursor: 'pointer', display: 'grid',
         placeItems: 'center', color: T.termText, ...(label && { padding: '0 7px', fontFamily: T.fontMono, fontSize: T.fontCaption, whiteSpace: 'nowrap' as const }), border: `1px solid ${T.termBorder}`,
         background: T.termPanel, borderRadius: T.radiusMd }}
-      {...mobile ? KEY_PRESS : { onPointerDown: event => event.preventDefault() }}
+      {...mobile ? KEY_PRESS : KEEP_FOCUS}
       onClick={place}>
       {mobile ? <span className="mobile-key-cap">{label ?? <Icon name="more" size={20} />}</span> : label ?? <Icon name="more" size={18} />}
     </button>
-    <div ref={popup} id={id} popover="auto" aria-label={name} className={mobile ? 'mobile-more-layer' : undefined}
-      onPointerDown={mobile ? event => event.preventDefault() : undefined}
+    <div ref={popup} id={id} popover="auto" aria-label={name} className={mobile ? 'mobile-more-layer' : undefined} {...mobile && KEEP_FOCUS}
       // Closed and opened again at once, the browser sends one toggle event, from open to open: closing is only seen here
       onBeforeToggle={event => { if (event.newState === 'closed') setOpen(false); }}
       onToggle={event => setOpen(event.newState === 'open')}

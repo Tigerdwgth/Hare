@@ -167,11 +167,14 @@ describe('非字节类的动作', () => {
 
 // 按键多大、排成一行、让开手势条，在真浏览器里量（tests/native-bridge-browser.test.mts）
 describe('手机上的可点性', () => {
-  test('pointerdown 被 preventDefault —— 否则一点按键，输入框失焦、键盘就收了', () => {
+  // iPadOS 26 的 WebKit 上，拦下 pointerdown 之后 mousedown 照样来，焦点在那时走掉
+  test.each(['pointerdown', 'mousedown'])('%s 被 preventDefault —— 否则一点按键，输入框失焦、键盘就收了', type => {
     render();
-    const ev = new window.Event('pointerdown', { bubbles: true, cancelable: true });
-    act(() => { button('Esc').dispatchEvent(ev); });
-    expect(ev.defaultPrevented).toBe(true);
+    for (const key of [button('Esc'), button('上方向键')]) {
+      const ev = new window.MouseEvent(type, { bubbles: true, cancelable: true });
+      act(() => { key.dispatchEvent(ev); });
+      expect(ev.defaultPrevented).toBe(true);
+    }
   });
 });
 
