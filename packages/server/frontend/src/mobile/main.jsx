@@ -16,9 +16,11 @@ restoreLinkedProject()
 
 // 词条按语言分块，首屏只下载当前语言那一份；先等它到了再渲染（t() 是同步的）。
 // 在 Hare app 里还要先和 app 握手：登录票在它手里。没有应答就只显示出错页（native/start.tsx）。
-// 平板的顶栏多一块，先拉好，免得画出来以后又挤一下；没拉到也照常打开，只是少这两个按钮
 const inApp = window.hareNative || window.webkit?.messageHandlers?.hareNative
-Promise.all([loadCatalog(getLocale()), inApp && import('../native/start').then(m => m.startNative()), onTablet() && prefetchChunk(loadTabletHeader, true)]).then(([, failure]) => {
+// 平板的顶栏多一块，先拉好，免得画出来以后又挤一下。没拉到、别的都到了它一秒还没来，也照常打开：少这几个按钮，来了再补上
+const tabletHeader = onTablet() && prefetchChunk(loadTabletHeader, true)
+Promise.all([loadCatalog(getLocale()), inApp && import('../native/start').then(m => m.startNative())]).then(async ([, failure]) => {
+  if (tabletHeader) await Promise.race([tabletHeader, new Promise(done => setTimeout(done, 1000))])
   createRoot(document.getElementById('root')).render(
     <StrictMode>
       {failure || <MobileApp />}

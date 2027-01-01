@@ -261,11 +261,10 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     }
   });
 
-  test('tablet: the page opens without the buttons of its header when they did not load, and has them the next time', async t => {
+  test('tablet: the page opens without the buttons of its header when they did not load or keep it waiting, and has them once they are there', async t => {
     const buttons = f.fileWith('tablet-header-docs', '.js');
     t.after(() => f.instead.clear());
-    for (const lost of [true, false]) {
-      if (lost) f.instead.set(buttons, drop); else f.instead.clear();
+    async function open() {
       f.asked.length = 0;
       const page = await browser.newPage({ width: 834, height: 1112, mobile: true, scale: 1, isolated: true, signal: t.signal });
       t.after(() => page.close());
@@ -274,9 +273,25 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
       await page.goto(f.origin + '/m?open=workbox%3A%3Anotes', 0);
       await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelector('.mobile-header strong')?.textContent`), 'notes'), { timeout: 10_000 });
       assert.ok(f.asked.includes(buttons), 'asked for from the start');
-      assert.equal(await page.evaluate(`!!document.querySelector('.tablet-header-docs')`), !lost);
-      assert.equal(await page.evaluate(`document.querySelector('[role="alert"]')?.innerText ?? ''`), '', 'nothing to tell: the page works');
+      return { page, shown: () => page.evaluate(`!!document.querySelector('.tablet-header-docs')`) };
     }
+    f.instead.set(buttons, drop);
+    const without = await open();
+    // the header asks for them once more; what follows from that is shown after 300 ms
+    await t.waitFor(() => assert.ok(f.asked.filter(path => path === buttons).length > 1), { timeout: 10_000 });
+    await sleep(600);
+    assert.equal(await without.shown(), false);
+    assert.equal(await without.page.evaluate(`document.querySelector('[role="alert"]')?.innerText ?? ''`), '', 'nothing to tell: the page works');
+
+    const waiting: (() => void)[] = [];
+    f.instead.set(buttons, (req, res) => { waiting.push(() => f.serve(req, res)); });
+    const late = await open();
+    assert.equal(await late.shown(), false);
+    f.instead.clear();
+    for (const answer of waiting) answer();
+    await t.waitFor(async () => assert.equal(await late.shown(), true), { timeout: 10_000 });
+
+    assert.equal(await (await open()).shown(), true);
   });
 
   test('phone: a full page opened without a connection can be closed, and opens once it is back', async t => {

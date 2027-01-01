@@ -28,7 +28,7 @@ export async function startWithheldFiles(cleanup: FixtureCleanup) {
   const machine = await relay.machine('workbox', [taskRelay.S('notes', { conversationId: 'conversation-1' }), taskRelay.S('plans'), taskRelay.S('site')], { capabilities: ['migrate/2'] });
   for (const [session, owner] of [['notes', 'alice'], ['plans', 'alice'], ['site', 'bob']]) relay.owners.setOwner('workbox', session, owner);
   return {
-    relay, machine, instead, asked, dist, origin: `http://127.0.0.1:${relay.port}`,
+    relay, machine, instead, serve, asked, dist, origin: `http://127.0.0.1:${relay.port}`,
     /** The path of the one built file that contains this text. */
     fileWith(text: string, extension: string) {
       const files = readdirSync(assets).filter(file => file.endsWith(extension) && readFileSync(path.join(assets, file), 'utf8').includes(text));
