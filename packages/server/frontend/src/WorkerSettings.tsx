@@ -40,8 +40,8 @@ export default function WorkerSettings({ token, profile, onSaved }: { token: str
           onChange={e => setLimit(e.target.value)} /></label>
       <button type="submit" disabled={limit === null || limit === ''} style={{ ...input, width: 'auto', background: T.bgCard }}>{t('common.save')}</button>
     </form>
-    <label><input type="checkbox" checked={profile.migration.allowAgents}
-      onChange={e => void save({ migration: { allowAgents: e.target.checked } })} /> {t('settings.allowAgentMigration')}</label>
+    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}><input type="checkbox" checked={profile.migration.allowAgents}
+      onChange={e => void save({ migration: { allowAgents: e.target.checked } })} />{t('settings.allowAgentMigration')}</label>
     {error && <span role="alert" style={{ color: T.danger }}>{error}</span>}
   </fieldset>;
 }
