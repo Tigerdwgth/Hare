@@ -11,7 +11,7 @@ import { launchSession } from '../launch-session';
 import NoticeStack from '../NoticeStack';
 import { DefaultMachineProvider } from '../DefaultMachine';
 import MobileHalfHeader from './MobileHalfHeader';
-import { bringBehind, docsIn, DRAWER, leaveTerminal, openProject, projectIn, renameDocs, roomForHalves, shownIn, shutDrawer, uncover, useOnTablet, useRoomForHalves, useTabletHalves, viewPage } from './tablet-halves';
+import { bringBehind, docsIn, DRAWER, leaveTerminal, openProject, projectIn, renameDocs, roomForHalves, shutDrawer, uncover, useOnTablet, useRoomForHalves, useTabletHalves, viewPage } from './tablet-halves';
 import MobileProject from './MobileProject';
 import * as split from '../split/halves';
 import { Beside } from '../split/beside';
@@ -110,7 +110,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   const [migrateTarget, setMigrateTarget] = useState(null);
   const [menuOf, setMenuOf] = useState(null);                   // 哪一半顶栏的 ⋯ 开着
   const [expanded, setExpanded] = useState(false);              // 横屏时收成一行的顶栏点开了。分着屏时两条并排，一起
-  // 从哪个项目页来到这个终端 { half, folderId }：打开会话列表或按返回键先回到那一页，用一次就忘掉，之后照常是列表
+  // 从哪个项目页来到这个终端 { half, folderId, left }：打开会话列表或按返回键先回到那一页，用一次就忘掉，之后照常是列表。left：离开时它在哪一半
   const [returnTo, setReturnTo] = useState(null);
   const [launching, setLaunching] = useState(null);             // 正在哪个文件夹里新建会话 { half, folderId }
   const [panelHistories] = useState(() => ({ a: new Map(), b: new Map() }));   // 项目页里看到哪份文档：关掉再打开还是它，列表收起了就忘掉
@@ -239,8 +239,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   useLayoutEffect(() => { if (deleted) showTerminal(deleted); }, [deleted]);
   const listBack = returnTo && onScreen.some(half => half.id === returnTo.half && half.listShown && !half.docs && !half.project);
   useLayoutEffect(() => { if (listBack) openDrawer(returnTo.half); }, [listBack]);   // 会话停了，露出来的是列表
-  // 那一半收起了，或者那一页就开在旁边：不用再回去
-  const noReturn = returnTo && (!halves.shown.some(half => half.id === returnTo.half) || (splitShown && !!shownIn(halves, returnTo)));
+  // 那一半收起了，或者那一页又在屏幕上了：不用再回去
+  const noReturn = returnTo && (!halves.shown.some(half => half.id === returnTo.half) || onScreen.some(half => half.project?.folderId === returnTo.folderId));
   useEffect(() => { if (noReturn) setReturnTo(null); }, [noReturn]);
   const browsing = each.filter(half => half.drawerOpen || half.listShown || half.project).map(half => half.id).join();
   useEffect(() => { for (const id in panelHistories) if (!browsing.includes(id)) panelHistories[id].clear(); }, [browsing, panelHistories]);
@@ -293,11 +293,11 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   // ── 左右分屏（平板横着）──
   const openDocs = (id, docs) => setHalves(now => viewPage(now, id, docs, roomy));
   const viewProject = (id, folderId) => setHalves(now => openProject(now, id, folderId));
-  /** 打开这一半的会话列表；从项目页来的，先回到那一页，它还开在没画出来的那一半里就换过去 */
+  /** 打开这一半的会话列表；从项目页来的，先回到那一页：离开时它在没画出来的那一半里，还开着就换过去 */
   function openDrawer(id) {
     if (returnTo?.half !== id) { setHalves(now => split.cover(now, id, DRAWER)); return; }
     setReturnTo(null);
-    setHalves(now => { const on = shownIn(now, returnTo); return on ? split.activate(now, on.id) : openProject(now, id, returnTo.folderId); });
+    setHalves(now => projectIn(now.shown.find(half => half.id === returnTo.left))?.folderId === returnTo.folderId ? split.activate(now, returnTo.left) : openProject(now, id, returnTo.folderId));
   }
   /** 收起盖着这一半的抽屉、文档页或项目页 */
   const showTerminal = id => setHalves(now => uncover(now, id));
@@ -348,7 +348,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
       const beside = splitShown && !isSameSession(current.terminal, ref.machineId, ref.sessionId);
       openListed(ref, undefined, terminal => {
         const at = openTerminal(terminal, beside ? split.otherHalf(halves).id : splitShown ? current.id : undefined);
-        if (!beside) setReturnTo({ half: at, folderId });
+        if (!beside) setReturnTo({ half: at, folderId, left: current.id });
       });
     },
     openFolder: folderId => setHalves(now => openProject(now, now.active, folderId)),

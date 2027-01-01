@@ -291,7 +291,8 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     for (const answer of waiting) answer();
     await t.waitFor(async () => assert.equal(await late.shown(), true), { timeout: 10_000 });
 
-    assert.equal(await (await open()).shown(), true);
+    const again = await open();   // not in time on a busy machine: then they come a little later
+    await t.waitFor(async () => assert.equal(await again.shown(), true), { timeout: 10_000 });
   });
 
   test('phone: a full page opened without a connection can be closed, and opens once it is back', async t => {

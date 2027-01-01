@@ -49,17 +49,19 @@ const samePage = (one: Page | null, other: Page) => !!one && (isProject(one) ? i
   : !isProject(other) && isSameSession(one, other.machineId, other.sessionId));
 /** 这一页开在哪一半 */
 export const shownIn = (halves: TabletHalves, page: Page) => halves.shown.find(half => samePage(pageIn(half), page));
+/** 这一半是为那一页开出来的：关掉那一页它就收起 */
+const standsAlone = (half: Half<Cover> | undefined) => !!pageIn(half)?.own && !half!.session;
 const plain = ({ machineId, sessionId }: Ref) => ({ machineId, sessionId });
 
 /**
  * 打开文档页、项目页：横着、没分屏时放在会话右边的一半里；分着屏、竖着、在手机上（roomy 为假）都是盖住 id 这一半。
  * 一个会话的文档在屏幕上只有一份（标签本来就是同一组）：已经开着就换到那一半，点它的那个抽屉收起。
- * 项目页也是。不过它在没画出来的那一半里时照样盖住 id 这一半：换过去的话，关掉它看到的就是那边的会话了。
+ * 项目页也是。不过它在没画出来的那一半里盖着别的会话时，照样盖住 id 这一半：换过去的话，关掉它看到的就是那边的会话了。
  * 在会话列表里点项目不走这里：那一页盖在列表上，关掉就回到列表（openProject）。
  */
 export function viewPage(halves: TabletHalves, id: Half['id'], page: Page, roomy: boolean): TabletHalves {
   const on = shownIn(halves, page);
-  if (on && (roomy || on.id === id || !isProject(page))) return activate(cover(on.id === id ? halves : cover(halves, id, null), on.id, { ...page, own: pageIn(on)!.own }), on.id);
+  if (on && (roomy || on.id === id || !isProject(page) || standsAlone(on))) return activate(cover(on.id === id ? halves : cover(halves, id, null), on.id, { ...page, own: pageIn(on)!.own }), on.id);
   if (!roomy || isSplit(halves) || !activeHalf(halves).session) return activate(cover(halves, id, page), id);
   const beside = split(halves);
   return cover(beside, beside.active, { ...page, own: true });
@@ -78,7 +80,7 @@ export const shutDrawer = (halves: TabletHalves, id: Half['id']): TabletHalves =
 /** 收起盖着这一半的抽屉、文档页或项目页，露出下面的终端或列表；为这一页开出来的那一半整个收起 */
 export function uncover(halves: TabletHalves, id: Half['id']): TabletHalves {
   const half = halves.shown.find(shown => shown.id === id);
-  if (pageIn(half)?.own && !half!.session && isSplit(halves)) return close(halves, id);
+  if (standsAlone(half) && isSplit(halves)) return close(halves, id);
   return cover(halves, id, projectIn(half)?.list && half!.session ? DRAWER : null);
 }
 

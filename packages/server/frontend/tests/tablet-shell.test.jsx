@@ -191,6 +191,27 @@ describe('转屏和刷新', () => {
     expect(seen()).toBe('alpha | beta*');
   });
 
+  test('竖着时从项目页打开会话，没画出来的那一半里也盖着同一个项目：返回是刚才那一页，不换到那边去；那一页又打开了，☰ 就是列表', async () => {
+    await both();
+    await openList('right');
+    await openProject('right');
+    await tap(one('.mobile-header strong', 'left'));
+    await turn(UPRIGHT);
+    await openList();
+    await openProject();
+    await pickOnPage('gamma');
+    expect(seen()).toBe('gamma*');
+    await back();
+    expect(seen()).toBe('项目页/gamma*');
+    await pickOnPage('gamma');
+    await tap(await inHeader('项目 Site'));
+    expect(seen()).toBe('项目页/gamma*');
+    await openList();
+    expect(seen()).toBe('抽屉/gamma*');
+    await turn(SIDEWAYS);
+    expect(seen()).toBe('抽屉/gamma* | 项目页/beta');
+  });
+
   test('竖着时从顶栏打开项目：没画出来的那一半里开着同一页也不换过去，返回还是原来的会话，那一页也还在', async () => {
     await both();
     await tap(await inHeader('项目 Site', 'right'));

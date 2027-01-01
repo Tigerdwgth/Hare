@@ -209,6 +209,15 @@ describe('项目页', () => {
     expect(read(viewPage(activate(page, 'a'), 'a', site, true))).toBe('a|(_)#site*');
   });
 
+  test('竖着时再打开一次：它自己占着没画出来的那一半，就换过去，关掉还是原来的会话；它在那边盖着别的会话，就盖住这一半', () => {
+    const beside = viewPage(activate(viewPage(alone, 'a', site, true), 'a'), 'a', site, false);
+    expect(read(beside)).toBe('a|(_)#site*');
+    expect(read(uncover(beside, 'b'))).toBe('a*');
+    const over = viewPage(activate(openProject(both, 'b', 'site'), 'a'), 'a', site, false);
+    expect(read(over)).toBe('(a)#site*|(b)≡#site');
+    expect(read(uncover(over, 'a'))).toBe('a*|(b)≡#site');
+  });
+
   test('对调时跟着走；在那一半打开会话，它就让开', () => {
     const page = openProject(both, 'a', 'site');
     expect(read(swap(page))).toBe('b*|(a)≡#site');
