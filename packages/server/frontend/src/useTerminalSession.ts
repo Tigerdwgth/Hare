@@ -256,7 +256,7 @@ export function useTerminalOutput(
   // 先注册 listener 再发 open_terminal，否则 zmx 刚 attach 时发的终端初始化与整屏重绘会丢，终端只剩一个光标在闪
   useEffect(() => {
     if (!ws) return undefined;
-    const output = subscribePtyOutput(ws, machineId, sessionId, outputTerm);
+    const output = subscribePtyOutput(ws, machineId, sessionId, outputTerm, () => !transport.isDirect());
     outputRef.current = output;
     forgetOpen();
     // 隐藏的面板量不到尺寸就**不开**，绝不拿猜的默认值去开：它真正显示出来时带真实尺寸开

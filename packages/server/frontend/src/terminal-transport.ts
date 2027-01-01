@@ -14,7 +14,8 @@
 //   开发机重启后直连端口会变，标签页又常常一开好几天：不升回去的话，掉过一次的终端会一直绕 relay。
 //   面板重新可见、直连地址变了（kick）、网络恢复、页面回到前台时立刻试一次。
 //   打开时跳过上次没连上的地址（不等超时）；因此走了 relay 的，打开之后马上在后台试一次，好了就升上去。
-// relay 上的输出订阅由面板自己一直挂着：直连期间 relay 不转这个会话的输出，两边不会重复。
+// relay 上的输出订阅由面板自己一直挂着：直连期间 relay 不转这个会话的输出，两边不会重复。升到直连的那一刻还在路上的是
+// 上一次打开的重放（以清屏开头），可能比直连的重放到得晚：直连开着时经 relay 到的一律不要，不然会把刚放完的盖掉。
 
 import { expectReply, LARGE_SEND_BYTES, replyArrived, type CheckOutcome, type Settle } from './awaited-replies';
 import { openDirectSession, skipsAddress, type DirectSession } from './direct-terminal';

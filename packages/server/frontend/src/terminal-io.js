@@ -213,16 +213,15 @@ export function createPtyWriteBatcher(getTerm, {
 
 const outputRoutes = new WeakMap();
 
-/** One message listener per socket, regardless of how many terminals retain a buffer. */
-export function subscribePtyOutput(ws, machineId, sessionId, getTerm) {
+/** One message listener per socket, regardless of how many terminals retain a buffer. Output that comes while `wanted` says no is dropped. */
+export function subscribePtyOutput(ws, machineId, sessionId, getTerm, wanted = () => true) {
   let route = outputRoutes.get(ws);
   if (!route) {
     const writers = new Map();
     const receive = event => {
       const msg = parseWsMessage(event);
       if (!msg || msg.type !== 'pty_data' || !msg.data) return;
-      const writer = writers.get(sessionKey(msg.machineId, msg.sessionId));
-      if (writer) writer.push(decodePtyData(msg.data));
+      writers.get(sessionKey(msg.machineId, msg.sessionId))?.(msg.data);
     };
     route = { writers, receive };
     outputRoutes.set(ws, route);
@@ -230,7 +229,7 @@ export function subscribePtyOutput(ws, machineId, sessionId, getTerm) {
   }
   const key = sessionKey(machineId, sessionId);
   const writer = createPtyWriteBatcher(getTerm);
-  route.writers.set(key, writer);
+  route.writers.set(key, data => { if (wanted()) writer.push(decodePtyData(data)); });
   return {
     setPanelVisible: writer.setPanelVisible,
     dispose() {

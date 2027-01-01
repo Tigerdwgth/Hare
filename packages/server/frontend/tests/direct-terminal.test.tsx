@@ -43,6 +43,8 @@ class FakeSocket extends EventTarget {
 
 const URL_A = 'ws://100.64.0.7:41234/';
 const b64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+/** 开发机每次重放之前先发的清屏（lib/terminal/zmx-client.mts） */
+const CLEAR = '\x1bc';
 const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
 /** relay：签票（或拒）。 */
@@ -582,6 +584,30 @@ describe('TerminalPanel 的直连接线', () => {
     expect(all).toHaveLength(3);
     expect(all[2]).toMatchObject({ type: 'open_terminal', direct: 'sub-1', cols: 100, rows: 30 });
     expect(daemon.sockets.at(-1)!.url).toBe(URL_B);
+  });
+
+  test('先经 relay 打开、随即升到直连：relay 那边还在路上的是上一次的重放，不再写进终端', async () => {
+    const relay = fakeRelay();
+    const shown = () => host.querySelector('.xterm-rows')!.textContent!.trim();
+    const output = (socket: FakeSocket, text: string) => act(async () => {
+      socket.receive({ type: 'pty_data', machineId: 'workbox', sessionId: 'build', data: b64(text) });
+      await new Promise(resolve => setTimeout(resolve, 60));   // 按帧攒着写
+    });
+    await mount(relay, undefined);
+    await output(relay, CLEAR + 'first half');
+    expect(shown()).toBe('first half');
+    await mount(relay, [URL_A]);
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    await act(flush);
+    await act(flush);
+    expect(opens(relay).at(-1)).toMatchObject({ direct: 'sub-1' });
+    await output(daemon.sockets[0], CLEAR + 'the whole of it');
+    expect(shown()).toBe('the whole of it');
+    await output(relay, CLEAR + 'first');
+    expect(shown()).toBe('the whole of it');
+    await act(async () => { daemon.sockets[0].close(); });   // 直连断了，重新经 relay 打开：从这里起又算数
+    await output(relay, CLEAR + 'over the relay again');
+    expect(shown()).toBe('over the relay again');
   });
 
   test('票被拒：照常经 relay 打开（不带订阅号），不连开发机', async () => {
