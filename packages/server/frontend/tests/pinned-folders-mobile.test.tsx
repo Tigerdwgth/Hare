@@ -99,7 +99,7 @@ test('mobile folder pins precede pinned sessions and use pin ordering in the act
   } finally { act(() => root.unmount()); host.remove(); }
 });
 
-for (const pinned of [false, true]) test(`mobile folder plus opens shared form and preserves destination (pinned=${pinned})`, async () => {
+for (const pinned of [false, true]) test(`mobile folder plus asks for a session in that folder and leaves the folder as it was (pinned=${pinned})`, () => {
   localStorage.clear();
   const host = document.createElement('div'); document.body.append(host);
   const root = createRoot(host), calls: unknown[][] = [];
@@ -110,16 +110,11 @@ for (const pinned of [false, true]) test(`mobile folder plus opens shared form a
   const click = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
   try {
     act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile place={createListPlace()} sessions={[]} machines={[{ machineId: 'workbox', defaultWorkDir: '/home/alice' }]} folders={folders}
-      folderSessions={[]} pinnedSessions={[]} openSessionKeys={new Set()} onCreate={(...args: unknown[]) => calls.push(args)} /></ThemeContext.Provider>));
+      folderSessions={[]} pinnedSessions={[]} openSessionKeys={new Set()} onLaunch={(...args: unknown[]) => calls.push(args)} /></ThemeContext.Provider>));
     for (const [name, id] of [['Parent', 'parent'], ['Child', 'child']]) {
       click(host.querySelector(`[aria-label="文件夹 ${name}"] button[aria-label="在这里新建会话"]`)!);
-      const dialog = document.querySelector('[role="dialog"]')!;
-      expect(dialog).not.toBeNull();
-      click([...dialog.querySelectorAll('button')].find(b => b.textContent === 'bash')!);
-      await act(async () => [...dialog.querySelectorAll('button')].find(b => b.textContent === '在这里启动')!.click());
-      expect(calls.at(-1)).toEqual(['workbox', '/home/alice', ['bash'], id]);
+      expect(calls.at(-1)).toEqual([id]);
       expect(host.querySelector('[aria-label="文件夹 Child"]')).not.toBeNull();
-      expect(document.querySelector('[role="dialog"]')).toBeNull();
     }
   } finally { act(() => root.unmount()); host.remove(); }
 });

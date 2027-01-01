@@ -49,7 +49,7 @@ function FolderProjectPanel({ navigation: inTab, onNavigate, panelHistories, ini
   useEffect(() => {
     if (onNavigate || !visible || !selected) return;
     saveDocument({ folderId: folder.id, visit, half });
-    return () => { if (savedDocument(half)) saveDocument(null); };
+    return () => { if (savedDocument()?.half === half) saveDocument(null); };
   }, [onNavigate, visible, visit, folder.id, selected?.id, half]);
   const [handing, setHanding] = useState<DocumentPlace | null>(null), p = usePageText(), pageActions = useRef<PageActions>(null);
   function openRow(documentId: string) {

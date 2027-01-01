@@ -131,6 +131,8 @@ export async function openProject(side) {
   await tap(all('[data-folder-id="site"] button', side)[1]);
   await until(() => one('[data-project-page] .project-page', side), '项目页');
 }
+/** 项目页上的会话 */
+export const pickOnPage = async (name, side) => { await tap(await until(() => all('[data-project-page] button', side).find(el => el.textContent.startsWith(name)), name)); await settle(10); };
 export async function openPlan(side) {
   await tap(await until(() => all('[data-project-page] a', side).find(el => el.textContent.includes('Plan')), '项目页上的文档'));
   await until(() => one('[data-project-page] .folder-document-header', side), '文档');

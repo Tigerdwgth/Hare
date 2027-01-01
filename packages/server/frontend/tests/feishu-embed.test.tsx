@@ -1,7 +1,7 @@
 import { test, expect, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { returningProject, useFeishuProjectSelection } from '../src/feishu';
+import { returningProject, useLinkedProject } from '../src/feishu';
 import FolderProjectPanel from '../src/FolderProjectPanel';
 import FeishuEmbed from '../src/FeishuEmbed';
 import { FeishuError } from '../src/FeishuSync';
@@ -82,10 +82,10 @@ test('real component and HTTP relay: connect, reauthorize, retry a failed load a
     history.replaceState(null, '', '/?feishu=connected');
     expect(returningProject()).toEqual(project);
     function ReturnedPanel() {
-      const { projectId, initialVisit } = useFeishuProjectSelection();
-      return projectId === project.folderId && <FolderProjectPanel folder={{ id: project.folderId, name: 'workbox', panel: {
+      const linked = useLinkedProject();
+      return linked?.folderId === project.folderId && <FolderProjectPanel folder={{ id: project.folderId, name: 'workbox', panel: {
         todos: [], documents: ['first', project.documentId].map(id => ({ id, url: external.href, name: id, documentId: null })),
-      } }} initialVisit={initialVisit} token={h.jwts.alice} onLaunch={() => {}} onClose={() => {}} />;
+      } }} initialVisit={linked.visit} token={h.jwts.alice} onLaunch={() => {}} onClose={() => {}} />;
     }
     await act(async () => root.render(<ReturnedPanel />));
     await until('尚未连接飞书账号');

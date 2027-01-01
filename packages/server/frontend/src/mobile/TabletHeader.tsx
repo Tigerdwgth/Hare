@@ -7,22 +7,18 @@ import { isSameSession } from '../session-key';
 import { SessionLight } from '../SessionListParts';
 import type { Half, Halves, Ref } from '../split/halves';
 import { useTheme } from '../theme';
-import { shutDrawer, uncover, viewDocs, type Cover, type DocsPage } from './tablet-halves';
+import { shownIn, shutDrawer, uncover, viewPage, type Cover, type DocsPage, type ProjectCover } from './tablet-halves';
 import './tablet-header.css';
 
-// 平板上终端顶栏多出来的两个按钮（docs/split-view.md）：有别的会话在等你时，点一下去下一个；这个会话的项目文档。
+// 平板上终端顶栏多出来的按钮（docs/split-view.md）：有别的会话在等你时，点一下去下一个；这个会话所在的项目；它的文档。
 // 只有平板加载，main.jsx 先拉好再渲染。
 
 type Docs = Omit<DocsPage, 'recent' | 'own'>;
 
-/** 开着这个会话的文档页的那一半 */
-const docsShownIn = (halves: Halves<Cover>, { machineId, sessionId }: Ref) =>
-  halves.shown.find(({ docs }) => typeof docs === 'object' && isSameSession(docs, machineId, sessionId));
-
-/** 点「文档」：没开就打开，盖着终端的列表让开；开着就关上 */
-export function toggleDocs(halves: Halves<Cover>, id: Half['id'], docs: Docs, roomy: boolean): Halves<Cover> {
-  const open = docsShownIn(halves, docs);
-  return open ? uncover(halves, open.id) : viewDocs(shutDrawer(halves, id), id, docs, roomy);
+/** 点「文档」、点项目名：那一页没开就打开，盖着终端的列表让开；开着就关上 */
+export function togglePage(halves: Halves<Cover>, id: Half['id'], page: Docs | Pick<ProjectCover, 'folderId'>, roomy: boolean): Halves<Cover> {
+  const open = shownIn(halves, page);
+  return open ? uncover(halves, open.id) : viewPage(shutDrawer(halves, id), id, page, roomy);
 }
 
 /**
@@ -35,17 +31,25 @@ export function waitingElsewhere<S extends Ref>(sessions: S[], username: string,
   return { count: needed.filter(elsewhere).length, next: [...needed.slice(at + 1), ...needed.slice(0, at + 1)].find(elsewhere) };
 }
 
-/** docs：这条顶栏的会话，和它的文档从哪个目录找；onScreen：屏幕上的每一半 */
-export default function TabletHeader<S extends Ref & Parameters<typeof effectiveSessionPhase>[0]>({ id, halves, roomy, docs, sessions, username, onScreen, onOpen, onDocs }: {
-  id: Half['id']; halves: Halves<Cover>; roomy: boolean; docs: Docs; sessions: S[]; username: string; onScreen: { terminal: Ref | null }[];
-  onOpen: (session: S) => void; onDocs: (change: (halves: Halves<Cover>) => Halves<Cover>) => void;
+/** docs：这条顶栏的会话，和它的文档从哪个目录找；folder：它所在的项目，有项目页才给；onScreen：屏幕上的每一半 */
+export default function TabletHeader<S extends Ref & Parameters<typeof effectiveSessionPhase>[0]>({ id, halves, roomy, docs, folder, sessions, username, onScreen, onOpen, onPage }: {
+  id: Half['id']; halves: Halves<Cover>; roomy: boolean; docs: Docs; folder?: { id: string; name: string }; sessions: S[]; username: string; onScreen: { terminal: Ref | null }[];
+  onOpen: (session: S) => void; onPage: (change: (halves: Halves<Cover>) => Halves<Cover>) => void;
 }) {
-  const T = useTheme(), t = useT(), { count, next } = waitingElsewhere(sessions, username, docs, onScreen), open = !!docsShownIn(halves, docs);
+  const T = useTheme(), t = useT(), { count, next } = waitingElsewhere(sessions, username, docs, onScreen);
+  /** 按下去打开或关上那一页的按钮 */
+  const toggles = (page: Parameters<typeof togglePage>[2]) => {
+    const open = !!shownIn(halves, page);
+    return { type: 'button' as const, 'aria-pressed': open, style: { color: open ? T.accent : T.textSecondary }, onClick: () => onPage(now => togglePage(now, id, page, roomy)) };
+  };
   return <>
     {next && <button type="button" className="tablet-header-button tablet-header-waiting" onClick={() => onOpen(next)} aria-label={t('mobile.nextWaiting', { count })}>
       <span><SessionLight phase={effectiveSessionPhase(next)}/><span className="tablet-header-word">{t('pixel.countWaiting', { count })}</span><span className="tablet-header-count">{count}</span></span>
     </button>}
-    <button type="button" className="tablet-header-button tablet-header-docs" aria-pressed={open} onClick={() => onDocs(now => toggleDocs(now, id, docs, roomy))} aria-label={t('dashboard.docs')} style={{ color: open ? T.accent : T.textSecondary }}>
+    {folder && <button {...toggles({ folderId: folder.id })} className="tablet-header-button tablet-header-project" aria-label={t('mobile.projectPage', { name: folder.name })}>
+      <Icon name="folder" size={18}/><span>{folder.name}</span>
+    </button>}
+    <button {...toggles(docs)} className="tablet-header-button tablet-header-docs" aria-label={t('dashboard.docs')}>
       <Icon name="book" size={20}/><span className="tablet-header-word">{t('dashboard.docs')}</span>
     </button>
   </>;

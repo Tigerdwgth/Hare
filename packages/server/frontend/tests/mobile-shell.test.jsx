@@ -802,6 +802,23 @@ describe('文件夹', () => {
 
   });
 
+  test('文件夹 ⋯ →「在这里新建会话」：打开共享的表单；选了机器，默认目录跟着它；建好的会话归进这个文件夹', async () => {
+    mount();
+    act(() => {
+      ws().emit({ type: 'project_folders', folders: [{ id: 'f1', name: '机械臂', parentId: null }] });
+      ws().emit({ type: 'machine_list', machines: TWO_MACHINES });
+      ws().emit({ type: 'active_sessions', machineId: 'gpubox1', sessions: [{ sessionId: 'train', cwd: '/gpu/train', folderId: 'f1' }] });
+    });
+    click(byLabel('文件夹操作 机械臂'));
+    pick('在这里新建会话');
+    const dialog = document.querySelector('[role="dialog"]'), select = dialog.querySelector('select');
+    act(() => { select.value = 'gpubox1'; select.dispatchEvent(new window.Event('change', { bubbles: true })); });
+    expect(dialog.querySelector('input').value).toBe('/gpu/train');
+    click([...dialog.querySelectorAll('button')].find(b => b.textContent === 'codex'));
+    click([...dialog.querySelectorAll('button')].find(b => b.textContent.includes('在这里启动')));
+    expect(ws().sent.filter(m => m.type === 'open_terminal')).toMatchObject([{ machineId: 'gpubox1', cwd: '/gpu/train', folderId: 'f1', create: true }]);
+  });
+
   test('relay 没推过 project_folders（旧版本）：没有文件夹入口，会话照常平铺显示', () => {
     mount();
     feedSessions();

@@ -660,16 +660,6 @@ describe('文件夹排序菜单与启动', () => {
     click(sheetItem('放在 杂项 前面'));
     expect(calls).toEqual([['moveFolder', 'f-sub', null, 1]]);
   });
-
-  test('文件夹启动菜单打开复用表单；选择机器后默认目录跟随它', () => {
-    renderWithFolders();
-    click(folderMenu('子项目')); click(sheetItem('在这里新建会话'));
-    const dialog = document.querySelector('[role="dialog"]');
-    const select = dialog.querySelector('select');
-    act(() => { select.value = 'gpubox1'; select.dispatchEvent(new Event('change', { bubbles: true })); });
-    expect(dialog.querySelector('input').value).toBe(GPU_ROW);
-    expect([...dialog.querySelectorAll('button')].some(b => b.textContent === 'codex')).toBe(true);
-  });
 });
 
 describe('搜索也搜文件夹（手机）', () => {

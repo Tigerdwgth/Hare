@@ -128,6 +128,13 @@ test('Split view on a tablet: documents, project pages, turning the tablet', { s
     await shows('gamma*', '(project)');
     await sleep(100);
     assert.equal(await tablet.field(), null, 'the keyboard on the screen does not come up by itself');
+    // its own bar can be dragged like that of a document: the keyboard stays with the session, and the page is not loaded again
+    await page.evaluate("void (window.projectPage = document.querySelector('.project-page'))");
+    for (const [from, to, ...halves] of [['right', 100, '(project)', 'gamma*'], ['left', WIDTH - 100, 'gamma*', '(project)']] as const) {
+      await swipe(middle(await rectOf(`.mobile-half[data-side=${from}] .pp-title-side h2`)), { x: to, y: 300 });
+      await shows(...halves);
+    }
+    assert.equal(await page.evaluate("projectPage === document.querySelector('.project-page') && projectPage.isConnected"), true);
   });
 
   await step('hare show: the note and the document stay in the half of their session', async () => {

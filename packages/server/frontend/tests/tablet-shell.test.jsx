@@ -3,13 +3,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
   all, back, button, emit, finger, one, open, openDocs, openFromOutside, openList, openMenu,
-  openPlan, openProject, PHONE, pick, reload, rename, seen, setUp, settle, SIDEWAYS, stop, tap, tearDown, turn, type, until, UPRIGHT, ws,
+  openPlan, openProject, PHONE, pick, pickOnPage, reload, rename, seen, setUp, SIDEWAYS, stop, tap, tearDown, turn, type, until, UPRIGHT, ws,
 } from './support/tablet';
 
 beforeEach(setUp);
 afterEach(tearDown);
-/** 项目页上的会话 */
-const pickOnPage = async (name, side) => { await tap(await until(() => all('[data-project-page] button', side).find(el => el.textContent.startsWith(name)), name)); await settle(10); };
 const both = () => open({ halves: ['alpha', 'beta'] });
 
 describe('各开各的', () => {

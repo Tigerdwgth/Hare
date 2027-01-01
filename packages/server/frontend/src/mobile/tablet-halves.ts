@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { HALVES_KEY, MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY } from '../machine-prefs';
-import { linkedHalf } from '../feishu';
+import { linkedProject, savedDocument, saveDocument, useReturnedFromFeishu, type DocumentVisit } from '../feishu';
 import { isSameSession } from '../session-key';
 import { activate, activeHalf, close, cover, halfOf, isSplit, leave, otherHalf, restore, split, whole, type Half, type Halves, type Ref } from '../split/halves';
 
@@ -29,47 +29,67 @@ export const useRoomForHalves = () => useSyncExternalStore(subscribe, roomForHal
 
 /** 盖住终端（或自己占一半）的文档页：哪个会话的，从哪个目录找。own：这一半是为它开出来的，关掉它就收起 */
 export interface DocsPage extends Ref { cwd: string; recent?: boolean; own?: boolean }
-/** 盖住终端的会话列表抽屉，和从它里面打开的项目页 */
+/** 盖住终端（或自己占一半）的项目页。visit：一打开就看的那份文档；list：从会话列表里打开的，关掉它回到列表；own 同上 */
+export interface ProjectCover { folderId: string; visit?: DocumentVisit; list?: boolean; own?: boolean }
+type Page = DocsPage | ProjectCover;
+/** 盖住终端的会话列表抽屉 */
 export const DRAWER = 'drawer';
 /** 盖在一半前面的只有一样。打开会话时它让开，收起一半时跟着没了，左右对调时跟着走：规则都是 split/halves.ts 里的那一份 */
-export type Cover = DocsPage | typeof DRAWER;
+export type Cover = Page | typeof DRAWER;
 type TabletHalves = Halves<Cover>;
-const docsIn = (half: Half<Cover> | undefined) => half?.docs === DRAWER ? null : half?.docs;
+type Covered = Pick<Half<Cover>, 'docs'> | undefined;
+const isProject = (page: Page): page is ProjectCover => 'folderId' in page;
+const pageIn = (half: Covered) => half?.docs === DRAWER ? null : half?.docs ?? null;
+/** 盖着这一半的文档页、项目页；盖着的不是它就是 null */
+export const docsIn = (half: Covered) => { const page = pageIn(half); return page && !isProject(page) ? page : null; };
+export const projectIn = (half: Covered) => { const page = pageIn(half); return page && isProject(page) ? page : null; };
+const samePage = (one: Page | null, other: Page) => !!one && (isProject(one) ? isProject(other) && one.folderId === other.folderId
+  : !isProject(other) && isSameSession(one, other.machineId, other.sessionId));
+/** 这一页开在哪一半 */
+export const shownIn = (halves: TabletHalves, page: Page) => halves.shown.find(half => samePage(pageIn(half), page));
 const plain = ({ machineId, sessionId }: Ref) => ({ machineId, sessionId });
 
 /**
- * 打开文档页：横着、没分屏时放在会话右边的一半里；分着屏、竖着、在手机上（roomy 为假）都是盖住 id 这一半。
+ * 打开文档页、项目页：横着、没分屏时放在会话右边的一半里；分着屏、竖着、在手机上（roomy 为假）都是盖住 id 这一半。
  * 一个会话的文档在屏幕上只有一份（标签本来就是同一组）：已经开着就换到那一半，点它的那个抽屉收起。
+ * 在会话列表里点项目不走这里：那一页盖在列表上，关掉就回到列表（openProject）。
  */
-export function viewDocs(halves: TabletHalves, id: Half['id'], docs: DocsPage, roomy: boolean): TabletHalves {
-  const on = halves.shown.find(half => isSameSession(docsIn(half), docs.machineId, docs.sessionId));
-  if (on) return activate(cover(on.id === id ? halves : cover(halves, id, null), on.id, { ...docs, own: docsIn(on)!.own }), on.id);
-  if (!roomy || isSplit(halves) || !activeHalf(halves).session) return activate(cover(halves, id, docs), id);
+export function viewPage(halves: TabletHalves, id: Half['id'], page: Page, roomy: boolean): TabletHalves {
+  const on = shownIn(halves, page);
+  if (on) return activate(cover(on.id === id ? halves : cover(halves, id, null), on.id, { ...page, own: pageIn(on)!.own }), on.id);
+  if (!roomy || isSplit(halves) || !activeHalf(halves).session) return activate(cover(halves, id, page), id);
   const beside = split(halves);
-  return cover(beside, beside.active, { ...docs, own: true });
+  return cover(beside, beside.active, { ...page, own: true });
 }
 
-/** 从 id 这一半的抽屉里点开了会话：抽屉收起，不管会话最后在哪一半。它也许就在另一半里，两边对调或者（竖着时）换过去 */
-export const shutDrawer = (halves: TabletHalves, id: Half['id']): TabletHalves =>
-  halves.shown.some(half => half.id === id && half.docs === DRAWER) ? cover(halves, id, null) : halves;
+/** 列表里点了项目：盖住这一半，列表还在它下面。项目页上点了另一个项目：换成那一个，关掉时去的地方不变 */
+export function openProject(halves: TabletHalves, id: Half['id'], folderId: string): TabletHalves {
+  const from = projectIn(halves.shown.find(half => half.id === id));
+  return cover(halves, id, from ? { folderId, list: from.list, own: from.own } : { folderId, list: true });
+}
 
-/** 收起盖着这一半的抽屉或文档页，露出下面的终端或列表；为文档页开出来的那一半整个收起 */
+/** 从 id 这一半的抽屉里，或者抽屉里打开的项目页上点开了会话：抽屉收起，不管会话最后在哪一半。它也许就在另一半里，两边对调或者（竖着时）换过去 */
+export const shutDrawer = (halves: TabletHalves, id: Half['id']): TabletHalves =>
+  halves.shown.some(half => half.id === id && (half.docs === DRAWER || projectIn(half)?.list)) ? cover(halves, id, null) : halves;
+
+/** 收起盖着这一半的抽屉、文档页或项目页，露出下面的终端或列表；为这一页开出来的那一半整个收起 */
 export function uncover(halves: TabletHalves, id: Half['id']): TabletHalves {
   const half = halves.shown.find(shown => shown.id === id);
-  return docsIn(half)?.own && !half!.session && isSplit(halves) ? close(halves, id) : cover(halves, id, null);
+  if (pageIn(half)?.own && !half!.session && isSplit(halves)) return close(halves, id);
+  return cover(halves, id, projectIn(half)?.list && half!.session ? DRAWER : null);
 }
 
 /**
  * 会话的标签关了，会话也许是在别处停掉的。什么都没盖着时和桌面版一样：那一半收起，没分屏时换成 next。
- * 盖着列表或文档页时它们不动，人正在看：只画一半时换掉下面的会话，竖着就是另一半的那个，没分屏是 next；
- * 画着两半时（roomy）这一半没有会话了，关掉文档页才收起。
+ * 盖着列表、文档页或项目页时它们不动，人正在看：只画一半时换掉下面的会话，竖着就是另一半的那个，没分屏是 next；
+ * 画着两半时（roomy）这一半没有会话了，关掉那一页才收起；从列表打开的项目页，关掉还是列表。
  */
 export function leaveTerminal(halves: TabletHalves, gone: Ref, next: Ref | null, roomy: boolean): TabletHalves {
   const half = halfOf(halves, gone), docs = half?.docs;
   if (!half || !docs) return leave(halves, [gone], next);
   const other = halves.shown.find(shown => shown !== half);
   if (other?.session && !roomy && half.id === halves.active) return { shown: [{ ...half, session: other.session }], active: half.id };
-  const rest = !other ? { session: next } : { session: null, docs: docs === DRAWER ? null : { ...docs, own: true } };
+  const rest = !other ? { session: next } : { session: null, docs: docs === DRAWER ? null : projectIn(half)?.list ? docs : { ...docs, own: true } };
   return { ...halves, shown: halves.shown.map(shown => shown === half ? { ...half, ...rest } : shown) };
 }
 
@@ -105,12 +125,15 @@ function load(tabs: Ref[]): TabletHalves {
   const saved: TabletHalves | null = JSON.parse(localStorage.getItem(HALVES_KEY) ?? 'null'), session = saved && lastShown(saved), last = lastActive(tabs);
   const current = session?.sessionId === localStorage.getItem(MOBILE_ACTIVE_KEY) && session.machineId === localStorage.getItem(MOBILE_ACTIVE_MACHINE_KEY);
   const halves = (saved && current ? restore(saved, tabs) : undefined) ?? whole<Cover>(last ? plain(last) : null);
-  const linked = linkedHalf(halves.shown.map(half => half.id), halves.active), half = halves.shown.find(shown => shown.id === linked);
-  return half?.session ? cover(halves, half.id, DRAWER) : halves;   // 刷新前开着的项目页在抽屉里；没有会话的那一半，列表本来就铺满
+  const linked = linkedProject();
+  // 刷新前在项目页里看着一份文档：那一页回来，关掉是列表。它那一半没有了就放在当前这一半
+  return linked ? cover(halves, (halves.shown.find(half => half.id === linked.half) ?? activeHalf(halves)).id, { folderId: linked.folderId, visit: linked.visit, list: true }) : halves;
 }
 
-/** 只记会话：刷新之后文档页不回来，和手机上一样 */
+/** 只记会话：刷新之后文档页不回来，和手机上一样。项目页里看着的文档由它自己记（FolderProjectPanel.tsx），那一页让开了就忘掉 */
 function save(halves: TabletHalves) {
+  const document = savedDocument();
+  if (document && !shownIn(halves, document)) saveDocument(null);
   const session = lastShown(halves);
   if (session) {
     localStorage.setItem(MOBILE_ACTIVE_KEY, session.sessionId);
@@ -126,6 +149,7 @@ function save(halves: TabletHalves) {
 /** @param tabs 开着的终端：上次在屏幕上的会话还开着才接着看 */
 export function useTabletHalves(tabs: Ref[]) {
   const [halves, setHalves] = useState(() => load(tabs));
+  useReturnedFromFeishu();
   useEffect(() => save(halves), [halves]);
   return [halves, setHalves] as const;
 }

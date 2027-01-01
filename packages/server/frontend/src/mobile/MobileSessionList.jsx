@@ -1,16 +1,14 @@
-import { useFeishuProjectSelection } from '../feishu';
 import SessionHarnessBadge from '../SessionHarnessBadge';
 import { FolderNumbers, UnfiledHeading, waitingIn } from '../FolderNumbers';
-import { UNFILED, UNFILED_FOLDER } from '../project/waiting';
-import { lazyPanel, loadFolderLaunch, loadMachineLoad, loadNewSession, prefetchChunk } from '../lazy-chunk';
-import { LazyDialog, LazyPanel } from '../LazyPanel';
+import { UNFILED } from '../project/waiting';
+import { lazyPanel, loadMachineLoad, loadNewSession, prefetchChunk } from '../lazy-chunk';
+import { LazyPanel } from '../LazyPanel';
 import SessionSearch from '../SessionSearch';
 import { searchSessionsAndFolders } from '../session-search';
 import ErrorText from '../ErrorText';
 import FolderSearchResults, { SearchHeading } from '../FolderSearchResults';
 import { RevealContext, useFolderReveal } from '../folder-reveal';
 import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useCommittedCallback } from '../useCommittedCallback';
 import { useTheme } from '../theme';
 import {
@@ -37,14 +35,8 @@ import {
 } from '../session-list-utils';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
-import { BackLayer } from '../back-stack';
-import { PAGE_LAYER, SIDE_INSETS } from '../layers';
 import { Beside } from '../split/beside';
-import { HalfPlace } from '../split/half-place';
-import InHalf from '../split/InHalf';
 import { SessionAge } from '../SessionAge';
-
-const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
 
 // 手机版显示全部开发机的会话；新建时在共享表单选择机器，文件夹用菜单操作。
 
@@ -176,8 +168,8 @@ const SessionRow = memo(function SessionRow({ session, name, mark, row, needsYou
   );
 });
 
-const FolderLaunch = lazyPanel(loadFolderLaunch), NewSessionWithFolder = lazyPanel(loadNewSession);
-for (const load of [loadFolderLaunch, loadNewSession]) prefetchChunk(load);
+const NewSessionWithFolder = lazyPanel(loadNewSession);
+prefetchChunk(loadNewSession);
 
 function LoadButton({ loads, onClick, style }) {
   const t = useT();
@@ -194,8 +186,10 @@ function MachineLoadRows({ loads, machines, onClose }) {
 
 export default function MobileSessionList({
   token, isAdmin, selfUsername,
-  // 项目页（src/project/page-source.ts）：relay 不支持时都没有，点文件夹名照旧折叠。returnTo：列表一出来就打开的那一页
-  page, waiting, returnTo,
+  // 有没有项目页（src/project/page-source.ts）：relay 不支持时没有，点文件夹名照旧折叠。页面由外壳画，这里只说点了哪一个
+  page, waiting, onOpenProject,
+  // 在文件夹里新建会话
+  onLaunch,
   // 上次收起时停在哪儿（list-place.ts 的 createListPlace）：抽屉每次打开都重新画一遍列表
   place,
   machines, machineLoad,
@@ -231,10 +225,6 @@ export default function MobileSessionList({
   const [start] = useState(() => place.start(needed));
   const [query, setQuery] = useState(start.query);
   const searching = Boolean(query.trim());
-  const { panelHistories, projectId, initialVisit, setProjectId } = useFeishuProjectSelection(returnTo, useContext(HalfPlace)?.id);
-  const project = projectId === UNFILED ? page && UNFILED_FOLDER : folders && folders.find(f => f.id === projectId && f.panel);
-  const projectPage = useMemo(() => page && { ...page, openFolder: setProjectId }, [page, setProjectId]);
-  const [launchFolder, setLaunchFolder] = useState(null);
   // 一个底部面板一次只开一个：{ kind, ... }
   const [sheet, setSheet] = useState(null);
   const collapse = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
@@ -291,7 +281,7 @@ export default function MobileSessionList({
     setSheet({ kind: 'session', session });
   }, []);
   const openFolderMenu = useCallback((node, total) => setSheet({ kind: 'folder', node, total }), []);
-  const openRow = useCommittedCallback(onOpen);
+  const openRow = useCommittedCallback(onOpen), openProject = useCommittedCallback(onOpenProject), launchIn = useCommittedCallback(onLaunch);
   // 会话的 ⋯：与桌面右键菜单共用的那一段（session-menu.ts），只有手机版有的在 ListSheet.jsx 里接上
   const sharedItems = session => sessionActions(session, {
     filed: Boolean(folders?.some(f => f.id === session.folderId)), onTitleSource, onPinSession, onNeedsYouHidden, onPinInFolder,
@@ -312,8 +302,8 @@ export default function MobileSessionList({
         node={node.folder} total={node.total} {...node.counts} depth={depth} collapsed={collapsed}
         waiting={waitingIn(node, waiting, collapsed)}
         onToggle={toggle}
-        onOpen={page && setProjectId}
-        onLaunch={setLaunchFolder}
+        onOpen={page && openProject}
+        onLaunch={launchIn}
         onMenu={openFolderMenu}
         T={T}
       />,
@@ -473,7 +463,7 @@ export default function MobileSessionList({
             {(sessions.length > 0 || waiting?.has(null)) && <div className="machine-section" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5,
               minHeight: page && 44, padding: '6px 12px', borderBottom: `1px solid ${T.border}`,
               color: T.textMuted, fontSize: T.fontCaption, fontFamily: T.fontSans,
-            }}><UnfiledHeading counts={countSessionPhases(sessions)} waiting={waiting && (waiting.get(null) ?? 0)} onOpen={() => setProjectId(UNFILED)} /></div>}
+            }}><UnfiledHeading counts={countSessionPhases(sessions)} waiting={waiting && (waiting.get(null) ?? 0)} onOpen={() => openProject(UNFILED)} /></div>}
           </>
         )}
         {ownerSections ? ownerSections.flatMap(sec => [
@@ -498,24 +488,10 @@ export default function MobileSessionList({
       </RevealContext.Provider>
       </div>
 
-      {/* 列表画在抽屉里时，抽屉自己是一层（z-index 46），里面的 z-index 再大也在额度条下面：整页的东西挂到外面。
-          平板左右分屏时项目页只盖住自己那一半，对话框仍是整页的 */}
-      {project && <InHalf otherwise={document.body}><div data-project-page data-page style={{
-        color: T.textPrimary, fontFamily: T.fontSans,
-        position: 'fixed', inset: 0, zIndex: PAGE_LAYER, display: 'flex', height: 'var(--app-height, 100dvh)',
-        padding: SIDE_INSETS, background: T.bgBase,
-      }}>
-        <BackLayer onBack={() => setProjectId(null)} />
-        <LazyPanel onClose={() => setProjectId(null)}>
-          <FolderProjectPanel key={project.id} page={projectPage} panelHistories={panelHistories} initialVisit={initialVisit} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
-        </LazyPanel>
-      </div></InHalf>}
-      {launchFolder && createPortal(<LazyDialog dialog={FolderLaunch} folderId={launchFolder} machines={machines} sessions={filed} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />, document.body)}
       {sheet && <LazyListSheet
         sheet={sheet} setSheet={setSheet} sharedItems={sheet.kind === 'session' && sharedItems(sheet.session)} token={token} folders={folders} sessions={filed}
         openSessionKeys={openSessionKeys}
-        onOpenProject={setProjectId} onLaunch={setLaunchFolder}
-        {...{ onCloseTab, onStop, onRenameSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder,
+        {...{ onOpenProject, onLaunch, onCloseTab, onStop, onRenameSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder,
           onPinFolder, onViewDocs, onRecentShow }}
       />}
     </div>

@@ -11,7 +11,8 @@ import { launchSession } from '../launch-session';
 import NoticeStack from '../NoticeStack';
 import { DefaultMachineProvider } from '../DefaultMachine';
 import MobileHalfHeader from './MobileHalfHeader';
-import { bringBehind, DRAWER, leaveTerminal, onTablet, renameDocs, roomForHalves, shutDrawer, uncover, useRoomForHalves, useTabletHalves, viewDocs } from './tablet-halves';
+import { bringBehind, docsIn, DRAWER, leaveTerminal, onTablet, openProject, projectIn, renameDocs, roomForHalves, shutDrawer, uncover, useRoomForHalves, useTabletHalves, viewPage } from './tablet-halves';
+import MobileProject from './MobileProject';
 import * as split from '../split/halves';
 import { Beside } from '../split/beside';
 import { HalfPlace } from '../split/half-place';
@@ -21,7 +22,7 @@ import { usePairs, useTabletSplit } from './useTabletSplit';
 import { useDocumentTitle } from '../useDocumentTitle';
 import { useCommittedCallback } from '../useCommittedCallback';
 import { FeishuEnabled, returningProject } from '../feishu';
-import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from '../theme';
 import { createSessionId, getLaunchCommand } from '../launch-config';
 import { saveLastDir, MOBILE_OPEN_KEY } from '../machine-prefs';
@@ -37,8 +38,8 @@ import { createDraftStore } from '../composer-drafts';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../account-language-sync';
 import { AccountAccentSync } from '../account-accent-sync';
-import { lazyPanel, loadSessionDocuments, loadTabletHeader, prefetchChunk } from '../lazy-chunk';
-import { LazyPage, LazyPanel } from '../LazyPanel';
+import { lazyPanel, loadFolderLaunch, loadSessionDocuments, loadTabletHeader, prefetchChunk } from '../lazy-chunk';
+import { LazyDialog, LazyPage, LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
 import { createListPlace } from './list-place';
 import { followKeyboard } from './keyboard-focus';
@@ -53,6 +54,7 @@ import { BackLayer } from '../back-stack';
 import { nativeApp } from '../native/app';
 import { DIRECT_FEATURE, directUrlsOf } from '../direct-urls';
 import { useProjectPage } from '../project/page-source';
+import { UNFILED, UNFILED_FOLDER } from '../project/waiting';
 
 const loadMobileTerminal = () => import('./MobileTerminal');
 const MobileTerminal = lazyPanel(loadMobileTerminal);
@@ -67,6 +69,8 @@ const MobileDocsSheet = lazyPanel(loadSessionDocuments);
 // 平板左右分屏时浮在两半上面的分隔条和落点：横着拿才加载
 const TabletSplit = lazyPanel(() => import('./TabletSplit'));
 const TabletHeader = lazyPanel(loadTabletHeader);
+const FolderLaunch = lazyPanel(loadFolderLaunch);
+prefetchChunk(loadFolderLaunch);
 
 // 手机版主界面。两种形态：
 //  · 一个终端都没开 → 会话列表铺满整屏（手机上「先选会话」就是首页）
@@ -105,8 +109,10 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   const [migrateTarget, setMigrateTarget] = useState(null);
   const [menuOf, setMenuOf] = useState(null);                   // 哪一半顶栏的 ⋯ 开着
   const [expanded, setExpanded] = useState(false);              // 横屏时收成一行的顶栏点开了。分着屏时两条并排，一起
-  // 从哪个项目页来到这个终端 { half, folderId }：打开会话列表或按返回键先回到那一页。列表一画出来就用掉了，之后照常是列表
+  // 从哪个项目页来到这个终端 { half, folderId }：打开会话列表或按返回键先回到那一页，用一次就忘掉，之后照常是列表
   const [returnTo, setReturnTo] = useState(null);
+  const [launching, setLaunching] = useState(null);             // 正在哪个文件夹里新建会话 { half, folderId }
+  const [panelHistories] = useState(() => ({ a: new Map(), b: new Map() }));   // 项目页里看到哪份文档：关掉再打开还是它，列表收起了就忘掉
   const [listPlaces] = useState(() => ({ a: createListPlace(), b: createListPlace() }));   // 会话列表收起时停在哪儿
   // 应用内确认框（与桌面版同一个组件）：{ title, message, confirmLabel, onConfirm }；里面的组件用 useConfirm() 打开它
   const [confirming, setConfirming] = useState(null);
@@ -122,6 +128,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
     setReturnTo(now => now && elsewhere(now.half) ? now : null);
     setUsageOpen(false);
     setMigrateTarget(null);
+    setLaunching(null);
     setConfirming(null);
     setSettings(now => now && profileDirtyRef.current ? 'page' : null);
   }
@@ -208,11 +215,16 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   );
 
   const listed = ref => ref && activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
+  const folderOf = ({ folderId }) => folderId === UNFILED ? UNFILED_FOLDER : projectFolders.folders?.find(({ id, panel }) => id === folderId && panel);
   /** 每一半。seen：画在屏幕上。竖着、放不下时只有键盘所在的那一半 */
   const each = halves.shown.map(({ id, session: ref, docs: over }, i) => {
     const terminal = (ref && openTerminals.find(t => isSameSession(t, ref.machineId, ref.sessionId))) ?? null, active = id === halves.active, seen = splitShown || active;
+    // 项目在别处删掉了、还没报来：那一页画不出来，露出下面的
+    const docs = docsIn({ docs: over }), opened = projectIn({ docs: over }), folder = opened && folderOf(opened), project = folder ? opened : null;
     return {
-      id, seen, active, terminal, docs: over === DRAWER ? null : over, drawerOpen: over === DRAWER && !!terminal, session: listed(terminal), side: splitShown ? SIDES[i] : undefined,
+      id, seen, active, terminal, docs, project, folder, session: listed(terminal), side: splitShown ? SIDES[i] : undefined,
+      // 从列表打开的项目页盖在列表上面：列表还在，关掉那一页就是它
+      drawerOpen: (over === DRAWER || !!opened?.list) && !!terminal, listShown: !terminal && !(docs ?? project)?.own,
       key: terminal && sessionKey(terminal.machineId, terminal.sessionId),
       reading: seen && !over && !usageOpen && !migrateTarget && !settings,
     };
@@ -222,8 +234,10 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   const inPlace = each.sort((a, b) => a.id.localeCompare(b.id));
   const seenKeys = [...onScreen].sort((a, b) => Number(a.active) - Number(b.active)).flatMap(half => half.key ?? []).join('\n');
   useEffect(() => { for (const key of seenKeys.split('\n')) if (key) lastViewed.see(key); }, [seenKeys, lastViewed]);
-  const listBack = returnTo && onScreen.some(half => half.id === returnTo.half && (half.drawerOpen || !half.terminal));
-  useEffect(() => { if (listBack) setReturnTo(null); }, [listBack]);
+  const listBack = returnTo && onScreen.some(half => half.id === returnTo.half && !half.terminal);
+  useLayoutEffect(() => { if (listBack) openDrawer(returnTo.half); }, [listBack]);   // 会话停了，露出来的是列表
+  const browsing = each.filter(half => half.drawerOpen || half.listShown || half.project).map(half => half.id).join();
+  useEffect(() => { for (const id in panelHistories) if (!browsing.includes(id)) panelHistories[id].clear(); }, [browsing, panelHistories]);
   const menuGone = menuOf && !onScreen.some(half => half.id === menuOf);   // 它那一半收起了，或者转成竖着没画出来：下次有这一半时不能自己又弹出来
   useEffect(() => { if (menuGone) setMenuOf(null); }, [menuGone]);
 
@@ -271,9 +285,15 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   }
 
   // ── 左右分屏（平板横着）──
-  const openDocs = (id, docs) => setHalves(now => viewDocs(now, id, docs, roomy));
-  const openDrawer = id => setHalves(now => split.cover(now, id, DRAWER));
-  /** 收起盖着这一半的抽屉或文档页 */
+  const openDocs = (id, docs) => setHalves(now => viewPage(now, id, docs, roomy));
+  const viewProject = (id, folderId) => setHalves(now => openProject(now, id, folderId));
+  /** 打开这一半的会话列表；从项目页来的，先回到那一页 */
+  function openDrawer(id) {
+    if (returnTo?.half !== id) { setHalves(now => split.cover(now, id, DRAWER)); return; }
+    setReturnTo(null);
+    viewProject(id, returnTo.folderId);
+  }
+  /** 收起盖着这一半的抽屉、文档页或项目页 */
   const showTerminal = id => setHalves(now => uncover(now, id));
   /** 开始分屏、点「文档」：原来那一半看的是终端，盖着它的用量收起来 */
   function startSplit(change) {
@@ -296,7 +316,9 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   }
 
   const { offline } = useTerminalLink(null, activeSessions, machineSnapshot, connection, reportedMachines);
-  const titleView = usageOpen ? t('dashboard.viewUsage') : current.docs ? t('dashboard.docs') : undefined;
+  /** 盖着这一半的那一页叫什么 */
+  const pageTitle = ({ docs, folder }) => docs ? t('dashboard.docs') : folder ? folder.name || t('sessions.unfiled') : undefined;
+  const titleView = usageOpen ? t('dashboard.viewUsage') : pageTitle(current);
   const titleOf = ({ session, terminal }) => session ? getRunningSessionTitle(session) : terminal ? terminal.sessionId : 'Hare';
   // 终端直连（direct-terminal.ts）：relay 会签票时才试；开发机开没开看 machine_list 里的 direct
   const directEnabled = relayHas(DIRECT_FEATURE);
@@ -321,6 +343,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
         if (!beside) setReturnTo({ half: at, folderId });
       });
     },
+    openFolder: folderId => setHalves(now => openProject(now, now.active, folderId)),
   }, activeSessions, projectFolders.folders);
   const sessionListProps = {
     page, waiting,
@@ -360,14 +383,15 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
   };
   /** 每一半各有一份会话列表：点的会话、打开的文档都放在这一半里。竖着时只画一半，点的正在没露面的那一半里：换到它，不对调 */
   const listOf = ({ id, key }) => <Beside.Provider value={onScreen.find(half => half.id !== id)?.key ?? null}><MobileSessionList {...sessionListProps} token={token}
-    returnTo={returnTo?.half === id ? returnTo.folderId : null} place={listPlaces[id]} activeSessionKey={key}
+    place={listPlaces[id]} activeSessionKey={key} onOpenProject={folderId => viewProject(id, folderId)} onLaunch={folderId => setLaunching({ half: id, folderId })}
     onOpen={(...terminal) => openTerminal(terminal, splitShown ? id : undefined)} onCreate={(...launch) => createSession(id, ...launch)}
     onViewDocs={session => openDocs(id, docsPage(session))}
     onRecentShow={sessionShow.enabled ? ({ machineId, sessionId, cwd }) => {
       docTabs.select(sessionKey(machineId, sessionId), null);
       openDocs(id, { machineId, sessionId, cwd, recent: true });
     } : undefined} /></Beside.Provider>;
-  const docsOf = ({ id, docs }) => docs && <LazyPage onBack={() => showTerminal(id)} style={{ background: T.bgBase }}>
+  const pageOf = ({ id, docs, project, folder }) => project ? <MobileProject folder={folder} initialVisit={project.visit} page={page} token={token} panelHistories={panelHistories[id]}
+    onClose={() => showTerminal(id)} onLaunch={folderId => setLaunching({ half: id, folderId })} /> : docs && <LazyPage onBack={() => showTerminal(id)} style={{ background: T.bgBase }}>
     <MobileDocsSheet
       mobile visible recent={docs.recent}
       key={sessionKey(docs.machineId, docs.sessionId)}
@@ -409,7 +433,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
           onUsage={() => { if (!splitShown) showTerminal(half.id); setUsageOpen(true); }}
           onSplit={roomy && !splitShown && half.terminal ? () => startSplit(split.split) : undefined}
           half={splitShown ? { side: half.side, quiet: !half.active, tall: onScreen.some(shown => !shown.terminal), onSwap: swapHalves, onClose: () => closeHalf(half.id) } : undefined}
-        >{tablet && half.terminal && <LazyPanel frame={() => null}><TabletHeader id={half.id} halves={halves} roomy={roomy} docs={docsPage(half.session ?? half.terminal)} onDocs={startSplit}
+        >{tablet && half.terminal && <LazyPanel frame={() => null}><TabletHeader id={half.id} halves={halves} roomy={roomy} onPage={startSplit}
+          docs={docsPage(half.session ?? half.terminal)} folder={page && half.session?.folderId ? folderOf(half.session) : undefined}
           sessions={activeSessions} username={username} onScreen={onScreen} onOpen={session => openTerminal(terminalOf(session), splitShown ? half.id : undefined)} /></LazyPanel>}</MobileHalfHeader>
       </HalfPlace.Provider>)}</div>
       <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile onRefresh={refreshQuota}/>
@@ -442,7 +467,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
 
         {/* 列表铺满一半，或者从左边划出来盖着终端：是同一份，下面的会话停了它不重来。没画出来的那一半（竖着时）藏着，转回来还是原样 */}
         {inPlace.map(half => <HalfPlace.Provider key={half.id} value={placeOf(half.id)}><Activity mode={half.seen ? 'visible' : 'hidden'}>
-          {(half.drawerOpen || (!half.terminal && !half.docs?.own)) && <div className="mobile-side" data-side={half.side}>
+          {(half.drawerOpen || half.listShown) && <div className="mobile-side" data-side={half.side}>
             {half.drawerOpen && <BackLayer onBack={() => showTerminal(half.id)} />}
             {half.drawerOpen && <div className="mobile-scrim" onClick={() => showTerminal(half.id)} style={{ background: T.scrim }} />}
             <div className="mobile-list" data-drawer={half.drawerOpen} style={{ boxShadow: T.shadow }}>{listOf(half)}</div>
@@ -466,11 +491,11 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
           onOpenSession={ref => openListed(ref, 'dashboard.migratedNotListed')} />
       </LazyPage>}
       {tablet ? inPlace.map(half => <HalfPlace.Provider key={half.id} value={placeOf(half.id)}>
-        {/* 项目页、底部面板是列表挂进这个框里的（InHalf.tsx），Activity 藏不到它们，连框一起藏 */}
-        <div className="mobile-half" data-side={half.side} style={half.seen ? undefined : { display: 'none' }} ref={frameRefs[half.id]}><Activity mode={half.seen ? 'visible' : 'hidden'}>{docsOf(half)}</Activity></div>
-      </HalfPlace.Provider>) : docsOf(current)}
+        {/* 底部面板是列表挂进这个框里的（InHalf.tsx），Activity 藏不到它们，连框一起藏 */}
+        <div className="mobile-half" data-side={half.side} style={half.seen ? undefined : { display: 'none' }} ref={frameRefs[half.id]}><Activity mode={half.seen ? 'visible' : 'hidden'}>{pageOf(half)}</Activity></div>
+      </HalfPlace.Provider>) : pageOf(current)}
       {roomy && <LazyPanel frame={() => null}><TabletSplit split={splitShown} sessions={halves.shown.map(half => half.session)} notify={notify}
-        heads={onScreen.flatMap(half => splitShown || half.terminal ? { ref: half.docs ? null : half.terminal, title: half.docs ? t('dashboard.docs') : titleOf(half), side: half.side } : [])}
+        heads={onScreen.flatMap(half => splitShown || half.terminal ? { ref: half.docs || half.project ? null : half.terminal, title: pageTitle(half) ?? titleOf(half), side: half.side } : [])}
         onClose={side => closeHalf(halves.shown[side].id)}
         onDrop={(ref, side) => {
           if (ref && !openTerminals.some(t => isSameSession(t, ref.machineId, ref.sessionId))) return;   // 拖着的时候它在别处停掉了
@@ -485,6 +510,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
       <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
       <AccountAccentSync token={token} profile={profile} onProfileSaved={setProfile} />
 
+      {launching && <LazyDialog dialog={FolderLaunch} folderId={launching.folderId} machines={onlineMachines} sessions={[...projectTree.shown, ...pinnedSessions]}
+        onClose={() => setLaunching(null)} onLaunch={(...launch) => createSession(launching.half, ...launch)} />}
       {confirming && <ConfirmDialog {...confirming} onClose={() => setConfirming(null)} />}
 
       {settings && <LazyPanel overlayZIndex={PAGE_LAYER} onClose={() => setSettings(null)}><MobileSettings

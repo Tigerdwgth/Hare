@@ -101,11 +101,11 @@ export function LazyDialog({ dialog, onClose, ...props }) {
 
 /**
  * 手机上铺满全屏的懒加载页面，返回键能关掉它。外壳固定定位：分块加载中的「加载中…」不能进页面的 flex 布局（会把终端挤一下）。
- * @param {{ children: any, onBack: () => void, style?: import('react').CSSProperties }} props
+ * @param {{ children: any, onBack: () => void, style?: import('react').CSSProperties, 'data-project-page'?: boolean }} props
  */
-export function LazyPage({ children, onBack, style }) {
+export function LazyPage({ children, onBack, style, ...marks }) {
   return (
-    <div data-page style={{ ...OVERLAY, zIndex: 60, display: 'flex', flexDirection: 'column', ...style }}>
+    <div data-page {...marks} style={{ ...OVERLAY, zIndex: 60, display: 'flex', flexDirection: 'column', ...style }}>
       <BackLayer onBack={onBack} />
       <LazyPanel onClose={onBack}>{children}</LazyPanel>
     </div>

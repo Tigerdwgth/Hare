@@ -3,7 +3,7 @@
 // notices 1300, menus 3000, the strip behind the phone's status bar 4000 (mobile.html). A lazily loaded dialog passes the
 // same value to LazyPanel's overlayZIndex.
 
-/** The phone's project and profile pages: over the shell, under every dialog. */
+/** The phone's settings: over the shell and its pages (LazyPage), under every dialog. */
 export const PAGE_LAYER = 1000;
 /**
  * Padding of a full-screen phone page: position fixed leaves the shell's padding, so the page keeps clear of a camera at the side itself.

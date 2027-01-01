@@ -23,6 +23,12 @@ test('Split view on a tablet: two phones side by side', { skip: skipReason() }, 
     await eventually(async () => assert.equal(await page.evaluate("document.querySelector('.mobile-header[data-side=left] .tablet-header-docs')?.getAttribute('aria-pressed')"), 'true'));
     await press('button', 'Docs', 'left');
     await shows('alpha');
+    // the same for the project of the session, by its name; in half a screen there is no room for that name
+    await press('button', 'Project Site');
+    await shows('alpha', '(project)*');
+    assert.equal(await page.evaluate("document.querySelector('.tablet-header-project').checkVisibility()"), false);
+    await press('[data-project-page] button', 'Back', 'right');
+    await shows('alpha');
     await blur();
     assert.equal(await page.evaluate("!!document.querySelector('.tablet-header-waiting')"), false, 'nothing needs the user');
     rig.hookFrom({ ZMX_SESSION: 'beta', ZMX_DIR: zmx.dir }, { hook_event_name: 'PermissionRequest', session_id: 'conversation-beta' });

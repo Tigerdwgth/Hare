@@ -7,6 +7,7 @@ const en: DomainShape<typeof zh> = {
   // ── top bar & connection ──
   sessionList: 'Sessions',
   nextWaiting: { other: 'Go to the next session that needs you ({count})' },
+  projectPage: 'Project {name}',
   toggleTheme: 'Toggle theme',
   tapToReconnect: 'Tap to reconnect',
   notConnectedRetry: 'Not connected to the server yet. Try again shortly.',

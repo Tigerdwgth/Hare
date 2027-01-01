@@ -1,9 +1,11 @@
-/* 平板上终端顶栏多出来的两个按钮（TabletHeader.tsx）。顶栏够宽时带字，窄了只留数字和图标。按得中的有 44px 高，看得见的那一块矮一些 */
+/* 平板上终端顶栏多出来的按钮（TabletHeader.tsx）。顶栏够宽时带字，窄了只留数字和图标，没有项目名。按得中的有 44px 高，看得见的那一块矮一些 */
 .mobile-header:has(.tablet-header-docs) { container-type: inline-size; }
 .tablet-header-button {
   flex-shrink: 0; display: grid; grid-auto-flow: column; place-items: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0;
   border: 0; background: none; font: 13px var(--hare-font); white-space: nowrap;
 }
+.tablet-header-project { display: none; grid-template-columns: auto minmax(0, max-content); max-width: 180px; }
+.tablet-header-project > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .tablet-header-waiting > span {
   display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border: 1px solid var(--hare-border); border-radius: 99px;
   color: var(--hare-primary); font-weight: 600; font-variant-numeric: tabular-nums;
@@ -12,5 +14,5 @@
 @container (min-width: 600px) {
   .tablet-header-word { display: inline; }
   .tablet-header-word + .tablet-header-count { display: none; }
-  .tablet-header-button { padding: 0 8px; }
+  .tablet-header-button { display: grid; padding: 0 8px; }
 }

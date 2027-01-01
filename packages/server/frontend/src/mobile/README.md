@@ -14,7 +14,8 @@
 | `MobileHeader.tsx`、`MobileHalfHeader.tsx` | 一条顶栏；它显示的连接状态跟着哪个会话 |
 | `tablet-halves.ts`、`useTabletSplit.ts`、`pair-store.ts` | 平板左右分屏：放不放得下、两半各放什么、当前是哪一半、配对（[docs/split-view.md](../../../../../docs/split-view.md#7-平板)） |
 | `TabletSplit.tsx`、`header-drag.ts` | 正中的分隔条，拖着顶栏分屏、对调（横着拿才加载） |
-| `TabletHeader.tsx` | 平板顶栏多出来的「文档」和「等你」两个按钮（只有平板加载，第一次画之前就拉好） |
+| `TabletHeader.tsx` | 平板顶栏多出来的按钮：「文档」、会话所在的项目、「等你」（只有平板加载，第一次画之前就拉好） |
+| `MobileProject.tsx` | 项目页，铺满手机的屏幕，或者平板的一半；里面是和桌面共用的 `../FolderProjectPanel.tsx` |
 | `MobileSettings.jsx` | 设置和从它里面打开的对话框（懒加载） |
 | `MobileSessionList.jsx` | 机器胶囊、置顶组、项目文件夹（跨开发机，不跟机器胶囊切换）、选中机器上没归类的会话、新建会话面板 |
 | `MobileSheet.jsx` | 底部动作面板 / 输入面板（触屏上替代右键菜单） |
