@@ -9,13 +9,14 @@ import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-/** heard: the tones that were played to their end, in Hz; audio: every AudioContext of the page; turns: how often one of them started or stopped */
+/** heard: the tones that were played to their end, in Hz; audio: every AudioContext of the page; turns: how often one of them started or stopped; asked: how often one was asked to start */
 const WATCH = `
-  globalThis.heard = []; globalThis.audio = []; globalThis.turns = 0;
-  const { createOscillator } = AudioContext.prototype;
+  globalThis.heard = []; globalThis.audio = []; globalThis.turns = 0; globalThis.asked = 0;
+  const { createOscillator, resume } = AudioContext.prototype;
   globalThis.AudioContext = class extends AudioContext {
     constructor() { super(); audio.push(this); this.addEventListener('statechange', () => turns++); }
   };
+  AudioContext.prototype.resume = function () { asked++; return resume.call(this); };
   AudioContext.prototype.createOscillator = function () {
     const tone = createOscillator.call(this);
     tone.addEventListener('ended', () => heard.push(tone.frequency.value));
@@ -59,7 +60,8 @@ describe('the sounds of the page', { skip: !existsSync(chrome) && 'Chrome unavai
   for (const path of ['/', '/m']) test(`${path}: a tone is heard when it is due or never, and audio rests in between`, async t => {
     const p = await open(t, path, 'on');
     for (let i = 0; i < 3; i++) p.hook('Stop');
-    await p.later(2100);
+    await t.waitFor(async () => assert.equal(await p.page.evaluate('asked'), 3), { timeout: 5000 });
+    await p.later(2100);   // counted from the moment the page heard of the last one: on a busy machine that is later than it was sent
     assert.deepEqual([await p.heard(), await p.audio()], [[], ['suspended', 0]], 'nobody has tapped yet: the browser keeps the page silent');
     await p.tap();
     await t.waitFor(async () => assert.deepEqual(await p.audio(), ['suspended', 2]), { timeout: 3000 });

@@ -48,6 +48,9 @@ if (typeof window !== 'undefined') {
   const { loadListSheet } = await import('../src/mobile/list-sheet-chunk');
   await Promise.all([loadContextMenu, loadFolderLaunch, loadMachineLoad, loadMobileSheet, loadNewSession, loadListSheet].map(preloadChunk));
 
+  // jsdom 没有声音。这里像一个还没放行的浏览器：resume() 一直等着。真的响不响由 tests/sound-browser.test.mts 在 Chrome 里测
+  window.AudioContext ??= class { resume() { return new Promise(() => {}); } };
+
   if (!window.ResizeObserver) {
     window.ResizeObserver = class {
       observe() {}
