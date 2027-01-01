@@ -17,7 +17,8 @@ final class StorePictures: HareUITestCase {
   /// What the page calls the things that are tapped here.
   private static let chinese = [
     "English": "简体中文", "Terminal input box": "终端输入框", "Sessions": "会话列表", "Folder": "文件夹", "Show all": "看全文",
-    "Split view": "分屏", "Back to list": "返回列表", "In the cache, please": "放缓存",
+    "Split view": "分屏", "Pick a session or project to open it here": "点一个会话或项目，就放在这里",
+    "Back to list": "返回列表", "In the cache, please": "放缓存",
   ]
   private var isChinese = false
   private func word(_ english: String) -> String { isChinese ? Self.chinese[english]! : english }
@@ -37,8 +38,13 @@ final class StorePictures: HareUITestCase {
     launch(language: isChinese ? "zh-Hans" : "en", locale: isChinese ? "zh_CN" : "en_US")
     submit(address: samples.origin)
     waitForSignInPage()
-    web.switches[word("English")].tap()
-    type(samples.username, into: web.textFields.firstMatch)
+    let username = web.textFields.firstMatch
+    // On a busy machine the page now and then gets no click for a tap. A person would tap again.
+    for _ in 0..<3 where !username.exists {
+      web.switches[word("English")].tap()
+      _ = username.waitForExistence(timeout: 10)
+    }
+    type(samples.username, into: username)
     type(samples.password + "\n", into: web.secureTextFields.firstMatch)
     let checkout = web.buttons["checkout"].firstMatch
     assertAppears(checkout)
@@ -67,11 +73,11 @@ final class StorePictures: HareUITestCase {
   private func takeOnPad(_ samples: Samples, from checkout: XCUIElement) throws {
     checkout.tap()
     assertAppears(web.textViews[word("Terminal input box")])
-    web.buttons[word("Split view")].tap()
-    let second = web.buttons["cart-total"].firstMatch
-    assertAppears(second)
     try picture("1-list")
-    second.tap()
+    web.buttons[word("Split view")].tap()
+    // The list stands at the side all along: a session tapped before the second half is there takes the place of the first.
+    assertAppears(web.staticTexts[word("Pick a session or project to open it here")])
+    web.buttons["cart-total"].firstMatch.tap()
     try picture("2-two-sessions")
     openProject(samples)
     try picture("3-project")
