@@ -116,13 +116,14 @@ class ShareTest {
     @Test
     fun sharedTextWaitsInTheInputBox() = LivePage.open(relay) { live ->
         live.signIn(relay)
-        shareText("echo shared-$((2+3))")
+        // not "shared-5": the pictures the other tests have shared are named hare-shared-<random>, and the terminal still shows them
+        shareText("echo came-$((2+3))-once")
         live.choose(relay.sessionId)
-        live.waitForPage("the text in the box", "${LivePage.COMPOSER}.value.includes('echo shared-$((2+3))')")
+        live.waitForPage("the text in the box", "${LivePage.COMPOSER}.value.includes('echo came-$((2+3))-once')")
         Thread.sleep(2000)
-        assertFalse("nothing was sent", live.evaluate("document.body.innerText").contains("shared-5"))
+        assertFalse("nothing was sent", live.evaluate("document.body.innerText").contains("came-5-once"))
         live.tap(LivePage.SEND)
-        live.waitForOutput("shared-5")
+        live.waitForOutput("came-5-once")
     }
 
     /** The app is not signed in when something is shared, and the page goes away before the user has picked a session. */

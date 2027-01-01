@@ -117,15 +117,20 @@ fun flick(from: Int, to: Int, y: Int) {
     touch(MotionEvent.ACTION_UP, 20)
 }
 
-fun waitFor(what: String, condition: () -> Boolean) {
-    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
+/** Whether [condition] gets true within [time] milliseconds. */
+fun becomes(time: Long = TIMEOUT_MS, condition: () -> Boolean): Boolean {
+    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(time)
     while (!condition()) {
-        if (System.nanoTime() > deadline) {
-            screenshot("timeout-${what.replace(Regex("[^A-Za-z0-9]+"), "-").take(40)}")
-            throw AssertionError("timed out waiting for $what")
-        }
+        if (System.nanoTime() > deadline) return false
         Thread.sleep(100)
     }
+    return true
+}
+
+fun waitFor(what: String, condition: () -> Boolean) {
+    if (becomes(condition = condition)) return
+    screenshot("timeout-${what.replace(Regex("[^A-Za-z0-9]+"), "-").take(40)}")
+    throw AssertionError("timed out waiting for $what")
 }
 
 /** Runs [action] and waits until the app says [text] in a toast. */

@@ -1,6 +1,7 @@
 package hare.android
 
 import android.content.Intent
+import android.graphics.Point
 import android.graphics.Rect
 import android.webkit.WebView
 import androidx.core.view.ViewCompat
@@ -8,6 +9,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import androidx.webkit.WebViewCompat
 import kotlinx.coroutines.runBlocking
@@ -149,8 +151,11 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
         waitForPage("the session list", row(relay.sessionId))
     }
 
-    /** Sessions and their states arrive one after another, and each can push down the row that is about to be touched. */
-    fun openSession(relay: LiveRelay, session: String = relay.sessionId) {
+    /**
+     * Sessions and their states arrive one after another, and each can push down the row that is about to be touched. Whoever
+     * opened its neighbour that way goes back to the list.
+     */
+    fun openSession(relay: LiveRelay, session: String = relay.sessionId) = waitFor("$session, and not its neighbour, to be open") {
         waitFor("the session list to keep still") {
             val rows = evaluate(SESSION_ROWS)
             Thread.sleep(500)
@@ -158,7 +163,9 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
         }
         tap(row(session))
         waitForTerminal()
-        waitFor("$session, and not its neighbour, to be open") { onPage { it.session } == SessionRef(relay.machineId, session) }
+        val isOpen = becomes(5_000) { onPage { it.session } == SessionRef(relay.machineId, session) }
+        if (!isOpen) tap("document.querySelector('[aria-label=\"Sessions\"]')")
+        isOpen
     }
 
     private fun row(session: String) = "[...document.querySelectorAll('.mobile-session-row .sess-name')].find(e => e.textContent === ${JsonPrimitive(session)})"
@@ -194,6 +201,14 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
     fun tap(element: String) {
         val box = box(element)
         assertTrue("touching $element", device.click((box.left + box.right) / 2, (box.top + box.bottom) / 2))
+    }
+
+    /** Puts two fingers on the element and moves each of them [far] pixels of the screen outwards. */
+    fun spread(element: String, far: Int) {
+        val box = box(element)
+        val (x, y) = (box.left + box.right) / 2 to (box.top + box.bottom) / 2
+        val fingers = device.findObject(UiSelector())
+        assertTrue("two fingers on $element", fingers.performTwoPointerGesture(Point(x - 80, y), Point(x + 80, y), Point(x - 80 - far, y), Point(x + 80 + far, y), 30))
     }
 
     /** Types with key events into what has the focus. */
