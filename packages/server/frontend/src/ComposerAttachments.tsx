@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useBackLayer } from './back-stack';
@@ -29,6 +29,8 @@ import { Icon } from './icons';
 // attachments 的结构见 composer-attachments.ts 的 ComposerAttachment。
 interface ComposerAttachmentsProps {
   attachments: readonly ComposerAttachment[];
+  /** 有附件拦着、没发出去的次数：每多一次就把拦着的那张滚出来 */
+  refused?: number;
   /** 点卡片右上角 ✕：参数是那张卡片的 id */
   onRemove: (id: string) => void;
   /** 点「重试」：参数是那张卡片的 id */
@@ -53,11 +55,21 @@ function useObjectUrlSrc(blob: Blob) {
   }, [blob]);
 }
 
-export default function ComposerAttachments({ attachments, onRemove, onRetry, oneRow = false, onPreviewClosed }: ComposerAttachmentsProps) {
+export default function ComposerAttachments({ attachments, refused = 0, onRemove, onRetry, oneRow = false, onPreviewClosed }: ComposerAttachmentsProps) {
   const t = useT();
   const T = useTheme();
   const [openId, setOpenId] = useState<string | null>(null);
   const open = attachments.find(a => a.id === openId) || null;
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = list.current, card = refused > 0 && (box?.querySelector('[data-status=error]') ?? box?.querySelector('[data-status=uploading]'));
+    if (!box || !card) return;   // 拦着的传好了、拿掉了：换到别的会话再换回来，这一条重新画
+    const at = card.getBoundingClientRect(), view = box.getBoundingClientRect();
+    // 不用 scrollIntoView：它会连外层一起滚。比框还大的从头露起
+    const by = (start: number, end: number, from: number, to: number) => (start < from || end - start > to - from ? start - from : Math.max(0, end - to));
+    box.scrollLeft += by(at.left, at.right, view.left, view.right);
+    box.scrollTop += by(at.top, at.bottom, view.top, view.bottom);
+  }, [refused]);
 
   if (!attachments.length) return null;
 
@@ -67,9 +79,9 @@ export default function ComposerAttachments({ attachments, onRemove, onRetry, on
         display: 'flex', flexDirection: 'column', gap: '6px', padding: '6px', borderRadius: '8px', pointerEvents: 'auto',
         background: T.termPanel, border: `1px solid ${T.termBorder}`, boxShadow: '0 -4px 16px rgba(0,0,0,0.35)',
       }}>
-        <div role="list" aria-label={t('terminal.attachmentsLabel')} style={{
+        <div role="list" ref={list} aria-label={t('terminal.attachmentsLabel')} style={{
           display: 'flex', gap: '6px', minHeight: 0, overflow: 'auto', overscrollBehavior: 'contain',
-          ...(oneRow ? { alignItems: 'flex-start' } : { flexWrap: 'wrap', alignItems: 'flex-end', maxHeight: `calc(${FULL_VIEWPORT_HEIGHT} * 0.4)` }),
+          ...(!oneRow && { flexWrap: 'wrap', maxHeight: `calc(${FULL_VIEWPORT_HEIGHT} * 0.4)` }),
         }}>
           {attachments.map(a => (
             <AttachmentCard key={a.id} a={a} onOpen={() => setOpenId(a.id)} onRemove={() => onRemove(a.id)} onRetry={() => onRetry(a.id)} />
@@ -109,7 +121,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
       role="listitem" data-status={a.status}
       title={a.status === 'error' ? t('terminal.uploadFailed', { name: a.name, error: a.error ?? '' }) : (a.path || a.name)}
       style={{
-        position: 'relative', display: 'flex', alignItems: 'center', gap: '8px', marginTop: 'auto',   // 矮的靠下；高过这一条的从头露起，✕ 在上面
+        position: 'relative', display: 'flex', alignItems: 'center', gap: '8px', marginTop: 'auto',   // 矮的靠下：旁边的失败、变高了，它不挪。高过这一条的从头露起，✕ 在上面
         padding: '4px calc(var(--hare-control-size,28px) + 4px) 4px 4px', borderRadius: T.radiusSm, flexShrink: 0, maxWidth: '100%',
         background: T.termBase, border: `1px solid ${a.status === 'error' ? T.termDanger : T.termBorder}`,
       }}

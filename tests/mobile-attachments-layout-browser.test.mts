@@ -245,6 +245,30 @@ describe('what waits above the input box on the phone and the tablet', { skip: !
     await p.page.close();
   });
 
+  test('a card stays where it is when one beside it fails and is higher', async t => {
+    const p = await open(t, 960, 640);
+    await p.pick('', 'ready.txt');
+    await p.cards('ready');
+    const { remove: [before] } = await p.look();
+    await p.pick('', 'refused.txt');
+    await p.cards('ready', 'error');
+    const { remove, cards } = await p.look();
+    assert.deepEqual(remove[0], before);
+    assert.ok(cards[1].top < cards[0].top && cards[1].bottom === cards[0].bottom, JSON.stringify(cards));
+    await p.page.close();
+  });
+
+  for (const [width, height] of [[390, 844], [960, 640]]) test(`${width}×${height}: Send brings the card that stops the line into view`, async t => {
+    const p = await open(t, width, height);
+    await p.pick('', 'one.txt', 'two.txt', 'three.txt', 'refused.txt', 'five.txt');
+    await p.cards('ready', 'ready', 'ready', 'error', 'ready');
+    const inView = ({ strip, cards, remove }: Look) => cards[3].left >= strip!.left && cards[3].right <= strip!.right && remove[3].free;
+    assert.equal(inView(await p.look()), false, 'out of sight to the right');
+    await p.tap('.mobile-send');
+    await p.wait(async () => { const seen = await p.look(); assert.ok(inView(seen), JSON.stringify(seen)); });
+    await p.page.close();
+  });
+
   test('typing directly into the terminal, the cards make way for its last rows; back in the box they are there again', async t => {
     const p = await open(t, 390, 844);
     await p.pick('', 'ready.txt');

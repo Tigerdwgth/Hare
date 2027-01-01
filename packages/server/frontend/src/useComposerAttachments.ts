@@ -17,6 +17,7 @@ export function useComposerAttachments({ draft, machineId, sessionId, uploadRef,
   composerRef: RefObject<{ notify(key: PlainMessageKey): void } | null>;
 }) {
   const [attachments, show] = useState(draft.attachments);
+  const [refused, setRefused] = useState(0);
   /** 记在草稿上：会话改名、面板重建之后还在 */
   const set = (change: (list: ComposerAttachment[]) => ComposerAttachment[]) => {
     draft.attachments = change(draft.attachments);
@@ -55,7 +56,10 @@ export function useComposerAttachments({ draft, machineId, sessionId, uploadRef,
       /** 回车时要发的那一行 = 附件路径 + 框里的字；还有附件在传、有的没传上去，就先不发 */
       composeLine(text: string) {
         const line = composeLineWithAttachments(text, draft.attachments);
-        if (line === null) composerRef.current!.notify(draft.attachments.some(a => a.status === 'error') ? 'terminal.attachmentsFailed' : 'terminal.attachmentsUploadingHint');
+        if (line === null) {
+          composerRef.current!.notify(draft.attachments.some(a => a.status === 'error') ? 'terminal.attachmentsFailed' : 'terminal.attachmentsUploadingHint');
+          setRefused(n => n + 1);
+        }
         return line;
       },
       onLineSent: () => set(() => []),
@@ -64,6 +68,7 @@ export function useComposerAttachments({ draft, machineId, sessionId, uploadRef,
     /** 给 ComposerAttachments 的 */
     cards: {
       attachments,
+      refused,
       onRemove: (id: string) => set(list => list.filter(a => a.id !== id)),
       /** 卡片上的「重试」（连接的问题才有）：同一个文件在当前连接上再传一次 */
       onRetry(id: string) {

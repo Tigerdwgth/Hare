@@ -56,10 +56,10 @@ const pngFile = (name = 'shot.png') => new File([Uint8Array.from(atob(PNG_B64), 
 let host: HTMLDivElement; let root: Root; let ws: TestWs; let mounted: boolean;
 let created: MockInstance<typeof URL.createObjectURL>; let revoked: MockInstance<typeof URL.revokeObjectURL>;
 /** 挂上（或换一条连接重新渲染）终端面板 */
-function renderPanel(socket: TestWs) {
+function renderPanel(socket: TestWs, visible = true) {
   ws = socket;
   // cwd、style 不给（与改 TS 前的用例一致）；TerminalPanel 是 JS 组件，memo 之后推断出的 props 里它们是必填，这里显式写 undefined
-  act(() => { root.render(<TerminalPanel machineId="workbox" sessionId="s-1" ws={socket} command={['claude']} cwd={undefined} style={undefined} />); });
+  act(() => { root.render(<TerminalPanel machineId="workbox" sessionId="s-1" ws={socket} command={['claude']} cwd={undefined} style={undefined} visible={visible} />); });
 }
 beforeEach(() => {
   host = document.createElement('div');
@@ -165,6 +165,9 @@ describe('输入框粘贴图片', () => {
     expect(input().value).toBe('先别发');
     expect(host.textContent).toContain('上传中，传完再按回车');
     uploaded(uploads()[0], { path: '/up/shot.png' });
+    renderPanel(ws, false);   // 换到别的会话，再换回来
+    renderPanel(ws);
+    expect(card(0).dataset.status).toBe('ready');
     pressEnter();
     expect(inputs()).toEqual([b64('/up/shot.png 先别发'), b64('\r')]);
   });
