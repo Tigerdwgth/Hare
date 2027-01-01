@@ -71,14 +71,14 @@ export let sessionListArrived;
 const firstList = new Promise((resolve) => { sessionListArrived = resolve; });
 
 /**
- * 提前拉一个懒加载分块，免得用到时才开始下载。soon：马上拉；否则等会话列表到了、浏览器空闲时再拉。
+ * 提前拉一个懒加载分块，免得用到时才开始下载。soon：马上拉，返回的 Promise 等到拉完或者拉不到；否则等会话列表到了、浏览器空闲时再拉。
  * 不等列表的话，网慢时它们和列表抢网速：页面在等 relay 的回话，浏览器看着就是空闲的。
  * 这里的失败不报：真正用到时 lazyPanel 会再 import 一次，由 LazyPanel 照常提示。
  */
 export function prefetchChunk(importer, soon) {
-  const load = () => { preloadChunk(importer).catch(() => {}); };
-  if (soon) load();
-  else firstList.then(() => {
+  const load = () => preloadChunk(importer).catch(() => {});
+  if (soon) return load();
+  firstList.then(() => {
     if (window.requestIdleCallback) window.requestIdleCallback(load, { timeout: 5000 });
     else setTimeout(load, 2000);   // Safari 没有 requestIdleCallback
   });

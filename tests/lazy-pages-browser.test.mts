@@ -261,6 +261,24 @@ describe('pages that load when they are opened', { skip: !existsSync(chrome) && 
     }
   });
 
+  test('tablet: the page opens without the buttons of its header when they did not load, and has them the next time', async t => {
+    const buttons = f.fileWith('tablet-header-docs', '.js');
+    t.after(() => f.instead.clear());
+    for (const lost of [true, false]) {
+      if (lost) f.instead.set(buttons, drop); else f.instead.clear();
+      f.asked.length = 0;
+      const page = await browser.newPage({ width: 834, height: 1112, mobile: true, scale: 1, isolated: true, signal: t.signal });
+      t.after(() => page.close());
+      await page.goto(f.origin + '/favicon-32.png', 0);
+      await page.evaluate(`Object.assign(localStorage, ${JSON.stringify({ token: f.relay.jwts.alice, 'hare:locale': 'en' })}); true`);
+      await page.goto(f.origin + '/m?open=workbox%3A%3Anotes', 0);
+      await t.waitFor(async () => assert.equal(await page.evaluate(`document.querySelector('.mobile-header strong')?.textContent`), 'notes'), { timeout: 10_000 });
+      assert.ok(f.asked.includes(buttons), 'asked for from the start');
+      assert.equal(await page.evaluate(`!!document.querySelector('.tablet-header-docs')`), !lost);
+      assert.equal(await page.evaluate(`document.querySelector('[role="alert"]')?.innerText ?? ''`), '', 'nothing to tell: the page works');
+    }
+  });
+
   test('phone: a full page opened without a connection can be closed, and opens once it is back', async t => {
     const p = await open(t, { mobile: true });
     const usage = f.fileWith('.usage-toolbar', '.css');
