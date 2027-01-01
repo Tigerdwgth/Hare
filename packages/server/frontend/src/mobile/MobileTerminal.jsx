@@ -26,6 +26,7 @@ import MobileKeyBar, { MobileSendKeys } from './MobileKeyBar';
 import { createTouchSelection } from './terminal-touch-select';
 import { useTerminalClipboard } from './useTerminalClipboard';
 import { listOpen, usePermissionOptions } from './permission-options';
+import { onTablet } from './tablet-halves';
 import { useT } from '../i18n/react';
 import { t as tNow } from '../i18n';
 import { useTheme, xtermTheme } from '../theme';
@@ -38,8 +39,8 @@ import { FULL_VIEWPORT_HEIGHT } from '../mobile-layout-config';
 // 输入框复用 TerminalComposer。这里只负责「手机上的接线与布局」。
 //
 // 与桌面版 TerminalPanel 的差别（都是手机专有需求，不是简化）：
-//  · 输入默认走 composer，xterm 的 helper textarea 被 readonly + inputMode=none 压住
-//    （不压的话它一获焦就弹键盘且收不回去）；需要逐键交互（y/n、vim）时用「⌨ 直连」打开它。
+//  · 输入默认走 composer，xterm 的 helper textarea 是禁用的：手指点终端不弹键盘，接着触控板时点终端，
+//    光标留在输入框里；需要逐键交互（y/n、vim）时用「⌨ 直连」打开它。
 //  · 直连模式下中文输入法的候选框要跟着光标走 —— 见 terminal-ime.js（全屏 TUI 光标不动，
 //    xterm 自己不会同步 textarea 位置，候选框会被画到屏幕外）。
 //  · 触屏没有「拖选」：长按选中一行，按住接着拖选几行或一行里的一段，松手复制（terminal-touch-select.ts）。
@@ -161,6 +162,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     const term = new Terminal({
       theme: xtermTheme(T),
       cursorBlink: true,
+      // 平板接着键盘时，要看得见方向键把光标移到了哪。不写的话等它的隐藏输入框得到过焦点才画，平板上平时不会有（下面「⌨ 直连」）
+      showCursorImmediately: onTablet(),
       // 手机屏窄，13px 能多放几列
       fontSize: 13,
       fontFamily: '"JetBrains Mono", monospace',
@@ -177,7 +180,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     // xterm 的隐藏 textarea 一获焦就弹输入法且压不住 —— 它的启用/禁用统一由下面那个
     // directKeyboard 效应负责（挂载后立刻会以 false 跑一次，把它压住），这里不要再压一遍。
 
-    // 直连模式下键盘输入 → PTY（composer 模式下 textarea 是 readonly，这里收不到东西）
+    // 直连模式下键盘输入 → PTY（composer 模式下 textarea 是禁用的，这里收不到东西）
     // 断线时备用屏里的滚轮不能变成方向键进缓冲（pending-input.ts）
     term.attachCustomWheelEventHandler(() => pendingInput.allowWheel(term));
     term.onData((data) => pendingInput.input(data));
@@ -380,15 +383,9 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
     const textarea = containerRef.current?.querySelector('.xterm-helper-textarea');
     if (!textarea) return;
     // 断线时不收起：这时敲的字先暂存，连回来再发（pending-input.ts），键盘一收一弹反而打断输入
-    if (directKeyboard) {
-      textarea.removeAttribute('readonly');
-      textarea.inputMode = 'text';
-      termRef.current?.focus();
-    } else {
-      textarea.inputMode = 'none';
-      textarea.setAttribute('readonly', '');
-      textarea.blur();
-    }
+    if (!directKeyboard) textarea.blur();
+    textarea.disabled = !directKeyboard;
+    if (directKeyboard) termRef.current.focus();
   }, [directKeyboard]);
 
   const permissionOptions = usePermissionOptions(termRef, Boolean(permissionPending && visible));
@@ -397,10 +394,15 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness: liste
   if (aside !== (hasAttachments || (aside && Boolean(permissionPending)))) setAside(!aside);
 
   // 平板左右分屏：正在另一半打着字时点到这一半，键盘不收，接着打的字进这个会话（MobileShell）
-  const takeKeyboard = useCommittedCallback(() => { if (directKeyboard) termRef.current.focus(); else composerRef.current.focus(); });
+  // 平板接着键盘、键盘不在哪个输入框里时按下一个字：key 就是它，当作在这里打的（TabletKeys.tsx）
+  const takeKeyboard = useCommittedCallback(key => {
+    if (!directKeyboard) { if (key) composerRef.current.type(key); else composerRef.current.focus(); return; }
+    termRef.current.focus();
+    if (key) termRef.current.input(key);
+  });
   useEffect(() => {
     if (!visible) return undefined;
-    const onFocusRequest = ({ detail }) => { if (detail.machineId === machineId && detail.sessionId === sessionId) takeKeyboard(); };
+    const onFocusRequest = ({ detail }) => { if (detail.machineId === machineId && detail.sessionId === sessionId) takeKeyboard(detail.key); };
     window.addEventListener(FOCUS_TERMINAL_EVENT, onFocusRequest);
     return () => window.removeEventListener(FOCUS_TERMINAL_EVENT, onFocusRequest);
   }, [visible, machineId, sessionId, takeKeyboard]);

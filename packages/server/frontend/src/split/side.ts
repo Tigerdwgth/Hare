@@ -6,6 +6,8 @@ export const SIDES: SideName[] = ['left', 'right'];
 export const sideOf = (target: EventTarget | null) =>
   target instanceof Element ? target.closest<HTMLElement>('[data-side]')?.dataset.side as SideName | undefined : undefined;
 
+/** 写字的框，只读着的也算：正在存的、结束了的会话的。勾选框这些不算，它们也是 input */
+export const isTextEntry = (el: Element | null) =>
+  el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !/^(button|checkbox|color|file|image|radio|range|reset|submit)$/.test(el.type)) || (el instanceof HTMLElement && el.isContentEditable);
 /** 正能往里打字的地方。只读的不算：复制时临时借用的、触屏上 xterm 自己的那个 */
-export const isTextField = (el: Element | null) =>
-  ((el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) && !el.readOnly) || (el instanceof HTMLElement && el.isContentEditable);
+export const isTextField = (el: Element | null) => isTextEntry(el) && !(el as HTMLInputElement).readOnly;

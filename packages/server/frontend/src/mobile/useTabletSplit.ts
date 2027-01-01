@@ -48,6 +48,8 @@ export function useTabletSplit({ tablet, splitShown, halves, setHalves, onScreen
     /** 放在外壳上：两半和它们的整页都在它里面 */
     activation, frameRefs,
     placeOf: (id: HalfId) => tablet ? places[id] : null,
+    /** 接着打的字进当前这一半的会话，也许是刚打开的 */
+    typeHere: () => askKeyboard(true),
     swapHalves: () => setHalves(swap),
     /** 收起一半，那边的会话照常运行。这两个配成了一对就拆开：下次打开剩下的这个，不该又变成两个 */
     closeHalf(id: HalfId) {

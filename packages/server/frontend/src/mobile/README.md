@@ -16,7 +16,9 @@
 | `list-column.ts`、`stage.ts` | 大平板左边那一列会话列表：站没站在那里、收没收起、正填着东西时等一等。`stage.ts` 量它右边那一块从哪儿到哪儿 |
 | `root-mark.ts` | 网页根上给样式用的记号（`data-split`、`data-list-column` 等） |
 | `TabletSplit.tsx`、`header-drag.ts` | 正中的分隔条，拖着顶栏分屏、对调（横着拿才加载） |
-| `TabletHeader.tsx` | 平板顶栏多出来的按钮：「文档」、会话所在的项目、「等你」（只有平板加载，第一次画之前就拉好） |
+| `TabletHeader.tsx` | 平板顶栏多出来的按钮：「文档」、会话所在的项目、「等你」 |
+| `TabletKeys.tsx` | 平板接着键盘：打的字归谁、换会话和搜索的键、Esc 收起抽屉 |
+| `tablet.ts` | 上面两个合成一个分块：只有平板加载，第一次画之前就拉好 |
 | `MobileProject.tsx` | 项目页，铺满手机的屏幕，或者平板的一半；里面是和桌面共用的 `../FolderProjectPanel.tsx` |
 | `MobileSettings.jsx` | 设置和从它里面打开的对话框（懒加载） |
 | `MobileSessionList.jsx` | 机器胶囊、置顶组、项目文件夹（跨开发机，不跟机器胶囊切换）、选中机器上没归类的会话、新建会话面板 |

@@ -32,6 +32,8 @@ fieldset:where(.mobile-terminal-dock *, .mobile-more-panel *) { min-width: 0; ma
 .mobile-terminal .composer-attachments { align-self: flex-start; max-width: 100%; min-height: 80px; }
 /* 直连打字时光标就在它下面 */
 .mobile-terminal[data-direct]:has(.xterm-helper-textarea:focus) .composer-attachments { display: none !important; }
+/* 没在直连时 xterm 的隐藏输入框是禁用的，又正好盖着光标那一格：鼠标点在它上面，浏览器不告诉终端，还把输入框里的光标拿走 */
+.mobile-terminal .xterm-helper-textarea:disabled { pointer-events: none; }
 /* 提示语只占一行：右端有发送键，窄屏上放不下也不折到看不见的第二行。用界面字体，比等宽字体窄 */
 .mobile-terminal-composer textarea { text-overflow: ellipsis; }
 .mobile-terminal-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--dock-font); }

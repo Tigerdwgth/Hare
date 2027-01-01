@@ -4,7 +4,7 @@
 const ENCODE_CHUNK_BYTES = 0x8000;
 
 // 页面上别处（文档面板的「把路径给 agent」）往会话里放了字之后，请对应的终端面板拿回键盘焦点。
-// detail: { machineId, sessionId }
+// detail: { machineId, sessionId, key }。key：已经按下的那个字，平板接着键盘时才有（mobile/TabletKeys.tsx）
 export const FOCUS_TERMINAL_EVENT = 'va:focus-terminal';
 
 /**

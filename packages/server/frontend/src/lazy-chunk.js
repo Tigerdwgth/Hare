@@ -28,8 +28,9 @@ export const loadMachineLoad = () => import('./MachineLoad').then(({ MachineLoad
 export const loadFolderLaunch = () => import('./FolderLaunch');
 export const loadNewSession = () => import('./FolderLaunch').then(({ NewSessionWithFolder }) => ({ default: NewSessionWithFolder }));
 
-/** 平板上终端顶栏多出来的按钮。 */
-export const loadTabletHeader = () => import('./mobile/TabletHeader');
+/** 平板上终端顶栏多出来的按钮，和接着键盘时的那些。 */
+export const loadTabletHeader = () => import('./mobile/tablet');
+export const loadTabletKeys = () => loadTabletHeader().then(({ TabletKeys }) => ({ default: TabletKeys }));
 
 /** 右侧文档面板。桌面、手机、终端（预取）用同一个加载器，预取好的才认得出来。 */
 export const loadSessionDocuments = () => import('./docs/SessionDocuments');

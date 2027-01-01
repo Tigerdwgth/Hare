@@ -178,7 +178,12 @@ function SiteFrame({ annotated, bridged, client, machineId, path, hash = '', sea
     setFrames(newest?.seq === load.seq ? [...frames.slice(0, -1), { ...newest, src }] : [...frames.slice(0, 1), { seq: load.seq, src, entry: page }]);
   }
   const [loaded, setLoaded] = useState<number | null>(null);
-  const show = useCallback((seq: number) => setFrames(all => (all.length > 1 && all.at(-1)!.seq === seq ? all.slice(-1) : all)), []);
+  /** 新的载好了，换上它。按键归旧的那一页时也跟着过去，不然掉到外面的页面上 */
+  const show = useCallback((seq: number) => {
+    const focused = document.activeElement, next = frameRefs.current.get(seq);
+    if (focused !== next && [...frameRefs.current.values()].some(frame => frame === focused)) next?.focus();
+    setFrames(all => (all.length > 1 && all.at(-1)!.seq === seq ? all.slice(-1) : all));
+  }, []);
   const swapping = frames.length > 1 ? newest!.seq : null;
   useEffect(() => {
     if (swapping === null) return undefined;

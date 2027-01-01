@@ -14,9 +14,9 @@
 //
 // Ctrl+Shift+V / Shift+Insert 本来就不被 xterm 编码，浏览器原生粘贴，无需处理。
 
-/** 与 xterm 的 isMac 判定同源：navigator.platform 以 Mac 开头（含 iPad 伪装的 MacIntel）。 */
+/** 按键照苹果的习惯（⌘ 复制粘贴、⌥）：Mac，和接着键盘的 iPhone、iPad（大的 iPad 自称 MacIntel，mini 自称 iPad）。 */
 export function isMacPlatform(platform) {
-  return /^Mac/.test(platform || '');
+  return /^(Mac|iP)/.test(platform || '');
 }
 
 /**

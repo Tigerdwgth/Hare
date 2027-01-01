@@ -3,7 +3,7 @@ import { useCommittedCallback } from '../useCommittedCallback';
 import { sideOf, type SideName } from './side';
 
 /** 挪动不超过这么多才算点了一下：手指滑动是在翻着看，鼠标拖着是在选文字 */
-const TAP_PX = 10;
+export const TAP_PX = 10;
 /** 焦点在网页里时，隔这么久看一眼它有没有换到另一个网页 */
 const FRAME_LOOK_MS = 300;
 

@@ -14,6 +14,7 @@ import { draftOf } from '../src/composer-draft';
 import { createDraftStore } from '../src/composer-drafts';
 import { LatestDocs } from '../src/docs/latest-docs';
 import { deliver } from '../src/native/share';
+import { FOCUS_TERMINAL_EVENT } from '../src/terminal-input';
 import { EMPTY_BOX } from '../src/agent-line';
 import { installDashboardHost } from './support/dashboard-harness.js';
 
@@ -507,6 +508,29 @@ describe('粘贴和拖入', () => {
   });
 });
 
+// 按键怎么到这里来，见 tests/tablet-keyboard-browser.test.mts
+describe('平板接着键盘：键盘不在输入框里时按下的那个字', () => {
+  withLayout();
+  const press = key => act(() => { window.dispatchEvent(new CustomEvent(FOCUS_TERMINAL_EVENT, { detail: { machineId: 'workbox', sessionId: 's-1', key } })); });
+
+  test('进输入框，光标也在那里；第一个字是 / 时照样弹出菜单', () => {
+    mount({ harness: 'claude', supportsSkills: true });
+    press('看');
+    press('图');
+    expect([box().value, document.activeElement === box(), typed()]).toEqual(['看图', true, []]);
+    write('');
+    press('/');
+    expect([box().value, box().getAttribute('aria-controls') !== null]).toEqual(['/', true]);
+  });
+
+  test('直连时进终端', () => {
+    mount();
+    goDirect();
+    press('y');
+    expect([typed(), box().value, document.activeElement.className]).toEqual([['y'], '', 'xterm-helper-textarea']);
+  });
+});
+
 describe('直连模式：人在终端里打字，选来的文件把路径敲进终端', () => {
   withLayout();
   test('传完敲进去，不发回车，没有卡片；拖来的文字还是进输入框', async () => {
@@ -557,24 +581,16 @@ describe('直连模式：人在终端里打字，选来的文件把路径敲进�
 });
 
 describe('⌨ 直连模式', () => {
-  test('默认压住 xterm 的隐藏 textarea —— 否则它一获焦就弹键盘且收不回来', () => {
+  // 禁用的拿不到焦点：手指点终端不弹键盘，鼠标点终端光标留在输入框里（tests/tablet-keyboard-browser.test.mts）
+  test('xterm 的隐藏 textarea 平时是禁用的；打开直连才能往里打字，再点一次又关掉', () => {
     mount();
-    const ta = host.querySelector('.xterm-helper-textarea');
-    expect(ta).toBeTruthy();
-    expect(ta.hasAttribute('readonly')).toBe(true);
-    expect(ta.inputMode).toBe('none');
-  });
-
-  test('打开直连后 textarea 可输入，再点一次又压回去', () => {
-    mount();
-    const ta = host.querySelector('.xterm-helper-textarea');
+    const ta = host.querySelector('.xterm-helper-textarea'), state = () => [ta.disabled, document.activeElement === ta];
     const toggle = () => act(() => host.querySelector('[role=switch]').click());
+    expect(state()).toEqual([true, false]);
     toggle();
-    expect(ta.hasAttribute('readonly')).toBe(false);
-    expect(ta.inputMode).toBe('text');
+    expect(state()).toEqual([false, true]);
     toggle();
-    expect(ta.hasAttribute('readonly')).toBe(true);
-    expect(ta.inputMode).toBe('none');
+    expect(state()).toEqual([true, false]);
   });
 });
 

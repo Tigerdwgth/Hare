@@ -38,7 +38,7 @@ function Placeholder({ text, action, onAction, onClose }) {
 
 /** 弹窗的位置：拿走焦点。不然在终端里敲着字打开的弹窗，按 Esc 会发给它下面的程序。 */
 function DialogCover({ onClose, ...props }) {
-  return <div ref={useDialogFocus(onClose)} {...props} />;
+  return <div data-dialog-cover ref={useDialogFocus(onClose)} {...props} />;
 }
 
 /**

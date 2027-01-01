@@ -15,8 +15,8 @@ import { useCommittedCallback } from './useCommittedCallback';
 // 终端输入框（composer）。桌面版 TerminalPanel 与手机版 MobileTerminal 共用同一份。
 //
 // 它不是 xterm 的隐藏 textarea 的替身，而是一条独立的输入通道：
-// 手机上 xterm 的 helper textarea 被设成 inputMode="none" + readonly（否则一获焦就弹键盘、
-// 还压不住），因此必须有一个看得见的框来打字。
+// 手机上 xterm 的 helper textarea 是禁用的（否则一获焦就弹键盘、还压不住），
+// 因此必须有一个看得见的框来打字。
 //
 // ── 为什么是「整行发送」而不是逐字符透传 ──
 // 用户要的是聊天框语义：先把内容拼好，回车整条发出去。逐字即发时中文输入法一确认
@@ -354,6 +354,13 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     sendLine,
     sendNow: () => sendLine(KEY_SEQUENCES.altM),
     focus: () => inputRef.current?.focus(),
+    // 键盘不在任何输入框里时按下的一个字：当作在这里打的。上次选着的字不能被它换掉：焦点不在的时候看不见选着什么
+    type: (text) => {
+      const el = inputRef.current;
+      el.focus();
+      el.setSelectionRange(el.selectionEnd, el.selectionEnd);
+      insertAtCursor(text);
+    },
     // 从别处带进来的文字：放在光标处，不弹键盘、不弹菜单，也不发送
     insertText: (text) => { insertAtCursor(text); setMenuToken(null); },
     clear: () => setValue(''),

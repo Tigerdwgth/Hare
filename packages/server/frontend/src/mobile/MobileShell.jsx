@@ -39,7 +39,7 @@ import { createDraftStore } from '../composer-drafts';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../account-language-sync';
 import { AccountAccentSync } from '../account-accent-sync';
-import { lazyPanel, loadFolderLaunch, loadSessionDocuments, loadTabletHeader, prefetchChunk } from '../lazy-chunk';
+import { lazyPanel, loadFolderLaunch, loadSessionDocuments, loadTabletHeader, loadTabletKeys, prefetchChunk } from '../lazy-chunk';
 import { LazyDialog, LazyPage, LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
 import { createListPlace } from './list-place';
@@ -69,7 +69,7 @@ const MigrateDialog = lazyPanel(() => import('../MigrateDialog'));
 const MobileDocsSheet = lazyPanel(loadSessionDocuments);
 // 平板左右分屏时浮在两半上面的分隔条和落点：横着拿才加载
 const TabletSplit = lazyPanel(() => import('./TabletSplit'));
-const TabletHeader = lazyPanel(loadTabletHeader);
+const TabletHeader = lazyPanel(loadTabletHeader), TabletKeys = lazyPanel(loadTabletKeys);
 const FolderLaunch = lazyPanel(loadFolderLaunch);
 prefetchChunk(loadFolderLaunch);
 
@@ -222,6 +222,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
 
   const listed = ref => ref && activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
   const folderOf = ({ folderId }) => folderId === UNFILED ? UNFILED_FOLDER : projectFolders.folders?.find(({ id, panel }) => id === folderId && panel);
+  /** 用量、迁移、设置盖着两半 */
+  const away = usageOpen || !!migrateTarget || !!settings;
   /** 每一半。seen：画在屏幕上。竖着、放不下时只有键盘所在的那一半 */
   const each = halves.shown.map(({ id, session: ref, docs: cover }, i) => {
     const over = column.shown && cover === DRAWER ? null : cover;
@@ -234,7 +236,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
       drawerOpen: !column.shown && (over === DRAWER || !!opened?.list) && !!terminal, listShown: !column.shown && !terminal && !(docs ?? project)?.own,
       key: terminal && sessionKey(terminal.machineId, terminal.sessionId),
       vacant: !terminal && !docs && !project,   // 空着的，或者只有列表
-      reading: seen && !over && !usageOpen && !migrateTarget && !settings,
+      reading: seen && !over && !away,
     };
   });
   const onScreen = each.filter(half => half.seen), current = onScreen.find(half => half.active);
@@ -316,7 +318,17 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
     setMenuOf(now => splitShown && now !== halves.active ? now : null);
     setHalves(change);
   }
-  const { activation, frameRefs, placeOf, swapHalves, closeHalf } = useTabletSplit({ tablet, splitShown, halves, setHalves, onScreen, pairs });
+  /** 看得见的终端，被文档页、项目页盖着的不算 */
+  const terminalsSeen = onScreen.map(half => half.docs || half.project ? null : half.terminal);
+  const { activation, frameRefs, placeOf, swapHalves, closeHalf, typeHere } = useTabletSplit({ tablet, splitShown, halves, setHalves, onScreen, pairs });
+  /** ⌘K：会话列表不在眼前，让它露出来 */
+  function showList(half) {
+    setUsageOpen(false);
+    if (column.fits) { column.toggle(); return; }
+    // 竖着，看的是自己占一半的文档、项目页：它留着，列表盖在没画出来的那个会话上
+    const behind = !half.terminal && !half.listShown && each.find(other => other.terminal && !other.seen);
+    setHalves(now => behind ? split.activate(split.cover(now, behind.id, DRAWER), behind.id) : split.cover(now, half.id, half.terminal ? DRAWER : null));
+  }
 
   function handleStop(machineId, sessionId) {
     if (isStopping(machineId, sessionId)) return;
@@ -451,7 +463,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
           half={splitShown ? { side: half.side, quiet: !half.active, tall: onScreen.some(shown => !shown.terminal), onSwap: swapHalves, onClose: () => closeHalf(half.id) } : undefined}
         >{onTablet && half.terminal && <LazyPanel frame={() => null}><TabletHeader id={half.id} halves={halves} roomy={roomy} onPage={startSplit}
           docs={docsPage(half.session ?? half.terminal)} folder={page && half.session?.folderId ? folderOf(half.session) : undefined}
-          sessions={activeSessions} username={username} onScreen={onScreen.map(shown => shown.docs || shown.project ? null : shown.terminal)} onOpen={session => openTerminal(terminalOf(session), splitShown && !split.halfOf(halves, session) ? half.id : undefined)} /></LazyPanel>}</MobileHalfHeader>
+          sessions={activeSessions} username={username} onScreen={terminalsSeen} onOpen={session => openTerminal(terminalOf(session), splitShown && !split.halfOf(halves, session) ? half.id : undefined)} /></LazyPanel>}</MobileHalfHeader>
       </HalfPlace.Provider>)}</div>
       <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile onRefresh={refreshQuota}/>
 
@@ -507,6 +519,10 @@ export default function MobileShell({ token, onLogout, onAuthFailed, onTokenRene
         {/* 底部面板是列表挂进这个框里的（InHalf.tsx），Activity 藏不到它们，连框一起藏 */}
         <div className="mobile-half" data-side={half.side} style={half.seen ? undefined : { display: 'none' }} ref={frameRefs[half.id]}><Activity mode={half.seen ? 'visible' : 'hidden'}>{pageOf(half)}</Activity></div>
       </HalfPlace.Provider>) : pageOf(current)}
+      {onTablet && <LazyPanel frame={() => null}><TabletKeys current={current} seen={onScreen} tabs={openTerminals} standing={column.shown} fits={column.fits}
+        sessions={activeSessions} username={username} onScreen={onScreen.map(half => half.reading ? half.terminal : null)}
+        onOpen={ref => { const session = listed(ref); openTerminal(session ? terminalOf(session) : [ref.machineId, ref.sessionId]); }}
+        onShowList={showList} onCloseList={current.drawerOpen && !current.project && !away ? () => closeDrawer(current.id) : undefined} onTypeHere={typeHere} /></LazyPanel>}
       {roomy && <LazyPanel frame={() => null}><TabletSplit split={splitShown} sessions={halves.shown.map(half => half.session)} notify={notify}
         heads={onScreen.flatMap(half => splitShown || half.terminal ? { ref: half.docs || half.project ? null : half.terminal, title: pageTitle(half) ?? titleOf(half), side: half.side } : [])}
         onClose={side => closeHalf(halves.shown[side].id)}
