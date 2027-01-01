@@ -81,8 +81,9 @@ final class StorePictures: HareUITestCase {
   }
 
   private func openProject(_ samples: Samples) {
-    web.buttons[word("Sessions")].firstMatch.tap()
     let folder = web.buttons["\(word("Folder")) \(samples.folder)"].firstMatch
+    // On an iPad the list stands beside the terminal already.
+    if !folder.exists { web.buttons[word("Sessions")].firstMatch.tap() }
     assertAppears(folder)
     folder.tap()
     assertAppears(web.buttons[word("Show all")])

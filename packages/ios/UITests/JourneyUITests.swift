@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class JourneyUITests: HareUITestCase {
@@ -33,6 +34,16 @@ final class JourneyUITests: HareUITestCase {
     // Between the two are the bar above the keyboard and the page's own room for the home indicator.
     XCTAssertGreaterThan(send.frame.maxY, keyboard.frame.minY - keyboard.frame.height, "room is made for the keyboard once, not twice")
     try run(writing: "typed-42", to: "typed.txt", on: relay)
+    assertTheKeysKeepTheKeyboard()
+  }
+
+  /// The page's own keys are buttons, and a button takes the focus from the input box unless the page prevents it.
+  private func assertTheKeysKeepTheKeyboard(line: UInt = #line) {
+    bringUpKeyboard { composer.tap() }
+    for key in [web.buttons["Escape"].firstMatch, send] {
+      key.tap()
+      XCTAssertFalse(app.keyboards.firstMatch.waitForNonExistence(timeout: 2), "\(key) took the keyboard away", line: line)
+    }
   }
 
   func testComingBackToTheSession() throws {
@@ -66,6 +77,7 @@ final class JourneyUITests: HareUITestCase {
 
   /// A swipe from the left edge closes what is open in the page, and does nothing else.
   func testTheEdgeClosesTheDrawer() throws {
+    try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "there the list stands beside the terminal")
     _ = try startInTheSession()
     web.buttons["Sessions"].firstMatch.tap()
     let drawer = web.buttons["New folder"].firstMatch
@@ -162,6 +174,30 @@ final class JourneyUITests: HareUITestCase {
     screenshot("landscape")
     XCUIDevice.shared.orientation = .portrait
     assertAppears(composer)
+  }
+
+  /// An iPad has room for the list beside the terminal, also while the keyboard is up.
+  func testTypingBesideTheList() throws {
+    try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "a phone has no room for both")
+    let relay = try startInTheSession()
+    let row = web.buttons[relay.sessionId].firstMatch
+    let newFolder = web.buttons["New folder"].firstMatch
+    for (name, orientation) in [("upright", UIDeviceOrientation.portrait), ("sideways", .landscapeLeft)] {
+      XCUIDevice.shared.orientation = orientation
+      assertAppears(newFolder)
+      assertTheKeysKeepTheKeyboard()
+      screenshot("typing-\(name)")
+      XCTAssertGreaterThanOrEqual(composer.frame.minX, row.frame.maxX, "the list stands beside the terminal")
+      XCTAssertLessThanOrEqual(send.frame.maxY, app.keyboards.firstMatch.frame.minY + 1, "the keys are behind the keyboard")
+      XCTAssertTrue(window.contains(composer.frame), "\(composer.frame) is outside \(window)")
+    }
+    // Sideways the keyboard leaves little room, and the header is one line until it is tapped.
+    web.buttons["Expand header"].firstMatch.tap()
+    web.buttons["Sessions"].firstMatch.tap()
+    assertGoes(newFolder)
+    screenshot("without-the-list")
+    web.buttons["Sessions"].firstMatch.tap()
+    assertAppears(newFolder)
   }
 
   func testTheListOfServers() throws {
